@@ -1,0 +1,23 @@
+# Normalise line endings so the repo is identical regardless of who commits.
+* text=auto
+
+# These are consumed by Linux/macOS shells and CI runners. CRLF inside a bash
+# `run:` block produces confusing "command not found" failures, so pin LF.
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.sh    text eol=lf
+*.dart  text eol=lf
+*.md    text eol=lf
+
+# Windows-only tooling.
+*.ps1   text eol=crlf
+*.bat   text eol=crlf
+
+# Xcode project files are line-ending sensitive.
+*.pbxproj text eol=lf
+
+# Never munge binaries.
+*.png binary
+*.jpg binary
+*.ico binary
+*.ttf binary

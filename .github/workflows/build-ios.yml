@@ -1,0 +1,80 @@
+name: Build iOS IPA
+
+# Builds an unsigned .ipa on a macOS runner, which is what makes iOS releases
+# possible from a Windows machine. Download the artifact from the run summary
+# and install it with Sideloadly / AltStore, or re-sign it yourself.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Unsigned IPA
+    runs-on: macos-15
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.6'
+          channel: stable
+          cache: true
+
+      - name: Report toolchain
+        run: |
+          flutter --version
+          flutter doctor -v
+
+      - name: Fetch packages
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Test
+        # The end-to-end suite needs generated audio fixtures that aren't
+        # committed; it skips itself here and runs locally instead.
+        run: flutter test
+
+      - name: Build iOS (unsigned)
+        # No Apple certificates are involved. Signing happens later, either in
+        # the sideloading tool or in a separate signed release workflow.
+        run: flutter build ios --release --no-codesign
+
+      - name: Package Runner.app into an IPA
+        run: |
+          set -euo pipefail
+          APP="build/ios/iphoneos/Runner.app"
+          test -d "$APP" || { echo "::error::$APP was not produced"; exit 1; }
+
+          rm -rf build/ipa
+          mkdir -p build/ipa/Payload
+          cp -R "$APP" build/ipa/Payload/
+          (cd build/ipa && zip -qry MusicSync-unsigned.ipa Payload)
+
+          ls -lh build/ipa/MusicSync-unsigned.ipa
+
+      - name: Upload the IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: MusicSync-unsigned-ipa
+          path: build/ipa/MusicSync-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-build-diagnostics
+          path: |
+            ios/Podfile.lock
+            ios/Flutter/Generated.xcconfig
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,0 +1,16 @@
+include: package:flutter_lints/flutter.yaml
+
+linter:
+  rules:
+    # Constructors here take public named parameters and assign them to private
+    # fields (`{required LibraryStore library}` -> `_library`). Dart doesn't
+    # allow private named parameters, so the suggested initialising formal
+    # isn't expressible without leaking the field name into the API.
+    prefer_initializing_formals: false
+
+analyzer:
+  errors:
+    # Treat unused code and imports as build-breaking rather than advisory.
+    unused_import: error
+    unused_local_variable: error
+    dead_code: error

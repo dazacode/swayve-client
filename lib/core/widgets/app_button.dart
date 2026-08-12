@@ -1,0 +1,237 @@
+import 'package:flutter/material.dart';
+
+import '../../app/theme/tokens.dart';
+
+enum AppButtonVariant { primary, secondary, ghost, danger }
+
+enum AppButtonSize { small, medium, large }
+
+/// The app's only button.
+///
+/// Variants and sizes are enumerated rather than free-form so that no screen
+/// invents its own padding or colour.
+class AppButton extends StatefulWidget {
+  const AppButton({
+    required this.label,
+    this.onPressed,
+    this.icon,
+    this.variant = AppButtonVariant.primary,
+    this.size = AppButtonSize.medium,
+    this.expand = false,
+    this.busy = false,
+    super.key,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final IconData? icon;
+  final AppButtonVariant variant;
+  final AppButtonSize size;
+  final bool expand;
+  final bool busy;
+
+  @override
+  State<AppButton> createState() => _AppButtonState();
+}
+
+class _AppButtonState extends State<AppButton> {
+  bool _hovered = false;
+  bool _pressed = false;
+
+  bool get _enabled => widget.onPressed != null && !widget.busy;
+
+  EdgeInsets get _padding => switch (widget.size) {
+        AppButtonSize.small =>
+          const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+        AppButtonSize.medium =>
+          const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.md),
+        AppButtonSize.large =>
+          const EdgeInsets.symmetric(horizontal: AppSpacing.xl, vertical: AppSpacing.lg),
+      };
+
+  double get _iconSize => switch (widget.size) {
+        AppButtonSize.small => 16,
+        AppButtonSize.medium => 18,
+        AppButtonSize.large => 20,
+      };
+
+  TextStyle get _textStyle => switch (widget.size) {
+        AppButtonSize.small => AppText.caption.copyWith(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: _foreground,
+          ),
+        AppButtonSize.medium => AppText.label.copyWith(color: _foreground),
+        AppButtonSize.large => AppText.titleSm.copyWith(color: _foreground),
+      };
+
+  Color get _foreground {
+    if (!_enabled) return AppColors.textTertiary;
+    return switch (widget.variant) {
+      AppButtonVariant.primary => Colors.white,
+      AppButtonVariant.secondary => AppColors.textPrimary,
+      AppButtonVariant.ghost => AppColors.textSecondary,
+      AppButtonVariant.danger => AppColors.danger,
+    };
+  }
+
+  Color get _background {
+    if (!_enabled) return AppColors.surfaceHigh.withValues(alpha: 0.5);
+    return switch (widget.variant) {
+      AppButtonVariant.primary =>
+        _pressed ? AppColors.accentPressed : AppColors.accent,
+      AppButtonVariant.secondary =>
+        _hovered ? AppColors.borderStrong : AppColors.surfaceHigh,
+      AppButtonVariant.ghost =>
+        _hovered ? AppColors.surfaceHover : Colors.transparent,
+      AppButtonVariant.danger =>
+        _hovered ? AppColors.danger.withValues(alpha: 0.18) : Colors.transparent,
+    };
+  }
+
+  Border? get _border => switch (widget.variant) {
+        AppButtonVariant.secondary => Border.all(color: AppColors.border),
+        AppButtonVariant.danger =>
+          Border.all(color: AppColors.danger.withValues(alpha: 0.5)),
+        _ => null,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final child = AnimatedContainer(
+      duration: AppMotion.fast,
+      curve: AppMotion.curve,
+      padding: _padding,
+      decoration: BoxDecoration(
+        color: _background,
+        borderRadius: AppRadius.allPill,
+        border: _border,
+        boxShadow: widget.variant == AppButtonVariant.primary && _enabled && _hovered
+            ? AppShadows.accentGlow
+            : AppShadows.none,
+      ),
+      child: Row(
+        mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          if (widget.busy)
+            SizedBox(
+              width: _iconSize,
+              height: _iconSize,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                valueColor: AlwaysStoppedAnimation(_foreground),
+              ),
+            )
+          else if (widget.icon != null)
+            Icon(widget.icon, size: _iconSize, color: _foreground),
+          if (widget.busy || widget.icon != null)
+            const SizedBox(width: AppSpacing.sm),
+          Flexible(
+            child: Text(
+              widget.label,
+              style: _textStyle,
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return Semantics(
+      button: true,
+      enabled: _enabled,
+      label: widget.label,
+      child: MouseRegion(
+        cursor: _enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onTapDown: _enabled ? (_) => setState(() => _pressed = true) : null,
+          onTapUp: _enabled ? (_) => setState(() => _pressed = false) : null,
+          onTapCancel: _enabled ? () => setState(() => _pressed = false) : null,
+          onTap: _enabled ? widget.onPressed : null,
+          child: AnimatedScale(
+            scale: _pressed ? 0.97 : 1,
+            duration: AppMotion.fast,
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Circular icon-only button used for playback transport and toolbars.
+class AppIconButton extends StatefulWidget {
+  const AppIconButton({
+    required this.icon,
+    this.onPressed,
+    this.size = 40,
+    this.iconSize,
+    this.filled = false,
+    this.tooltip,
+    this.color,
+    super.key,
+  });
+
+  final IconData icon;
+  final VoidCallback? onPressed;
+  final double size;
+  final double? iconSize;
+  final bool filled;
+  final String? tooltip;
+  final Color? color;
+
+  @override
+  State<AppIconButton> createState() => _AppIconButtonState();
+}
+
+class _AppIconButtonState extends State<AppIconButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onPressed != null;
+    final fg = !enabled
+        ? AppColors.textTertiary
+        : widget.filled
+            ? Colors.white
+            : (widget.color ??
+                (_hovered ? AppColors.textPrimary : AppColors.textSecondary));
+
+    Widget button = MouseRegion(
+      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onPressed,
+        child: AnimatedContainer(
+          duration: AppMotion.fast,
+          width: widget.size,
+          height: widget.size,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: widget.filled
+                ? (enabled ? AppColors.accent : AppColors.surfaceHigh)
+                : (_hovered ? AppColors.surfaceHover : Colors.transparent),
+            boxShadow: widget.filled && enabled && _hovered
+                ? AppShadows.accentGlow
+                : AppShadows.none,
+          ),
+          child: Icon(
+            widget.icon,
+            size: widget.iconSize ?? widget.size * 0.5,
+            color: fg,
+          ),
+        ),
+      ),
+    );
+
+    if (widget.tooltip != null) {
+      button = Tooltip(message: widget.tooltip!, child: button);
+    }
+    return button;
+  }
+}
