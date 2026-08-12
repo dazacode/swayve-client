@@ -105,6 +105,17 @@ int? _readWindowsBuild() {
 /// which lands on the older, safer material rather than crashing.
 int? _readMajorVersion() {
   if (kIsWeb) return null;
+
+  // Apple platforms only, and not merely as an optimisation. This number
+  // exists for one decision — whether the OS is new enough for Liquid Glass —
+  // and `operatingSystemVersion` is a free-form string whose first number
+  // means something different everywhere. iOS reports "Version 26.0 (Build
+  // 23A123)" and the answer is 26; a Windows CI runner reports
+  // '"Windows Server 2022 Datacenter" 10.0 (Build 20348)' and the first number
+  // is the product year. Windows has [AppPlatform.windowsBuild] for its own
+  // generation, so there is nothing here for it to want.
+  if (!Platform.isIOS && !Platform.isMacOS) return null;
+
   try {
     final match = RegExp(r'\d+').firstMatch(Platform.operatingSystemVersion);
     return match == null ? null : int.tryParse(match.group(0)!);

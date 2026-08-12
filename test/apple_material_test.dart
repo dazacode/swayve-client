@@ -161,5 +161,21 @@ void main() {
         expect(version, lessThan(1000));
       }
     });
+
+    test('nothing is read on a platform the number means nothing on', () {
+      // This is the bug that turned a release red. `operatingSystemVersion` is
+      // free-form, and a Windows CI runner answers
+      // '"Windows Server 2022 Datacenter" 10.0 (Build 20348)' — where the
+      // first number is the product year, not a version. Reading it there was
+      // never useful: the value drives one Apple-only decision, and Windows
+      // has its own build number for its own generation.
+      if (!Platform.isIOS && !Platform.isMacOS) {
+        expect(
+          AppPlatform.majorVersion,
+          isNull,
+          reason: 'only Apple platforms report a version this app can read',
+        );
+      }
+    });
   });
 }
