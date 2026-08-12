@@ -12,7 +12,7 @@ library;
 /// that changes nothing on the wire must not lock anyone out.
 const String kAppVersion = String.fromEnvironment(
   'MUSICSYNC_VERSION',
-  defaultValue: '1.0.0',
+  defaultValue: '1.1.0',
 );
 
 /// The GitHub repository releases are published to.
