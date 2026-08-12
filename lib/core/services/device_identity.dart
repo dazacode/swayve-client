@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:device_info_plus/device_info_plus.dart';
 import 'package:uuid/uuid.dart';
 
 import '../database/app_database.dart';
@@ -24,7 +23,7 @@ class DeviceIdentity {
 
     var name = db.getSetting(SettingKeys.deviceName);
     if (name == null || name.isEmpty) {
-      name = await _friendlyName();
+      name = _friendlyName();
       db.setSetting(SettingKeys.deviceName, name);
     }
 
@@ -37,33 +36,23 @@ class DeviceIdentity {
     db.setSetting(SettingKeys.deviceName, trimmed);
   }
 
-  /// Best available device name, falling back to something sensible rather
-  /// than failing if the platform channel is unavailable.
-  static Future<String> _friendlyName() async {
+  /// A sensible default name for this device.
+  ///
+  /// Uses the host name rather than a device-info plugin: it's the same string
+  /// the user already recognises from their network, it needs no platform
+  /// channel, and it keeps one fewer native dependency in the iOS build. The
+  /// name is only a starting point — it's editable in Settings.
+  static String _friendlyName() {
     try {
-      final info = DeviceInfoPlugin();
-      if (Platform.isWindows) {
-        final windows = await info.windowsInfo;
-        return windows.computerName;
+      var host = Platform.localHostname.trim();
+
+      // Bonjour reports names like "Seans-iPhone.local".
+      if (host.toLowerCase().endsWith('.local')) {
+        host = host.substring(0, host.length - '.local'.length);
       }
-      if (Platform.isIOS) {
-        final ios = await info.iosInfo;
-        return ios.name;
-      }
-      if (Platform.isAndroid) {
-        final android = await info.androidInfo;
-        return '${android.manufacturer} ${android.model}';
-      }
-      if (Platform.isMacOS) {
-        final mac = await info.macOsInfo;
-        return mac.computerName;
-      }
-      if (Platform.isLinux) {
-        final linux = await info.linuxInfo;
-        return linux.prettyName;
-      }
+      if (host.isNotEmpty) return host;
     } catch (_) {
-      // Fall through to the generic name.
+      // Some sandboxes refuse the lookup; fall through.
     }
     return Platform.isIOS || Platform.isAndroid ? 'My Phone' : 'My Computer';
   }

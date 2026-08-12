@@ -32,6 +32,12 @@ set(CMAKE_CXX_FLAGS_PROFILE "${CMAKE_CXX_FLAGS_RELEASE}")
 # Use Unicode for all projects.
 add_definitions(-DUNICODE -D_UNICODE)
 
+# just_audio_windows still includes <experimental/coroutine>, which MSVC 14.51+
+# turns into a hard error unless this is defined. Applied project-wide (before
+# any subdirectory is added) so it reaches the plugin targets too. Remove once
+# the plugin moves to the C++20 <coroutine> header.
+add_definitions(-D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
+
 # Compilation settings that should be applied to most targets.
 #
 # Be cautious about adding new options here, as plugins use this function by

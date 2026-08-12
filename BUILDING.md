@@ -93,23 +93,24 @@ profile and their passwords as repository secrets, then swap the build step for
 TestFlight or the App Store; for personal use, unsigned + Sideloadly is less
 work.
 
-### Expect the first run to need a nudge
+### What the first run taught us
 
-This project has never been compiled for iOS — there's no Mac in the
-environment it was built in. The likely first-run snags, in order:
+The first CI run got through Flutter setup, `pub get`, `analyze` and the whole
+test suite on macOS, then failed in Xcode. Two things worth recording:
 
-- **Native assets / SQLite.** `package:sqlite3` builds its C sources through
-  Dart's build hooks. This should just work with Xcode's clang, but it's the
-  most novel part of the build.
-- **CocoaPods vs. Swift Package Manager.** Most plugins here ship SPM packages;
-  Flutter 3.44 handles both. If pod resolution complains, the deployment target
-  is the usual culprit — every plugin in this project tops out at **iOS 13.0**,
-  which matches Flutter's default, so raising it shouldn't be necessary.
-- **`flutter test`.** Passing locally; it runs on CI too. The end-to-end suite
-  skips itself there because its audio fixtures are generated, not committed.
+- **Native assets / SQLite were fine.** `package:sqlite3` compiles its C sources
+  through Dart's build hooks, and that step passed on the runner — it had been
+  the main worry.
+- **`device_info_plus` didn't compile.** Version 13.2.0 calls
+  `NSProcessInfo.isiOSAppOnVision`, which Apple declares `API_UNAVAILABLE(ios)`
+  — it exists only when building for visionOS, so Xcode 16.4 rejects it for an
+  iOS device. It was used for exactly one thing (a default device name, which
+  already had a fallback), so **the dependency was removed** rather than
+  version-chased. `Platform.localHostname` covers it with no plugin at all.
 
-The workflow uploads diagnostics on failure. Paste a failed log and it can be
-fixed from Windows — the runner is the Mac, you don't need one.
+Still unproven beyond that point: linking and packaging. The workflow uploads
+diagnostics on failure — paste a failed log and it can be fixed from Windows,
+since the runner is the Mac.
 
 ---
 

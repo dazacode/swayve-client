@@ -46,7 +46,6 @@ dependencies:
   sqlite3: ^3.5.1
   shared_preferences: ^2.5.5
   uuid: ^4.6.0
-  device_info_plus: ^13.2.0
   just_audio: ^0.10.6
   just_audio_background: ^0.0.1-beta.17
   audio_metadata_reader: ^1.7.1
