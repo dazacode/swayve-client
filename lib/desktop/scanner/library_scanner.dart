@@ -58,7 +58,13 @@ class ScanResult {
 }
 
 /// What the database already knows about a path, passed into the isolate.
-typedef KnownFile = ({String id, int size, int modifiedMs, String hash});
+typedef KnownFile = ({
+  String id,
+  int size,
+  int modifiedMs,
+  String hash,
+  bool hasSpec,
+});
 
 /// Scans a music folder on a background isolate.
 ///
@@ -200,7 +206,11 @@ Future<ScanResult> _performScan(_ScanRequest request) async {
     final known = request.knownByPath[file.path];
     if (known != null &&
         known.size == stat.size &&
-        known.modifiedMs == stat.modified.millisecondsSinceEpoch) {
+        known.modifiedMs == stat.modified.millisecondsSinceEpoch &&
+        // A row indexed before quality data existed is re-read even though the
+        // file itself hasn't moved, so an established library fills in its own
+        // sample rates and bit depths on the next ordinary scan.
+        known.hasSpec) {
       unchanged++;
       continue;
     }
@@ -242,6 +252,7 @@ Future<ScanResult> _performScan(_ScanRequest request) async {
         dateAdded: now,
         lastModified: stat.modified,
         syncState: SyncState.downloaded,
+        spec: metadata.spec,
       ));
     } catch (error) {
       issues.add(ScanIssue(file.path, _describeError(error)));

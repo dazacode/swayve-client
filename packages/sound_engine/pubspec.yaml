@@ -1,0 +1,29 @@
+name: sound_engine
+description: >-
+  Native audio processing for Music Sync. Runs equaliser coefficients designed
+  in Dart, reports which output device is connected, and asks the hardware to
+  match the recording's sample rate.
+version: 1.0.0
+publish_to: 'none'
+
+environment:
+  sdk: ^3.12.2
+  flutter: '>=3.24.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+
+# Adding a platform is adding a folder and an entry here — that's the whole
+# ceremony. The Dart side already speaks to every platform through one channel,
+# so a new implementation only has to answer the same four methods.
+flutter:
+  plugin:
+    platforms:
+      ios:
+        pluginClass: SoundEnginePlugin
+      windows:
+        pluginClass: SoundEnginePluginCApi

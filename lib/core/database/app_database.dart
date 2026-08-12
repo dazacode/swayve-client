@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:sqlite3/sqlite3.dart';
 
+import '../audio/audio_quality.dart';
 import '../models/device.dart';
 import '../models/track.dart';
 
@@ -16,7 +17,7 @@ class AppDatabase {
 
   final Database _db;
 
-  static const _schemaVersion = 1;
+  static const _schemaVersion = 2;
 
   static AppDatabase open(String path) {
     final db = sqlite3.open(path);
@@ -40,6 +41,15 @@ class AppDatabase {
     final current = _db.select('PRAGMA user_version').first['user_version'] as int;
     if (current >= _schemaVersion) return;
 
+    // A fresh database is created at the current schema; an existing one is
+    // stepped forward. Splitting the two keeps the create statements a
+    // description of today's schema rather than a history of patches.
+    if (current > 0) {
+      _upgrade(from: current);
+      _db.execute('PRAGMA user_version = $_schemaVersion');
+      return;
+    }
+
     _db.execute('''
       CREATE TABLE IF NOT EXISTS tracks (
         id            TEXT PRIMARY KEY,
@@ -60,7 +70,12 @@ class AppDatabase {
         last_modified INTEGER NOT NULL,
         sync_state    TEXT NOT NULL DEFAULT 'remote',
         last_played   INTEGER,
-        play_count    INTEGER NOT NULL DEFAULT 0
+        play_count    INTEGER NOT NULL DEFAULT 0,
+        codec         TEXT,
+        sample_rate   INTEGER,
+        bit_depth     INTEGER,
+        bitrate       INTEGER,
+        channels      INTEGER
       )
     ''');
     _db
@@ -87,6 +102,28 @@ class AppDatabase {
         )
       ''')
       ..execute('PRAGMA user_version = $_schemaVersion');
+  }
+
+  /// Steps an existing database up to [_schemaVersion].
+  ///
+  /// Each block is additive and safe to run against a database that has
+  /// already been through the earlier ones. Nothing is ever dropped: an
+  /// upgrade that loses a library because a migration misfired is not a trade
+  /// this app makes.
+  void _upgrade({required int from}) {
+    if (from < 2) {
+      // What a file actually is, as opposed to what its extension implies.
+      // Null on every existing row until the next scan re-reads the file.
+      for (final column in const [
+        'codec TEXT',
+        'sample_rate INTEGER',
+        'bit_depth INTEGER',
+        'bitrate INTEGER',
+        'channels INTEGER',
+      ]) {
+        _db.execute('ALTER TABLE tracks ADD COLUMN $column');
+      }
+    }
   }
 
   void dispose() => _db.close();
@@ -118,7 +155,7 @@ class AppDatabase {
   Map<String, ScannedFileState> sourceFileStates() {
     final result = <String, ScannedFileState>{};
     for (final row in _db.select(
-      'SELECT source_path, file_size, last_modified, hash, id '
+      'SELECT source_path, file_size, last_modified, hash, id, codec '
       'FROM tracks WHERE source_path IS NOT NULL',
     )) {
       result[row['source_path'] as String] = ScannedFileState(
@@ -126,6 +163,7 @@ class AppDatabase {
         size: row['file_size'] as int,
         modifiedMs: row['last_modified'] as int,
         hash: row['hash'] as String,
+        hasSpec: row['codec'] != null,
       );
     }
     return result;
@@ -139,8 +177,9 @@ class AppDatabase {
       INSERT INTO tracks (
         id, hash, title, artist, album_artist, album, track_number, disc_number,
         duration_ms, format, file_size, source_path, local_path, artwork_path,
-        date_added, last_modified, sync_state, last_played, play_count
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        date_added, last_modified, sync_state, last_played, play_count,
+        codec, sample_rate, bit_depth, bitrate, channels
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET
         hash = excluded.hash,
         title = excluded.title,
@@ -156,7 +195,12 @@ class AppDatabase {
         local_path = excluded.local_path,
         artwork_path = excluded.artwork_path,
         last_modified = excluded.last_modified,
-        sync_state = excluded.sync_state
+        sync_state = excluded.sync_state,
+        codec = excluded.codec,
+        sample_rate = excluded.sample_rate,
+        bit_depth = excluded.bit_depth,
+        bitrate = excluded.bitrate,
+        channels = excluded.channels
     ''');
     try {
       _db.execute('BEGIN');
@@ -181,6 +225,11 @@ class AppDatabase {
           track.syncState.name,
           track.lastPlayed?.millisecondsSinceEpoch,
           track.playCount,
+          track.spec.codec == AudioCodec.unknown ? null : track.spec.codec.name,
+          track.spec.sampleRate,
+          track.spec.bitDepth,
+          track.spec.bitrate,
+          track.spec.channels,
         ]);
       }
       _db.execute('COMMIT');
@@ -338,6 +387,13 @@ class AppDatabase {
             ? null
             : DateTime.fromMillisecondsSinceEpoch(row['last_played'] as int),
         playCount: row['play_count'] as int,
+        spec: AudioSpec(
+          codec: AudioCodec.fromName(row['codec'] as String?),
+          sampleRate: row['sample_rate'] as int?,
+          bitDepth: row['bit_depth'] as int?,
+          bitrate: row['bitrate'] as int?,
+          channels: row['channels'] as int?,
+        ),
       );
 
   PairedDevice _rowToDevice(Row row) => PairedDevice(
@@ -360,12 +416,18 @@ class ScannedFileState {
     required this.size,
     required this.modifiedMs,
     required this.hash,
+    this.hasSpec = true,
   });
 
   final String id;
   final int size;
   final int modifiedMs;
   final String hash;
+
+  /// False for rows indexed before quality data was recorded. Those files get
+  /// re-read even though they haven't changed, so an existing library fills in
+  /// its own numbers on the next scan rather than waiting for a full rebuild.
+  final bool hasSpec;
 
   /// True when the file on disk looks byte-identical to the indexed copy, so
   /// the (expensive) hash and metadata read can be skipped.
@@ -388,6 +450,17 @@ abstract final class SettingKeys {
   static const repeatMode = 'player_repeat';
   static const recentSearches = 'recent_searches';
   static const checkForUpdates = 'check_for_updates';
+
+  // Sound. One curve is stored per kind of output, so plugging in headphones
+  // brings back the curve last used with headphones.
+  static const soundEnabled = 'sound_enabled';
+  static const soundAdaptive = 'sound_adaptive';
+  static const soundPreset = 'sound_preset';
+  static const soundMatchSampleRate = 'sound_match_sample_rate';
+  static const soundPauseOnUnplug = 'sound_pause_on_unplug';
+
+  /// Curve for one output kind, e.g. `sound_curve_airPods`.
+  static String soundCurveFor(String outputKind) => 'sound_curve_$outputKind';
 
   const SettingKeys._();
 }

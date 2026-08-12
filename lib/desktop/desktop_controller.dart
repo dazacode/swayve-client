@@ -252,6 +252,7 @@ class DesktopController extends ChangeNotifier {
             size: state.size,
             modifiedMs: state.modifiedMs,
             hash: state.hash,
+            hasSpec: state.hasSpec,
           );
         });
       }

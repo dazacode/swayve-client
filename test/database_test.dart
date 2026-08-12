@@ -1,7 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:music_sync/core/audio/audio_quality.dart';
 import 'package:music_sync/core/database/app_database.dart';
 import 'package:music_sync/core/models/device.dart';
 import 'package:music_sync/core/models/track.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart';
 
 Track _track({
   String id = 't1',
@@ -127,5 +132,143 @@ void main() {
     final loaded = db.trackById('t1')!;
     expect(loaded.playCount, 2);
     expect(loaded.lastPlayed!.millisecondsSinceEpoch, 9500);
+  });
+
+  test('audio quality survives a round trip', () {
+    db.upsertTrack(
+      _track().copyWith(
+        spec: const AudioSpec(
+          codec: AudioCodec.flac,
+          sampleRate: 96000,
+          bitDepth: 24,
+          bitrate: 4608000,
+          channels: 2,
+        ),
+      ),
+    );
+
+    final loaded = db.trackById('t1')!;
+    expect(loaded.spec.codec, AudioCodec.flac);
+    expect(loaded.spec.sampleRate, 96000);
+    expect(loaded.spec.bitDepth, 24);
+    expect(loaded.spec.tier, QualityTier.hiRes);
+  });
+
+  group('upgrading an existing library', () {
+    late Directory sandbox;
+    late String path;
+
+    setUp(() {
+      sandbox = Directory.systemTemp.createTempSync('music_sync_migrate');
+      path = p.join(sandbox.path, 'library.db');
+
+      // Version 1 exactly as it shipped: no quality columns at all.
+      final legacy = sqlite3.open(path);
+      legacy
+        ..execute('''
+          CREATE TABLE tracks (
+            id            TEXT PRIMARY KEY,
+            hash          TEXT NOT NULL,
+            title         TEXT NOT NULL,
+            artist        TEXT NOT NULL,
+            album_artist  TEXT NOT NULL,
+            album         TEXT NOT NULL,
+            track_number  INTEGER,
+            disc_number   INTEGER,
+            duration_ms   INTEGER NOT NULL DEFAULT 0,
+            format        TEXT NOT NULL,
+            file_size     INTEGER NOT NULL DEFAULT 0,
+            source_path   TEXT,
+            local_path    TEXT,
+            artwork_path  TEXT,
+            date_added    INTEGER NOT NULL,
+            last_modified INTEGER NOT NULL,
+            sync_state    TEXT NOT NULL DEFAULT 'remote',
+            last_played   INTEGER,
+            play_count    INTEGER NOT NULL DEFAULT 0
+          )
+        ''')
+        ..execute('''
+          CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)
+        ''')
+        ..execute('''
+          CREATE TABLE devices (
+            id        TEXT PRIMARY KEY,
+            name      TEXT NOT NULL,
+            token     TEXT NOT NULL,
+            host      TEXT,
+            port      INTEGER,
+            paired_at INTEGER NOT NULL,
+            last_seen INTEGER
+          )
+        ''')
+        ..execute(
+          "INSERT INTO tracks (id, hash, title, artist, album_artist, album, "
+          "duration_ms, format, file_size, source_path, date_added, "
+          "last_modified, sync_state, play_count) VALUES "
+          "('old-1','hash-old','Old Song','Old Artist','Old Artist','Old Album',"
+          "180000,'flac',1000,'C:\\music\\old.flac',5,5,'downloaded',7)",
+        )
+        ..execute("INSERT INTO settings VALUES ('music_folder','C:\\music')")
+        ..execute('PRAGMA user_version = 1')
+        ..close();
+    });
+
+    tearDown(() => sandbox.deleteSync(recursive: true));
+
+    test('keeps every track, and its play history, on the way up', () {
+      final upgraded = AppDatabase.open(path);
+      addTearDown(upgraded.dispose);
+
+      final track = upgraded.trackById('old-1');
+      expect(track, isNotNull, reason: 'a migration must never lose a library');
+      expect(track!.title, 'Old Song');
+      expect(track.playCount, 7);
+      expect(track.syncState, SyncState.downloaded);
+      expect(upgraded.getSetting('music_folder'), r'C:\music');
+    });
+
+    test('leaves quality blank rather than guessing it from the extension', () {
+      final upgraded = AppDatabase.open(path);
+      addTearDown(upgraded.dispose);
+
+      // The row says `.flac`, but nothing has read the file yet — so the app
+      // must not claim to know its sample rate or depth.
+      final spec = upgraded.trackById('old-1')!.spec;
+      expect(spec.codec, AudioCodec.unknown);
+      expect(spec.sampleRate, isNull);
+      expect(spec.bitDepth, isNull);
+    });
+
+    test('marks pre-upgrade rows as needing a re-read', () {
+      final upgraded = AppDatabase.open(path);
+      addTearDown(upgraded.dispose);
+
+      final state = upgraded.sourceFileStates()[r'C:\music\old.flac'];
+      expect(state, isNotNull);
+      expect(
+        state!.hasSpec,
+        isFalse,
+        reason: 'the next scan should refresh it instead of skipping it',
+      );
+    });
+
+    test('is idempotent — reopening an upgraded database is a no-op', () {
+      AppDatabase.open(path).dispose();
+      final reopened = AppDatabase.open(path);
+      addTearDown(reopened.dispose);
+
+      expect(reopened.trackById('old-1'), isNotNull);
+      reopened.upsertTrack(
+        _track(id: 'old-1', hash: 'hash-old').copyWith(
+          spec: const AudioSpec(
+            codec: AudioCodec.flac,
+            sampleRate: 44100,
+            bitDepth: 16,
+          ),
+        ),
+      );
+      expect(reopened.trackById('old-1')!.spec.bitDepth, 16);
+    });
   });
 }

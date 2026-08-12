@@ -163,7 +163,25 @@ class PlayerController extends ChangeNotifier {
     return [for (var i = _index + 1; i < _queue.length; i++) i];
   }
 
-  Stream<Duration> get positionStream => _player.positionStream;
+  /// Playback position, sampled for display.
+  ///
+  /// The backend scales its emission rate to the length of the track, so a
+  /// short one is reported roughly every frame. Nothing on screen can use that:
+  /// a seek bar moves less than a pixel between frames. What it does do is
+  /// rebuild a slider — and republish its accessibility node — sixty times a
+  /// second, which on Windows leaves the platform's accessibility bridge
+  /// rejecting the same malformed update every frame for as long as music is
+  /// playing.
+  ///
+  /// A tenth of a second is finer than the eye resolves on a progress bar and
+  /// an order of magnitude less work.
+  Stream<Duration> get positionStream => _player.positionStream.distinct(
+        (previous, next) =>
+            (next - previous).abs() < const Duration(milliseconds: 100),
+      );
+
+  /// The unsampled stream, for anything that needs every update.
+  Stream<Duration> get rawPositionStream => _player.positionStream;
   Stream<Duration> get bufferedPositionStream => _player.bufferedPositionStream;
   Stream<PlayerState> get playerStateStream => _player.playerStateStream;
 
@@ -289,6 +307,17 @@ class PlayerController extends ChangeNotifier {
         notifyListeners();
       }),
     );
+  }
+
+  /// Stops playback where it stands, keeping the queue and position.
+  ///
+  /// Separate from [togglePlayPause] because the reason for pausing sometimes
+  /// comes from outside the transport controls — headphones being unplugged,
+  /// for instance — and those callers must not accidentally start playback.
+  Future<void> pause() async {
+    if (!_player.playing) return;
+    await _player.pause();
+    notifyListeners();
   }
 
   Future<void> next() async {

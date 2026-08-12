@@ -4,6 +4,9 @@ import 'dart:typed_data';
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:path/path.dart' as p;
 
+import '../../core/audio/audio_quality.dart';
+import '../../core/audio/audio_spec_reader.dart';
+
 /// Metadata pulled out of an audio file, already normalised and with sensible
 /// fallbacks applied.
 class ExtractedMetadata {
@@ -18,6 +21,7 @@ class ExtractedMetadata {
     this.artwork,
     this.artworkMimeType,
     this.usedFallback = false,
+    this.spec = AudioSpec.unknown,
   });
 
   final String title;
@@ -32,6 +36,23 @@ class ExtractedMetadata {
 
   /// True when tags were missing or unreadable and the filename was used.
   final bool usedFallback;
+
+  /// What the audio stream actually is, read from the file's own headers.
+  final AudioSpec spec;
+
+  ExtractedMetadata withSpec(AudioSpec spec) => ExtractedMetadata(
+        title: title,
+        artist: artist,
+        albumArtist: albumArtist,
+        album: album,
+        duration: duration,
+        trackNumber: trackNumber,
+        discNumber: discNumber,
+        artwork: artwork,
+        artworkMimeType: artworkMimeType,
+        usedFallback: usedFallback,
+        spec: spec,
+      );
 }
 
 const _unknownArtist = 'Unknown Artist';
@@ -56,7 +77,10 @@ ExtractedMetadata extractMetadata(
     tag = readAllMetadata(file, getImage: readArtwork);
   } catch (_) {
     // Corrupt, truncated or simply untagged — the filename fallback stands.
-    return fallback;
+    // The audio stream itself is a separate question, and one the container
+    // headers can still answer, so an untagged FLAC is still known to be
+    // lossless.
+    return fallback.withSpec(readAudioSpec(file, duration: fallback.duration));
   }
 
   final raw = _mapTag(tag);
@@ -79,6 +103,15 @@ ExtractedMetadata extractMetadata(
     artwork: cover?.bytes,
     artworkMimeType: cover?.mimetype,
     usedFallback: _clean(raw.title) == null,
+    // The tags supply a sample rate and bitrate; the container headers supply
+    // bit depth and settle whether an `.m4a` is ALAC or AAC. Both are needed
+    // before this app is willing to print the word "lossless".
+    spec: readAudioSpec(
+      file,
+      taggedSampleRate: raw.sampleRate,
+      taggedBitrate: raw.bitrate,
+      duration: raw.duration,
+    ),
   );
 }
 
@@ -101,6 +134,8 @@ class _RawTag {
     this.discNumber,
     this.duration,
     this.pictures = const [],
+    this.sampleRate,
+    this.bitrate,
   });
 
   final String? title;
@@ -111,6 +146,12 @@ class _RawTag {
   final int? discNumber;
   final Duration? duration;
   final List<Picture> pictures;
+
+  /// Samples per second, as the container reported it.
+  final int? sampleRate;
+
+  /// Bits per second — the package reports this in bits, not kilobits.
+  final int? bitrate;
 }
 
 /// Maps each container's tag model onto the fields this app cares about.
@@ -130,6 +171,8 @@ _RawTag _mapTag(Object tag) {
         discNumber: m.discNumber ?? _leadingInt(m.partOfSet),
         duration: m.duration,
         pictures: m.pictures,
+        sampleRate: m.samplerate,
+        bitrate: m.bitrate,
       );
     case Mp4Metadata m:
       return _RawTag(
@@ -141,6 +184,8 @@ _RawTag _mapTag(Object tag) {
         discNumber: m.discNumber,
         duration: m.duration,
         pictures: [if (m.picture != null) m.picture!],
+        sampleRate: m.sampleRate,
+        bitrate: m.bitrate,
       );
     case VorbisMetadata m:
       return _RawTag(
@@ -152,6 +197,8 @@ _RawTag _mapTag(Object tag) {
         discNumber: m.discNumber,
         duration: m.duration,
         pictures: m.pictures,
+        sampleRate: m.sampleRate,
+        bitrate: m.bitrate,
       );
     case RiffMetadata m:
       return _RawTag(
@@ -162,6 +209,8 @@ _RawTag _mapTag(Object tag) {
         trackNumber: m.trackNumber,
         duration: m.duration,
         pictures: m.pictures,
+        sampleRate: m.samplerate,
+        bitrate: m.bitrate,
       );
     case ApeMetadata m:
       return _RawTag(
@@ -173,6 +222,8 @@ _RawTag _mapTag(Object tag) {
         discNumber: m.discNumber,
         duration: m.duration,
         pictures: m.pictures,
+        sampleRate: m.sampleRate,
+        bitrate: m.bitrate,
       );
     default:
       // A container the package learns to parse in a future version: fall back
