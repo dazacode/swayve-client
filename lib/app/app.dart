@@ -57,6 +57,20 @@ class MusicSyncApp extends StatelessWidget {
         // clamp-and-glow elsewhere. Applied at the root so every list in the
         // app agrees without each one remembering to ask.
         scrollBehavior: const AppScrollBehavior(),
+        builder: (context, child) {
+          // iOS Dynamic Type can more than double text size. Honouring it
+          // fully would break rows and bars that have to stay a fixed height
+          // to hold artwork; ignoring it would be worse. Clamping to 1.3
+          // keeps larger-text settings working while the chrome still fits.
+          final scaler = MediaQuery.textScalerOf(context).clamp(
+            minScaleFactor: 1,
+            maxScaleFactor: 1.3,
+          );
+          return MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: scaler),
+            child: child ?? const SizedBox.shrink(),
+          );
+        },
         home: _Bootstrap(
           role: role,
           onReady: _connectPlayerToNetwork,

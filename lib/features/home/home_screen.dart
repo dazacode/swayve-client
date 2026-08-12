@@ -135,8 +135,7 @@ class _HomeContent extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.lg),
           MediaShelf(
-            height: 190,
-            itemWidth: 132,
+            maxItemWidth: 132,
             padding: EdgeInsets.symmetric(horizontal: gutter),
             itemCount: library.artists.length.clamp(0, 20),
             itemBuilder: (context, index) {

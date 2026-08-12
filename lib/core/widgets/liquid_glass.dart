@@ -33,6 +33,7 @@ class LiquidGlass extends StatelessWidget {
     this.blurSigma = 28,
     this.saturation = 1.7,
     this.border,
+    this.edgeHighlight = true,
     super.key,
   });
 
@@ -51,6 +52,14 @@ class LiquidGlass extends StatelessWidget {
   /// Drawn *outside* the specular rim, e.g. a hairline separating a tab bar
   /// from the content above it.
   final Border? border;
+
+  /// Whether to light the rim.
+  ///
+  /// Only true for glass that *floats* — a capsule, a card, a bar with air
+  /// around it. A surface welded to the edge of the screen has no free edge to
+  /// catch light, and drawing one puts a bright line across the bottom of the
+  /// display that reads as a rendering fault rather than a material.
+  final bool edgeHighlight;
 
   /// Saturating colour matrix, in the 4x5 form `ColorFilter.matrix` expects.
   static List<double> _saturate(double s) {
@@ -79,7 +88,8 @@ class LiquidGlass extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(color: tint.withValues(alpha: tintOpacity)),
           child: CustomPaint(
-            foregroundPainter: _SpecularEdgePainter(borderRadius),
+            foregroundPainter:
+                edgeHighlight ? _SpecularEdgePainter(borderRadius) : null,
             child: border == null
                 ? child
                 : DecoratedBox(

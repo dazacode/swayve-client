@@ -62,6 +62,7 @@ class MiniPlayer extends StatelessWidget {
                 child: AdaptiveChrome(
                   opaqueColor: AppColors.surfaceHigh,
                   borderRadius: AppRadius.allMd,
+                  floating: true,
                   // On Liquid Glass the lit rim is the edge; a grey hairline
                   // on top of it would only muddy the highlight.
                   border: AppPlatform.usesLiquidGlass

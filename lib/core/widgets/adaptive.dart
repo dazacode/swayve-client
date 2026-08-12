@@ -303,6 +303,7 @@ class AdaptiveChrome extends StatelessWidget {
     this.opaqueColor = AppColors.chrome,
     this.border,
     this.borderRadius,
+    this.floating = false,
     super.key,
   });
 
@@ -314,6 +315,17 @@ class AdaptiveChrome extends StatelessWidget {
   /// when null.
   final BorderRadius? borderRadius;
 
+  /// True for chrome with air around it — the mini player. False for a bar
+  /// welded to the edge of the screen, like the tab bar.
+  ///
+  /// It decides two things that only look right one way round: whether the rim
+  /// is lit, and how far you can see through the surface. A floating bar can
+  /// afford to be sheer because there is background either side of it to read
+  /// it against. A tab bar spanning the display has a list sliding directly
+  /// underneath, and at the same sheerness the labels compete with whatever
+  /// happens to be behind them.
+  final bool floating;
+
   @override
   Widget build(BuildContext context) {
     switch (AppPlatform.material) {
@@ -321,6 +333,8 @@ class AdaptiveChrome extends StatelessWidget {
         return LiquidGlass(
           borderRadius: borderRadius ?? BorderRadius.zero,
           tint: opaqueColor,
+          tintOpacity: floating ? 0.55 : 0.86,
+          edgeHighlight: floating,
           border: border,
           child: child,
         );
@@ -368,8 +382,9 @@ class AdaptiveChrome extends StatelessWidget {
               decoration: BoxDecoration(
                 // Translucent so the blur is visible; album art scrolling
                 // beneath a tab bar is most of what makes iOS chrome feel
-                // alive.
-                color: opaqueColor.withValues(alpha: 0.72),
+                // alive — but a bar spanning the screen has to stay readable
+                // over whatever slides under it.
+                color: opaqueColor.withValues(alpha: floating ? 0.72 : 0.88),
                 border: border,
                 borderRadius: borderRadius,
               ),

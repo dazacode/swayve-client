@@ -219,37 +219,76 @@ class _PendingBadge extends StatelessWidget {
 }
 
 /// A horizontally scrolling shelf of cards, used on the home screen.
+///
+/// Both dimensions are worked out rather than fixed, for two reasons a phone
+/// makes obvious and a desktop window never does:
+///
+/// * **Width.** A card sized for a desktop shelf eats nearly half a phone
+///   screen, leaving one and a bit visible and no sense that the row scrolls.
+///   The card is a fraction of the viewport, capped so it can't get silly on a
+///   wide window.
+/// * **Height.** A hard-coded height is a bet that the labels underneath are a
+///   known size. iOS Dynamic Type breaks that bet — text set larger than
+///   default overflows a fixed shelf, and the row is clipped. Deriving it from
+///   the artwork plus the actual scaled line heights means the shelf grows with
+///   the text instead of cutting it off.
 class MediaShelf extends StatelessWidget {
   const MediaShelf({
     required this.itemCount,
     required this.itemBuilder,
-    this.itemWidth = 168,
-    this.height = 230,
+    this.maxItemWidth = 168,
     this.padding = const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
     super.key,
   });
 
   final int itemCount;
   final Widget Function(BuildContext context, int index) itemBuilder;
-  final double itemWidth;
-  final double height;
+
+  /// Upper bound on card width; narrow viewports get less.
+  final double maxItemWidth;
+
   final EdgeInsets padding;
+
+  /// How much of the next card peeks in, which is what tells someone the row
+  /// scrolls sideways at all.
+  static const _visibleCards = 2.2;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: height,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: padding,
-        itemCount: itemCount,
-        clipBehavior: Clip.none,
-        separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.lg),
-        itemBuilder: (context, index) => SizedBox(
-          width: itemWidth,
-          child: itemBuilder(context, index),
-        ),
-      ),
+    // Clamped: respecting Dynamic Type matters, but a shelf that tracks the
+    // largest accessibility sizes literally would leave no room for artwork.
+    final textScale =
+        MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.4);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final available =
+            constraints.maxWidth - padding.horizontal + AppSpacing.lg;
+        final itemWidth = available.isFinite
+            ? (available / _visibleCards - AppSpacing.lg)
+                .clamp(120.0, maxItemWidth)
+            : maxItemWidth;
+
+        // Artwork is square, then the two label lines beneath it.
+        const labelBlock = 40.0;
+        final height =
+            itemWidth + AppSpacing.md + (labelBlock * textScale) + 4;
+
+        return SizedBox(
+          height: height,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: padding,
+            itemCount: itemCount,
+            clipBehavior: Clip.none,
+            separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.lg),
+            itemBuilder: (context, index) => SizedBox(
+              width: itemWidth,
+              child: itemBuilder(context, index),
+            ),
+          ),
+        );
+      },
     );
   }
 }
