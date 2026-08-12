@@ -87,10 +87,25 @@ class _ArtworkPlaceholder extends StatelessWidget {
         ),
       ),
       alignment: Alignment.center,
+      // A soft diagonal highlight across the upper corner. Printed sleeves
+      // catch the light somewhere; a flat two-stop ramp is the one thing that
+      // gives a generated cover away at a glance.
+      foregroundDecoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: [
+            Colors.white.withValues(alpha: 0.10),
+            Colors.white.withValues(alpha: 0.02),
+            Colors.transparent,
+          ],
+          stops: const [0, 0.35, 0.7],
+        ),
+      ),
       child: Icon(
         Icons.music_note_rounded,
         size: math.max(14, size * 0.32),
-        color: Colors.white.withValues(alpha: 0.22),
+        color: Colors.white.withValues(alpha: 0.30),
       ),
     );
   }

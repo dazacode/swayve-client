@@ -65,12 +65,18 @@ class _TrackTileState extends State<TrackTile> {
         behavior: HitTestBehavior.opaque,
         child: AnimatedContainer(
           duration: AppMotion.fast,
+          margin: const EdgeInsets.symmetric(vertical: 3),
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.md,
             vertical: AppSpacing.sm,
           ),
+          // A resting surface, not just a hover wash. A run of bare rows on a
+          // near-black background reads as a wall of text; giving each one an
+          // edge is what turns the list into a set of things you can point at.
           decoration: BoxDecoration(
-            color: _hovered ? AppColors.surfaceHover : Colors.transparent,
+            color: widget.isActive
+                ? AppColors.accentWash
+                : (_hovered ? AppColors.surfaceHigh : AppColors.surface),
             borderRadius: AppRadius.allMd,
           ),
           child: Row(
@@ -111,7 +117,10 @@ class _TrackTileState extends State<TrackTile> {
               ),
               if (widget.onMore != null) ...[
                 const SizedBox(width: AppSpacing.xs),
-                _MoreButton(onPressed: widget.onMore!, visible: _hovered),
+                // Always drawn rather than revealed on hover: a control that
+                // only exists once the pointer is over it can't be found by
+                // anyone who hasn't already learnt it's there.
+                _MoreButton(onPressed: widget.onMore!, visible: true),
               ],
             ],
           ),

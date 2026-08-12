@@ -6,6 +6,7 @@ import '../features/artists/artist_detail_screen.dart';
 import '../features/pairing/pairing_screen.dart';
 import '../features/player/now_playing_screen.dart';
 import '../features/settings/settings_screen.dart';
+import '../features/settings/sound_settings_screen.dart';
 import 'theme/platform.dart';
 import 'theme/tokens.dart';
 
@@ -15,32 +16,44 @@ import 'theme/tokens.dart';
 /// full routing package would add ceremony without buying anything. These
 /// helpers keep transitions consistent instead.
 abstract final class AppNavigator {
+  // Deliberately the *nearest* navigator, not the root one. On the desktop each
+  // sidebar destination owns a navigator, so pushing here routes inside the
+  // content pane and leaves the sidebar and the player bar in place. The phone
+  // has no nested navigator, so the nearest one is the root one and nothing
+  // changes there.
+
   static Future<void> openAlbum(BuildContext context, Album album) {
-    return Navigator.of(context, rootNavigator: true).push(
+    return Navigator.of(context).push(
       _slideRoute((_) => AlbumDetailScreen(albumKey: album.key)),
     );
   }
 
   static Future<void> openArtist(BuildContext context, Artist artist) {
-    return Navigator.of(context, rootNavigator: true).push(
+    return Navigator.of(context).push(
       _slideRoute((_) => ArtistDetailScreen(artistKey: artist.key)),
     );
   }
 
   static Future<void> openNowPlaying(BuildContext context) {
-    return Navigator.of(context, rootNavigator: true).push(
+    return Navigator.of(context).push(
       _sheetRoute((_) => const NowPlayingScreen()),
     );
   }
 
   static Future<void> openSettings(BuildContext context) {
-    return Navigator.of(context, rootNavigator: true).push(
+    return Navigator.of(context).push(
       _slideRoute((_) => const SettingsScreen()),
     );
   }
 
+  static Future<void> openSound(BuildContext context) {
+    return Navigator.of(context).push(
+      _slideRoute((_) => const SoundSettingsScreen()),
+    );
+  }
+
   static Future<void> openPairing(BuildContext context) {
-    return Navigator.of(context, rootNavigator: true).push(
+    return Navigator.of(context).push(
       _sheetRoute((_) => const PairingScreen()),
     );
   }

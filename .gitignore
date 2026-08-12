@@ -49,3 +49,7 @@ app.*.map.json
 
 # Artifacts downloaded from CI
 /dist/
+
+# Build output from the standalone equaliser DSP test.
+packages/sound_engine/windows/test/*.exe
+packages/sound_engine/windows/test/*.obj

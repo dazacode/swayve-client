@@ -53,7 +53,11 @@ abstract final class ArtworkPalette {
 
   /// Deterministic two-stop gradient for artwork that has no image at all.
   ///
-  /// Kept desaturated so generated covers sit quietly next to real ones.
+  /// Saturated on purpose. A generated cover is the only thing on the screen
+  /// standing in for a record sleeve, and a desaturated one reads as a loading
+  /// state that never finishes. The two stops are a hue apart as well as a
+  /// brightness apart, which is what makes it look like a designed sleeve
+  /// rather than a grey box someone forgot to fill in.
   static List<Color> placeholderColors(String seed) {
     if (seed.isEmpty) return _placeholderStops;
 
@@ -63,14 +67,14 @@ abstract final class ArtworkPalette {
     }
     final hue = (hash % 360).toDouble();
     return [
-      HSLColor.fromAHSL(1, hue, 0.24, 0.26).toColor(),
-      HSLColor.fromAHSL(1, (hue + 28) % 360, 0.20, 0.14).toColor(),
+      HSLColor.fromAHSL(1, hue, 0.52, 0.44).toColor(),
+      HSLColor.fromAHSL(1, (hue + 26) % 360, 0.46, 0.26).toColor(),
     ];
   }
 
   static Color seedColor(String seed) => placeholderColors(seed).first;
 
-  static const _placeholderStops = <Color>[Color(0xFF2A2A33), Color(0xFF17171D)];
+  static const _placeholderStops = <Color>[Color(0xFF2A2A38), Color(0xFF17171F)];
 }
 
 /// Decoding happens on the engine's own worker threads and the histogram walks

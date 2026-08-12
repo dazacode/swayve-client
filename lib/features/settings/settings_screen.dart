@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../app/router.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/app_info.dart';
 import '../../core/database/app_database.dart';
 import '../../core/networking/protocol.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
+import '../../core/services/sound_controller.dart';
 import '../../core/services/update_checker.dart';
 import '../../core/utils/external_url.dart';
 import '../../core/utils/formatting.dart';
@@ -42,6 +44,8 @@ class SettingsScreen extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: AppSpacing.xxl),
         children: [
           if (role.isDesktop) const _DesktopSettings() else const _MobileSettings(),
+          const SizedBox(height: AppSpacing.lg),
+          const _SoundCard(),
           const SizedBox(height: AppSpacing.lg),
           const _AboutCard(),
         ],
@@ -268,6 +272,53 @@ class _MobileSettings extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Way in to the sound settings, showing enough state that the trip is only
+/// worth making when something actually needs changing.
+class _SoundCard extends StatelessWidget {
+  const _SoundCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final sound = context.watch<SoundController>();
+
+    final summary = switch ((sound.hasEngine, sound.isProcessing)) {
+      (false, _) => 'No audio effect on this platform',
+      (true, false) => 'Equaliser off · ${sound.route.name}',
+      (true, true) => '${sound.matchedPreset?.name ?? 'Custom'} · '
+          '${sound.route.name}',
+    };
+
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.xl),
+      onTap: () => AppNavigator.openSound(context),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Sound', style: AppText.titleSm),
+                const SizedBox(height: AppSpacing.xxs),
+                Text(
+                  summary,
+                  style: AppText.caption,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          const Icon(
+            Icons.chevron_right_rounded,
+            size: 20,
+            color: AppColors.textTertiary,
+          ),
+        ],
+      ),
     );
   }
 }

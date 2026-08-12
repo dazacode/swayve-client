@@ -4,7 +4,7 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   file_selector_windows
-  just_audio_windows
+  sound_engine
   url_launcher_windows
 )
 

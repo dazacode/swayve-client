@@ -41,6 +41,18 @@ No cloud, no accounts, no streaming service. Nothing leaves the local network.
   iOS 26+ and the flat blur on older releases
 - Windows: dark title bar, and rounded corners plus a Mica backdrop requested
   on Windows 11 (Windows 7/8 can't run Flutter at all)
+- Quality read from each file's own headers — FLAC `STREAMINFO`, WAV `fmt `,
+  and an MP4 box walk that tells ALAC from AAC, so "Lossless" means the bits
+  say so rather than the extension implying it
+- Windows reports the real output device and its mix rate through Core Audio,
+  and follows it when you plug something else in
+- A ten-band equaliser designed in Dart and run natively, per output device
+
+**Partly verified**: the sound engine. On Windows it is confirmed working
+against real hardware — playback, queue advancement, device detection and a
+ten-band equaliser measured at +6.000 dB where it should be. **The iOS audio tap
+has never run on a device**; it builds in CI and nothing more. See
+[Sound](#sound).
 
 **Builds, but never installed**: iOS. CI on a macOS runner produces a working
 8.3 MB unsigned IPA — it compiles, links, bundles its frameworks (including the
@@ -49,10 +61,11 @@ iPhone, so **its runtime behaviour on a device is unconfirmed**. See
 [BUILDING.md](BUILDING.md) to get the IPA and [iOS setup](#ios-setup) for the
 one platform caveat.
 
-Automated coverage: `flutter test` runs 78 tests, including a full
+Automated coverage: `flutter test` runs 119 tests, including a full
 scan → serve → pair → transfer → verify → restart → play-offline pass over
-genuine tagged audio files, and colour extraction checked against real
-generated covers.
+genuine tagged audio files, colour extraction checked against real generated
+covers, the equaliser's filter maths checked against its own frequency
+response, and the database upgrade checked for losing nothing.
 
 ---
 
@@ -155,16 +168,20 @@ The palette, type scale and spacing are the same everywhere — the app should
 look like itself on both halves. What changes is *behaviour*, because that is
 what makes software feel imported from another platform when it's wrong.
 
-On Apple platforms (`lib/app/theme/platform.dart` decides):
+`lib/app/theme/platform.dart` decides, and there are three answers, not two:
+Cupertino on Apple, **Fluent on Windows**, Material for anything else.
 
 | | iOS | Windows |
 |---|---|---|
+| Navigation | tab bar | WinUI `NavigationView` |
 | Push | `CupertinoPageRoute` + edge back-swipe | fade & slide |
 | Present | `CupertinoSheetRoute`, drag to dismiss | slide up |
 | Menus | action sheet with its own Cancel | bottom sheet |
-| Confirm | `CupertinoAlertDialog` | `AlertDialog` |
+| Confirm | `CupertinoAlertDialog` | `ContentDialog` |
+| Switches | `CupertinoSwitch` | `ToggleSwitch` |
+| Messages | snackbar | `InfoBar` |
 | Overscroll | rubber band | clamp + glow |
-| Spinner | spokes | arc |
+| Spinner | spokes | `ProgressRing` |
 | Titles | large, collapsing on scroll | static |
 | Chrome | translucent, content passes under | opaque |
 | Back | chevron | arrow |
@@ -196,7 +213,29 @@ which needs a fragment shader sampling the backdrop. That is the one visible
 gap, and the place to start if this is taken further — or to delete outright
 once Flutter ships the material itself.
 
-### Windows
+### Windows and WinUI
+
+The Windows controls are the real ones, from `fluent_ui` — a navigation view,
+toggle switches, content dialogs, info bars and progress rings — rather than
+Material widgets painted to look like them. They arrive wearing this app's own
+palette: `lib/app/theme/fluent.dart` builds the WinUI theme out of the same
+tokens everything else uses, so a Fluent control sitting beside one of the app's
+cards agrees with it instead of turning up in Microsoft's default blue.
+
+Two decisions worth knowing about:
+
+* **`FluentTheme` sits inside `MaterialApp`, not instead of it.** A `FluentApp`
+  would leave every screen the two halves share without the `Material` ancestor
+  those widgets require. The Fluent theme is inserted in the app's `builder`,
+  which is enough for WinUI's controls and costs the shared screens nothing.
+* **Every `fluent_ui` import is prefixed.** It and `material` both export
+  `Colors`, `Card`, `Divider`, `IconButton`, `Slider`, `Tooltip` and
+  `showDialog`; importing both unprefixed is a wall of ambiguity errors, and
+  hiding names one at a time rots the moment the package adds another.
+
+`--dart-define=MUSICSYNC_UI=cupertino` still forces the Apple layout on a
+desktop, which is the only way the iOS interface gets looked at at all — and
+`=fluent` or `=material` force the other two.
 
 **Windows 7 and 8 cannot run this app.** Flutter's own version validator lists
 majors `6`, `7` and `8` as unsupported, so styling for them would be code that
@@ -255,6 +294,84 @@ flutter run -d windows --dart-define=MUSICSYNC_WINBUILD=19045
 
 The Windows *build* override only affects what the Dart side draws. The window
 frame is set by the native runner from the real OS and cannot be faked.
+
+---
+
+## Sound
+
+One brain in Dart, one small dumb effect per platform.
+
+`lib/core/audio/equalizer.dart` designs the filters — ten bands, shelves at the
+ends, peaking bells between, coefficients from the Audio EQ Cookbook. The native
+side receives five numbers per band and runs a direct-form II transposed loop
+over them. It designs nothing and decides nothing, which is what stops the
+iPhone and the PC from slowly growing two different opinions about how the app
+should sound, and what lets the maths be tested on a machine with no audio
+hardware at all: the curve drawn in settings is the frequency response of the
+filters themselves, evaluated on the unit circle, not a spline through the
+slider positions.
+
+**The argument the app actually makes.** Not "lossless to your AirPods" — no
+one can deliver that, because every Bluetooth link re-encodes whatever it
+carries. The honest claim is one of *fewer lossy generations*:
+
+| | Streaming app | Here |
+|---|---|---|
+| Wired headphones | 1 (their file) | **0** |
+| AirPods / Bluetooth | 2 (their file, then the link) | **1** (the link) |
+
+Starting from your own FLAC removes the first compression. On a wire it removes
+both. That is checkable, it survives scrutiny, and the "path to your ears" card
+prints it rather than asserting it.
+
+**What each platform really does:**
+
+| | iOS | Windows |
+|---|---|---|
+| Which device, by name | ✅ `AVAudioSession` | ✅ Core Audio endpoint |
+| Output sample rate | ✅ | ✅ (shared mix format) |
+| Match rate to the file | ✅ `setPreferredSampleRate` | ❌ shared mixer owns it |
+| Equaliser | ⚠️ audio tap, untested on device | ✅ measured working |
+
+The two platforms get there very differently, because the audio has to be
+reached in whatever way each one allows.
+
+**iOS** keeps `just_audio` and its AVQueuePlayer. The player object is private
+to that plugin, so there is nothing to ask for an effect slot — but the *item*
+being played is announced on a notification, and an `AVAudioMix` carrying an
+`MTAudioProcessingTap` can be attached to it. All public API, nothing forked.
+The cost is that discovery is opportunistic, so the tap is re-attached whenever
+Dart touches the engine.
+
+**Windows** could not do the same. `just_audio_windows` wraps the WinRT
+`MediaPlayer`, which has no effect slot at all; Microsoft's own answer is to
+write and register a WinRT component, which is a poor fit for an unpackaged
+desktop app. So Windows playback moved into `packages/sound_engine` on an
+`AudioGraph`, where a frame output node hands over the decoded audio and a frame
+input node takes it back filtered — no component, no registration. It speaks the
+same protocol just_audio's Dart side already expects, on the same channel names,
+so nothing above it knows the engine changed, and `just_audio_windows` is no
+longer a dependency.
+
+The DSP has its own test, which is the one that matters most: it feeds the C++
+filters the exact coefficients Dart produces and measures the result.
+
+```
+cd packages/sound_engine/windows/test
+cl /std:c++17 /EHsc /I.. equalizer_bank_test.cpp ..\equalizer_bank.cpp
+eqtest.exe
+```
+
+Dart predicts +6.00000000000001 dB at 1 kHz and +0.03299 dB at 100 Hz for a
+one-band boost; the C++ measures +6.000 and +0.033 on a real signal. That
+agreement is the point of designing the filters once.
+
+**Adding a platform** means implementing five method calls —
+`probe`, `setEnabled`, `setCurve`, `matchSampleRate`, `currentRoute` — in
+`packages/sound_engine/`, and adding one line to its `pubspec.yaml`. Nothing in
+the app changes: it probes at startup and believes what it is told. Answering
+`available: false` is a perfectly good answer, and a platform that only reports
+its output route still improves the app while the equaliser stays honestly off.
 
 ---
 

@@ -48,13 +48,31 @@ dependencies:
   uuid: ^4.6.0
   just_audio: ^0.10.6
   just_audio_background: ^0.0.1-beta.17
+  # Already pulled in by just_audio; named here because the sound settings use
+  # it directly to see which output is connected and what it's called.
+  audio_session: ^0.2.2
   audio_metadata_reader: ^1.7.1
   qr_flutter: ^4.1.0
   mobile_scanner: ^7.4.0
-  just_audio_windows: ^0.2.3
+  # No just_audio_windows: it wraps the WinRT MediaPlayer, which has nowhere to
+  # put an equaliser. Windows playback is served by `sound_engine` below, which
+  # speaks the same protocol over an AudioGraph the audio can be reached inside.
+
+  # WinUI controls for the Windows build: real navigation view, toggle switches,
+  # content dialogs and info bars, rather than Material approximations of them.
+  fluent_ui: ^4.16.1
+
   # Only ever used to send someone to the releases page when their build is
   # too old to sync. Nothing else in the app opens an external link.
   url_launcher: ^6.3.1
+
+  # Native audio: the equaliser's per-platform half, the only thing that can say
+  # which device the music is coming out of, and — on Windows — playback itself,
+  # standing in for just_audio_windows. Lives in this repo because it exists
+  # purely to serve this app.
+  sound_engine:
+    path: packages/sound_engine
+  liquid_glass_widgets: ^0.29.4
 
 dev_dependencies:
   flutter_test:

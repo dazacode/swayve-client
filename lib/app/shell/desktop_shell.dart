@@ -1,4 +1,6 @@
+import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../desktop/desktop_controller.dart';
@@ -7,14 +9,28 @@ import '../../features/artists/artists_screen.dart';
 import '../../features/home/home_screen.dart';
 import '../../features/library/songs_screen.dart';
 import '../../features/player/desktop_player_bar.dart';
+import '../../features/search/search_screen.dart';
 import '../../features/settings/settings_screen.dart';
+import '../../features/settings/sound_settings_screen.dart';
 import '../../features/sync/desktop_sync_screen.dart';
 import '../theme/responsive.dart';
 import '../theme/tokens.dart';
 import 'nav_destination.dart';
 
-/// Windows layout: a persistent sidebar, a wide content pane and a transport
-/// strip along the bottom. Deliberately not the phone layout stretched out.
+/// Windows layout: a grouped navigation pane down the side, a content pane that
+/// is the only thing that changes, and a transport strip along the bottom.
+///
+/// Two rules hold the shell together:
+///
+/// * **The chrome never moves.** Opening an album, an artist or the sound
+///   settings routes *inside* the content pane, so the sidebar and the player
+///   stay exactly where they were. That's why each destination owns a
+///   [Navigator] of its own rather than pushing onto the root one, which would
+///   cover the whole window.
+/// * **Every destination stays alive.** The pages sit in an [IndexedStack], so
+///   scroll positions and half-finished states survive a trip to Settings and
+///   back. `NavigationView` alone swaps bodies through an `AnimatedSwitcher`,
+///   which disposes the page you just left.
 class DesktopShell extends StatefulWidget {
   const DesktopShell({super.key});
 
@@ -23,235 +39,235 @@ class DesktopShell extends StatefulWidget {
 }
 
 class _DesktopShellState extends State<DesktopShell> {
-  int _index = 0;
-
+  /// In the order [desktopGroups] presents them.
   static const _pages = <Widget>[
     HomeScreen(),
     SongsScreen(),
     AlbumsScreen(),
     ArtistsScreen(),
+    SearchScreen(),
     DesktopSyncScreen(),
+    SoundSettingsScreen(embedded: true),
     SettingsScreen(embedded: true),
   ];
 
-  void _goTo(int index) => setState(() => _index = index);
+  static const _searchIndex = 4;
 
-  @override
-  Widget build(BuildContext context) {
-    final compactRail = Responsive.of(context) != ScreenSize.wide;
+  late final List<GlobalKey<NavigatorState>> _navigatorKeys = [
+    for (var i = 0; i < _pages.length; i++) GlobalKey<NavigatorState>(),
+  ];
 
-    return Scaffold(
-      backgroundColor: AppColors.canvas,
-      body: Column(
-        children: [
-          Expanded(
-            child: Row(
-              children: [
-                _Sidebar(
-                  index: _index,
-                  onSelect: _goTo,
-                  compact: compactRail,
-                ),
-                Expanded(
-                  child: ClipRect(
-                    child: IndexedStack(index: _index, children: _pages),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const DesktopPlayerBar(),
-        ],
-      ),
-    );
+  int _index = 0;
+
+  void _select(int index) {
+    if (index == _index) {
+      // Selecting the destination you are already on returns it to its root,
+      // which is what a second click on a sidebar entry means everywhere else.
+      _navigatorKeys[index].currentState?.popUntil((route) => route.isFirst);
+      return;
+    }
+    setState(() => _index = index);
   }
-}
-
-class _Sidebar extends StatelessWidget {
-  const _Sidebar({
-    required this.index,
-    required this.onSelect,
-    required this.compact,
-  });
-
-  final int index;
-  final ValueChanged<int> onSelect;
-  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final desktop = context.watch<DesktopController>();
+    final compact = Responsive.of(context) != ScreenSize.wide;
 
-    return AnimatedContainer(
-      duration: AppMotion.normal,
-      curve: AppMotion.curve,
-      width: compact ? AppSizes.desktopRailCompact : AppSizes.desktopRailWidth,
-      decoration: const BoxDecoration(
-        color: AppColors.chrome,
-        border: Border(right: BorderSide(color: AppColors.border)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _Brand(compact: compact, deviceName: desktop.identity.name),
-          const SizedBox(height: AppSpacing.lg),
-          for (var i = 0; i < desktopDestinations.length; i++)
-            _RailItem(
-              destination: desktopDestinations[i],
-              selected: i == index,
-              compact: compact,
-              onTap: () => onSelect(i),
+    return Shortcuts(
+      shortcuts: <ShortcutActivator, Intent>{
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true):
+            const _OpenSearchIntent(),
+      },
+      child: Actions(
+        actions: <Type, Action<Intent>>{
+          _OpenSearchIntent: CallbackAction<_OpenSearchIntent>(
+            onInvoke: (_) {
+              _select(_searchIndex);
+              return null;
+            },
+          ),
+        },
+        child: Focus(
+          autofocus: true,
+          child: Scaffold(
+            backgroundColor: AppColors.canvas,
+            body: Column(
+              children: [
+                Expanded(
+                  child: fluent.NavigationView(
+                    pane: fluent.NavigationPane(
+                      selected: _index,
+                      onChanged: _select,
+                      // A narrow window collapses to icons; a wide one shows
+                      // labels. WinUI's `auto` would decide from the window
+                      // width alone, which disagrees with the breakpoints the
+                      // rest of the app already lays itself out on.
+                      displayMode: compact
+                          ? fluent.PaneDisplayMode.compact
+                          : fluent.PaneDisplayMode.expanded,
+                      size: const fluent.NavigationPaneSize(
+                        openWidth: AppSizes.desktopRailWidth,
+                        compactWidth: AppSizes.desktopRailCompact,
+                      ),
+                      header: _Brand(deviceName: desktop.identity.name),
+                      items: [
+                        for (final group in desktopGroups) ...[
+                          if (group.header != null) ...[
+                            fluent.PaneItemSeparator(
+                              color: AppColors.border,
+                            ),
+                            // Not `PaneItemHeader`: the expanded pane doesn't
+                            // draw those, so the labels never appeared. The
+                            // widget adapter is the one thing the pane renders
+                            // verbatim, which the footer card already proves.
+                            fluent.PaneItemWidgetAdapter(
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  AppSpacing.md,
+                                  AppSpacing.md,
+                                  AppSpacing.md,
+                                  AppSpacing.xs,
+                                ),
+                                child: Text(
+                                  group.header!,
+                                  style: AppText.eyebrow,
+                                ),
+                              ),
+                            ),
+                          ],
+                          for (final destination in group.destinations)
+                            fluent.PaneItem(
+                              // One icon, not a filled variant for the selected
+                              // state: WinUI marks selection with the accent bar
+                              // beside the item and tints the icon, and swapping
+                              // the glyph as well reads as two things happening
+                              // at once.
+                              icon: Icon(destination.icon, size: 18),
+                              title: Text(destination.label),
+                              body: const SizedBox.shrink(),
+                            ),
+                        ],
+                      ],
+                      footerItems: [
+                        fluent.PaneItemWidgetAdapter(
+                          child: _SyncStatusCard(compact: compact),
+                        ),
+                      ],
+                    ),
+                    // `body` on each item is ignored while this is set — the
+                    // stack below owns the pages, and with them their state.
+                    paneBodyBuilder: (item, child) => IndexedStack(
+                      index: _index,
+                      children: [
+                        for (var i = 0; i < _pages.length; i++)
+                          // Keeping every destination alive is what preserves
+                          // its scroll position — but alive must not mean
+                          // *running*. Without this, a spinner on a page nobody
+                          // is looking at keeps ticking, and every one of those
+                          // frames rebuilds a subtree that is never painted.
+                          //
+                          // Gating semantics here as well was tried and made
+                          // things measurably worse: toggling `ExcludeSemantics`
+                          // as the selection moves is itself a structural change
+                          // the Windows accessibility bridge cannot reconcile,
+                          // and it turned a handful of complaints per session
+                          // into dozens. `IndexedStack` already keeps hidden
+                          // children out of the semantics walk.
+                          TickerMode(
+                            enabled: i == _index,
+                            child: Navigator(
+                              key: _navigatorKeys[i],
+                              onGenerateRoute: (settings) => PageRouteBuilder(
+                                settings: settings,
+                                transitionDuration: Duration.zero,
+                                reverseTransitionDuration: Duration.zero,
+                                pageBuilder: (_, _, _) => _pages[i],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const DesktopPlayerBar(),
+              ],
             ),
-          const Spacer(),
-          _ServerStatusFooter(compact: compact),
-        ],
+          ),
+        ),
       ),
     );
   }
 }
 
-class _Brand extends StatelessWidget {
-  const _Brand({required this.compact, required this.deviceName});
+/// Raised by Ctrl+K, so the shortcut printed on the search row is real.
+class _OpenSearchIntent extends Intent {
+  const _OpenSearchIntent();
+}
 
-  final bool compact;
+/// The pane header.
+///
+/// Only ever drawn by the expanded pane — WinUI hides the header entirely when
+/// the pane collapses to icons, leaving just the toggle button, so there is no
+/// compact case to handle here.
+class _Brand extends StatelessWidget {
+  const _Brand({required this.deviceName});
+
   final String deviceName;
+
+  /// The header's height belongs to the navigation view, not to us, and it is
+  /// one line tall. The brand has to fit inside that rather than assume the
+  /// room a hand-built sidebar could give itself.
+  static const double _height = 28;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        AppSpacing.xl,
-        AppSpacing.lg,
-        AppSpacing.sm,
-      ),
+    return fluent.Tooltip(
+      // The device name is what phones see when they pair. It doesn't earn a
+      // permanent line in one-line-tall chrome, but it's worth a hover — and
+      // Settings states it in full.
+      message: 'Shared as "$deviceName"',
       child: Row(
         children: [
           Container(
-            width: 34,
-            height: 34,
+            width: _height,
+            height: _height,
             decoration: BoxDecoration(
               gradient: const LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [AppColors.accent, AppColors.accentPressed],
+                colors: [AppColors.accentLight, AppColors.accent],
               ),
               borderRadius: BorderRadius.circular(AppRadius.sm),
             ),
-            child: const Icon(Icons.graphic_eq_rounded,
-                color: Colors.white, size: 19),
-          ),
-          if (!compact) ...[
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('Music Sync', style: AppText.titleSm),
-                  Text(
-                    deviceName,
-                    style: AppText.caption,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
+            child: const Icon(
+              Icons.graphic_eq_rounded,
+              color: Colors.white,
+              size: 16,
             ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _RailItem extends StatefulWidget {
-  const _RailItem({
-    required this.destination,
-    required this.selected,
-    required this.compact,
-    required this.onTap,
-  });
-
-  final NavDestination destination;
-  final bool selected;
-  final bool compact;
-  final VoidCallback onTap;
-
-  @override
-  State<_RailItem> createState() => _RailItemState();
-}
-
-class _RailItemState extends State<_RailItem> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = widget.selected
-        ? AppColors.textPrimary
-        : (_hovered ? AppColors.textSecondary : AppColors.textTertiary);
-
-    final content = Row(
-      mainAxisAlignment:
-          widget.compact ? MainAxisAlignment.center : MainAxisAlignment.start,
-      children: [
-        Icon(
-          widget.selected
-              ? widget.destination.selectedIcon
-              : widget.destination.icon,
-          size: 20,
-          color: widget.selected ? AppColors.accent : color,
-        ),
-        if (!widget.compact) ...[
+          ),
           const SizedBox(width: AppSpacing.md),
-          Expanded(
+          const Expanded(
             child: Text(
-              widget.destination.label,
-              style: AppText.label.copyWith(color: color),
+              'Music Sync',
+              style: AppText.titleMd,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
           ),
         ],
-      ],
-    );
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.sm,
-        vertical: 2,
-      ),
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          onTap: widget.onTap,
-          behavior: HitTestBehavior.opaque,
-          child: AnimatedContainer(
-            duration: AppMotion.fast,
-            padding: EdgeInsets.symmetric(
-              horizontal: widget.compact ? AppSpacing.sm : AppSpacing.md,
-              vertical: AppSpacing.md - 2,
-            ),
-            decoration: BoxDecoration(
-              color: widget.selected
-                  ? AppColors.accentWash
-                  : (_hovered ? AppColors.surfaceHover : Colors.transparent),
-              borderRadius: AppRadius.allSm,
-            ),
-            child: widget.compact
-                ? Tooltip(message: widget.destination.label, child: content)
-                : content,
-          ),
-        ),
       ),
     );
   }
 }
 
-class _ServerStatusFooter extends StatelessWidget {
-  const _ServerStatusFooter({required this.compact});
+/// The sync state, as a card at the foot of the pane.
+///
+/// A card rather than loose text: it is the one piece of live status in the
+/// chrome, and giving it an edge stops it reading as a stray caption below the
+/// navigation.
+class _SyncStatusCard extends StatelessWidget {
+  const _SyncStatusCard({required this.compact});
 
   final bool compact;
 
@@ -259,20 +275,18 @@ class _ServerStatusFooter extends StatelessWidget {
   Widget build(BuildContext context) {
     final desktop = context.watch<DesktopController>();
     final running = desktop.isServerRunning;
+    final color = running ? AppColors.success : AppColors.danger;
 
     final dot = Container(
       width: 8,
       height: 8,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: running ? AppColors.success : AppColors.danger,
-      ),
+      decoration: BoxDecoration(shape: BoxShape.circle, color: color),
     );
 
     if (compact) {
       return Padding(
         padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Tooltip(
+        child: fluent.Tooltip(
           message: running
               ? 'Sharing on port ${desktop.serverPort}'
               : 'Library not shared',
@@ -282,32 +296,59 @@ class _ServerStatusFooter extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              dot,
-              const SizedBox(width: AppSpacing.sm),
-              Text(
-                running ? 'Ready to sync' : 'Not sharing',
-                style: AppText.caption.copyWith(
-                  color: running ? AppColors.success : AppColors.danger,
-                ),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.sm,
+        AppSpacing.md,
+        AppSpacing.md,
+      ),
+      child: Container(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: AppRadius.allMd,
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      dot,
+                      const SizedBox(width: AppSpacing.sm),
+                      Flexible(
+                        child: Text(
+                          running ? 'Ready to sync' : 'Not sharing',
+                          style: AppText.label.copyWith(color: color),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (running && desktop.primaryAddress != null) ...[
+                    const SizedBox(height: AppSpacing.xxs),
+                    Text(
+                      '${desktop.primaryAddress}:${desktop.serverPort}',
+                      style: AppText.caption,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ],
               ),
-            ],
-          ),
-          if (running && desktop.primaryAddress != null) ...[
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              '${desktop.primaryAddress}:${desktop.serverPort}',
-              style: AppText.caption,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            ),
+            Icon(
+              running ? Icons.wifi_rounded : Icons.wifi_off_rounded,
+              size: 18,
+              color: running ? AppColors.success : AppColors.textTertiary,
             ),
           ],
-        ],
+        ),
       ),
     );
   }

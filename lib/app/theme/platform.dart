@@ -14,6 +14,10 @@ enum UiConventions {
   /// Apple: back-swipe, action sheets, rubber-band scrolling, large titles.
   cupertino,
 
+  /// Windows: WinUI. A navigation view down the side, toggle switches, content
+  /// dialogs, info bars — the controls the rest of the operating system uses.
+  fluent,
+
   /// Everything else.
   material,
 }
@@ -114,17 +118,22 @@ abstract final class AppPlatform {
     switch (_override) {
       case 'cupertino':
         return UiConventions.cupertino;
+      case 'fluent':
+        return UiConventions.fluent;
       case 'material':
         return UiConventions.material;
     }
     if (kIsWeb) return UiConventions.material;
-    return (Platform.isIOS || Platform.isMacOS)
-        ? UiConventions.cupertino
-        : UiConventions.material;
+    if (Platform.isIOS || Platform.isMacOS) return UiConventions.cupertino;
+    if (Platform.isWindows) return UiConventions.fluent;
+    return UiConventions.material;
   }
 
   /// True when the interface should follow Apple's conventions.
   static bool get isCupertino => conventions == UiConventions.cupertino;
+
+  /// True when the interface should follow Windows' own conventions.
+  static bool get isFluent => conventions == UiConventions.fluent;
 
   /// True when this is really an Apple device, regardless of any override.
   ///

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -7,6 +10,7 @@ import '../core/networking/protocol.dart';
 import '../core/services/app_role.dart';
 import '../core/services/library_store.dart';
 import '../core/services/player_controller.dart';
+import '../core/services/sound_controller.dart';
 import '../core/widgets/adaptive.dart';
 import '../core/widgets/common.dart';
 import '../desktop/desktop_controller.dart';
@@ -14,6 +18,8 @@ import '../mobile/mobile_controller.dart';
 import 'shell/desktop_shell.dart';
 import 'shell/mobile_shell.dart';
 import 'theme/app_theme.dart';
+import 'theme/fluent.dart';
+import 'theme/platform.dart';
 import 'theme/tokens.dart';
 
 /// Root widget. Wires the object graph and picks the shell for this device.
@@ -23,6 +29,7 @@ class MusicSyncApp extends StatelessWidget {
     required this.database,
     required this.library,
     required this.player,
+    required this.sound,
     this.desktop,
     this.mobile,
     super.key,
@@ -32,6 +39,7 @@ class MusicSyncApp extends StatelessWidget {
   final AppDatabase database;
   final LibraryStore library;
   final PlayerController player;
+  final SoundController sound;
   final DesktopController? desktop;
   final MobileController? mobile;
 
@@ -43,6 +51,7 @@ class MusicSyncApp extends StatelessWidget {
         Provider<AppDatabase>.value(value: database),
         ChangeNotifierProvider<LibraryStore>.value(value: library),
         ChangeNotifierProvider<PlayerController>.value(value: player),
+        ChangeNotifierProvider<SoundController>.value(value: sound),
         if (desktop != null)
           ChangeNotifierProvider<DesktopController>.value(value: desktop!),
         if (mobile != null)
@@ -57,6 +66,10 @@ class MusicSyncApp extends StatelessWidget {
         // clamp-and-glow elsewhere. Applied at the root so every list in the
         // app agrees without each one remembering to ask.
         scrollBehavior: const AppScrollBehavior(),
+        // WinUI's controls need their own translations — the navigation view's
+        // tooltips, the dialogs' default labels. MaterialApp keeps its own
+        // delegates alongside this one.
+        localizationsDelegates: const [fluent.FluentLocalizations.delegate],
         builder: (context, child) {
           // iOS Dynamic Type can more than double text size. Honouring it
           // fully would break rows and bars that have to stay a fixed height
@@ -66,9 +79,22 @@ class MusicSyncApp extends StatelessWidget {
             minScaleFactor: 1,
             maxScaleFactor: 1.3,
           );
+          Widget content = child ?? const SizedBox.shrink();
+
+          // Windows draws with WinUI's controls, which need their theme above
+          // them. It sits inside MaterialApp rather than replacing it: the
+          // screens either half of the app shares are built on Material, and a
+          // FluentApp would leave them without the ancestor they require.
+          if (AppPlatform.isFluent) {
+            content = fluent.FluentTheme(
+              data: buildFluentTheme(),
+              child: content,
+            );
+          }
+
           return MediaQuery(
             data: MediaQuery.of(context).copyWith(textScaler: scaler),
-            child: child ?? const SizedBox.shrink(),
+            child: content,
           );
         },
         home: _Bootstrap(
@@ -125,6 +151,10 @@ class _BootstrapState extends State<_Bootstrap> {
   Future<void> _start() async {
     widget.onReady();
     if (!mounted) return;
+
+    // Finding the native effect and the current output is independent of the
+    // library, so it runs alongside rather than delaying it.
+    unawaited(context.read<SoundController>().init());
 
     try {
       if (widget.role.isDesktop) {

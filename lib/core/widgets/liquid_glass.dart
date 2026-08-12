@@ -1,29 +1,25 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter/widgets.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../app/theme/tokens.dart';
 
-/// Apple's Liquid Glass, approximated with the primitives Flutter has.
+/// Apple's Liquid Glass.
 ///
-/// Flutter 3.44 ships no Liquid Glass widget — the framework has continuous
-/// corners (`RSuperellipse`) and composable backdrop filters, but nothing that
-/// draws the material itself. So this builds it from four observable
-/// properties of the real thing:
+/// The material is now drawn by `liquid_glass_widgets`, which renders it in a
+/// fragment shader: real refraction that bends what is behind the edges,
+/// chromatic aberration along the rim, and a specular highlight that tracks the
+/// light angle. Those are the parts that cannot be built out of a
+/// `BackdropFilter`, and their absence was the one honest gap in the version
+/// this replaces.
 ///
-/// 1. **Blur.** What's behind is diffused, as in the older frosted material.
-/// 2. **Vibrancy.** Glass *amplifies* the colour behind it rather than washing
-///    it out, so the backdrop is saturated before it is blurred. This is the
-///    single biggest difference from the flat iOS 18 material, and the reason
-///    album art glows through a Liquid Glass tab bar.
-/// 3. **A specular edge.** Light catches the rim, brightest where it faces the
-///    light and fading around the curve. Without it the shape reads as a flat
-///    translucent panel instead of something with thickness.
-/// 4. **Continuous corners.** Apple's squircle, not a circular arc.
+/// The API is unchanged on purpose. Everything that already asked for glass —
+/// the tab bar, the mini player — keeps working without knowing the renderer
+/// swapped underneath it.
 ///
-/// What it does **not** do is refract — real Liquid Glass bends what is behind
-/// its edges, which needs a fragment shader sampling the backdrop. That is the
-/// one visible gap, and the place to start if this is ever taken further.
+/// **Still gated to iOS 26 and later.** `AdaptiveChrome` decides from
+/// `AppPlatform.material`; older releases keep the flat translucency that was
+/// correct for that decade. Shipping glass to iOS 18 looks gaudy in exactly the
+/// way shipping flat blur to iOS 26 looks unmaintained.
 class LiquidGlass extends StatelessWidget {
   const LiquidGlass({
     required this.child,
@@ -40,111 +36,57 @@ class LiquidGlass extends StatelessWidget {
   final Widget child;
   final BorderRadius borderRadius;
 
-  /// Colour mixed over the blurred backdrop. Kept faint — glass is mostly what
-  /// is behind it.
+  /// Colour mixed over the refracted backdrop. Kept faint — glass is mostly
+  /// what is behind it.
   final Color tint;
   final double tintOpacity;
+
+  /// Diffusion of the backdrop, in the same units the old implementation used.
+  /// The shader takes a much smaller number for the same visual weight, so it
+  /// is scaled rather than passed through.
   final double blurSigma;
 
   /// How much the backdrop's colour is amplified. 1.0 leaves it untouched.
   final double saturation;
 
-  /// Drawn *outside* the specular rim, e.g. a hairline separating a tab bar
-  /// from the content above it.
+  /// Drawn *outside* the glass, e.g. a hairline separating a tab bar from the
+  /// content above it.
   final Border? border;
 
-  /// Whether to light the rim.
+  /// Whether the rim is lit.
   ///
   /// Only true for glass that *floats* — a capsule, a card, a bar with air
   /// around it. A surface welded to the edge of the screen has no free edge to
-  /// catch light, and drawing one puts a bright line across the bottom of the
+  /// catch light, and lighting one puts a bright line across the bottom of the
   /// display that reads as a rendering fault rather than a material.
   final bool edgeHighlight;
 
-  /// Saturating colour matrix, in the 4x5 form `ColorFilter.matrix` expects.
-  static List<double> _saturate(double s) {
-    // Luminance weights, so grey stays grey while colour is pushed outwards.
-    const lr = 0.213, lg = 0.715, lb = 0.072;
-    final ir = (1 - s) * lr, ig = (1 - s) * lg, ib = (1 - s) * lb;
-    return <double>[
-      ir + s, ig,     ib,     0, 0,
-      ir,     ig + s, ib,     0, 0,
-      ir,     ig,     ib + s, 0, 0,
-      0,      0,      0,      1, 0,
-    ];
-  }
-
   @override
   Widget build(BuildContext context) {
-    return ClipRSuperellipse(
-      borderRadius: borderRadius,
-      child: BackdropFilter(
-        // Saturate first, then blur: blurring an already-vivid backdrop keeps
-        // the colour, whereas saturating an averaged grey has nothing to lift.
-        filter: ui.ImageFilter.compose(
-          outer: ui.ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
-          inner: ColorFilter.matrix(_saturate(saturation)),
-        ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(color: tint.withValues(alpha: tintOpacity)),
-          child: CustomPaint(
-            foregroundPainter:
-                edgeHighlight ? _SpecularEdgePainter(borderRadius) : null,
-            child: border == null
-                ? child
-                : DecoratedBox(
-                    decoration: BoxDecoration(
-                      border: border,
-                      borderRadius: borderRadius,
-                    ),
-                    child: child,
-                  ),
-          ),
-        ),
+    final glass = GlassContainer(
+      shape: LiquidRoundedSuperellipse(borderRadius: borderRadius.topLeft.x),
+      settings: LiquidGlassSettings(
+        glassColor: tint.withValues(alpha: tintOpacity),
+        // The shader's blur is not the same quantity as a Gaussian sigma; a
+        // fifth of it lands on the same apparent diffusion.
+        blur: blurSigma / 5,
+        saturation: saturation,
+        // A free-floating edge catches light and splits it. An edge welded to
+        // the screen has neither, so both are turned off together rather than
+        // leaving a lit rim with no aberration, which looks like a bug.
+        lightIntensity: edgeHighlight ? 0.5 : 0,
+        fresnelStrength: edgeHighlight ? 1 : 0,
+        chromaticAberration: edgeHighlight ? 0.01 : 0,
+        glowIntensity: edgeHighlight ? 0.75 : 0,
       ),
+      child: child,
+    );
+
+    if (border == null) return glass;
+    return DecoratedBox(
+      decoration: BoxDecoration(border: border, borderRadius: borderRadius),
+      child: glass,
     );
   }
 }
 
-/// Strokes the rim so the shape reads as a lit edge rather than a cut-out.
-///
-/// The gradient runs top-left to bottom-right: bright where the light would
-/// strike, almost gone on the shadowed side, with a faint bounce along the
-/// bottom edge — the same trick a glass button in the real world plays.
-class _SpecularEdgePainter extends CustomPainter {
-  const _SpecularEdgePainter(this.borderRadius);
-
-  final BorderRadius borderRadius;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    if (rect.isEmpty) return;
-
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1
-      ..shader = const LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          Color(0x8CFFFFFF), // Lit rim.
-          Color(0x1FFFFFFF),
-          Color(0x0AFFFFFF), // Shadowed side.
-          Color(0x3DFFFFFF), // Bounce off whatever is below.
-        ],
-        stops: [0, 0.35, 0.65, 1],
-      ).createShader(rect);
-
-    // Inset by half the stroke so the line sits inside the clip rather than
-    // being shaved in half by it.
-    canvas.drawRSuperellipse(
-      borderRadius.toRSuperellipse(rect.deflate(0.5)),
-      paint,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_SpecularEdgePainter oldDelegate) =>
-      oldDelegate.borderRadius != borderRadius;
-}

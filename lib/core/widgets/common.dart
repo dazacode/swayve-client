@@ -1,5 +1,9 @@
+import 'dart:async';
+
+import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 
+import '../../app/theme/platform.dart';
 import '../../app/theme/tokens.dart';
 import 'app_button.dart';
 
@@ -261,6 +265,26 @@ class InfoRow extends StatelessWidget {
 
 /// Shows a transient message using the app's snack bar styling.
 void showAppMessage(BuildContext context, String message, {bool isError = false}) {
+  // Windows has no snackbar. WinUI says this out loud with an InfoBar, which
+  // arrives at the top, states its severity and can be dismissed — a toast
+  // sliding up from the bottom of a desktop window is a phone habit.
+  if (AppPlatform.isFluent) {
+    unawaited(
+      fluent.displayInfoBar(
+        context,
+        duration: const Duration(seconds: 4),
+        builder: (infoBarContext, close) => fluent.InfoBar(
+          title: Text(message),
+          severity: isError
+              ? fluent.InfoBarSeverity.error
+              : fluent.InfoBarSeverity.success,
+          onClose: close,
+        ),
+      ),
+    );
+    return;
+  }
+
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return;
   messenger

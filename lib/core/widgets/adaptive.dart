@@ -7,6 +7,7 @@ library;
 
 import 'dart:ui' as ui;
 
+import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -160,6 +161,39 @@ Future<bool> showAdaptiveConfirm(
     return result ?? false;
   }
 
+  if (AppPlatform.isFluent) {
+    final result = await fluent.showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => fluent.ContentDialog(
+        title: Text(title, style: AppText.titleMd),
+        content: Text(message, style: AppText.bodySm),
+        actions: [
+          fluent.Button(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(cancelLabel),
+          ),
+          // WinUI puts the committing action last and fills it. A destructive
+          // one is left unfilled, so the safe choice is the one the eye lands
+          // on — the same reasoning as Apple's red text, in Fluent's grammar.
+          if (isDestructive)
+            fluent.Button(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(
+                confirmLabel,
+                style: const TextStyle(color: AppColors.danger),
+              ),
+            )
+          else
+            fluent.FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(confirmLabel),
+            ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
+
   final result = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
@@ -204,6 +238,16 @@ class AdaptiveSpinner extends StatelessWidget {
         ),
       );
     }
+    if (AppPlatform.isFluent) {
+      return SizedBox(
+        width: size,
+        height: size,
+        child: fluent.ProgressRing(
+          strokeWidth: size <= 20 ? 2.5 : 3,
+          activeColor: color ?? AppColors.accent,
+        ),
+      );
+    }
     return SizedBox(
       width: size,
       height: size,
@@ -235,6 +279,9 @@ class AdaptiveSwitch extends StatelessWidget {
         activeTrackColor: AppColors.accent,
         onChanged: handle,
       );
+    }
+    if (AppPlatform.isFluent) {
+      return fluent.ToggleSwitch(checked: value, onChanged: handle);
     }
     return Switch(
       value: value,

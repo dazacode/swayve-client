@@ -11,43 +11,51 @@ import 'package:flutter/widgets.dart';
 /// the colour of the interface.
 abstract final class AppColors {
   /// App background, behind everything.
-  static const canvas = Color(0xFF0A0A0C);
+  ///
+  /// The neutrals carry a slight blue-violet cast rather than being pure grey.
+  /// Next to the accent that reads as one considered palette; a neutral grey
+  /// beside a violet accent reads as two unrelated decisions.
+  static const canvas = Color(0xFF08080D);
 
   /// Slightly lifted background used by the desktop sidebar / mobile nav bars.
-  static const chrome = Color(0xFF0F0F13);
+  static const chrome = Color(0xFF0C0C13);
 
   /// Default card / surface colour.
-  static const surface = Color(0xFF16161B);
+  static const surface = Color(0xFF14141C);
 
   /// Surface for elements sitting on top of another surface (inputs, chips).
-  static const surfaceHigh = Color(0xFF1F1F26);
+  static const surfaceHigh = Color(0xFF1C1C26);
 
   /// Hover / pressed wash for interactive rows.
-  static const surfaceHover = Color(0x14FFFFFF);
+  static const surfaceHover = Color(0x12FFFFFF);
 
   /// Hairline separators and card outlines.
-  static const border = Color(0xFF26262F);
-  static const borderStrong = Color(0xFF35353F);
+  static const border = Color(0xFF22222D);
+  static const borderStrong = Color(0xFF31313E);
 
-  static const textPrimary = Color(0xFFF3F3F6);
-  static const textSecondary = Color(0xFFA2A2AF);
-  static const textTertiary = Color(0xFF6C6C7A);
+  static const textPrimary = Color(0xFFF4F4F8);
+  static const textSecondary = Color(0xFFA3A3B2);
+  static const textTertiary = Color(0xFF6E6E80);
 
-  /// Brand accent — vermilion. Play buttons, active nav, progress fills.
-  static const accent = Color(0xFFF0503A);
-  static const accentPressed = Color(0xFFD8412D);
+  /// Brand accent — violet. Play buttons, active nav, progress fills.
+  static const accent = Color(0xFF6C5CE7);
+  static const accentPressed = Color(0xFF5A4BD6);
+
+  /// The lighter end of the accent, for gradients on the brand mark and on the
+  /// filled controls that carry it.
+  static const accentLight = Color(0xFF8B7BF0);
 
   /// 12% accent wash for selected backgrounds.
-  static const accentWash = Color(0x1FF0503A);
+  static const accentWash = Color(0x1F6C5CE7);
 
-  static const success = Color(0xFF3DBE7C);
+  static const success = Color(0xFF3ECF7E);
   static const warning = Color(0xFFE7B23C);
   static const danger = Color(0xFFE5484D);
 
   /// Neutral placeholder gradient stops for artwork that has no image.
   static const placeholderStops = <Color>[
-    Color(0xFF2A2A33),
-    Color(0xFF17171D),
+    Color(0xFF2A2A38),
+    Color(0xFF17171F),
   ];
 
   /// Scrim under the mini player / over artwork headers.
@@ -75,10 +83,10 @@ abstract final class AppSpacing {
 /// Corner radii. Music surfaces are generously rounded.
 abstract final class AppRadius {
   static const xs = 6.0;
-  static const sm = 10.0;
-  static const md = 14.0;
-  static const lg = 20.0;
-  static const xl = 28.0;
+  static const sm = 8.0;
+  static const md = 12.0;
+  static const lg = 16.0;
+  static const xl = 24.0;
   static const pill = 999.0;
 
   static const BorderRadius allXs = BorderRadius.all(Radius.circular(xs));

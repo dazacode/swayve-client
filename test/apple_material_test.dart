@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:music_sync/app/theme/platform.dart';
 
@@ -23,7 +25,62 @@ WindowsRelease releaseFor(int? build) {
   return WindowsRelease.windows10;
 }
 
+/// Which set of interface conventions a platform gets, kept pure for the same
+/// reason as the two rules above.
+UiConventions conventionsFor({
+  required bool isApple,
+  required bool isWindows,
+}) {
+  if (isApple) return UiConventions.cupertino;
+  if (isWindows) return UiConventions.fluent;
+  return UiConventions.material;
+}
+
 void main() {
+  group('choosing interface conventions by platform', () {
+    test('Windows follows WinUI', () {
+      expect(
+        conventionsFor(isApple: false, isWindows: true),
+        UiConventions.fluent,
+      );
+    });
+
+    test('Apple platforms follow Cupertino, even on a Windows-shaped guess', () {
+      expect(
+        conventionsFor(isApple: true, isWindows: false),
+        UiConventions.cupertino,
+      );
+      expect(
+        conventionsFor(isApple: true, isWindows: true),
+        UiConventions.cupertino,
+        reason: 'Apple wins; the two are never both true in practice',
+      );
+    });
+
+    test('anything else falls back to Material', () {
+      expect(
+        conventionsFor(isApple: false, isWindows: false),
+        UiConventions.material,
+      );
+    });
+
+    test('the running machine agrees with the rule', () {
+      // Ties the pure rule to the real implementation on whichever platform is
+      // running the suite — Windows here, Linux or macOS in CI.
+      expect(
+        AppPlatform.conventions,
+        conventionsFor(
+          isApple: Platform.isIOS || Platform.isMacOS,
+          isWindows: Platform.isWindows,
+        ),
+      );
+    });
+
+    test('Windows conventions never claim to be Apple ones', () {
+      expect(AppPlatform.isFluent && AppPlatform.isCupertino, isFalse);
+    });
+  });
+
   group('choosing an Apple material by OS version', () {
     test('iOS 26 is the first release that gets Liquid Glass', () {
       expect(materialFor(26), AppleMaterial.liquidGlass);
