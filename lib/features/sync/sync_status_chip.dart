@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../app/theme/tokens.dart';
 import '../../core/models/sync_status.dart';
+import '../../core/widgets/adaptive.dart';
 import '../../mobile/mobile_controller.dart';
 import 'mobile_sync_screen.dart';
 
@@ -36,14 +37,7 @@ class SyncStatusChip extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (spinning)
-              SizedBox(
-                width: 13,
-                height: 13,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  valueColor: AlwaysStoppedAnimation(color),
-                ),
-              )
+              AdaptiveSpinner(size: 13, color: color)
             else
               Icon(icon, size: 14, color: color),
             const SizedBox(width: AppSpacing.sm),

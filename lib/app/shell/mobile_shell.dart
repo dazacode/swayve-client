@@ -5,7 +5,9 @@ import '../../features/home/home_screen.dart';
 import '../../features/library/library_screen.dart';
 import '../../features/player/mini_player.dart';
 import '../../features/search/search_screen.dart';
+import '../../core/widgets/adaptive.dart';
 import '../../mobile/mobile_controller.dart';
+import '../theme/platform.dart';
 import '../theme/tokens.dart';
 import 'nav_destination.dart';
 
@@ -51,9 +53,23 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final frosted = AppPlatform.isCupertino;
+
     return Scaffold(
       backgroundColor: AppColors.canvas,
-      body: IndexedStack(index: _index, children: _pages),
+      // A frosted bar is only worth having if something passes underneath it,
+      // so on iOS the pages run the full height and lists are given the tab
+      // bar's height as extra bottom inset instead of being cut short by it.
+      extendBody: frosted,
+      body: MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          padding: MediaQuery.paddingOf(context).copyWith(
+            bottom: MediaQuery.paddingOf(context).bottom +
+                (frosted ? AppSizes.bottomNavHeight : 0),
+          ),
+        ),
+        child: IndexedStack(index: _index, children: _pages),
+      ),
       bottomNavigationBar: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -80,11 +96,8 @@ class _TabBar extends StatelessWidget {
       (controller) => controller.pendingCount,
     );
 
-    return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.chrome,
-        border: Border(top: BorderSide(color: AppColors.border)),
-      ),
+    return AdaptiveChrome(
+      border: const Border(top: BorderSide(color: AppColors.border)),
       child: SafeArea(
         top: false,
         child: SizedBox(

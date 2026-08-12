@@ -9,6 +9,7 @@ import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/ambient_backdrop.dart';
+import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/artwork.dart';
 import '../../core/widgets/common.dart';
@@ -85,7 +86,7 @@ class _DetailTopBar extends StatelessWidget {
       child: Row(
         children: [
           AppIconButton(
-            icon: Icons.arrow_back_rounded,
+            icon: AppIcons.back,
             onPressed: () => Navigator.of(context).maybePop(),
             tooltip: 'Back',
           ),

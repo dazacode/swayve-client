@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
+import '../../app/theme/platform.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/haptics.dart';
+import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/artwork.dart';
 
@@ -53,80 +55,87 @@ class MiniPlayer extends StatelessWidget {
                   horizontal: AppSpacing.md,
                   vertical: AppSpacing.xs,
                 ),
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceHigh,
+                decoration: const BoxDecoration(
                   borderRadius: AppRadius.allMd,
-                  border: Border.all(color: AppColors.border),
                   boxShadow: AppShadows.card,
                 ),
-                child: Column(
-                  children: [
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.sm,
-                        ),
-                        child: Row(
-                          children: [
-                            Artwork(
-                              size: 44,
-                              path: track.artworkPath,
-                              seed: track.albumKey,
-                              heroTag: 'now-playing-artwork',
-                            ),
-                            const SizedBox(width: AppSpacing.md),
-                            Expanded(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    track.title,
-                                    style: AppText.titleSm,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    track.artist,
-                                    style: AppText.caption,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ],
+                child: AdaptiveChrome(
+                  opaqueColor: AppColors.surfaceHigh,
+                  borderRadius: AppRadius.allMd,
+                  // On Liquid Glass the lit rim is the edge; a grey hairline
+                  // on top of it would only muddy the highlight.
+                  border: AppPlatform.usesLiquidGlass
+                      ? null
+                      : Border.all(color: AppColors.border),
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
+                          ),
+                          child: Row(
+                            children: [
+                              Artwork(
+                                size: 44,
+                                path: track.artworkPath,
+                                seed: track.albumKey,
+                                heroTag: 'now-playing-artwork',
                               ),
-                            ),
-                            AppIconButton(
-                              icon: player.isPlaying
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                              iconSize: 26,
-                              size: 44,
-                              color: AppColors.textPrimary,
-                              tooltip: player.isPlaying ? 'Pause' : 'Play',
-                              onPressed: () {
-                                Haptics.tap();
-                                player.togglePlayPause();
-                              },
-                            ),
-                            AppIconButton(
-                              icon: Icons.skip_next_rounded,
-                              iconSize: 24,
-                              size: 44,
-                              tooltip: 'Next',
-                              onPressed: player.hasNext
-                                  ? () {
-                                      Haptics.tap();
-                                      player.next();
-                                    }
-                                  : null,
-                            ),
-                          ],
+                              const SizedBox(width: AppSpacing.md),
+                              Expanded(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      track.title,
+                                      style: AppText.titleSm,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      track.artist,
+                                      style: AppText.caption,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              AppIconButton(
+                                icon: player.isPlaying
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                                iconSize: 26,
+                                size: 44,
+                                color: AppColors.textPrimary,
+                                tooltip: player.isPlaying ? 'Pause' : 'Play',
+                                onPressed: () {
+                                  Haptics.tap();
+                                  player.togglePlayPause();
+                                },
+                              ),
+                              AppIconButton(
+                                icon: Icons.skip_next_rounded,
+                                iconSize: 24,
+                                size: 44,
+                                tooltip: 'Next',
+                                onPressed: player.hasNext
+                                    ? () {
+                                        Haptics.tap();
+                                        player.next();
+                                      }
+                                    : null,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                    _MiniProgress(player: player),
-                  ],
+                      _MiniProgress(player: player),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -150,8 +159,9 @@ class _MiniProgress extends StatelessWidget {
       builder: (context, snapshot) {
         final total = player.duration.inMilliseconds;
         final position = snapshot.data?.inMilliseconds ?? 0;
-        final fraction =
-            total <= 0 ? 0.0 : (position / total).clamp(0.0, 1.0).toDouble();
+        final fraction = total <= 0
+            ? 0.0
+            : (position / total).clamp(0.0, 1.0).toDouble();
 
         return Padding(
           padding: const EdgeInsets.fromLTRB(

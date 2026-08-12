@@ -7,6 +7,7 @@ import '../core/networking/protocol.dart';
 import '../core/services/app_role.dart';
 import '../core/services/library_store.dart';
 import '../core/services/player_controller.dart';
+import '../core/widgets/adaptive.dart';
 import '../core/widgets/common.dart';
 import '../desktop/desktop_controller.dart';
 import '../mobile/mobile_controller.dart';
@@ -52,6 +53,10 @@ class MusicSyncApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: AppTheme.dark(),
         themeMode: ThemeMode.dark,
+        // Rubber-band overscroll and Apple's drag behaviour on iOS, Material's
+        // clamp-and-glow elsewhere. Applied at the root so every list in the
+        // app agrees without each one remembering to ask.
+        scrollBehavior: const AppScrollBehavior(),
         home: _Bootstrap(
           role: role,
           onReady: _connectPlayerToNetwork,

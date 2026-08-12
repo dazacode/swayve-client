@@ -10,6 +10,7 @@ import '../../core/networking/protocol.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/external_url.dart';
 import '../../core/utils/formatting.dart';
+import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
 import '../../core/widgets/app_surface.dart';
@@ -32,7 +33,7 @@ class MobileSyncScreen extends StatelessWidget {
         title: 'Sync',
         subtitle: mobile.isPaired ? mobile.server!.name : 'No computer yet',
         leading: AppIconButton(
-          icon: Icons.arrow_back_rounded,
+          icon: AppIcons.back,
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         body: ListView(
@@ -331,11 +332,7 @@ class _ProgressCard extends StatelessWidget {
             const SizedBox(height: AppSpacing.lg),
             Row(
               children: [
-                const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
+                const AdaptiveSpinner(),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Column(
@@ -549,16 +546,12 @@ class _SettingsCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
+          AdaptiveSwitchRow(
+            title: 'Sync automatically',
+            subtitle: 'Download new music whenever the app opens near your '
+                'computer.',
             value: mobile.autoSync,
-            activeThumbColor: AppColors.accent,
             onChanged: mobile.setAutoSync,
-            title: const Text('Sync automatically', style: AppText.titleSm),
-            subtitle: Text(
-              'Download new music whenever the app opens near your computer.',
-              style: AppText.caption,
-            ),
           ),
           const Divider(height: AppSpacing.xl),
           AppButton(
@@ -572,30 +565,15 @@ class _SettingsCard extends StatelessWidget {
     );
   }
 
-  void _confirmUnpair(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Disconnect computer?'),
-        content: const Text(
-          'Your downloaded music stays on this phone and keeps playing. '
+  Future<void> _confirmUnpair(BuildContext context) async {
+    final confirmed = await showAdaptiveConfirm(
+      context,
+      title: 'Disconnect computer?',
+      message: 'Your downloaded music stays on this phone and keeps playing. '
           "You'll need to pair again to sync new songs.",
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.of(dialogContext).pop();
-              mobile.unpair();
-            },
-            child: const Text('Disconnect',
-                style: TextStyle(color: AppColors.danger)),
-          ),
-        ],
-      ),
+      confirmLabel: 'Disconnect',
+      isDestructive: true,
     );
+    if (confirmed) mobile.unpair();
   }
 }

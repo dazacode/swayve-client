@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/theme/tokens.dart';
+import 'adaptive.dart';
 
 enum AppButtonVariant { primary, secondary, ghost, danger }
 
@@ -115,14 +116,7 @@ class _AppButtonState extends State<AppButton> {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           if (widget.busy)
-            SizedBox(
-              width: _iconSize,
-              height: _iconSize,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                valueColor: AlwaysStoppedAnimation(_foreground),
-              ),
-            )
+            AdaptiveSpinner(size: _iconSize, color: _foreground)
           else if (widget.icon != null)
             Icon(widget.icon, size: _iconSize, color: _foreground),
           if (widget.busy || widget.icon != null)

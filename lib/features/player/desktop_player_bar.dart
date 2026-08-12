@@ -17,60 +17,59 @@ class DesktopPlayerBar extends StatelessWidget {
     final player = context.watch<PlayerController>();
     final track = player.current;
 
+    // Deliberately opaque on both Windows generations. Acrylic is for surfaces
+    // that sit *over* content; nothing scrolls beneath this bar, so blurring
+    // here would cost a backdrop pass to reveal a flat colour.
     return Container(
-      height: AppSizes.desktopPlayerBarHeight,
       decoration: const BoxDecoration(
         color: AppColors.chrome,
         border: Border(top: BorderSide(color: AppColors.border)),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 3,
-            child: track == null
-                ? Text('Nothing playing', style: AppText.bodySm)
-                : Row(
-                    children: [
-                      Artwork(
-                        size: 52,
-                        path: track.artworkPath,
-                        seed: track.albumKey,
-                      ),
-                      const SizedBox(width: AppSpacing.md),
-                      Expanded(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              track.title,
-                              style: AppText.titleSm,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${track.artist} · ${track.album}',
-                              style: AppText.caption,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
+      child: Container(
+        height: AppSizes.desktopPlayerBarHeight,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+        child: Row(
+          children: [
+            Expanded(
+              flex: 3,
+              child: track == null
+                  ? Text('Nothing playing', style: AppText.bodySm)
+                  : Row(
+                      children: [
+                        Artwork(
+                          size: 52,
+                          path: track.artworkPath,
+                          seed: track.albumKey,
                         ),
-                      ),
-                    ],
-                  ),
-          ),
-          Expanded(
-            flex: 5,
-            child: _CenterControls(player: player),
-          ),
-          Expanded(
-            flex: 3,
-            child: _VolumeControl(player: player),
-          ),
-        ],
+                        const SizedBox(width: AppSpacing.md),
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                track.title,
+                                style: AppText.titleSm,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${track.artist} · ${track.album}',
+                                style: AppText.caption,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+            Expanded(flex: 5, child: _CenterControls(player: player)),
+            Expanded(flex: 3, child: _VolumeControl(player: player)),
+          ],
+        ),
       ),
     );
   }
@@ -95,8 +94,7 @@ class _CenterControls extends StatelessWidget {
               icon: Icons.shuffle_rounded,
               size: 32,
               iconSize: 18,
-              color:
-                  player.shuffle ? AppColors.accent : AppColors.textTertiary,
+              color: player.shuffle ? AppColors.accent : AppColors.textTertiary,
               onPressed: player.toggleShuffle,
               tooltip: player.shuffle ? 'Shuffle on' : 'Shuffle off',
               toggled: player.shuffle,
@@ -177,8 +175,11 @@ class _CompactSeekBarState extends State<_CompactSeekBar> {
       builder: (context, snapshot) {
         final position = snapshot.data ?? Duration.zero;
         final totalMs = duration.inMilliseconds.toDouble();
-        final value = _dragValue ??
-            position.inMilliseconds.clamp(0, duration.inMilliseconds).toDouble();
+        final value =
+            _dragValue ??
+            position.inMilliseconds
+                .clamp(0, duration.inMilliseconds)
+                .toDouble();
 
         return Row(
           children: [
@@ -198,8 +199,12 @@ class _CompactSeekBarState extends State<_CompactSeekBar> {
                   inactiveTrackColor: AppColors.surfaceHigh,
                   thumbColor: Colors.white,
                   overlayColor: AppColors.accent.withValues(alpha: 0.14),
-                  thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
-                  overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+                  thumbShape: const RoundSliderThumbShape(
+                    enabledThumbRadius: 5,
+                  ),
+                  overlayShape: const RoundSliderOverlayShape(
+                    overlayRadius: 12,
+                  ),
                 ),
                 child: Slider(
                   min: 0,
@@ -257,8 +262,8 @@ class _VolumeControlState extends State<_VolumeControl> {
           icon: _volume == 0
               ? Icons.volume_off_rounded
               : (_volume < 0.5
-                  ? Icons.volume_down_rounded
-                  : Icons.volume_up_rounded),
+                    ? Icons.volume_down_rounded
+                    : Icons.volume_up_rounded),
           size: 32,
           iconSize: 19,
           onPressed: () {

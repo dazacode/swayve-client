@@ -12,6 +12,7 @@ import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/utils/haptics.dart';
+import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/ambient_backdrop.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/artwork.dart';
@@ -57,6 +58,9 @@ class NowPlayingScreen extends StatelessWidget {
               ),
               Expanded(
                 child: SingleChildScrollView(
+                  // Non-null only inside an iOS sheet, where it makes the
+                  // drag-to-dismiss gesture defer to the content's scroll.
+                  controller: SheetScrollController.maybeOf(context),
                   padding: EdgeInsets.symmetric(
                     horizontal: Responsive.pagePadding(size),
                   ),
@@ -98,55 +102,35 @@ class NowPlayingScreen extends StatelessWidget {
     final album = library.albumByKey(track.albumKey);
     final artist = library.artistByKey(track.albumArtist.trim().toLowerCase());
 
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.lg)),
-      ),
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SheetGrabber(),
-            if (album != null)
-              ListTile(
-                leading: const Icon(Icons.album_rounded),
-                title: const Text('Go to album', style: AppText.body),
-                subtitle: Text(album.name, style: AppText.caption),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  AppNavigator.openAlbum(context, album);
-                },
-              ),
-            if (artist != null)
-              ListTile(
-                leading: const Icon(Icons.person_rounded),
-                title: const Text('Go to artist', style: AppText.body),
-                subtitle: Text(artist.name, style: AppText.caption),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  AppNavigator.openArtist(context, artist);
-                },
-              ),
-            ListTile(
-              leading: const Icon(Icons.bedtime_rounded),
-              title: const Text('Sleep timer', style: AppText.body),
-              subtitle: Text(
-                player.sleepAt == null
-                    ? 'Stop playing after a while'
-                    : 'Stops in ${formatDuration(player.sleepRemaining!)}',
-                style: AppText.caption,
-              ),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                showSleepTimerSheet(context, player);
-              },
-            ),
-            const SizedBox(height: AppSpacing.md),
-          ],
+    showAdaptiveMenu(
+      context,
+      title: track.title,
+      message: track.artist,
+      actions: [
+        if (album != null)
+          AdaptiveAction(
+            label: 'Go to album',
+            subtitle: album.name,
+            icon: Icons.album_rounded,
+            onPressed: () => AppNavigator.openAlbum(context, album),
+          ),
+        if (artist != null)
+          AdaptiveAction(
+            label: 'Go to artist',
+            subtitle: artist.name,
+            icon: Icons.person_rounded,
+            onPressed: () => AppNavigator.openArtist(context, artist),
+          ),
+        AdaptiveAction(
+          label: player.sleepAt == null
+              ? 'Sleep timer'
+              : 'Sleep timer — stops in '
+                  '${formatDuration(player.sleepRemaining!)}',
+          subtitle: player.sleepAt == null ? 'Stop playing after a while' : null,
+          icon: Icons.bedtime_rounded,
+          onPressed: () => showSleepTimerSheet(context, player),
         ),
-      ),
+      ],
     );
   }
 }

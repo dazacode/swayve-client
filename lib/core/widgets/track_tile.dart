@@ -4,6 +4,7 @@ import '../../app/theme/tokens.dart';
 import '../models/track.dart';
 import '../utils/formatting.dart';
 import '../utils/haptics.dart';
+import 'adaptive.dart';
 import 'artwork.dart';
 
 /// A single song row. Used by every list in the app so songs look and behave
@@ -188,11 +189,7 @@ class _SyncIndicator extends StatelessWidget {
           color: AppColors.textTertiary.withValues(alpha: 0.7),
         );
       case SyncState.downloading:
-        return const SizedBox(
-          width: 15,
-          height: 15,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        );
+        return const AdaptiveSpinner(size: 15);
       case SyncState.failed:
         return GestureDetector(
           onTap: onDownload,

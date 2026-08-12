@@ -1,6 +1,8 @@
+import 'package:flutter/cupertino.dart' show cupertinoTextSelectionControls;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../app/theme/platform.dart';
 import '../../app/theme/tokens.dart';
 
 /// Standard text field. Used for manual pairing entry and settings.
@@ -65,6 +67,15 @@ class AppTextField extends StatelessWidget {
                   autofocus: autofocus,
                   style: AppText.body,
                   cursorColor: AppColors.accent,
+                  // iOS draws a rounded cursor and puts the magnifier and
+                  // handles in different places; `cupertino` selection
+                  // controls bring all of that with them.
+                  cursorRadius: AppPlatform.isCupertino
+                      ? const Radius.circular(2)
+                      : null,
+                  selectionControls: AppPlatform.isCupertino
+                      ? cupertinoTextSelectionControls
+                      : null,
                   decoration: InputDecoration(
                     hintText: hint,
                     hintStyle: AppText.body.copyWith(color: AppColors.textTertiary),
@@ -132,6 +143,11 @@ class AppSearchField extends StatelessWidget {
               style: AppText.body,
               textInputAction: TextInputAction.search,
               cursorColor: AppColors.accent,
+              cursorRadius:
+                  AppPlatform.isCupertino ? const Radius.circular(2) : null,
+              selectionControls: AppPlatform.isCupertino
+                  ? cupertinoTextSelectionControls
+                  : null,
               decoration: InputDecoration(
                 hintText: hint,
                 hintStyle: AppText.body.copyWith(color: AppColors.textTertiary),

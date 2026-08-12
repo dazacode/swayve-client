@@ -5,6 +5,7 @@ import '../../app/theme/tokens.dart';
 import '../../core/models/track.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/player_controller.dart';
+import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_page.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/track_tile.dart';
@@ -88,56 +89,37 @@ class TrackListView extends StatelessWidget {
   ) {
     final player = context.read<PlayerController>();
 
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: AppColors.surface,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: AppSpacing.md),
-            ListTile(
-              leading: const Icon(Icons.play_arrow_rounded),
-              title: const Text('Play', style: AppText.body),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                player.playTrack(track, queueTitle: queueTitle);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.queue_play_next_rounded),
-              title: const Text('Play next', style: AppText.body),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                player.playNext(track);
-              },
-            ),
-            if (mobile != null && track.syncState != SyncState.downloaded)
-              ListTile(
-                leading: const Icon(Icons.download_rounded),
-                title: const Text('Download to phone', style: AppText.body),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  _download(context, mobile, track);
-                },
-              ),
-            if (mobile != null && track.syncState == SyncState.downloaded)
-              ListTile(
-                leading: const Icon(Icons.delete_outline_rounded),
-                title: const Text('Remove download', style: AppText.body),
-                subtitle: const Text(
-                  'Frees space. It stays in your library and can be synced again.',
-                  style: AppText.caption,
-                ),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  mobile.removeDownload(track);
-                },
-              ),
-            const SizedBox(height: AppSpacing.md),
-          ],
+    showAdaptiveMenu(
+      context,
+      title: track.title,
+      message: track.artist,
+      actions: [
+        AdaptiveAction(
+          label: 'Play',
+          icon: Icons.play_arrow_rounded,
+          onPressed: () => player.playTrack(track, queueTitle: queueTitle),
         ),
-      ),
+        AdaptiveAction(
+          label: 'Play next',
+          icon: Icons.queue_play_next_rounded,
+          onPressed: () => player.playNext(track),
+        ),
+        if (mobile != null && track.syncState != SyncState.downloaded)
+          AdaptiveAction(
+            label: 'Download to phone',
+            icon: Icons.download_rounded,
+            onPressed: () => _download(context, mobile, track),
+          ),
+        if (mobile != null && track.syncState == SyncState.downloaded)
+          AdaptiveAction(
+            label: 'Remove download',
+            subtitle: 'Frees space. It stays in your library and can be '
+                'synced again.',
+            icon: Icons.delete_outline_rounded,
+            isDestructive: true,
+            onPressed: () => mobile.removeDownload(track),
+          ),
+      ],
     );
   }
 }

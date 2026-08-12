@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 
 import '../core/models/collections.dart';
 import '../features/albums/album_detail_screen.dart';
@@ -6,6 +6,7 @@ import '../features/artists/artist_detail_screen.dart';
 import '../features/pairing/pairing_screen.dart';
 import '../features/player/now_playing_screen.dart';
 import '../features/settings/settings_screen.dart';
+import 'theme/platform.dart';
 import 'theme/tokens.dart';
 
 /// Navigation helpers.
@@ -48,7 +49,20 @@ abstract final class AppNavigator {
 }
 
 /// Horizontal push used for drilling into a collection.
-PageRouteBuilder<void> _slideRoute(WidgetBuilder builder) {
+///
+/// On Apple platforms this is a real [CupertinoPageRoute], which brings the
+/// parallax and — far more importantly — the interactive back-swipe. Dragging
+/// from the left edge to go back is not decoration on iOS; it is how people
+/// navigate, and an app without it feels broken in the hand however good it
+/// looks.
+Route<void> _slideRoute(WidgetBuilder builder) {
+  if (AppPlatform.isCupertino) {
+    return CupertinoPageRoute<void>(builder: builder);
+  }
+  return _fadeSlideRoute(builder);
+}
+
+PageRouteBuilder<void> _fadeSlideRoute(WidgetBuilder builder) {
   return PageRouteBuilder<void>(
     transitionDuration: AppMotion.normal,
     reverseTransitionDuration: AppMotion.fast,
@@ -70,7 +84,48 @@ PageRouteBuilder<void> _slideRoute(WidgetBuilder builder) {
 }
 
 /// Vertical present used for Now Playing and pairing — they're modal moments.
-PageRouteBuilder<void> _sheetRoute(WidgetBuilder builder) {
+///
+/// iOS 13 onwards presents these as a card that slides up over a shrinking,
+/// rounded parent and is dismissed by dragging down. `CupertinoSheetRoute`
+/// gives exactly that, including the drag, which is how anyone on an iPhone
+/// will instinctively try to close the player.
+Route<void> _sheetRoute(WidgetBuilder builder) {
+  if (AppPlatform.isCupertino) {
+    return CupertinoSheetRoute<void>(
+      // The sheet hands down a controller so its drag-to-dismiss and the
+      // content's own scrolling cooperate: you can only drag the sheet away
+      // once the content is scrolled to the top, which is what stops a flick
+      // through the queue from throwing the whole player off screen.
+      scrollableBuilder: (context, controller) => SheetScrollController(
+        controller: controller,
+        child: Builder(builder: builder),
+      ),
+    );
+  }
+  return _slideUpRoute(builder);
+}
+
+/// Carries a presenting sheet's [ScrollController] down to whatever scrolls
+/// inside it. Absent — and therefore null — on every other platform.
+class SheetScrollController extends InheritedWidget {
+  const SheetScrollController({
+    required this.controller,
+    required super.child,
+    super.key,
+  });
+
+  final ScrollController controller;
+
+  static ScrollController? maybeOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<SheetScrollController>()
+      ?.controller;
+
+  @override
+  bool updateShouldNotify(SheetScrollController oldWidget) =>
+      oldWidget.controller != controller;
+}
+
+PageRouteBuilder<void> _slideUpRoute(WidgetBuilder builder) {
   return PageRouteBuilder<void>(
     transitionDuration: AppMotion.slow,
     reverseTransitionDuration: AppMotion.normal,

@@ -36,6 +36,11 @@ No cloud, no accounts, no streaming service. Nothing leaves the local network.
 - Now Playing tinted with the cover's own colour, read out of the image
 - Search with recent searches and per-type filters
 - Mini player with progress, swipe sideways to change track
+- iOS conventions on iOS: back-swipe, action sheets, sheet presentation,
+  rubber-band scrolling, collapsing large titles — with Liquid Glass on
+  iOS 26+ and the flat blur on older releases
+- Windows: dark title bar, and rounded corners plus a Mica backdrop requested
+  on Windows 11 (Windows 7/8 can't run Flutter at all)
 
 **Builds, but never installed**: iOS. CI on a macOS runner produces a working
 8.3 MB unsigned IPA — it compiles, links, bundles its frameworks (including the
@@ -44,7 +49,7 @@ iPhone, so **its runtime behaviour on a device is unconfirmed**. See
 [BUILDING.md](BUILDING.md) to get the IPA and [iOS setup](#ios-setup) for the
 one platform caveat.
 
-Automated coverage: `flutter test` runs 67 tests, including a full
+Automated coverage: `flutter test` runs 78 tests, including a full
 scan → serve → pair → transfer → verify → restart → play-offline pass over
 genuine tagged audio files, and colour extraction checked against real
 generated covers.
@@ -93,7 +98,8 @@ lib/
 │   ├── app.dart                 Provider graph + shell selection
 │   ├── router.dart              Push helpers and page transitions
 │   ├── shell/                   DesktopShell (sidebar) / MobileShell (tabs)
-│   └── theme/                   tokens.dart, app_theme.dart, responsive.dart
+│   └── theme/                   tokens.dart, app_theme.dart, responsive.dart,
+│                                platform.dart (iOS vs Material conventions)
 ├── core/                        Shared by both roles
 │   ├── models/                  Track, Album/Artist grouping, devices, sync status
 │   ├── database/                SQLite schema + typed accessors
@@ -102,7 +108,7 @@ lib/
 │   │                            queue ordering, artwork palette
 │   ├── utils/                   Hashing, formatting, haptics
 │   └── widgets/                 The component library (buttons, cards, tiles, artwork,
-│                                ambient backdrop)
+│                                ambient backdrop, adaptive, liquid glass)
 ├── desktop/                     Windows only
 │   ├── scanner/                 Isolate scan + metadata extraction
 │   ├── watcher/                 Debounced folder watching
@@ -140,6 +146,115 @@ actually plays next, and behaviour splits across backends that implement
 shuffle differently — or, like a bare `just_audio` fallback, not at all. Owning
 it makes the ordering rules plain Dart, which is also why they can be tested
 (`core/services/queue_order.dart`) without an audio device.
+
+---
+
+## Platform conventions
+
+The palette, type scale and spacing are the same everywhere — the app should
+look like itself on both halves. What changes is *behaviour*, because that is
+what makes software feel imported from another platform when it's wrong.
+
+On Apple platforms (`lib/app/theme/platform.dart` decides):
+
+| | iOS | Windows |
+|---|---|---|
+| Push | `CupertinoPageRoute` + edge back-swipe | fade & slide |
+| Present | `CupertinoSheetRoute`, drag to dismiss | slide up |
+| Menus | action sheet with its own Cancel | bottom sheet |
+| Confirm | `CupertinoAlertDialog` | `AlertDialog` |
+| Overscroll | rubber band | clamp + glow |
+| Spinner | spokes | arc |
+| Titles | large, collapsing on scroll | static |
+| Chrome | translucent, content passes under | opaque |
+| Back | chevron | arrow |
+
+Icons stay Material's *rounded* set on both. It sits close enough to SF
+Symbols to pass, and a half-converted mix of two icon families would look worse
+than either one; only the back affordance is swapped, because iOS never uses a
+left-pointing arrow for it.
+
+### iOS 26 and Liquid Glass
+
+iOS 26 replaced the flat translucency of the previous decade with Liquid Glass.
+Shipping one to the other's OS is wrong in both directions — glass on iOS 18
+looks gaudy, flat blur on iOS 26 looks unmaintained — so the material is chosen
+at **runtime** from the major OS version, parsed out of
+`Platform.operatingSystemVersion` rather than by adding a plugin for one
+integer. An unknown version falls back to the flat blur: the survivable
+mistake.
+
+Flutter 3.44 ships no Liquid Glass widget, so `core/widgets/liquid_glass.dart`
+builds it from the four observable properties of the real material: blur,
+**saturation of the backdrop** (glass amplifies colour rather than washing it
+out — the biggest departure from iOS 18), a **specular rim** that is brightest
+where light would strike and fades around the curve, and Apple's **continuous
+corners** via `RSuperellipse`.
+
+It does **not** refract. Real Liquid Glass bends what is behind its edges,
+which needs a fragment shader sampling the backdrop. That is the one visible
+gap, and the place to start if this is taken further — or to delete outright
+once Flutter ships the material itself.
+
+### Windows
+
+**Windows 7 and 8 cannot run this app.** Flutter's own version validator lists
+majors `6`, `7` and `8` as unsupported, so styling for them would be code that
+can never execute. The ladder starts at Windows 10.
+
+Windows 11 still reports itself as `10.0`, so the *build number* is the only
+thing that separates the two — 22000 is Windows 11, 22621 is 22H2 where Mica
+became documented API rather than an undocumented attribute.
+
+The native runner (`windows/runner/win32_window.cpp`) asks for what the running
+Windows actually supports, and every call is allowed to fail so an older
+release simply keeps its own window:
+
+| | Windows 10 | Windows 11 21H2 | Windows 11 22H2+ |
+|---|---|---|---|
+| Title bar | dark | dark | dark |
+| Corners | square | rounded | rounded |
+| Backdrop | none | Mica (legacy attribute) | Mica (`DWMWA_SYSTEMBACKDROP_TYPE`) |
+
+The title bar is forced dark rather than following the system preference,
+because the app has no light theme to switch to and the stock runner welds a
+white frame onto a near-black window for anyone running Windows in light mode.
+
+Two things this does **not** achieve, stated plainly because the code looks
+like it should:
+
+* **Mica is barely visible.** Flutter's Windows surface is opaque, so a system
+  backdrop can only show in the title bar. The attribute is set because it is
+  correct and free, and it starts working if the client area ever becomes
+  translucent.
+* **The accent colour beats Mica.** With "Show accent colour on title bars"
+  enabled, Windows paints the title bar with the accent and none of this shows
+  there either.
+
+There is no WinUI here in the literal sense — Flutter draws its own widgets and
+cannot host native WinUI controls, exactly as it cannot host real UIKit ones.
+What is native is the window itself: frame, corners, backdrop.
+
+### Looking at any of it from one machine
+
+Both Apple materials and both Windows generations can be forced, which is the
+only way this gets checked before someone sideloads an IPA:
+
+```powershell
+# iOS 26, Liquid Glass
+flutter run -d windows --dart-define=MUSICSYNC_ROLE=mobile `
+  --dart-define=MUSICSYNC_UI=cupertino --dart-define=MUSICSYNC_IOS=26
+
+# iOS 18, flat blur
+flutter run -d windows --dart-define=MUSICSYNC_ROLE=mobile `
+  --dart-define=MUSICSYNC_UI=cupertino --dart-define=MUSICSYNC_IOS=18
+
+# Pretend to be Windows 10
+flutter run -d windows --dart-define=MUSICSYNC_WINBUILD=19045
+```
+
+The Windows *build* override only affects what the Dart side draws. The window
+frame is set by the native runner from the real OS and cannot be faked.
 
 ---
 
@@ -254,7 +369,7 @@ everywhere.
 ## Testing
 
 ```powershell
-flutter test                    # 67 tests
+flutter test                    # 78 tests
 flutter analyze                 # clean
 ```
 

@@ -10,6 +10,7 @@ import '../../core/services/library_store.dart';
 import '../../core/services/update_checker.dart';
 import '../../core/utils/external_url.dart';
 import '../../core/utils/formatting.dart';
+import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_input.dart';
 import '../../core/widgets/app_page.dart';
@@ -34,7 +35,7 @@ class SettingsScreen extends StatelessWidget {
       leading: embedded
           ? null
           : AppIconButton(
-              icon: Icons.arrow_back_rounded,
+              icon: AppIcons.back,
               onPressed: () => Navigator.of(context).maybePop(),
             ),
       body: ListView(
@@ -197,30 +198,18 @@ class _DesktopSettings extends StatelessWidget {
     );
   }
 
-  void _confirmForget(BuildContext context, DesktopController desktop) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Forget this folder?'),
-        content: const Text(
-          'The library index is cleared. Your music files are not touched.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.of(dialogContext).pop();
-              desktop.forgetFolder();
-            },
-            child: const Text('Forget',
-                style: TextStyle(color: AppColors.danger)),
-          ),
-        ],
-      ),
+  Future<void> _confirmForget(
+    BuildContext context,
+    DesktopController desktop,
+  ) async {
+    final confirmed = await showAdaptiveConfirm(
+      context,
+      title: 'Forget this folder?',
+      message: 'The library index is cleared. Your music files are not touched.',
+      confirmLabel: 'Forget',
+      isDestructive: true,
     );
+    if (confirmed) desktop.forgetFolder();
   }
 }
 
@@ -421,21 +410,18 @@ class _AboutCardState extends State<_AboutCard> {
           InfoRow(label: 'Version', value: kAppVersion),
           InfoRow(label: 'Sync protocol', value: '$kProtocolVersion'),
           const Divider(height: AppSpacing.xl),
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
+          AdaptiveSwitchRow(
+            title: 'Check GitHub for updates',
+            subtitle: 'The only thing in this app that uses the internet. Off '
+                'by default. It sends nothing about you or your music — just '
+                'asks what the newest release is.',
             value: _autoCheck,
-            activeThumbColor: AppColors.accent,
             onChanged: (value) {
-              setState(() => _db.setBoolSetting(SettingKeys.checkForUpdates, value));
+              setState(
+                () => _db.setBoolSetting(SettingKeys.checkForUpdates, value),
+              );
               if (value) _check(quiet: true);
             },
-            title: const Text('Check GitHub for updates', style: AppText.titleSm),
-            subtitle: Text(
-              'The only thing in this app that uses the internet. Off by '
-              'default. It sends nothing about you or your music — just asks '
-              'what the newest release is.',
-              style: AppText.caption,
-            ),
           ),
           if (hasUpdate) ...[
             const SizedBox(height: AppSpacing.md),

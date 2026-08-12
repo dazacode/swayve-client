@@ -16,6 +16,94 @@ namespace {
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
 
+/// Rounded window corners. Windows 11 only; ignored on Windows 10.
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+
+/// Mica and Acrylic system backdrops. Windows 11 22H2 (build 22621) and later.
+#ifndef DWMWA_SYSTEMBACKDROP_TYPE
+#define DWMWA_SYSTEMBACKDROP_TYPE 38
+#endif
+
+/// Windows 11 21H2 shipped Mica behind an undocumented attribute before the
+/// supported one above existed. Kept so the first release of Windows 11 gets
+/// the material it was designed around rather than nothing.
+constexpr DWORD kDwmwaMicaEffectLegacy = 1029;
+
+constexpr DWORD kDwmwcpRound = 2;
+constexpr DWORD kDwmsbtMainWindow = 2;  // Mica.
+
+constexpr DWORD kWindows11Build = 22000;
+constexpr DWORD kWindows11_22H2Build = 22621;
+
+/// The real build number.
+///
+/// `GetVersionEx` lies to applications that don't declare compatibility in
+/// their manifest, reporting 6.2 forever. `RtlGetVersion` is the kernel's own
+/// answer and is what version checks are supposed to use.
+DWORD GetWindowsBuild() {
+  using RtlGetVersionPtr = LONG(WINAPI*)(PRTL_OSVERSIONINFOW);
+  HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+  if (!ntdll) {
+    return 0;
+  }
+  auto rtl_get_version = reinterpret_cast<RtlGetVersionPtr>(
+      GetProcAddress(ntdll, "RtlGetVersion"));
+  if (!rtl_get_version) {
+    return 0;
+  }
+  RTL_OSVERSIONINFOW info = {};
+  info.dwOSVersionInfoSize = sizeof(info);
+  if (rtl_get_version(&info) != 0) {
+    return 0;
+  }
+  return info.dwBuildNumber;
+}
+
+/// Opts the window into whatever the running Windows actually supports.
+///
+/// Every call is allowed to fail: `DwmSetWindowAttribute` returns an error for
+/// an attribute the OS doesn't know, so an older Windows simply keeps its own
+/// square-cornered, backdrop-less window instead of the app refusing to start.
+///
+/// Two honest caveats about how much of this is visible:
+///
+/// * **Mica only shows where the app doesn't paint.** Flutter's Windows
+///   surface is opaque, so the backdrop can only appear in the title bar
+///   unless the client area is later made translucent. The attribute is set
+///   anyway because it is correct and free, and it starts working the moment
+///   that changes.
+/// * **The accent colour beats Mica.** With "Show accent colour on title bars"
+///   enabled (`HKCU\Software\Microsoft\Windows\DWM\ColorPrevalence`), Windows
+///   paints the title bar with the accent instead, and none of this is
+///   visible there either.
+///
+/// Rounded corners are already the default for a top-level window on Windows
+/// 11; asking explicitly costs nothing and keeps the intent stated rather than
+/// inherited.
+void ApplySystemBackdrop(HWND window) {
+  const DWORD build = GetWindowsBuild();
+  if (build < kWindows11Build) {
+    // Windows 10: no rounded corners, no Mica. Its own design language is a
+    // square window, so there is nothing to ask for.
+    return;
+  }
+
+  DWORD corner_preference = kDwmwcpRound;
+  DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE,
+                        &corner_preference, sizeof(corner_preference));
+
+  if (build >= kWindows11_22H2Build) {
+    DWORD backdrop = kDwmsbtMainWindow;
+    DwmSetWindowAttribute(window, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop,
+                          sizeof(backdrop));
+  } else {
+    BOOL mica = TRUE;
+    DwmSetWindowAttribute(window, kDwmwaMicaEffectLegacy, &mica, sizeof(mica));
+  }
+}
+
 constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 
 /// Registry key for app theme preference.
@@ -273,6 +361,19 @@ void Win32Window::OnDestroy() {
 }
 
 void Win32Window::UpdateTheme(HWND const window) {
+  // Music Sync is a dark-only application — the interface has no light theme
+  // to switch to. The stock runner follows the system's app-brightness
+  // preference, which on a machine set to light produces a white title bar
+  // welded to a near-black window. Asking for the dark frame unconditionally
+  // is what makes the frame agree with its contents.
+  //
+  // This changes nothing on a machine already set to dark, which is why it
+  // cannot be seen on the one this was written on; it only matters when
+  // `AppsUseLightTheme` is 1.
+  //
+  // The registry preference is still read, because it is the documented way to
+  // know whether the setting exists at all; a Windows build too old to have it
+  // is left with the default frame rather than a failed call.
   DWORD light_mode;
   DWORD light_mode_size = sizeof(light_mode);
   LSTATUS result = RegGetValue(HKEY_CURRENT_USER, kGetPreferredBrightnessRegKey,
@@ -281,8 +382,10 @@ void Win32Window::UpdateTheme(HWND const window) {
                                &light_mode_size);
 
   if (result == ERROR_SUCCESS) {
-    BOOL enable_dark_mode = light_mode == 0;
+    BOOL enable_dark_mode = TRUE;
     DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
                           &enable_dark_mode, sizeof(enable_dark_mode));
   }
+
+  ApplySystemBackdrop(window);
 }

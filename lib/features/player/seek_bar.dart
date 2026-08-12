@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app/theme/platform.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
@@ -48,13 +49,22 @@ class _SeekBarState extends State<SeekBar> {
           children: [
             SliderTheme(
               data: SliderThemeData(
-                trackHeight: widget.compact ? 3 : 4,
+                // Apple's scrubber is a hairline with a small round handle;
+                // Material's is a thicker track with a bigger thumb. Matching
+                // the platform here matters because the seek bar is the
+                // control people touch most in a player.
+                trackHeight: AppPlatform.isCupertino
+                    ? (widget.compact ? 2.5 : 3)
+                    : (widget.compact ? 3 : 4),
                 activeTrackColor: AppColors.accent,
                 inactiveTrackColor: AppColors.surfaceHigh,
                 thumbColor: Colors.white,
                 overlayColor: AppColors.accent.withValues(alpha: 0.15),
                 thumbShape: RoundSliderThumbShape(
-                  enabledThumbRadius: widget.compact ? 5 : 6.5,
+                  enabledThumbRadius: AppPlatform.isCupertino
+                      ? (widget.compact ? 4 : 5.5)
+                      : (widget.compact ? 5 : 6.5),
+                  elevation: AppPlatform.isCupertino ? 2 : 1,
                 ),
                 overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
                 trackShape: const RoundedRectSliderTrackShape(),
