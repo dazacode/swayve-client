@@ -55,6 +55,12 @@ class DesktopController extends ChangeNotifier {
   String? _musicFolder;
   bool _isScanning = false;
   ScanProgress? _scanProgress;
+  Timer? _progressTicker;
+  bool _progressPending = false;
+
+  /// Set when a rescan is asked for while one is already running.
+  bool _rescanAgain = false;
+  bool _rescanAgainForce = false;
   ScanReason _scanReason = ScanReason.manual;
   List<ScanIssue> _issues = const [];
   DateTime? _lastScanAt;
@@ -235,13 +241,25 @@ class DesktopController extends ChangeNotifier {
     bool force = false,
   }) async {
     final folder = _musicFolder;
-    if (folder == null || _isScanning) return;
+    if (folder == null) return;
+
+    if (_isScanning) {
+      // Dropping this would lose the change that prompted it. Copying an album
+      // in while the startup scan is still running is exactly when that
+      // happens, and the new songs would then stay invisible until something
+      // else disturbed the folder — or the app was restarted. Remember the ask
+      // and honour it once the current pass finishes.
+      _rescanAgain = true;
+      _rescanAgainForce = _rescanAgainForce || force;
+      return;
+    }
 
     _isScanning = true;
     _scanReason = reason;
     _scanProgress = null;
     _warning = null;
     notifyListeners();
+    _startProgressTicker();
 
     try {
       final known = <String, KnownFile>{};
@@ -267,9 +285,12 @@ class DesktopController extends ChangeNotifier {
         artworkDirPath: AppPaths.instance.artworkDir.path,
         knownByPath: known,
         idByHash: idByHash,
+        // Deliberately not notifying here: the scanner reports every file, and
+        // a listener rebuild per file is far more work than the reading is.
+        // The ticker below repaints at a rate a progress bar can actually show.
         onProgress: (progress) {
           _scanProgress = progress;
-          notifyListeners();
+          _progressPending = true;
         },
       );
 
@@ -297,10 +318,46 @@ class DesktopController extends ChangeNotifier {
     } catch (error) {
       _setWarning('Scan failed: ${_describe(error)}');
     } finally {
+      _stopProgressTicker();
       _isScanning = false;
       _scanProgress = null;
       notifyListeners();
+
+      if (_rescanAgain) {
+        _rescanAgain = false;
+        final again = _rescanAgainForce;
+        _rescanAgainForce = false;
+        // Not awaited: this call's caller asked for the pass that just ended.
+        unawaited(rescan(reason: ScanReason.watcher, force: again));
+      }
     }
+  }
+
+  /// Publishes scan progress at a fixed, modest rate.
+  ///
+  /// A scan reports each file it reads, which on a real library is thousands of
+  /// updates. Turning every one of those into a listener notification rebuilds
+  /// the window far faster than it can paint, and on Windows the churn also
+  /// floods the accessibility bridge — the scan then looks frozen and the
+  /// finished count never appears until something else forces a frame. Ten
+  /// updates a second is more than a progress bar can express anyway.
+  void _startProgressTicker() {
+    _progressTicker?.cancel();
+    _progressPending = false;
+    _progressTicker = Timer.periodic(
+      const Duration(milliseconds: 100),
+      (_) {
+        if (!_progressPending) return;
+        _progressPending = false;
+        notifyListeners();
+      },
+    );
+  }
+
+  void _stopProgressTicker() {
+    _progressTicker?.cancel();
+    _progressTicker = null;
+    _progressPending = false;
   }
 
   void _bumpLibraryVersion() => _db.setIntSetting(
@@ -366,6 +423,7 @@ class DesktopController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _stopProgressTicker();
     _pairingTicker?.cancel();
     unawaited(_watcher.stop());
     unawaited(_server.stop());

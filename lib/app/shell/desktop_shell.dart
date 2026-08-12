@@ -71,7 +71,19 @@ class _DesktopShellState extends State<DesktopShell> {
 
   @override
   Widget build(BuildContext context) {
-    final desktop = context.watch<DesktopController>();
+    // Only the one field the chrome actually shows, not the whole controller.
+    //
+    // Watching the controller wholesale rebuilt this method — and with it the
+    // navigation view and all eight page navigators inside the IndexedStack —
+    // on every notification, including each tick of a scan. Rebuilding that many
+    // navigators reparents the semantics tree, which is precisely what the
+    // Windows accessibility bridge cannot reconcile, so a scan buried the log in
+    // AXTree failures and the window stopped painting updates until a navigation
+    // forced a fresh frame. Selecting a single value means scan progress no
+    // longer touches the chrome at all.
+    final deviceName = context.select<DesktopController, String>(
+      (desktop) => desktop.identity.name,
+    );
     final compact = Responsive.of(context) != ScreenSize.wide;
 
     return Shortcuts(
@@ -110,7 +122,7 @@ class _DesktopShellState extends State<DesktopShell> {
                         openWidth: AppSizes.desktopRailWidth,
                         compactWidth: AppSizes.desktopRailCompact,
                       ),
-                      header: _Brand(deviceName: desktop.identity.name),
+                      header: _Brand(deviceName: deviceName),
                       items: [
                         for (final group in desktopGroups) ...[
                           if (group.header != null) ...[
@@ -273,8 +285,13 @@ class _SyncStatusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final desktop = context.watch<DesktopController>();
-    final running = desktop.isServerRunning;
+    // Records compare by value, so this rebuilds when the sharing state changes
+    // and stays put through the scan traffic the rest of the controller emits.
+    final (running, port, address) =
+        context.select<DesktopController, (bool, int?, String?)>(
+      (desktop) =>
+          (desktop.isServerRunning, desktop.serverPort, desktop.primaryAddress),
+    );
     final color = running ? AppColors.success : AppColors.danger;
 
     final dot = Container(
@@ -287,9 +304,7 @@ class _SyncStatusCard extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.all(AppSpacing.lg),
         child: fluent.Tooltip(
-          message: running
-              ? 'Sharing on port ${desktop.serverPort}'
-              : 'Library not shared',
+          message: running ? 'Sharing on port $port' : 'Library not shared',
           child: Center(child: dot),
         ),
       );
@@ -330,10 +345,10 @@ class _SyncStatusCard extends StatelessWidget {
                       ),
                     ],
                   ),
-                  if (running && desktop.primaryAddress != null) ...[
+                  if (running && address != null) ...[
                     const SizedBox(height: AppSpacing.xxs),
                     Text(
-                      '${desktop.primaryAddress}:${desktop.serverPort}',
+                      '$address:$port',
                       style: AppText.caption,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
