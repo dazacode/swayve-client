@@ -3,9 +3,12 @@ import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
 import '../../app/theme/tokens.dart';
+import '../../core/app_info.dart';
 import '../../core/models/sync_status.dart';
 import '../../core/models/track.dart';
+import '../../core/networking/protocol.dart';
 import '../../core/services/library_store.dart';
+import '../../core/utils/external_url.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
@@ -40,7 +43,9 @@ class MobileSyncScreen extends StatelessWidget {
             else ...[
               _StatusCard(mobile: mobile),
               const SizedBox(height: AppSpacing.lg),
-              if (mobile.syncStatus.isRunning)
+              if (mobile.link == LinkState.incompatible)
+                _UpdateRequiredCard(mobile: mobile)
+              else if (mobile.syncStatus.isRunning)
                 _ProgressCard(status: mobile.syncStatus, mobile: mobile)
               else
                 _ActionsCard(mobile: mobile),
@@ -86,6 +91,110 @@ class _ConnectCard extends StatelessWidget {
   }
 }
 
+/// Shown when the two halves of the app can't work together.
+///
+/// It names which device is behind and what version each is on, because
+/// "update the app" is useless advice when you own both and don't know which
+/// one is stale. Downloaded music is unaffected, and the card says so — this
+/// is a blocked sync, not a broken player.
+class _UpdateRequiredCard extends StatelessWidget {
+  const _UpdateRequiredCard({required this.mobile});
+
+  final MobileController mobile;
+
+  @override
+  Widget build(BuildContext context) {
+    final onThisPhone = mobile.updateNeeded == Compatibility.updateThisDevice;
+
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.system_update_alt_rounded,
+                  size: 20, color: AppColors.warning),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Text(
+                  onThisPhone ? 'Update this phone' : 'Update your computer',
+                  style: AppText.titleLg,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            mobile.error ??
+                'These two copies of Music Sync are too far apart to sync.',
+            style: AppText.bodySm,
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          InfoRow(label: 'This phone', value: kAppVersion),
+          InfoRow(
+            label: mobile.server?.name ?? 'Computer',
+            value: mobile.serverVersion.isEmpty
+                ? 'Unknown'
+                : mobile.serverVersion,
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Container(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: AppColors.success.withValues(alpha: 0.1),
+              borderRadius: AppRadius.allMd,
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.check_circle_outline_rounded,
+                    size: 17, color: AppColors.success),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Text(
+                    'Music already on this phone keeps playing normally.',
+                    style: AppText.bodySm,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  label: 'Get the latest version',
+                  icon: Icons.open_in_new_rounded,
+                  expand: true,
+                  onPressed: () => _openReleases(context),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              AppButton(
+                label: 'Retry',
+                variant: AppButtonVariant.secondary,
+                busy: mobile.isBusy,
+                onPressed: mobile.isBusy ? null : () => mobile.connect(),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openReleases(BuildContext context) async {
+    final url = releasesPage();
+    final opened = await openExternalUrl(url);
+    if (opened || !context.mounted) return;
+    // No browser, or the platform refused. The address is short enough to
+    // type, so show it rather than failing silently.
+    showAppMessage(context, 'Open $url on a computer to download it.');
+  }
+}
+
 class _StatusCard extends StatelessWidget {
   const _StatusCard({required this.mobile});
 
@@ -93,7 +202,16 @@ class _StatusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final connected = mobile.link == LinkState.connected;
+    final stale = mobile.link == LinkState.incompatible;
+
+    // Being out of date is not being offline: the computer answered. Showing a
+    // "disconnected" icon here would contradict the card below it.
+    final (tint, glyph) = switch (mobile.link) {
+      LinkState.connected => (AppColors.success, Icons.computer_rounded),
+      LinkState.incompatible =>
+        (AppColors.warning, Icons.system_update_alt_rounded),
+      _ => (AppColors.textTertiary, Icons.cloud_off_rounded),
+    };
 
     return AppCard(
       padding: const EdgeInsets.all(AppSpacing.xl),
@@ -106,15 +224,10 @@ class _StatusCard extends StatelessWidget {
                 width: 42,
                 height: 42,
                 decoration: BoxDecoration(
-                  color: (connected ? AppColors.success : AppColors.textTertiary)
-                      .withValues(alpha: 0.14),
+                  color: tint.withValues(alpha: 0.14),
                   borderRadius: AppRadius.allMd,
                 ),
-                child: Icon(
-                  connected ? Icons.computer_rounded : Icons.cloud_off_rounded,
-                  size: 21,
-                  color: connected ? AppColors.success : AppColors.textTertiary,
-                ),
+                child: Icon(glyph, size: 21, color: tint),
               ),
               const SizedBox(width: AppSpacing.lg),
               Expanded(
@@ -130,6 +243,8 @@ class _StatusCard extends StatelessWidget {
                         LinkState.searching => 'Looking for it…',
                         LinkState.offline =>
                           'Not reachable — your music still plays offline',
+                        LinkState.incompatible =>
+                          'Reachable, but one of you needs updating',
                         LinkState.unpaired => 'Not paired',
                       },
                       style: AppText.bodySm,
@@ -144,7 +259,9 @@ class _StatusCard extends StatelessWidget {
               ),
             ],
           ),
-          if (mobile.error != null) ...[
+          // When the pair is out of date the card below states the case in
+          // full, so repeating it here would just be the same sentence twice.
+          if (mobile.error != null && !stale) ...[
             const SizedBox(height: AppSpacing.lg),
             Container(
               padding: const EdgeInsets.all(AppSpacing.md),

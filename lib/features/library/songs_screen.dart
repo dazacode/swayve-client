@@ -101,8 +101,11 @@ class _SongsScreenState extends State<SongsScreen> {
   }
 
   void _playAll(List<Track> tracks, {bool shuffle = false}) {
-    final queue = shuffle ? ([...tracks]..shuffle()) : tracks;
-    context.read<PlayerController>().playAll(queue, queueTitle: 'All songs');
+    context.read<PlayerController>().playAll(
+          tracks,
+          queueTitle: 'All songs',
+          shuffle: shuffle,
+        );
   }
 }
 

@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 
+import '../database/app_database.dart';
 import '../models/track.dart';
 import 'library_store.dart';
+import 'queue_order.dart';
 
 /// Resolves a streaming URL for a track that isn't downloaded yet.
 ///
@@ -13,15 +16,39 @@ import 'library_store.dart';
 /// away from home — the player then refuses to start rather than hanging.
 typedef RemoteAudioResolver = Uri? Function(Track track);
 
+/// What happens when the queue runs out.
+enum PlayerRepeat {
+  /// Playback stops at the end of the queue.
+  off,
+
+  /// The queue starts again from the top.
+  all,
+
+  /// The current song repeats until told otherwise.
+  one;
+
+  PlayerRepeat get next => switch (this) {
+        PlayerRepeat.off => PlayerRepeat.all,
+        PlayerRepeat.all => PlayerRepeat.one,
+        PlayerRepeat.one => PlayerRepeat.off,
+      };
+}
+
 /// Playback, queue and transport state.
 ///
 /// The rule that makes the product work offline lives here: if a track has a
 /// verified local file, that file is played. The computer is only ever a
 /// fallback, never a requirement.
 class PlayerController extends ChangeNotifier {
-  PlayerController({required LibraryStore library, AudioPlayer? player})
-      : _library = library,
+  PlayerController({
+    required LibraryStore library,
+    AudioPlayer? player,
+    AppDatabase? database,
+  })  : _library = library,
+        _db = database,
         _player = player ?? AudioPlayer() {
+    _restorePreferences();
+
     _indexSubscription = _player.currentIndexStream.listen((index) {
       // While a new queue is loading the platform still reports the outgoing
       // one, so ignore it until the load settles — otherwise tapping a song
@@ -47,14 +74,31 @@ class PlayerController extends ChangeNotifier {
   final AudioPlayer _player;
   final LibraryStore _library;
 
+  /// Optional, so tests can build a controller without a database.
+  final AppDatabase? _db;
+
   StreamSubscription<int?>? _indexSubscription;
   StreamSubscription<PlayerState>? _stateSubscription;
   StreamSubscription<Object>? _errorSubscription;
 
+  /// The running order — exactly what the player will play, in order.
   List<Track> _queue = const [];
+
+  /// The same songs in the order they were handed over (album order, search
+  /// results, …). Kept so turning shuffle off restores the real sequence.
+  List<Track> _natural = const [];
+
   int _index = 0;
   String? _queueTitle;
   String? _lastError;
+
+  bool _shuffle = false;
+  PlayerRepeat _repeat = PlayerRepeat.off;
+
+  final _random = math.Random();
+
+  Timer? _sleepTimer;
+  DateTime? _sleepAt;
 
   /// True between asking the platform to load a queue and that load settling.
   bool _loading = false;
@@ -83,8 +127,41 @@ class PlayerController extends ChangeNotifier {
       _player.processingState == ProcessingState.loading ||
       _player.processingState == ProcessingState.buffering;
 
-  bool get hasNext => _index < _queue.length - 1;
-  bool get hasPrevious => _index > 0;
+  bool get shuffle => _shuffle;
+  PlayerRepeat get repeat => _repeat;
+
+  /// When playback will stop by itself, or null when no timer is set.
+  DateTime? get sleepAt => _sleepAt;
+
+  Duration? get sleepRemaining {
+    final at = _sleepAt;
+    if (at == null) return null;
+    final left = at.difference(DateTime.now());
+    return left.isNegative ? Duration.zero : left;
+  }
+
+  /// Whether the skip buttons should be live.
+  ///
+  /// Repeating the whole queue always leaves somewhere to go; otherwise it is
+  /// plain position in the running order, because shuffling reorders [queue]
+  /// itself rather than asking the platform to play it out of sequence.
+  bool get hasNext {
+    if (_queue.length < 2) return false;
+    if (_repeat == PlayerRepeat.all) return true;
+    return _index < _queue.length - 1;
+  }
+
+  bool get hasPrevious {
+    if (_queue.length < 2) return false;
+    if (_repeat == PlayerRepeat.all) return true;
+    return _index > 0;
+  }
+
+  /// Positions in [queue] still to come, in the order they will really play.
+  List<int> get upcomingIndices {
+    if (_queue.isEmpty || _index + 1 >= _queue.length) return const [];
+    return [for (var i = _index + 1; i < _queue.length; i++) i];
+  }
 
   Stream<Duration> get positionStream => _player.positionStream;
   Stream<Duration> get bufferedPositionStream => _player.bufferedPositionStream;
@@ -100,11 +177,20 @@ class PlayerController extends ChangeNotifier {
 
   // -------------------------------------------------------------- transport
 
-  /// Replaces the queue and starts playing at [startIndex].
+  /// Replaces the queue and starts playing.
+  ///
+  /// [startIndex] names the song to begin on. Omitting it means "no particular
+  /// song", which is the difference between the two buttons on an album: Play
+  /// starts at the top, Shuffle starts anywhere.
+  ///
+  /// Passing [shuffle] turns shuffle mode on or off as part of starting
+  /// playback, so a Shuffle button leaves the toggle in the player reading
+  /// "on" rather than quietly handing over a pre-scrambled list.
   Future<void> playAll(
     List<Track> tracks, {
-    int startIndex = 0,
+    int? startIndex,
     String? queueTitle,
+    bool? shuffle,
   }) async {
     final playable = tracks.where(_canPlay).toList();
     if (playable.isEmpty) {
@@ -115,17 +201,28 @@ class PlayerController extends ChangeNotifier {
       return;
     }
 
+    if (shuffle != null) {
+      _shuffle = shuffle;
+      _persist(SettingKeys.shuffle, '$shuffle');
+    }
+
     // Keep the requested song selected even when unplayable tracks were
     // filtered out of the queue.
-    final anchor = (startIndex >= 0 && startIndex < tracks.length)
+    final anchor = (startIndex != null &&
+            startIndex >= 0 &&
+            startIndex < tracks.length)
         ? tracks[startIndex]
         : null;
-    var resolvedIndex = anchor == null ? 0 : playable.indexWhere((t) => t.id == anchor.id);
+
+    final running = _shuffle ? _rolled(playable, anchor) : playable;
+    var resolvedIndex =
+        anchor == null ? 0 : running.indexWhere((t) => t.id == anchor.id);
     if (resolvedIndex < 0) resolvedIndex = 0;
 
     final generation = ++_loadGeneration;
     _loading = true;
-    _queue = playable;
+    _natural = playable;
+    _queue = running;
     _index = resolvedIndex;
     _queueTitle = queueTitle;
     _lastError = null;
@@ -133,7 +230,7 @@ class PlayerController extends ChangeNotifier {
 
     try {
       final loading = _player.setAudioSources(
-        [for (final track in playable) _sourceFor(track)],
+        [for (final track in running) _sourceFor(track)],
         initialIndex: resolvedIndex,
         initialPosition: Duration.zero,
       );
@@ -146,6 +243,9 @@ class PlayerController extends ChangeNotifier {
       await loading;
 
       // A newer request arrived while this one was loading; let it win.
+      if (generation != _loadGeneration) return;
+
+      await _applyModes();
       if (generation != _loadGeneration) return;
 
       _index = _player.currentIndex ?? resolvedIndex;
@@ -196,6 +296,137 @@ class PlayerController extends ChangeNotifier {
     await _player.seekToNext();
   }
 
+  // ------------------------------------------------------- shuffle & repeat
+
+  /// Flips shuffle, re-rolling the running order when turning it on and
+  /// restoring the original sequence when turning it off.
+  ///
+  /// The song playing right now keeps playing either way, from where it had
+  /// got to — only what comes after it changes.
+  Future<void> toggleShuffle() => setShuffle(!_shuffle);
+
+  Future<void> setShuffle(bool enabled) async {
+    if (_shuffle == enabled) return;
+    _shuffle = enabled;
+    _persist(SettingKeys.shuffle, '$enabled');
+
+    final playing = current;
+    if (playing == null) {
+      notifyListeners();
+      return;
+    }
+
+    final running = enabled ? _rolled(_natural, playing) : _natural;
+    var index = running.indexWhere((track) => track.id == playing.id);
+    if (index < 0) index = 0;
+
+    await _replaceQueue(running, index);
+    notifyListeners();
+  }
+
+  List<Track> _rolled(List<Track> tracks, Track? anchor) =>
+      rollShuffled(tracks, anchor: anchor, random: _random);
+
+  /// Steps off → repeat all → repeat one → off, the order every music player
+  /// uses, so one control covers three states.
+  Future<void> cycleRepeat() => setRepeat(_repeat.next);
+
+  Future<void> setRepeat(PlayerRepeat mode) async {
+    if (_repeat == mode) return;
+    _repeat = mode;
+    _persist(SettingKeys.repeatMode, mode.name);
+    notifyListeners();
+    await _applyModes();
+    notifyListeners();
+  }
+
+  /// Pushes the repeat setting down to the platform.
+  ///
+  /// The platform's own shuffle stays off on purpose. Owning the running order
+  /// here is what lets the queue be reordered while shuffled, keeps "Up next"
+  /// honest without interrogating the backend, and means a backend with no
+  /// shuffle support behaves identically to one that has it.
+  Future<void> _applyModes() async {
+    try {
+      await _player.setShuffleModeEnabled(false);
+      await _player.setLoopMode(switch (_repeat) {
+        PlayerRepeat.off => LoopMode.off,
+        PlayerRepeat.all => LoopMode.all,
+        PlayerRepeat.one => LoopMode.one,
+      });
+    } catch (_) {
+      // A backend that doesn't implement looping must not break playback; the
+      // repeat button simply won't take effect there.
+    }
+  }
+
+  // ------------------------------------------------------------ sleep timer
+
+  /// Stops playback after [duration]. Passing null cancels a pending timer.
+  void setSleepTimer(Duration? duration) {
+    _sleepTimer?.cancel();
+    if (duration == null || duration <= Duration.zero) {
+      _sleepTimer = null;
+      _sleepAt = null;
+      notifyListeners();
+      return;
+    }
+
+    _sleepAt = DateTime.now().add(duration);
+    _sleepTimer = Timer(duration, () {
+      _sleepTimer = null;
+      _sleepAt = null;
+      unawaited(_player.pause());
+      notifyListeners();
+    });
+    notifyListeners();
+  }
+
+  /// Stops when the current song ends — the option people actually want when
+  /// they're falling asleep mid-album.
+  void sleepAtEndOfTrack() {
+    final remaining = duration - _player.position;
+    setSleepTimer(remaining > Duration.zero ? remaining : null);
+  }
+
+  // ---------------------------------------------------------- queue editing
+
+  /// Drops a song from the queue without interrupting what's playing.
+  Future<void> removeFromQueue(int index) async {
+    if (index < 0 || index >= _queue.length) return;
+    if (index == _index) return; // Removing the current song is a skip, not an edit.
+
+    final dropped = _queue[index];
+    final updated = [..._queue]..removeAt(index);
+    if (updated.isEmpty) return stop();
+
+    _natural = [..._natural]..removeWhere((track) => track.id == dropped.id);
+    await _replaceQueue(updated, index < _index ? _index - 1 : _index);
+    notifyListeners();
+  }
+
+  /// Reorders the queue, keeping the playing song selected wherever it lands.
+  ///
+  /// Works with shuffle on as well as off: the running order is this object's
+  /// to arrange, so a drag means the same thing either way. While shuffled it
+  /// rearranges this roll of the dice only — turning shuffle off still brings
+  /// back the album's real sequence.
+  ///
+  /// [to] is the destination index *after* the song has been lifted out, which
+  /// is what `ReorderableListView.onReorderItem` reports.
+  Future<void> reorderQueue(int from, int to) async {
+    if (from < 0 || from >= _queue.length) return;
+    if (from == to) return;
+
+    final updated = moveItem(_queue, from, to);
+    if (!_shuffle) _natural = updated;
+
+    final playing = _queue[_index];
+    final index = updated.indexWhere((track) => track.id == playing.id);
+    await _replaceQueue(updated, index < 0 ? _index : index);
+    notifyListeners();
+  }
+
   /// Restarts the current song if it's already a few seconds in — the standard
   /// music-player behaviour — otherwise steps back a track.
   Future<void> previous() async {
@@ -208,9 +439,22 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> seek(Duration position) => _player.seek(position);
 
+  /// Jumps straight to a position in the queue, e.g. from the queue sheet.
+  Future<void> jumpTo(int index) async {
+    if (index < 0 || index >= _queue.length || index == _index) return;
+    await _player.seek(Duration.zero, index: index);
+    _index = index;
+    _registerPlay();
+    notifyListeners();
+  }
+
   Future<void> stop() async {
     await _player.stop();
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepAt = null;
     _queue = const [];
+    _natural = const [];
     _index = 0;
     _queueTitle = null;
     notifyListeners();
@@ -224,6 +468,16 @@ class PlayerController extends ChangeNotifier {
       return;
     }
     final updated = [..._queue]..insert(_index + 1, track);
+
+    // Also give it a home in the unshuffled order, so turning shuffle off
+    // doesn't silently drop a song the user explicitly queued.
+    if (!_natural.any((t) => t.id == track.id)) {
+      final natural = [..._natural];
+      final at = natural.indexWhere((t) => t.id == _queue[_index].id);
+      natural.insert(at < 0 ? natural.length : at + 1, track);
+      _natural = natural;
+    }
+
     unawaited(_replaceQueue(updated, _index));
   }
 
@@ -240,6 +494,8 @@ class PlayerController extends ChangeNotifier {
         initialIndex: index,
         initialPosition: position,
       );
+      // Rebuilding the sources resets the platform's loop mode.
+      if (generation == _loadGeneration) await _applyModes();
     } finally {
       if (generation == _loadGeneration) _loading = false;
     }
@@ -251,6 +507,19 @@ class PlayerController extends ChangeNotifier {
   }
 
   // --------------------------------------------------------------- internals
+
+  void _restorePreferences() {
+    final db = _db;
+    if (db == null) return;
+    _shuffle = db.getBoolSetting(SettingKeys.shuffle);
+    final stored = db.getSetting(SettingKeys.repeatMode);
+    _repeat = PlayerRepeat.values.firstWhere(
+      (mode) => mode.name == stored,
+      orElse: () => PlayerRepeat.off,
+    );
+  }
+
+  void _persist(String key, String value) => _db?.setSetting(key, value);
 
   bool _canPlay(Track track) {
     if (track.isPlayableOffline) return true;
@@ -302,6 +571,7 @@ class PlayerController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _sleepTimer?.cancel();
     unawaited(_indexSubscription?.cancel());
     unawaited(_stateSubscription?.cancel());
     unawaited(_errorSubscription?.cancel());

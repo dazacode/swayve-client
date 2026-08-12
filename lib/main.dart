@@ -36,7 +36,7 @@ Future<void> main() async {
     final identity = await DeviceIdentity.load(database);
 
     final library = LibraryStore(database)..reload();
-    final player = PlayerController(library: library);
+    final player = PlayerController(library: library, database: database);
 
     runApp(
       MusicSyncApp(

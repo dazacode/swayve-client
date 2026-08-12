@@ -173,6 +173,7 @@ class AppIconButton extends StatefulWidget {
     this.filled = false,
     this.tooltip,
     this.color,
+    this.toggled,
     super.key,
   });
 
@@ -183,6 +184,10 @@ class AppIconButton extends StatefulWidget {
   final bool filled;
   final String? tooltip;
   final Color? color;
+
+  /// On/off state for buttons that are switches rather than actions — shuffle,
+  /// repeat. Announced to assistive technology; null for ordinary buttons.
+  final bool? toggled;
 
   @override
   State<AppIconButton> createState() => _AppIconButtonState();
@@ -232,6 +237,16 @@ class _AppIconButtonState extends State<AppIconButton> {
     if (widget.tooltip != null) {
       button = Tooltip(message: widget.tooltip!, child: button);
     }
-    return button;
+
+    // One merged node rather than the tooltip's and the button's separately,
+    // so a screen reader announces "Shuffle on, button" in a single breath.
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        toggled: widget.toggled,
+        child: button,
+      ),
+    );
   }
 }

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 
+import '../core/app_info.dart';
 import '../core/database/app_database.dart';
 import '../core/models/device.dart';
 import '../core/networking/discovery.dart';
@@ -112,6 +113,8 @@ class DesktopController extends ChangeNotifier {
         libraryVersion: libraryVersion,
         trackCount: _db.trackCount(),
         protocolVersion: kProtocolVersion,
+        minClientProtocol: kMinCompatibleProtocol,
+        appVersion: kAppVersion,
         // Advertise the address we believe phones should use, so a discovery
         // reply that leaves via some other adapter still points them here.
         host: primaryAddress,

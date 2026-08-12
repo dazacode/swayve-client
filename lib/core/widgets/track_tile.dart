@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app/theme/tokens.dart';
 import '../models/track.dart';
 import '../utils/formatting.dart';
+import '../utils/haptics.dart';
 import 'artwork.dart';
 
 /// A single song row. Used by every list in the app so songs look and behave
@@ -52,6 +53,14 @@ class _TrackTileState extends State<TrackTile> {
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
         onTap: widget.onTap,
+        // On a phone there is no hover to reveal the "more" button, so the row
+        // itself is the affordance — press and hold, as everywhere else in iOS.
+        onLongPress: widget.onMore == null
+            ? null
+            : () {
+                Haptics.press();
+                widget.onMore!();
+              },
         behavior: HitTestBehavior.opaque,
         child: AnimatedContainer(
           duration: AppMotion.fast,

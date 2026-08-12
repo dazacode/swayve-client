@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../../core/app_info.dart';
 import '../../core/models/device.dart';
 import '../../core/models/track.dart';
 import '../../core/networking/protocol.dart';
@@ -23,6 +24,9 @@ enum ClientErrorKind {
 
   /// Ran out of space while writing.
   storageFull,
+
+  /// One of the two apps is too old for the other to work with.
+  updateRequired,
 
   /// Anything else.
   server,
@@ -46,6 +50,9 @@ class LibraryClientException implements Exception {
           'The transfer was incomplete, so it was discarded. Try again.',
         ClientErrorKind.storageFull =>
           'Your phone is out of storage. Free some space and try again.',
+        // The server sends a sentence written for a person, so pass it through
+        // rather than replacing it with a vaguer one written here.
+        ClientErrorKind.updateRequired => message,
         ClientErrorKind.server => message,
       };
 
@@ -92,6 +99,29 @@ class LibraryClient {
 
   Uri _uri(String path) => baseUri.replace(path: path);
 
+  /// Stamps every outgoing request with what this build speaks, so the desktop
+  /// can turn it away with an explanation instead of failing obscurely.
+  static void _stampVersion(HttpClientRequest request) {
+    request.headers.set(kProtocolHeader, '$kProtocolVersion');
+    request.headers.set(kClientVersionHeader, kAppVersion);
+  }
+
+  /// Reads a 426 body into an exception carrying the server's own wording.
+  static LibraryClientException _upgradeRequired(String body) {
+    var message = 'The app on your computer needs a newer version of this '
+        'phone app. Update this phone to keep syncing.';
+    try {
+      final json = jsonDecode(body);
+      if (json is Map<String, Object?>) {
+        final served = json['message'];
+        if (served is String && served.trim().isNotEmpty) message = served;
+      }
+    } catch (_) {
+      // Keep the default sentence; a malformed body must not mask the cause.
+    }
+    return LibraryClientException(ClientErrorKind.updateRequired, message);
+  }
+
   // ---------------------------------------------------------------- pairing
 
   /// Exchanges a pairing code for a long-lived token.
@@ -105,6 +135,7 @@ class LibraryClient {
     try {
       final request = await client.postUrl(baseUri.replace(path: ApiRoutes.pair));
       request.headers.contentType = ContentType.json;
+      _stampVersion(request);
       request.write(jsonEncode({
         'code': code,
         'deviceId': deviceId,
@@ -114,6 +145,9 @@ class LibraryClient {
       final response = await request.close();
       final body = await response.transform(utf8.decoder).join();
 
+      if (response.statusCode == kUpgradeRequiredStatus) {
+        throw _upgradeRequired(body);
+      }
       if (response.statusCode == 401) {
         throw LibraryClientException(
           ClientErrorKind.unauthorized,
@@ -175,6 +209,7 @@ class LibraryClient {
   Future<Uint8List?> artwork(String trackId) async {
     try {
       final request = await _client.getUrl(_uri(ApiRoutes.trackArtwork(trackId)));
+      _stampVersion(request);
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       final response = await request.close();
       if (response.statusCode != 200) {
@@ -215,6 +250,7 @@ class LibraryClient {
 
     try {
       final request = await _client.getUrl(_uri(ApiRoutes.trackAudio(trackId)));
+      _stampVersion(request);
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       if (existing > 0) {
         request.headers.set(HttpHeaders.rangeHeader, 'bytes=$existing-');
@@ -228,6 +264,10 @@ class LibraryClient {
           existing = 0;
         case 206:
           break;
+        case kUpgradeRequiredStatus:
+          throw _upgradeRequired(
+            await response.transform(utf8.decoder).join(),
+          );
         case 401:
           await response.drain<void>();
           throw LibraryClientException(
@@ -294,12 +334,16 @@ class LibraryClient {
   }) async {
     try {
       final request = await _client.getUrl(_uri(path));
+      _stampVersion(request);
       if (authenticated) {
         request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       }
       final response = await request.close();
       final body = await response.transform(utf8.decoder).join();
 
+      if (response.statusCode == kUpgradeRequiredStatus) {
+        throw _upgradeRequired(body);
+      }
       if (response.statusCode == 401) {
         throw LibraryClientException(
           ClientErrorKind.unauthorized,

@@ -112,6 +112,8 @@ class ServerStatus {
     required this.libraryVersion,
     required this.trackCount,
     required this.protocolVersion,
+    this.minClientProtocol = 1,
+    this.appVersion = '',
     this.host,
     this.port,
   });
@@ -121,6 +123,14 @@ class ServerStatus {
   final int libraryVersion;
   final int trackCount;
   final int protocolVersion;
+
+  /// The oldest phone this computer will serve. A phone below it is turned
+  /// away, and told to update rather than left guessing.
+  final int minClientProtocol;
+
+  /// Human-facing version of the desktop build, for display only.
+  final String appVersion;
+
   final String? host;
   final int? port;
 
@@ -130,6 +140,8 @@ class ServerStatus {
         'libraryVersion': libraryVersion,
         'trackCount': trackCount,
         'protocol': protocolVersion,
+        'minProtocol': minClientProtocol,
+        if (appVersion.isNotEmpty) 'appVersion': appVersion,
         if (host != null) 'host': host,
         if (port != null) 'port': port,
       };
@@ -140,6 +152,9 @@ class ServerStatus {
         libraryVersion: (json['libraryVersion'] as num?)?.toInt() ?? 0,
         trackCount: (json['trackCount'] as num?)?.toInt() ?? 0,
         protocolVersion: (json['protocol'] as num?)?.toInt() ?? 1,
+        // A build old enough not to publish this served everyone, so 1.
+        minClientProtocol: (json['minProtocol'] as num?)?.toInt() ?? 1,
+        appVersion: (json['appVersion'] as String?) ?? '',
         host: json['host'] as String?,
         port: (json['port'] as num?)?.toInt(),
       );

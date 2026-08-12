@@ -6,6 +6,7 @@ import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/artwork.dart';
+import 'queue_sheet.dart';
 
 /// The transport strip pinned to the bottom of the desktop window.
 class DesktopPlayerBar extends StatelessWidget {
@@ -91,6 +92,17 @@ class _CenterControls extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             AppIconButton(
+              icon: Icons.shuffle_rounded,
+              size: 32,
+              iconSize: 18,
+              color:
+                  player.shuffle ? AppColors.accent : AppColors.textTertiary,
+              onPressed: player.toggleShuffle,
+              tooltip: player.shuffle ? 'Shuffle on' : 'Shuffle off',
+              toggled: player.shuffle,
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            AppIconButton(
               icon: Icons.skip_previous_rounded,
               size: 34,
               iconSize: 22,
@@ -115,6 +127,24 @@ class _CenterControls extends StatelessWidget {
               iconSize: 22,
               onPressed: enabled && player.hasNext ? player.next : null,
               tooltip: 'Next',
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            AppIconButton(
+              icon: player.repeat == PlayerRepeat.one
+                  ? Icons.repeat_one_rounded
+                  : Icons.repeat_rounded,
+              size: 32,
+              iconSize: 18,
+              color: player.repeat != PlayerRepeat.off
+                  ? AppColors.accent
+                  : AppColors.textTertiary,
+              onPressed: player.cycleRepeat,
+              toggled: player.repeat != PlayerRepeat.off,
+              tooltip: switch (player.repeat) {
+                PlayerRepeat.off => 'Repeat off',
+                PlayerRepeat.all => 'Repeating queue',
+                PlayerRepeat.one => 'Repeating song',
+              },
             ),
           ],
         ),
@@ -213,6 +243,16 @@ class _VolumeControlState extends State<_VolumeControl> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
+        AppIconButton(
+          icon: Icons.queue_music_rounded,
+          size: 32,
+          iconSize: 19,
+          onPressed: widget.player.hasTrack
+              ? () => showQueueSheet(context, widget.player)
+              : null,
+          tooltip: 'Queue',
+        ),
+        const SizedBox(width: AppSpacing.xs),
         AppIconButton(
           icon: _volume == 0
               ? Icons.volume_off_rounded

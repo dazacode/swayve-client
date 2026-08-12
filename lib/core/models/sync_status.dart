@@ -14,6 +14,10 @@ enum LinkState {
   /// Looking for the computer on the local network.
   searching,
 
+  /// Reachable, but one of the two apps is too old to work with the other.
+  /// Downloaded music still plays; only syncing is blocked.
+  incompatible,
+
   /// Reachable and authenticated.
   connected,
 }

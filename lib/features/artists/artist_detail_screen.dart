@@ -7,6 +7,7 @@ import '../../core/models/collections.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
+import '../../core/widgets/ambient_backdrop.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/artwork.dart';
 import '../../core/widgets/common.dart';
@@ -38,61 +39,45 @@ class ArtistDetailScreen extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: AppColors.canvas,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color.alphaBlend(
-                      artworkSeedColor(artist.key).withValues(alpha: 0.45),
-                      AppColors.canvas,
+      body: AmbientBackdrop(
+        artworkPath: artist.artworkPath,
+        seed: artist.key,
+        intensity: 0.45,
+        stop: 0.4,
+        child: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(AppSpacing.sm),
+                child: Row(
+                  children: [
+                    AppIconButton(
+                      icon: Icons.arrow_back_rounded,
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      tooltip: 'Back',
                     ),
-                    AppColors.canvas,
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        artist.name,
+                        style: AppText.titleSm,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ],
-                  stops: const [0, 0.4],
                 ),
               ),
-            ),
-          ),
-          SafeArea(
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.all(AppSpacing.sm),
-                  child: Row(
-                    children: [
-                      AppIconButton(
-                        icon: Icons.arrow_back_rounded,
-                        onPressed: () => Navigator.of(context).maybePop(),
-                        tooltip: 'Back',
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(
-                        child: Text(
-                          artist.name,
-                          style: AppText.titleSm,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
+              Expanded(
+                child: TrackListView(
+                  tracks: artist.tracks,
+                  queueTitle: artist.name,
+                  header: _ArtistHeader(artist: artist, albums: albums),
                 ),
-                Expanded(
-                  child: TrackListView(
-                    tracks: artist.tracks,
-                    queueTitle: artist.name,
-                    header: _ArtistHeader(artist: artist, albums: albums),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -142,8 +127,11 @@ class _ArtistHeader extends StatelessWidget {
                   AppButton(
                     label: 'Play',
                     icon: Icons.play_arrow_rounded,
-                    onPressed: () =>
-                        player.playAll(artist.tracks, queueTitle: artist.name),
+                    onPressed: () => player.playAll(
+                      artist.tracks,
+                      queueTitle: artist.name,
+                      shuffle: false,
+                    ),
                   ),
                   const SizedBox(width: AppSpacing.md),
                   AppButton(
@@ -151,8 +139,9 @@ class _ArtistHeader extends StatelessWidget {
                     icon: Icons.shuffle_rounded,
                     variant: AppButtonVariant.secondary,
                     onPressed: () => player.playAll(
-                      [...artist.tracks]..shuffle(),
+                      artist.tracks,
                       queueTitle: artist.name,
+                      shuffle: true,
                     ),
                   ),
                 ],

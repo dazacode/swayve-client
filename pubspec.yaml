@@ -52,6 +52,9 @@ dependencies:
   qr_flutter: ^4.1.0
   mobile_scanner: ^7.4.0
   just_audio_windows: ^0.2.3
+  # Only ever used to send someone to the releases page when their build is
+  # too old to sync. Nothing else in the app opens an external link.
+  url_launcher: ^6.3.1
 
 dev_dependencies:
   flutter_test:

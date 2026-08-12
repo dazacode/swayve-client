@@ -2,8 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/theme/tokens.dart';
+import '../../core/app_info.dart';
+import '../../core/database/app_database.dart';
+import '../../core/networking/protocol.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
+import '../../core/services/update_checker.dart';
+import '../../core/utils/external_url.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_input.dart';
@@ -340,11 +345,66 @@ class _DeviceNameCardState extends State<_DeviceNameCard> {
   }
 }
 
-class _AboutCard extends StatelessWidget {
+/// Version, and the only place in the app that can reach the internet.
+class _AboutCard extends StatefulWidget {
   const _AboutCard();
 
   @override
+  State<_AboutCard> createState() => _AboutCardState();
+}
+
+class _AboutCardState extends State<_AboutCard> {
+  static const _checker = UpdateChecker();
+
+  bool _checking = false;
+  ReleaseInfo? _latest;
+  String? _outcome;
+
+  AppDatabase get _db => context.read<AppDatabase>();
+
+  bool get _autoCheck => _db.getBoolSetting(SettingKeys.checkForUpdates);
+
+  @override
+  void initState() {
+    super.initState();
+    // Only ever runs when the setting has been turned on deliberately.
+    if (_autoCheck) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _check(quiet: true));
+    }
+  }
+
+  Future<void> _check({bool quiet = false}) async {
+    if (_checking) return;
+    setState(() {
+      _checking = true;
+      _outcome = null;
+    });
+
+    final result = await _checker.check();
+    if (!mounted) return;
+
+    setState(() {
+      _checking = false;
+      _latest = result.release;
+      // An automatic check stays silent unless it has news; only a check the
+      // user asked for reports back either way.
+      _outcome = switch (result.outcome) {
+        UpdateOutcome.updateAvailable => null,
+        UpdateOutcome.upToDate =>
+          quiet ? null : "You're on the latest version.",
+        UpdateOutcome.noReleases =>
+          quiet ? null : 'No releases have been published yet.',
+        UpdateOutcome.unreachable =>
+          quiet ? null : "Couldn't reach GitHub just now.",
+      };
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final update = _latest;
+    final hasUpdate = update != null && update.isNewerThanThisBuild;
+
     return AppCard(
       padding: const EdgeInsets.all(AppSpacing.xl),
       child: Column(
@@ -357,8 +417,82 @@ class _AboutCard extends StatelessWidget {
             'no accounts, no cloud, no streaming service.',
             style: AppText.bodySm,
           ),
+          const SizedBox(height: AppSpacing.lg),
+          InfoRow(label: 'Version', value: kAppVersion),
+          InfoRow(label: 'Sync protocol', value: '$kProtocolVersion'),
+          const Divider(height: AppSpacing.xl),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            value: _autoCheck,
+            activeThumbColor: AppColors.accent,
+            onChanged: (value) {
+              setState(() => _db.setBoolSetting(SettingKeys.checkForUpdates, value));
+              if (value) _check(quiet: true);
+            },
+            title: const Text('Check GitHub for updates', style: AppText.titleSm),
+            subtitle: Text(
+              'The only thing in this app that uses the internet. Off by '
+              'default. It sends nothing about you or your music — just asks '
+              'what the newest release is.',
+              style: AppText.caption,
+            ),
+          ),
+          if (hasUpdate) ...[
+            const SizedBox(height: AppSpacing.md),
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: BoxDecoration(
+                color: AppColors.accentWash,
+                borderRadius: AppRadius.allMd,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${update.name} is available', style: AppText.titleSm),
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    'You have $kAppVersion.',
+                    style: AppText.caption,
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (_outcome != null) ...[
+            const SizedBox(height: AppSpacing.md),
+            Text(_outcome!, style: AppText.caption),
+          ],
+          const SizedBox(height: AppSpacing.lg),
+          Row(
+            children: [
+              AppButton(
+                label: 'Check now',
+                icon: Icons.refresh_rounded,
+                variant: AppButtonVariant.secondary,
+                size: AppButtonSize.small,
+                busy: _checking,
+                onPressed: _checking ? null : _check,
+              ),
+              const SizedBox(width: AppSpacing.md),
+              AppButton(
+                label: hasUpdate ? 'Get it' : 'Releases',
+                icon: Icons.open_in_new_rounded,
+                variant: hasUpdate
+                    ? AppButtonVariant.primary
+                    : AppButtonVariant.ghost,
+                size: AppButtonSize.small,
+                onPressed: () => _open(update?.page ?? releasesPage()),
+              ),
+            ],
+          ),
         ],
       ),
     );
+  }
+
+  Future<void> _open(Uri url) async {
+    final opened = await openExternalUrl(url);
+    if (opened || !mounted) return;
+    showAppMessage(context, 'Open $url in a browser to download it.');
   }
 }

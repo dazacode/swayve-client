@@ -94,6 +94,7 @@ class AppSearchField extends StatelessWidget {
   const AppSearchField({
     required this.controller,
     required this.onChanged,
+    this.onSubmitted,
     this.hint = 'Songs, albums, artists',
     this.autofocus = false,
     super.key,
@@ -101,6 +102,10 @@ class AppSearchField extends StatelessWidget {
 
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
+
+  /// Fired when the keyboard's search key is pressed — the moment a query is
+  /// deliberate rather than half-typed.
+  final ValueChanged<String>? onSubmitted;
   final String hint;
   final bool autofocus;
 
@@ -122,6 +127,7 @@ class AppSearchField extends StatelessWidget {
             child: TextField(
               controller: controller,
               onChanged: onChanged,
+              onSubmitted: onSubmitted,
               autofocus: autofocus,
               style: AppText.body,
               textInputAction: TextInputAction.search,

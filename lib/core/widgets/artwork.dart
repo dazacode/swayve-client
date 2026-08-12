@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../app/theme/tokens.dart';
+import '../services/artwork_palette.dart';
 
 /// Album artwork with a tasteful generated fallback.
 ///
@@ -98,18 +99,11 @@ class _ArtworkPlaceholder extends StatelessWidget {
 /// Deterministic two-stop gradient for a given seed string.
 ///
 /// Kept desaturated so generated covers sit quietly next to real artwork.
-List<Color> artworkPlaceholderColors(String seed) {
-  if (seed.isEmpty) return AppColors.placeholderStops;
+List<Color> artworkPlaceholderColors(String seed) =>
+    ArtworkPalette.placeholderColors(seed);
 
-  var hash = 0;
-  for (final unit in seed.codeUnits) {
-    hash = (hash * 31 + unit) & 0x7FFFFFFF;
-  }
-  final hue = (hash % 360).toDouble();
-  final base = HSLColor.fromAHSL(1, hue, 0.24, 0.26).toColor();
-  final tint = HSLColor.fromAHSL(1, (hue + 28) % 360, 0.20, 0.14).toColor();
-  return [base, tint];
-}
-
-/// The dominant-ish colour for a seed, used to tint detail-page headers.
-Color artworkSeedColor(String seed) => artworkPlaceholderColors(seed).first;
+/// The generated colour for a seed, used where no cover image exists.
+///
+/// Screens showing real artwork should prefer `AmbientBackdrop`, which reads
+/// the colour out of the image itself.
+Color artworkSeedColor(String seed) => ArtworkPalette.seedColor(seed);

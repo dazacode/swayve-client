@@ -8,6 +8,7 @@ import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
+import '../../core/widgets/ambient_backdrop.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/artwork.dart';
 import '../../core/widgets/common.dart';
@@ -38,42 +39,26 @@ class AlbumDetailScreen extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: AppColors.canvas,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color.alphaBlend(
-                      artworkSeedColor(album.key).withValues(alpha: 0.5),
-                      AppColors.canvas,
-                    ),
-                    AppColors.canvas,
-                  ],
-                  stops: const [0, 0.45],
+      body: AmbientBackdrop(
+        artworkPath: album.artworkPath,
+        seed: album.key,
+        intensity: 0.5,
+        stop: 0.45,
+        child: SafeArea(
+          child: Column(
+            children: [
+              _DetailTopBar(title: album.name),
+              Expanded(
+                child: TrackListView(
+                  tracks: album.tracks,
+                  queueTitle: album.name,
+                  showTrackNumbers: true,
+                  header: _AlbumHeader(album: album),
                 ),
               ),
-            ),
+            ],
           ),
-          SafeArea(
-            child: Column(
-              children: [
-                _DetailTopBar(title: album.name),
-                Expanded(
-                  child: TrackListView(
-                    tracks: album.tracks,
-                    queueTitle: album.name,
-                    showTrackNumbers: true,
-                    header: _AlbumHeader(album: album),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -220,16 +205,20 @@ class _AlbumActions extends StatelessWidget {
         AppButton(
           label: 'Play',
           icon: Icons.play_arrow_rounded,
-          onPressed: () =>
-              player.playAll(album.tracks, queueTitle: album.name),
+          onPressed: () => player.playAll(
+            album.tracks,
+            queueTitle: album.name,
+            shuffle: false,
+          ),
         ),
         AppButton(
           label: 'Shuffle',
           icon: Icons.shuffle_rounded,
           variant: AppButtonVariant.secondary,
           onPressed: () => player.playAll(
-            [...album.tracks]..shuffle(),
+            album.tracks,
             queueTitle: album.name,
+            shuffle: true,
           ),
         ),
         if (mobile != null && pending > 0)

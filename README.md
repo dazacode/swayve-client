@@ -29,7 +29,13 @@ No cloud, no accounts, no streaming service. Nothing leaves the local network.
 - LAN server, QR + code pairing, UDP discovery, token auth
 - Transfer with progress, hash verification of every received file, resume
 - Offline playback with the PC process killed
-- Search, queue, mini player, full Now Playing screen
+- Shuffle and repeat (off / queue / one), remembered between launches
+- Queue you can edit — drag to reorder, swipe to drop, tap to jump — shuffled
+  or not, with the album's real order restored when shuffle goes off
+- Sleep timer, including "end of this song"
+- Now Playing tinted with the cover's own colour, read out of the image
+- Search with recent searches and per-type filters
+- Mini player with progress, swipe sideways to change track
 
 **Builds, but never installed**: iOS. CI on a macOS runner produces a working
 8.3 MB unsigned IPA — it compiles, links, bundles its frameworks (including the
@@ -38,9 +44,10 @@ iPhone, so **its runtime behaviour on a device is unconfirmed**. See
 [BUILDING.md](BUILDING.md) to get the IPA and [iOS setup](#ios-setup) for the
 one platform caveat.
 
-Automated coverage: `flutter test` runs 17 tests, including a full
+Automated coverage: `flutter test` runs 67 tests, including a full
 scan → serve → pair → transfer → verify → restart → play-offline pass over
-genuine tagged audio files.
+genuine tagged audio files, and colour extraction checked against real
+generated covers.
 
 ---
 
@@ -91,9 +98,11 @@ lib/
 │   ├── models/                  Track, Album/Artist grouping, devices, sync status
 │   ├── database/                SQLite schema + typed accessors
 │   ├── networking/              Wire protocol, discovery, subnet scan, interfaces
-│   ├── services/                Role, paths, identity, LibraryStore, PlayerController
-│   ├── utils/                   Hashing, formatting
-│   └── widgets/                 The component library (buttons, cards, tiles, artwork)
+│   ├── services/                Role, paths, identity, LibraryStore, PlayerController,
+│   │                            queue ordering, artwork palette
+│   ├── utils/                   Hashing, formatting, haptics
+│   └── widgets/                 The component library (buttons, cards, tiles, artwork,
+│                                ambient backdrop)
 ├── desktop/                     Windows only
 │   ├── scanner/                 Isolate scan + metadata extraction
 │   ├── watcher/                 Debounced folder watching
@@ -116,6 +125,21 @@ the role split is behavioural (`AppRole`), not structural.
 Streaming from the computer is a fallback for songs that haven't finished
 syncing — never a requirement. Kill the PC and everything downloaded still
 plays.
+
+### The queue is ours, not the audio backend's
+
+`PlayerController.queue` is the running order — literally the sequence handed
+to `just_audio`, which is always told shuffle is off. Shuffling reorders that
+list here and keeps the untouched sequence beside it, so turning shuffle off
+brings the album back.
+
+Delegating shuffle to the platform is the obvious alternative and it costs more
+than it saves: the queue can't be reordered while shuffled (the order isn't
+yours to rearrange), "Up next" has to interrogate the backend to find out what
+actually plays next, and behaviour splits across backends that implement
+shuffle differently — or, like a bare `just_audio` fallback, not at all. Owning
+it makes the ordering rules plain Dart, which is also why they can be tested
+(`core/services/queue_order.dart`) without an audio device.
 
 ---
 
@@ -144,6 +168,14 @@ first.
 
 Dark-first, one accent used sparingly so album artwork carries the colour.
 
+Literally so: `ArtworkPalette` decodes each cover at 32×32 and picks the hue a
+person would name if you asked them what colour the sleeve is — frequency
+weighted by saturation, because averaging returns mud and the most common pixel
+is usually the black of a border. `AmbientBackdrop` washes Now Playing and the
+album and artist headers in it. The result is clamped to a narrow saturation and
+lightness band, so a neon cover can't produce a background that white text
+disappears into. Records with no artwork fall back to a hash-derived colour.
+
 ---
 
 ## Sync protocol
@@ -152,7 +184,8 @@ Plain HTTP on the LAN. Every route except `status` and `pair` requires a bearer
 token issued during pairing.
 
 ```
-GET  /api/status              Public. Device name, id, library version, track count.
+GET  /api/status              Public, never version-gated. Device name, id,
+                              library version, track count, protocol + minimum.
 POST /api/pair                Exchanges a 5-minute pairing code for a device token.
 GET  /api/library/version     Cheap "has anything changed?" check.
 GET  /api/library             Full metadata for every track.
@@ -160,6 +193,53 @@ GET  /api/tracks/:id          One track's metadata.
 GET  /api/tracks/:id/audio    Audio bytes. Supports Range, so transfers resume.
 GET  /api/tracks/:id/artwork  Cover image.
 ```
+
+### Versions, and making an old build stop working
+
+Every request from the phone carries `x-musicsync-protocol`. The desktop turns
+away anything below its `kMinCompatibleProtocol` with **426 Upgrade Required**
+and a sentence naming its own version. `/api/status` is never gated — it is how
+a stale phone finds out *why* it was refused, and gating it would leave the old
+build unable to learn anything except that the computer stopped answering.
+
+Both constants live in `core/networking/protocol.dart`:
+
+```dart
+const int kProtocolVersion = 1;      // what this build speaks
+const int kMinCompatibleProtocol = 1; // the oldest peer it will talk to
+```
+
+**To force everyone onto a new build**, raise `kMinCompatibleProtocol` to the
+new `kProtocolVersion` and cut a release. Older copies stop syncing and say so,
+naming which of the two devices is behind and linking to the download.
+Downloaded music keeps playing throughout — this blocks syncing, never the
+player.
+
+Leaving the minimum behind the current version is the polite default: new
+fields negotiate, old copies keep working. Raise it only when an old peer
+genuinely cannot function, because everyone on the old build has to go and
+install a new one before they can sync again.
+
+Nothing can silently push code onto a sideloaded iPhone or an installed `.exe`.
+What this buys is the other half of the problem: a mismatch fails *loudly and
+correctly*, instead of looking like a network fault.
+
+### Releases
+
+`.github/workflows/release.yml` publishes on a tag:
+
+```bash
+git tag v1.1.0 && git push origin v1.1.0
+```
+
+It builds both halves, injects the tag as `MUSICSYNC_VERSION` so the app and
+the release can't disagree about what version it is, and attaches the IPA and
+the Windows zip to a GitHub Release.
+
+Settings can check that release feed. It is **off by default** and sends no
+identifiers — an anonymous GET for a public repository's latest release, the
+same request a browser makes. It is the only thing in the app that touches the
+internet, which is why it asks first rather than assuming.
 
 Discovery is a UDP broadcast on port 45778 (`MUSICSYNC-DISCOVER/1` →
 `MUSICSYNC-HERE/1` + status JSON), with a subnet sweep as a fallback. mDNS was
@@ -174,7 +254,7 @@ everywhere.
 ## Testing
 
 ```powershell
-flutter test                    # 17 tests
+flutter test                    # 67 tests
 flutter analyze                 # clean
 ```
 
@@ -246,6 +326,7 @@ Failure modes are surfaced as sentences, not stack traces:
 | Corrupt audio | Playback error shown on the Now Playing screen. |
 | Port already in use | The server walks the next 14 ports. |
 | Pairing code expired | Rejected with a "get a fresh code" message. |
+| One app too old for the other | Sync stops with 426; the phone names which device is behind and links to the download. Playback is unaffected. |
 
 ---
 

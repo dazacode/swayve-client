@@ -85,6 +85,13 @@ class SyncStatusChip extends StatelessWidget {
         return ('Offline', Icons.cloud_off_rounded, AppColors.textTertiary, false);
       case LinkState.unpaired:
         return ('Connect', Icons.add_link_rounded, AppColors.accent, false);
+      case LinkState.incompatible:
+        return (
+          'Update needed',
+          Icons.system_update_alt_rounded,
+          AppColors.warning,
+          false,
+        );
       case LinkState.connected:
         if (mobile.pendingCount > 0) {
           return (

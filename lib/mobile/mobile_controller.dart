@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../core/app_info.dart';
 import '../core/database/app_database.dart';
 import '../core/models/device.dart';
 import '../core/models/sync_status.dart';
@@ -47,6 +48,8 @@ class MobileController extends ChangeNotifier {
   String? _error;
   bool _busy = false;
   DateTime? _lastCheckedAt;
+  Compatibility _updateNeeded = Compatibility.ok;
+  String _serverVersion = '';
 
   // ------------------------------------------------------------------ state
 
@@ -58,6 +61,12 @@ class MobileController extends ChangeNotifier {
   bool get isBusy => _busy;
   bool get isPaired => _server != null;
   DateTime? get lastCheckedAt => _lastCheckedAt;
+
+  /// Which half of the pair has to be updated before syncing can resume.
+  Compatibility get updateNeeded => _updateNeeded;
+
+  /// The desktop's advertised version, when it has told us.
+  String get serverVersion => _serverVersion;
 
   bool get autoSync => _db.getBoolSetting(SettingKeys.autoSync, fallback: true);
 
@@ -135,11 +144,38 @@ class MobileController extends ChangeNotifier {
     final client = _clientFor(device);
     if (client == null) return false;
     try {
-      // `status` is unauthenticated; `libraryVersion` proves the pairing is
-      // still valid, which is what actually matters before syncing.
+      // `status` is unauthenticated and is never version-gated, so it answers
+      // even when the two builds can't work together — which is how we find
+      // that out before anything else fails.
+      final status = await client.status();
+      final verdict = checkCompatibility(
+        peerProtocol: status.protocolVersion,
+        peerMinProtocol: status.minClientProtocol,
+      );
+
+      if (!verdict.isOk) {
+        _server = device.copyWith(
+          lastSeen: DateTime.now(),
+          name: status.deviceName,
+        );
+        _db.upsertDevice(_server!);
+        _serverVersion = status.appVersion;
+        _updateNeeded = verdict;
+        _error = _incompatibilityMessage(verdict, status);
+        _link = LinkState.incompatible;
+        _lastCheckedAt = DateTime.now();
+        notifyListeners();
+        // Reachable and identified, so stop hunting for it on the network.
+        return true;
+      }
+
+      // `libraryVersion` proves the pairing is still valid, which is what
+      // actually matters before syncing.
       await client.libraryVersion();
       _server = device.copyWith(lastSeen: DateTime.now());
       _db.upsertDevice(_server!);
+      _updateNeeded = Compatibility.ok;
+      _serverVersion = status.appVersion;
       _link = LinkState.connected;
       _lastCheckedAt = DateTime.now();
       notifyListeners();
@@ -148,12 +184,38 @@ class MobileController extends ChangeNotifier {
       if (error.kind == ClientErrorKind.unauthorized) {
         _error = error.userMessage;
       }
+      // A desktop new enough to gate but old enough not to advertise it will
+      // answer 426 here rather than failing the status check.
+      if (error.kind == ClientErrorKind.updateRequired) {
+        _error = error.userMessage;
+        _updateNeeded = Compatibility.updateThisDevice;
+        _link = LinkState.incompatible;
+        _lastCheckedAt = DateTime.now();
+        notifyListeners();
+        return true;
+      }
       return false;
     } catch (_) {
       return false;
     } finally {
       client.close();
     }
+  }
+
+  String _incompatibilityMessage(Compatibility verdict, ServerStatus status) {
+    final named = status.appVersion.isEmpty
+        ? 'your computer'
+        : '${status.deviceName} (version ${status.appVersion})';
+
+    return switch (verdict) {
+      Compatibility.updateThisDevice =>
+        'This phone is running Music Sync $kAppVersion, which is too old for '
+            '$named. Update the app on this phone to start syncing again.',
+      Compatibility.updatePeer =>
+        'The Music Sync app on $named is too old for this phone. Update it on '
+            'your computer to start syncing again.',
+      Compatibility.ok => '',
+    };
   }
 
   // ---------------------------------------------------------------- pairing
@@ -314,7 +376,12 @@ class MobileController extends ChangeNotifier {
     if (_link != LinkState.connected) {
       await connect();
       if (_link != LinkState.connected) {
-        _error = "Can't reach your computer right now.";
+        // Keep the version explanation if that's why we can't sync; replacing
+        // it with "can't reach your computer" would send someone hunting for
+        // a network fault that isn't there.
+        if (_link != LinkState.incompatible) {
+          _error = "Can't reach your computer right now.";
+        }
         notifyListeners();
         return;
       }

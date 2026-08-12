@@ -53,6 +53,32 @@ class SectionHeader extends StatelessWidget {
   }
 }
 
+/// The short bar at the top of a bottom sheet that says "this can be dragged".
+class SheetGrabber extends StatelessWidget {
+  const SheetGrabber({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    // heightFactor keeps it from claiming the sheet's spare vertical space
+    // when the surrounding column stretches its children.
+    return Center(
+      heightFactor: 1,
+      child: Container(
+        width: 36,
+        height: 4,
+        margin: const EdgeInsets.only(
+          top: AppSpacing.md,
+          bottom: AppSpacing.xs,
+        ),
+        decoration: BoxDecoration(
+          color: AppColors.borderStrong,
+          borderRadius: BorderRadius.circular(2),
+        ),
+      ),
+    );
+  }
+}
+
 /// Friendly empty / error state with an optional call to action.
 class EmptyState extends StatelessWidget {
   const EmptyState({

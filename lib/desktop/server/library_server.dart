@@ -7,6 +7,7 @@ import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart' as shelf_io;
 import 'package:shelf_router/shelf_router.dart';
 
+import '../../core/app_info.dart';
 import '../../core/database/app_database.dart';
 import '../../core/models/device.dart';
 import '../../core/networking/protocol.dart';
@@ -56,6 +57,7 @@ class LibraryServer {
 
     final handler = const Pipeline()
         .addMiddleware(_errorMiddleware())
+        .addMiddleware(_versionGate())
         .addHandler(_router().call);
 
     Object? lastError;
@@ -99,6 +101,42 @@ class LibraryServer {
       ..get('/api/tracks/<id>/audio', _authed(_handleAudio))
       ..get('/api/tracks/<id>/artwork', _authed(_handleArtwork));
     return router;
+  }
+
+  /// Turns away phones running a build this one can no longer work with.
+  ///
+  /// `/api/status` is deliberately exempt. It is how a stale phone finds out
+  /// that it is stale — gating it too would leave the old build unable to
+  /// discover anything except that the computer stopped answering, which is
+  /// the confusing failure this whole mechanism exists to remove.
+  Middleware _versionGate() {
+    return (Handler inner) {
+      return (Request request) {
+        if (request.requestedUri.path == ApiRoutes.status) {
+          return inner(request);
+        }
+
+        // A build old enough not to send the header predates the gate, so it
+        // is treated as the oldest protocol there has ever been.
+        final claimed = int.tryParse(request.headers[kProtocolHeader] ?? '') ?? 1;
+        if (claimed >= kMinCompatibleProtocol) return inner(request);
+
+        final status = _statusProvider();
+        return _json(
+          {
+            'error': 'upgrade_required',
+            'message': 'This computer is running Music Sync '
+                '${status.appVersion} and needs a newer version of the phone '
+                'app to sync with.',
+            'minProtocol': kMinCompatibleProtocol,
+            'protocol': kProtocolVersion,
+            'appVersion': status.appVersion,
+            'releases': releasesPage().toString(),
+          },
+          status: kUpgradeRequiredStatus,
+        );
+      };
+    };
   }
 
   /// Wraps a handler so it only runs for a device that presented a valid token.

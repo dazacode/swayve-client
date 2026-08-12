@@ -384,6 +384,10 @@ abstract final class SettingKeys {
   static const autoSync = 'auto_sync';
   static const lastSyncAt = 'last_sync_at';
   static const pairedServerId = 'paired_server_id';
+  static const shuffle = 'player_shuffle';
+  static const repeatMode = 'player_repeat';
+  static const recentSearches = 'recent_searches';
+  static const checkForUpdates = 'check_for_updates';
 
   const SettingKeys._();
 }

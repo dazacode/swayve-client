@@ -1,0 +1,148 @@
+name: Release
+
+# Publishes a GitHub Release carrying both halves of the app, which is what
+# the in-app update check reads and what the "update needed" screen links to.
+#
+# Cut one by tagging:
+#
+#   git tag v1.1.0 && git push origin v1.1.0
+#
+# The tag is the version. It is compiled into the build via MUSICSYNC_VERSION,
+# so what the app reports about itself and what GitHub calls the release can
+# never drift apart.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to build, e.g. v1.1.0'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    name: Resolve version
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.pick.outputs.tag }}
+      number: ${{ steps.pick.outputs.number }}
+    steps:
+      - name: Pick the version
+        id: pick
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event.inputs.version || github.ref_name }}"
+          case "$TAG" in
+            v*) ;;
+            *) echo "::error::Version must start with 'v' (got '$TAG')"; exit 1 ;;
+          esac
+          echo "tag=$TAG"            >> "$GITHUB_OUTPUT"
+          echo "number=${TAG#v}"     >> "$GITHUB_OUTPUT"
+
+  ios:
+    name: iOS IPA
+    needs: version
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.6'
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+      - name: Build iOS (unsigned)
+        run: |
+          flutter build ios --release --no-codesign \
+            --dart-define=MUSICSYNC_VERSION=${{ needs.version.outputs.number }} \
+            --build-name=${{ needs.version.outputs.number }}
+
+      - name: Package Runner.app into an IPA
+        run: |
+          set -euo pipefail
+          APP="build/ios/iphoneos/Runner.app"
+          test -d "$APP" || { echo "::error::$APP was not produced"; exit 1; }
+
+          rm -rf build/ipa
+          mkdir -p build/ipa/Payload
+          cp -R "$APP" build/ipa/Payload/
+          (cd build/ipa && zip -qry "MusicSync-${{ needs.version.outputs.tag }}-unsigned.ipa" Payload)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipa
+          path: build/ipa/*.ipa
+          if-no-files-found: error
+
+  windows:
+    name: Windows build
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.6'
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+      - name: Build Windows
+        run: >
+          flutter build windows --release
+          --dart-define=MUSICSYNC_VERSION=${{ needs.version.outputs.number }}
+          --build-name=${{ needs.version.outputs.number }}
+
+      - name: Zip the runnable folder
+        shell: pwsh
+        run: |
+          $src = "build/windows/x64/runner/Release"
+          if (-not (Test-Path $src)) { throw "$src was not produced" }
+          Compress-Archive -Path "$src/*" -DestinationPath "MusicSync-${{ needs.version.outputs.tag }}-windows.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: '*.zip'
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    needs: [version, ios, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List what will be published
+        run: ls -lhR dist
+
+      - name: Create the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.version.outputs.tag }}
+          name: Music Sync ${{ needs.version.outputs.tag }}
+          generate_release_notes: true
+          files: dist/*
+          body: |
+            Both halves of Music Sync ${{ needs.version.outputs.tag }}.
+
+            - **Windows** — unzip and run `music_sync.exe`.
+            - **iPhone** — the IPA is unsigned; install it with Sideloadly or
+              AltStore, or re-sign it yourself.
+
+            Update both devices. If one is left behind far enough that the two
+            can no longer talk, the phone will say so and point back here
+            rather than failing quietly.
