@@ -31,9 +31,12 @@ No cloud, no accounts, no streaming service. Nothing leaves the local network.
 - Offline playback with the PC process killed
 - Search, queue, mini player, full Now Playing screen
 
-**Not verified**: the iOS build. There is no Mac in this environment, so
-`ios/` is configured but has never been compiled or run. See
-[iOS setup](#ios-setup) for the steps and the one platform caveat.
+**Builds, but never installed**: iOS. CI on a macOS runner produces a working
+8.3 MB unsigned IPA — it compiles, links, bundles its frameworks (including the
+natively-compiled SQLite) and carries the right `Info.plist`. Nobody here has an
+iPhone, so **its runtime behaviour on a device is unconfirmed**. See
+[BUILDING.md](BUILDING.md) to get the IPA and [iOS setup](#ios-setup) for the
+one platform caveat.
 
 Automated coverage: `flutter test` runs 17 tests, including a full
 scan → serve → pair → transfer → verify → restart → play-offline pass over

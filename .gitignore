@@ -46,3 +46,6 @@ app.*.map.json
 
 # Generated test audio (see tool/make_test_music.ps1)
 .testmusic/
+
+# Artifacts downloaded from CI
+/dist/

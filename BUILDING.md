@@ -4,9 +4,13 @@ Three targets, three levels of effort.
 
 | Target | Where it can be built | Status |
 |---|---|---|
-| `.exe` (Windows) | Windows | Verified working |
-| `.ipa` (iOS) | **macOS only** — use the GitHub Actions runner | Workflow written, first run unproven |
+| `.exe` (Windows) | Windows | Verified — built and run |
+| `.ipa` (iOS) | **macOS only** — use the GitHub Actions runner | Verified — 8.3 MB artifact produced by CI |
 | `.apk` (Android) | Windows / macOS / Linux | Needs the Android platform added first |
+
+The IPA is produced but has **never been installed on a device** — nobody here
+has an iPhone to test it on. It compiles, links, bundles its frameworks and
+carries the right `Info.plist`; whether it runs correctly is unconfirmed.
 
 ---
 
@@ -108,9 +112,17 @@ test suite on macOS, then failed in Xcode. Two things worth recording:
   already had a fallback), so **the dependency was removed** rather than
   version-chased. `Platform.localHostname` covers it with no plugin at all.
 
-Still unproven beyond that point: linking and packaging. The workflow uploads
-diagnostics on failure — paste a failed log and it can be fixed from Windows,
-since the runner is the Mac.
+After those two fixes the build went green. The resulting IPA contains
+`Payload/Runner.app` with an ARM64 `Runner` binary, `Assets.car`, and four
+bundled frameworks — `Flutter`, `App`, `objective_c` and **`sqlite3`**, which
+confirms the native-asset compilation survives all the way into the shipped
+app. `Info.plist` carries `UIBackgroundModes: audio`,
+`NSLocalNetworkUsageDescription`, `NSCameraUsageDescription` and
+`NSAllowsLocalNetworking`.
+
+What remains unverified is **runtime behaviour on a real iPhone**. Install it
+and the first things worth checking are the local-network permission prompt on
+first sync, and lock-screen controls during playback.
 
 ---
 
