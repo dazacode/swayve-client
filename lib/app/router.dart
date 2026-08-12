@@ -3,10 +3,13 @@ import 'package:flutter/cupertino.dart';
 import '../core/models/collections.dart';
 import '../features/albums/album_detail_screen.dart';
 import '../features/artists/artist_detail_screen.dart';
+import '../features/metadata/album_editor_screen.dart';
 import '../features/pairing/pairing_screen.dart';
+import '../features/settings/download_settings_screen.dart';
 import '../features/player/now_playing_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/settings/sound_settings_screen.dart';
+import '../features/sync/mobile_sync_screen.dart';
 import 'theme/platform.dart';
 import 'theme/tokens.dart';
 
@@ -16,49 +19,112 @@ import 'theme/tokens.dart';
 /// full routing package would add ceremony without buying anything. These
 /// helpers keep transitions consistent instead.
 abstract final class AppNavigator {
-  // Deliberately the *nearest* navigator, not the root one. On the desktop each
-  // sidebar destination owns a navigator, so pushing here routes inside the
-  // content pane and leaves the sidebar and the player bar in place. The phone
-  // has no nested navigator, so the nearest one is the root one and nothing
-  // changes there.
+  // Two kinds of destination, and the difference is whether the chrome
+  // survives.
+  //
+  // An album, an artist, settings — those route *inside* the shell, so the
+  // player and the tabs stay exactly where they were. That is what [_push]
+  // does. Now Playing and pairing are modal moments that deliberately cover
+  // everything, so they go to the root navigator instead.
 
   static Future<void> openAlbum(BuildContext context, Album album) {
-    return Navigator.of(context).push(
-      _slideRoute((_) => AlbumDetailScreen(albumKey: album.key)),
-    );
+    return _push(context, _slideRoute((_) => AlbumDetailScreen(albumKey: album.key)));
   }
 
   static Future<void> openArtist(BuildContext context, Artist artist) {
-    return Navigator.of(context).push(
+    return _push(
+      context,
       _slideRoute((_) => ArtistDetailScreen(artistKey: artist.key)),
     );
   }
 
-  static Future<void> openNowPlaying(BuildContext context) {
-    return Navigator.of(context).push(
-      _sheetRoute((_) => const NowPlayingScreen()),
-    );
-  }
-
   static Future<void> openSettings(BuildContext context) {
-    return Navigator.of(context).push(
-      _slideRoute((_) => const SettingsScreen()),
-    );
+    return _push(context, _slideRoute((_) => const SettingsScreen()));
   }
 
   static Future<void> openSound(BuildContext context) {
-    return Navigator.of(context).push(
-      _slideRoute((_) => const SoundSettingsScreen()),
-    );
+    return _push(context, _slideRoute((_) => const SoundSettingsScreen()));
+  }
+
+  static Future<void> openDownloads(BuildContext context) {
+    return _push(context, _slideRoute((_) => const DownloadSettingsScreen()));
+  }
+
+  /// The metadata editor for one album. Desktop only — the computer owns the
+  /// library, so it is the only place a correction can be made.
+  static Future<void> openAlbumEditor(BuildContext context, Album album) {
+    return _push(context, _slideRoute((_) => AlbumEditorScreen(albumKey: album.key)));
+  }
+
+  static Future<void> openSync(BuildContext context) {
+    return _push(context, _slideRoute((_) => const MobileSyncScreen()));
   }
 
   static Future<void> openPairing(BuildContext context) {
-    return Navigator.of(context).push(
+    return Navigator.of(context, rootNavigator: true).push(
       _sheetRoute((_) => const PairingScreen()),
     );
   }
 
+  /// True while the full player is on screen.
+  static bool get isNowPlayingOpen => _nowPlayingOpen;
+  static bool _nowPlayingOpen = false;
+
+  /// Raises the full player over everything.
+  ///
+  /// Guarded against opening twice, which is not a theoretical worry: the queue
+  /// inside the player can start a track, and starting a track is what opens
+  /// the player. Without this you would end up looking at the second copy of a
+  /// screen you were already on.
+  static Future<void> openNowPlaying(BuildContext context) async {
+    if (_nowPlayingOpen) return;
+    _nowPlayingOpen = true;
+    try {
+      await Navigator.of(context, rootNavigator: true).push(
+        _sheetRoute((_) => const NowPlayingScreen()),
+      );
+    } finally {
+      _nowPlayingOpen = false;
+    }
+  }
+
+  /// Pushes [route] into the shell, getting whatever is covering it out of the
+  /// way first.
+  ///
+  /// The second half is what makes "go to album" work from inside the player:
+  /// the sheet is dismissed and the album arrives in the tab underneath, with
+  /// the mini player still there — rather than the album appearing on top of a
+  /// player that is somehow still open behind it.
+  ///
+  /// Falls back to the nearest navigator when no shell has registered one,
+  /// which is the desktop, where each sidebar destination owns its own.
+  static Future<void> _push(BuildContext context, Route<void> route) {
+    final shell = ShellNavigation.current;
+    if (shell == null) return Navigator.of(context).push(route);
+
+    final root = Navigator.of(context, rootNavigator: true);
+    if (root.canPop()) root.popUntil((entry) => entry.isFirst);
+    return shell.push(route);
+  }
+
   const AppNavigator._();
+}
+
+/// The navigator belonging to whichever tab is showing.
+///
+/// [MobileShell] registers itself here so that a screen presented *over* the
+/// shell can still send someone into it. Null on the desktop, which has no
+/// single "current" navigator to speak of — each sidebar destination owns one
+/// and the one you want is always the nearest.
+abstract final class ShellNavigation {
+  static NavigatorState? Function()? _resolver;
+
+  /// Called by the shell as it builds. Passing null unregisters.
+  static void register(NavigatorState? Function()? resolver) {
+    _resolver = resolver;
+  }
+
+  static NavigatorState? get current => _resolver?.call();
 }
 
 /// Horizontal push used for drilling into a collection.

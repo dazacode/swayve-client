@@ -9,13 +9,14 @@ import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
+import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/media_cards.dart';
 import '../../core/widgets/track_tile.dart';
 import '../../desktop/desktop_controller.dart';
-import '../sync/mobile_sync_screen.dart';
 import '../sync/sync_status_chip.dart';
+import '../player/play_actions.dart';
 
 /// The landing screen on both platforms.
 ///
@@ -33,7 +34,7 @@ class HomeScreen extends StatelessWidget {
       return AppPage(
         title: _greeting(),
         subtitle: role.isDesktop ? 'Your music library' : 'Your synced music',
-        actions: role.isMobile ? const [SyncStatusChip()] : const [],
+        actions: role.isMobile ? const [SyncStatusChip(), _SettingsButton()] : const [],
         body: role.isDesktop
             ? const _DesktopEmptyState()
             : const _MobileEmptyState(),
@@ -46,7 +47,7 @@ class HomeScreen extends StatelessWidget {
           ? '${pluralize(library.trackCount, 'song')} · '
               '${pluralize(library.albums.length, 'album')}'
           : '${pluralize(library.downloadedCount, 'song')} on this device',
-      actions: role.isMobile ? const [SyncStatusChip()] : const [],
+      actions: role.isMobile ? const [SyncStatusChip(), _SettingsButton()] : const [],
       padBody: false,
       body: _HomeContent(library: library, role: role),
     );
@@ -61,6 +62,24 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
+/// The way into Settings on a phone.
+///
+/// The desktop has a sidebar with room for it; a phone has three tabs and none
+/// to spare, so it lives in the one place every music app on the platform puts
+/// it — the corner of the screen you land on.
+class _SettingsButton extends StatelessWidget {
+  const _SettingsButton();
+
+  @override
+  Widget build(BuildContext context) {
+    return AppIconButton(
+      icon: Icons.settings_rounded,
+      tooltip: 'Settings',
+      onPressed: () => AppNavigator.openSettings(context),
+    );
+  }
+}
+
 class _HomeContent extends StatelessWidget {
   const _HomeContent({required this.library, required this.role});
 
@@ -71,7 +90,6 @@ class _HomeContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final size = Responsive.of(context);
     final gutter = Responsive.pagePadding(size);
-    final player = context.read<PlayerController>();
 
     final recentAlbums = library.recentlyAddedAlbums;
     final recentlyPlayed = library.recentlyPlayed;
@@ -95,7 +113,8 @@ class _HomeContent extends StatelessWidget {
               return AlbumCard(
                 album: album,
                 onTap: () => AppNavigator.openAlbum(context, album),
-                onPlay: () => player.playAll(
+                onPlay: () => playAndShow(
+                  context,
                   album.tracks,
                   queueTitle: album.name,
                 ),
@@ -171,7 +190,7 @@ class _TrackList extends StatelessWidget {
             track: tracks[i],
             isActive: current?.id == tracks[i].id,
             isPlaying: current?.id == tracks[i].id && player.isPlaying,
-            onTap: () => player.playAll(tracks, startIndex: i),
+            onTap: () => playAndShow(context, tracks, startIndex: i),
           ),
       ],
     );
@@ -263,9 +282,7 @@ class _MobileEmptyState extends StatelessWidget {
       message: 'Open Music Sync on your PC, choose Pair Phone, and scan the '
           'code. Your music transfers over Wi‑Fi and stays on this phone.',
       actionLabel: 'Connect',
-      onAction: () => Navigator.of(context, rootNavigator: true).push(
-        MaterialPageRoute<void>(builder: (_) => const MobileSyncScreen()),
-      ),
+      onAction: () => AppNavigator.openSync(context),
     );
   }
 }

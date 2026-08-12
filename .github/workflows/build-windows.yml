@@ -33,6 +33,15 @@ jobs:
       - name: Test
         run: flutter test
 
+      - name: Fetch ffmpeg
+        # Not fatal here. This workflow exists to catch a Windows-side break,
+        # and a GitHub outage on an unrelated download should not be reported
+        # as one — the build still succeeds without the encoder, it just can't
+        # convert.
+        shell: pwsh
+        continue-on-error: true
+        run: ./tool/fetch_ffmpeg.ps1
+
       - name: Build
         run: flutter build windows --release
 

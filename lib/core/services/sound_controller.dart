@@ -59,6 +59,10 @@ class SoundController extends ChangeNotifier {
   String? _currentTrackId;
   AudioSpec? _nowPlayingSpec;
 
+  /// What the computer holds for the same song, when this device converted it
+  /// on the way over. Null when they are the same file.
+  AudioSpec? _nowPlayingSource;
+
   // ------------------------------------------------------------------ state
 
   SoundEngineInfo get engine => _engine;
@@ -89,12 +93,20 @@ class SoundController extends ChangeNotifier {
   EqPreset? get matchedPreset => presetMatching(curve);
 
   /// What's playing, as measured at scan time.
+  ///
+  /// On a phone this describes the file *here*, which is not always the file
+  /// on the computer — see [nowPlayingSource].
   AudioSpec? get nowPlayingSpec => _nowPlayingSpec;
+
+  /// What the computer holds for the same song, when this device converted it
+  /// to save space. Null when both sides have the same file.
+  AudioSpec? get nowPlayingSource => _nowPlayingSource;
 
   /// The full journey from file to ear, for the quality card.
   SignalPath get signalPath => SignalPath(
         spec: _nowPlayingSpec ?? AudioSpec.unknown,
         output: _route.kind,
+        sourceSpec: _nowPlayingSource,
       );
 
   /// True when the output is running at the rate the file was recorded at, so
@@ -314,7 +326,11 @@ class SoundController extends ChangeNotifier {
     final Track? track = _player?.current;
     if (track?.id == _currentTrackId) return;
     _currentTrackId = track?.id;
-    _nowPlayingSpec = track?.spec;
+    // The file being played is the one this device is holding, which on a
+    // phone may be a converted copy. The computer's spec is kept alongside it
+    // so the quality card can count both encoders rather than only the last.
+    _nowPlayingSpec = track?.heldSpec;
+    _nowPlayingSource = track != null && track.wasConverted ? track.spec : null;
     unawaited(_applySourceRate());
     notifyListeners();
   }

@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../app/router.dart';
 import '../../app/theme/responsive.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/models/collections.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
-import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/ambient_backdrop.dart';
 import '../../core/widgets/adaptive.dart';
@@ -15,6 +15,7 @@ import '../../core/widgets/artwork.dart';
 import '../../core/widgets/common.dart';
 import '../../mobile/mobile_controller.dart';
 import '../library/track_list_view.dart';
+import '../player/play_actions.dart';
 
 /// One album: artwork, the numbers that matter, and its songs in order.
 class AlbumDetailScreen extends StatelessWidget {
@@ -192,7 +193,6 @@ class _AlbumActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final player = context.read<PlayerController>();
     final isMobile = context.read<AppRole>().isMobile;
     final mobile = isMobile ? context.watch<MobileController>() : null;
 
@@ -206,7 +206,8 @@ class _AlbumActions extends StatelessWidget {
         AppButton(
           label: 'Play',
           icon: Icons.play_arrow_rounded,
-          onPressed: () => player.playAll(
+          onPressed: () => playAndShow(
+            context,
             album.tracks,
             queueTitle: album.name,
             shuffle: false,
@@ -216,12 +217,23 @@ class _AlbumActions extends StatelessWidget {
           label: 'Shuffle',
           icon: Icons.shuffle_rounded,
           variant: AppButtonVariant.secondary,
-          onPressed: () => player.playAll(
+          onPressed: () => playAndShow(
+            context,
             album.tracks,
             queueTitle: album.name,
             shuffle: true,
           ),
         ),
+        // The computer owns the library, so it is the only side that can
+        // correct it. A phone showing this button would be offering to edit
+        // something it only has a copy of.
+        if (!isMobile)
+          AppButton(
+            label: 'Edit details',
+            icon: Icons.edit_rounded,
+            variant: AppButtonVariant.secondary,
+            onPressed: () => AppNavigator.openAlbumEditor(context, album),
+          ),
         if (mobile != null && pending > 0)
           AppButton(
             label: 'Download album',

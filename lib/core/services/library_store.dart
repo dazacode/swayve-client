@@ -33,9 +33,15 @@ class LibraryStore extends ChangeNotifier {
   int get downloadedCount =>
       _tracks.where((t) => t.syncState == SyncState.downloaded).length;
 
+  /// Bytes of audio this device is holding.
+  ///
+  /// Counted from the size of the *local* file, not the computer's. Once a
+  /// track can arrive converted the two differ by a factor of five, and adding
+  /// up the wrong one would put a storage figure on screen that no amount of
+  /// deleting could ever make true.
   int get storageUsedBytes => _tracks
       .where((t) => t.syncState == SyncState.downloaded && t.localPath != null)
-      .fold(0, (total, t) => total + t.fileSize);
+      .fold(0, (total, t) => total + t.heldSize);
 
   /// Newest first, by the time the file appeared in the library.
   List<Track> get recentlyAdded {

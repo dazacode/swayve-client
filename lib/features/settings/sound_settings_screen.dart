@@ -177,6 +177,18 @@ class _QualityCard extends StatelessWidget {
                 ),
               ],
             ),
+            // Both facts, side by side. A phone showing "AAC 192" over a song
+            // whose master is a 24-bit FLAC is telling the truth about itself
+            // and only half the truth about the music, and the missing half is
+            // the reassuring one.
+            if (sound.nowPlayingSource case final source?) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                'Converted to fit this device. Your computer still has '
+                '${source.detailLine}.',
+                style: AppText.caption,
+              ),
+            ],
             const SizedBox(height: AppSpacing.lg),
           ],
           AdaptiveSwitchRow(
@@ -406,7 +418,10 @@ class _PathRow extends StatelessWidget {
         const SizedBox(width: AppSpacing.md),
         Row(
           children: [
-            for (var i = 0; i < 2; i++)
+            // Three, not two: a phone can hold a file that was compressed when
+            // it was made, again when it was converted to fit, and once more
+            // by a wireless link. Rare, and the row has to be able to say it.
+            for (var i = 0; i < 3; i++)
               Padding(
                 padding: const EdgeInsets.only(left: AppSpacing.xs),
                 child: Container(

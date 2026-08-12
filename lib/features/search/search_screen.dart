@@ -12,6 +12,7 @@ import '../../core/widgets/app_page.dart';
 import '../../core/widgets/artwork.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/track_tile.dart';
+import '../player/play_actions.dart';
 
 /// Which kind of result the user wants to see.
 enum _Filter {
@@ -247,7 +248,8 @@ class _Results extends StatelessWidget {
               isActive: player.current?.id == results.tracks[i].id,
               isPlaying: player.current?.id == results.tracks[i].id &&
                   player.isPlaying,
-              onTap: () => player.playAll(
+              onTap: () => playAndShow(
+                context,
                 results.tracks,
                 startIndex: i,
                 queueTitle: 'Search results',

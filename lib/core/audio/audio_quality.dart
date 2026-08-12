@@ -217,15 +217,37 @@ class SignalPath {
   const SignalPath({
     required this.spec,
     required this.output,
+    this.sourceSpec,
   });
 
+  /// What is actually being played on this device.
   final AudioSpec spec;
+
   final OutputKind output;
+
+  /// What the computer holds, when the file here was made from it rather than
+  /// copied from it.
+  ///
+  /// Null when this device has the original. Set on a phone that received a
+  /// converted copy — and it has to be set, because a 320 kbps MP3 turned into
+  /// 128 kbps AAC has been through two encoders, and [spec] alone can only ever
+  /// admit to the second one.
+  final AudioSpec? sourceSpec;
+
+  /// True when this device's file came out of an encoder rather than off the
+  /// computer unchanged.
+  bool get isReencoded => sourceSpec != null && sourceSpec != spec;
 
   /// Lossy stages between the recording and the ear.
   int get generations {
+    final origin = sourceSpec ?? spec;
     var count = 0;
-    if (!spec.codec.isLossless && spec.codec != AudioCodec.unknown) count++;
+    if (!origin.codec.isLossless && origin.codec != AudioCodec.unknown) count++;
+    if (isReencoded &&
+        !spec.codec.isLossless &&
+        spec.codec != AudioCodec.unknown) {
+      count++;
+    }
     if (output.isLossyLink) count++;
     return count;
   }
@@ -249,6 +271,19 @@ class SignalPath {
     if (generations == 1 && output.isLossyLink && spec.codec.isLossless) {
       return 'Compressed once, by the wireless link itself. A streaming app '
           'compresses twice: their file, then the same link.';
+    }
+    if (isReencoded) {
+      // The device converted this to fit, and that is worth saying plainly
+      // rather than letting a bitrate badge imply it was always this size.
+      final origin = sourceSpec!;
+      if (origin.codec.isLossless) {
+        return 'Made from the lossless copy on your computer to save space '
+            'here. Compressed once${output.isLossyLink ? ', then again by the '
+                'wireless link' : ' — the wire adds nothing on top'}.';
+      }
+      return 'Compressed twice before it reached this phone: once when the '
+          'file was made, once when it was converted to fit. Raising the '
+          'download quality removes the second.';
     }
     if (generations == 1) {
       return 'Compressed once, when this file was made. The connection to your '

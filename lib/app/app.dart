@@ -14,6 +14,7 @@ import '../core/services/sound_controller.dart';
 import '../core/widgets/adaptive.dart';
 import '../core/widgets/common.dart';
 import '../desktop/desktop_controller.dart';
+import '../desktop/metadata/metadata_service.dart';
 import '../mobile/mobile_controller.dart';
 import 'shell/desktop_shell.dart';
 import 'shell/mobile_shell.dart';
@@ -32,6 +33,7 @@ class MusicSyncApp extends StatelessWidget {
     required this.sound,
     this.desktop,
     this.mobile,
+    this.metadata,
     super.key,
   });
 
@@ -42,6 +44,9 @@ class MusicSyncApp extends StatelessWidget {
   final SoundController sound;
   final DesktopController? desktop;
   final MobileController? mobile;
+
+  /// Desktop only: corrections to the library's metadata.
+  final MetadataService? metadata;
 
   @override
   Widget build(BuildContext context) {
@@ -56,6 +61,8 @@ class MusicSyncApp extends StatelessWidget {
           ChangeNotifierProvider<DesktopController>.value(value: desktop!),
         if (mobile != null)
           ChangeNotifierProvider<MobileController>.value(value: mobile!),
+        if (metadata != null)
+          ChangeNotifierProvider<MetadataService>.value(value: metadata!),
       ],
       child: MaterialApp(
         title: 'Music Sync',

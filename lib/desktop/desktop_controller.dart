@@ -16,6 +16,7 @@ import '../core/services/library_store.dart';
 import 'scanner/library_scanner.dart';
 import 'server/library_server.dart';
 import 'server/pairing_manager.dart';
+import 'transcode/transcode_service.dart';
 import 'watcher/folder_watcher.dart';
 
 /// Drives everything the computer is responsible for: owning the music folder,
@@ -25,14 +26,27 @@ class DesktopController extends ChangeNotifier {
     required AppDatabase database,
     required LibraryStore library,
     required DeviceIdentity identity,
+    required AppPaths paths,
   })  : _db = database,
         _library = library,
         _identity = identity {
     _pairing = PairingManager(_db);
+    transcoder = TranscodeService(
+      cacheDir: paths.transcodeDir,
+      cacheLimitBytes: _db.getIntSetting(
+        SettingKeys.transcodeCacheLimitBytes,
+        fallback: 8 * 1024 * 1024 * 1024,
+      ),
+    );
+    // The transcoder is its own notifier, and settings watches this one.
+    // Forwarding means "converting 3 songs" updates on screen without the UI
+    // having to know that two objects are involved.
+    transcoder.addListener(notifyListeners);
     _server = LibraryServer(
       database: _db,
       pairing: _pairing,
       statusProvider: _currentStatus,
+      transcoder: transcoder,
     );
     _discovery = DiscoveryResponder(statusProvider: _currentStatus);
     _watcher = FolderWatcher(
@@ -47,6 +61,12 @@ class DesktopController extends ChangeNotifier {
 
   late final PairingManager _pairing;
   late final LibraryServer _server;
+
+  /// Makes the smaller copies phones ask for. Public because the settings
+  /// screen reports on it directly — whether an encoder was found, how much
+  /// the cache is holding — and routing that through a dozen getters here
+  /// would only obscure where the state actually lives.
+  late final TranscodeService transcoder;
   late final DiscoveryResponder _discovery;
   late final FolderWatcher _watcher;
 
@@ -133,6 +153,12 @@ class DesktopController extends ChangeNotifier {
     _musicFolder = _db.getSetting(SettingKeys.musicFolder);
     _library.reload();
     notifyListeners();
+
+    // Finding the encoder means running it, which is fast but not instant.
+    // Nothing above waits on it: a phone that connects in the first second
+    // gets original files, which is exactly what it would get if no encoder
+    // were installed at all.
+    unawaited(transcoder.init(overridePath: _db.getSetting(SettingKeys.ffmpegPath)));
 
     await _refreshAddresses();
     await startServer();
@@ -428,7 +454,37 @@ class DesktopController extends ChangeNotifier {
     unawaited(_watcher.stop());
     unawaited(_server.stop());
     unawaited(_discovery.stop());
+    transcoder.removeListener(notifyListeners);
+    transcoder.dispose();
     super.dispose();
+  }
+
+  // ------------------------------------------------------- converted copies
+
+  /// Throws away every converted copy. They rebuild on demand, so this costs
+  /// time on the next sync and nothing else.
+  Future<int> clearTranscodeCache() async {
+    final freed = await transcoder.clearCache();
+    notifyListeners();
+    return freed;
+  }
+
+  void setTranscodeCacheLimit(int bytes) {
+    transcoder.cacheLimitBytes = bytes;
+    _db.setIntSetting(SettingKeys.transcodeCacheLimitBytes, bytes);
+    notifyListeners();
+  }
+
+  /// Points at a different ffmpeg, or back at the bundled one when [path] is
+  /// null. Re-probes immediately so settings can report the result.
+  Future<void> setEncoderPath(String? path) async {
+    if (path == null || path.trim().isEmpty) {
+      _db.deleteSetting(SettingKeys.ffmpegPath);
+    } else {
+      _db.setSetting(SettingKeys.ffmpegPath, path.trim());
+    }
+    await transcoder.init(overridePath: _db.getSetting(SettingKeys.ffmpegPath));
+    notifyListeners();
   }
 }
 

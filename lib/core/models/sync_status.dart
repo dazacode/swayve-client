@@ -92,6 +92,7 @@ class SyncPlan {
     required this.missing,
     required this.orphaned,
     required this.libraryVersion,
+    this.otherQuality = const [],
   });
 
   /// Tracks the computer has that this phone hasn't downloaded yet.
@@ -100,10 +101,20 @@ class SyncPlan {
   /// Tracks stored on the phone that no longer exist on the computer.
   final List<Track> orphaned;
 
+  /// Tracks that are downloaded, but were fetched at a different quality than
+  /// the one now chosen.
+  ///
+  /// Never counted as missing. Changing the setting must not silently start a
+  /// thousand-song re-download, and the copies already here play perfectly —
+  /// so this is an offer the sync screen makes, not work it schedules.
+  final List<Track> otherQuality;
+
   final int libraryVersion;
 
   bool get isEmpty => missing.isEmpty && orphaned.isEmpty;
 
+  /// Rough size of what still has to come over, from the computer's own file
+  /// sizes. An over-estimate whenever a profile will shrink them on the way.
   int get missingBytes =>
       missing.fold(0, (total, track) => total + track.fileSize);
 }

@@ -5,12 +5,11 @@ Three targets, three levels of effort.
 | Target | Where it can be built | Status |
 |---|---|---|
 | `.exe` (Windows) | Windows | Verified — built and run |
-| `.ipa` (iOS) | **macOS only** — use the GitHub Actions runner | Verified — 8.3 MB artifact produced by CI |
+| `.ipa` (iOS) | **macOS only** — use the GitHub Actions runner | Verified — built by CI, installed and run on a device |
 | `.apk` (Android) | Windows / macOS / Linux | Needs the Android platform added first |
 
-The IPA is produced but has **never been installed on a device** — nobody here
-has an iPhone to test it on. It compiles, links, bundles its frameworks and
-carries the right `Info.plist`; whether it runs correctly is unconfirmed.
+The IPA has been installed on a real iPhone and used: pairing, discovery and a
+full 700-song transfer over the LAN all worked.
 
 ---
 
@@ -18,8 +17,44 @@ carries the right `Info.plist`; whether it runs correctly is unconfirmed.
 
 ```powershell
 cd C:\dev\personalmusicsync
+./tool/fetch_ffmpeg.ps1        # once, after cloning
 flutter build windows --release
 ```
+
+### The ffmpeg step
+
+The desktop converts lossless albums into something a phone has room for, and
+ffmpeg is what does the converting. It is **fetched, not committed** — a 108 MB
+binary does not belong in a git history — so a fresh clone has to run
+`tool/fetch_ffmpeg.ps1` once.
+
+Skipping it is allowed. The build succeeds either way; the app then reports
+"Encoder: not available" in settings and sends phones original files, which is
+what it did before quality profiles existed. It is a smaller product, not a
+broken one.
+
+What the script does:
+
+1. Reads `tool/ffmpeg.lock.json` — the URL of a **dated, immutable** LGPL build
+   from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases),
+   plus its SHA-256
+2. Downloads it, and refuses to continue if the checksum doesn't match
+3. Puts `ffmpeg.exe` and its licence in `windows/vendor/ffmpeg/`
+
+`windows/CMakeLists.txt` then copies both next to `music_sync.exe` at install
+time. The pin is a *dated* tag rather than BtbN's rolling `latest` on purpose:
+`latest` is republished nightly, so pinning it would mean the checksum stopped
+matching within days and every build failed over a dependency nobody changed.
+
+To move to a newer ffmpeg, put a new asset URL in the lock file, clear
+`sha256`, and run `./tool/fetch_ffmpeg.ps1 -Force`. It records the new checksum
+for everyone else.
+
+**Licensing.** LGPL builds only — they carry ffmpeg's own AAC encoder and none
+of the GPL-only components, so the binary can be redistributed alongside the
+app provided its licence travels with it, which is why the script copies
+`LICENSE-ffmpeg.txt` too. It is invoked as a separate process and never linked
+into the app.
 
 Output:
 
@@ -27,8 +62,10 @@ Output:
 build\windows\x64\runner\Release\
 ├── music_sync.exe
 ├── flutter_windows.dll
-├── *.dll            (plugins)
-└── data\            (assets + the Dart runtime)
+├── ffmpeg.exe            (if it was fetched — converts music for phones)
+├── LICENSE-ffmpeg.txt
+├── *.dll                 (plugins)
+└── data\                 (assets + the Dart runtime)
 ```
 
 **Ship the whole `Release` folder**, not just the `.exe` — the app won't start

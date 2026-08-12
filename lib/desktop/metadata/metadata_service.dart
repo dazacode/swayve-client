@@ -1,0 +1,379 @@
+/// Correcting what a library says about itself.
+///
+/// Two ways in, one way out. Someone types a correction, or they accept one
+/// from MusicBrainz; either way it lands in the same overlay table and the
+/// same library-version bump sends it to every paired phone. Nothing here ever
+/// writes to an audio file — see [MetadataService] for why that is deliberate.
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import '../../core/database/app_database.dart';
+import '../../core/models/collections.dart';
+import '../../core/models/track.dart';
+import '../../core/models/track_edit.dart';
+import '../../core/services/app_paths.dart';
+import '../../core/services/library_store.dart';
+import '../../core/utils/file_hash.dart';
+import 'musicbrainz.dart';
+
+/// The fields an edit can set, as a plain bundle the UI fills in.
+///
+/// Distinct from [TrackEdit] because the editor needs to say "this field is
+/// being cleared" as well as "this field is unchanged", and a form is easier to
+/// reason about than a pile of `clearX` flags.
+class MetadataDraft {
+  const MetadataDraft({
+    this.title,
+    this.artist,
+    this.albumArtist,
+    this.album,
+    this.trackNumber,
+    this.discNumber,
+    this.year,
+    this.genre,
+  });
+
+  final String? title;
+  final String? artist;
+  final String? albumArtist;
+  final String? album;
+  final int? trackNumber;
+  final int? discNumber;
+  final int? year;
+  final String? genre;
+}
+
+/// How an album-wide lookup turned out.
+typedef ApplyOutcome = ({int tracksChanged, bool artworkChanged, String? note});
+
+/// Edits the library's metadata without touching a single audio file.
+///
+/// **Why the files are left alone.** Rewriting tags means rewriting the file,
+/// which changes its hash — and the hash is what tells a phone "you already
+/// have this song". Fixing an album's name would otherwise cost a full
+/// re-download of that album on every paired device, for a change that alters
+/// no audio whatsoever. It also means a mistake here can never damage the one
+/// copy of a recording someone owns. The library index is the app's own record
+/// of the music; corrections belong in it.
+class MetadataService extends ChangeNotifier {
+  MetadataService({
+    required AppDatabase database,
+    required LibraryStore library,
+    required AppPaths paths,
+    MusicBrainzClient? client,
+  })  : _db = database,
+        _library = library,
+        _paths = paths,
+        _client = client ?? MusicBrainzClient();
+
+  final AppDatabase _db;
+  final LibraryStore _library;
+  final AppPaths _paths;
+  final MusicBrainzClient _client;
+
+  bool _busy = false;
+  String? _error;
+
+  bool get isBusy => _busy;
+  String? get error => _error;
+
+  /// How many tracks carry a correction.
+  int get editedCount => _db.editCount();
+
+  void clearError() {
+    _error = null;
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------ hand edits
+
+  /// Applies [draft] to one track.
+  ///
+  /// A field left null in the draft is untouched; a field set to the empty
+  /// string stops being overridden and the file's own value comes back. That
+  /// second rule is what makes the editor's "clear this box to use the tag"
+  /// behaviour work without a separate revert button per field.
+  void editTrack(Track track, MetadataDraft draft) {
+    final existing = _db.editFor(track.hash) ?? TrackEdit(hash: track.hash);
+    _db.saveEdit(_merge(existing, draft, scanned: track));
+    _refresh();
+  }
+
+  /// Applies [draft] to every track on an album.
+  ///
+  /// Only the fields the draft actually sets, so an album-wide change of artist
+  /// or year leaves twelve distinct titles alone.
+  void editAlbum(Album album, MetadataDraft draft) =>
+      applyEdits(album: album, albumWide: draft);
+
+  /// One save for a whole editor screen.
+  ///
+  /// [albumWide] lands on every track; [perTrack] is keyed by track id and
+  /// lands on that one. Done together deliberately: each save bumps the
+  /// library version, and doing it once per song would tell every paired phone
+  /// twelve times that something changed when the honest answer is once.
+  void applyEdits({
+    required Album album,
+    MetadataDraft? albumWide,
+    Map<String, MetadataDraft> perTrack = const {},
+  }) {
+    if (albumWide == null && perTrack.isEmpty) return;
+
+    final edits = <TrackEdit>[];
+    for (final track in album.tracks) {
+      var edit = _db.editFor(track.hash) ?? TrackEdit(hash: track.hash);
+      if (albumWide != null) {
+        edit = _merge(edit, albumWide, scanned: track);
+      }
+      final own = perTrack[track.id];
+      if (own != null) {
+        edit = _merge(edit, own, scanned: track);
+      }
+      edits.add(edit);
+    }
+
+    _db.saveEdits(edits);
+    _refresh();
+  }
+
+  /// Renames an artist everywhere it appears.
+  void renameArtist(String from, String to) {
+    final target = to.trim();
+    if (target.isEmpty) return;
+
+    final edits = <TrackEdit>[];
+    for (final track in _library.tracks) {
+      final matchesArtist = track.artist == from;
+      final matchesAlbumArtist = track.albumArtist == from;
+      if (!matchesArtist && !matchesAlbumArtist) continue;
+
+      final existing = _db.editFor(track.hash) ?? TrackEdit(hash: track.hash);
+      edits.add(existing.copyWith(
+        artist: matchesArtist ? target : null,
+        albumArtist: matchesAlbumArtist ? target : null,
+      ));
+    }
+    if (edits.isEmpty) return;
+    _db.saveEdits(edits);
+    _refresh();
+  }
+
+  /// Puts tracks back to whatever their files say.
+  void revert(Iterable<Track> tracks) {
+    final hashes = tracks.map((t) => t.hash).toList();
+    if (hashes.isEmpty) return;
+    _db.clearEdits(hashes);
+    _refresh();
+  }
+
+  /// True when this track is showing something other than its own tags.
+  TrackEdit? editFor(Track track) => _db.editFor(track.hash);
+
+  TrackEdit _merge(
+    TrackEdit existing,
+    MetadataDraft draft, {
+    required Track scanned,
+  }) {
+    // An empty string means "stop overriding this". A value equal to what the
+    // file already says means the same thing — storing it would mark the track
+    // as edited forever over a correction that corrects nothing.
+    String? text(String? value, String scannedValue) {
+      if (value == null) return null;
+      final trimmed = value.trim();
+      if (trimmed.isEmpty || trimmed == scannedValue) return null;
+      return trimmed;
+    }
+
+    return TrackEdit(
+      hash: existing.hash,
+      title: draft.title == null
+          ? existing.title
+          : text(draft.title, scanned.title),
+      artist: draft.artist == null
+          ? existing.artist
+          : text(draft.artist, scanned.artist),
+      albumArtist: draft.albumArtist == null
+          ? existing.albumArtist
+          : text(draft.albumArtist, scanned.albumArtist),
+      album: draft.album == null
+          ? existing.album
+          : text(draft.album, scanned.album),
+      trackNumber: draft.trackNumber ?? existing.trackNumber,
+      discNumber: draft.discNumber ?? existing.discNumber,
+      year: draft.year ?? existing.year,
+      genre: draft.genre == null
+          ? existing.genre
+          : text(draft.genre, scanned.genre ?? ''),
+      artworkPath: existing.artworkPath,
+      source: EditSource.manual,
+    );
+  }
+
+  // ------------------------------------------------------------- lookups
+
+  /// Asks MusicBrainz which releases look like [album].
+  Future<List<ReleaseMatch>> search(Album album) async {
+    _busy = true;
+    _error = null;
+    notifyListeners();
+    try {
+      return await _client.searchReleases(
+        album: album.name,
+        artist: album.artist,
+      );
+    } on MusicBrainzException catch (error) {
+      _error = error.message;
+      return const [];
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Fetches a release's full track listing so it can be previewed before it
+  /// is applied. Nothing is written by this.
+  Future<ReleaseMatch?> preview(ReleaseMatch match) async {
+    _busy = true;
+    _error = null;
+    notifyListeners();
+    try {
+      return await _client.release(match.id);
+    } on MusicBrainzException catch (error) {
+      _error = error.message;
+      return null;
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Writes [release] over [album]'s metadata.
+  ///
+  /// Tracks are paired **in playing order**, not by title: the whole reason
+  /// someone reaches for this is that the titles are wrong. A release with a
+  /// different number of tracks is still applied as far as it goes, and says
+  /// so, because a bonus track at the end should not block fixing the eleven
+  /// before it.
+  Future<ApplyOutcome> applyRelease({
+    required Album album,
+    required ReleaseMatch release,
+    bool includeArtwork = true,
+  }) async {
+    _busy = true;
+    _error = null;
+    notifyListeners();
+
+    try {
+      final full =
+          release.tracks.isEmpty ? await _client.release(release.id) : release;
+
+      final ours = [...album.tracks]..sort(_byPosition);
+      final theirs = full.tracks;
+
+      String? artworkPath;
+      if (includeArtwork) {
+        artworkPath = await _fetchArtwork(release.id, full);
+      }
+
+      final pairs = ours.length < theirs.length ? ours.length : theirs.length;
+      final edits = <TrackEdit>[];
+
+      for (var i = 0; i < ours.length; i++) {
+        final track = ours[i];
+        final existing = _db.editFor(track.hash) ?? TrackEdit(hash: track.hash);
+        final match = i < pairs ? theirs[i] : null;
+
+        edits.add(existing.copyWith(
+          // Album-level facts apply to every track, including any this
+          // release does not account for — they are still on this album.
+          album: full.title,
+          albumArtist: full.artist,
+          year: full.year,
+          artworkPath: artworkPath,
+          // Track-level facts only where there is a track to take them from.
+          title: match?.title,
+          artist: match?.artist.isNotEmpty == true ? match!.artist : null,
+          trackNumber: match?.position,
+          discNumber: match?.discNumber,
+          source: EditSource.musicBrainz,
+        ));
+      }
+
+      _db.saveEdits(edits);
+      _refresh();
+
+      final note = ours.length == theirs.length
+          ? null
+          : 'This release lists ${theirs.length} tracks and the album here has '
+              '${ours.length}. The first $pairs were matched in order; the rest '
+              'kept their titles.';
+
+      return (
+        tracksChanged: edits.length,
+        artworkChanged: artworkPath != null,
+        note: note,
+      );
+    } on MusicBrainzException catch (error) {
+      _error = error.message;
+      return (tracksChanged: 0, artworkChanged: false, note: error.message);
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Downloads the cover and files it under the album it belongs to.
+  ///
+  /// Named by the hash of the image rather than the album, so two albums that
+  /// happen to share a cover share one file, and a replaced cover never has to
+  /// overwrite one that something else is still pointing at.
+  Future<String?> _fetchArtwork(String releaseId, ReleaseMatch release) async {
+    final bytes = await _client.frontCover(releaseId);
+    if (bytes == null || bytes.isEmpty) return null;
+
+    try {
+      await _paths.artworkDir.create(recursive: true);
+      final file = File(_paths.artworkFile(cacheKeyFor(hashBytes(bytes))));
+      if (!file.existsSync()) {
+        await file.writeAsBytes(bytes, flush: true);
+      }
+      return file.path;
+    } catch (_) {
+      // Artwork is a nicety. A disk that will not take it must not fail the
+      // rest of the correction, which is the part that was asked for.
+      return null;
+    }
+  }
+
+  static int _byPosition(Track a, Track b) {
+    final disc = (a.discNumber ?? 1).compareTo(b.discNumber ?? 1);
+    if (disc != 0) return disc;
+    final number = (a.trackNumber ?? 0).compareTo(b.trackNumber ?? 0);
+    if (number != 0) return number;
+    return a.title.compareTo(b.title);
+  }
+
+  /// Re-reads the library and tells every paired phone something moved.
+  ///
+  /// The version bump is the whole sync mechanism for corrections: phones ask
+  /// "has anything changed?" and pull fresh metadata when the answer is yes.
+  /// No audio moves, because no audio file was touched.
+  void _refresh() {
+    _db.setIntSetting(
+      SettingKeys.libraryVersion,
+      _db.getIntSetting(SettingKeys.libraryVersion) + 1,
+    );
+    _library.reload();
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _client.close();
+    super.dispose();
+  }
+}

@@ -97,6 +97,13 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
+      - name: Fetch ffmpeg
+        # The encoder that lets a phone hold a big library. A release without
+        # it would build fine and then quietly be unable to convert anything,
+        # so this step is allowed to fail the job.
+        shell: pwsh
+        run: ./tool/fetch_ffmpeg.ps1
+
       - name: Build Windows
         run: >
           flutter build windows --release

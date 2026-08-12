@@ -4,7 +4,13 @@
 library;
 
 /// Bumped when the wire format changes incompatibly.
-const int kProtocolVersion = 1;
+///
+/// 2 added quality profiles: a phone may ask for a smaller copy of a song and
+/// the computer produces one. Additive in both directions — a phone that never
+/// sends [kProfileQueryParam] gets the original file, exactly as before, and a
+/// phone that does send it to a version 1 computer has the parameter ignored
+/// and receives the original too. Neither needs [kMinCompatibleProtocol] moved.
+const int kProtocolVersion = 2;
 
 /// The oldest peer this build will still talk to.
 ///
@@ -27,6 +33,17 @@ const String kProtocolHeader = 'x-musicsync-protocol';
 /// Sent alongside it, for diagnostics only — never for access decisions, since
 /// a marketing version says nothing reliable about wire compatibility.
 const String kClientVersionHeader = 'x-musicsync-version';
+
+/// What the phone currently calls itself.
+///
+/// A device name is captured at pairing and then never mentioned again, so
+/// renaming a phone afterwards used to change nothing anyone could see — the
+/// computer's list of paired devices kept the old name forever. Sending it on
+/// every request costs a few bytes and makes the setting real.
+///
+/// Purely cosmetic: identity is the token, never this. An older computer
+/// ignores the header and simply keeps showing the name from pairing.
+const String kDeviceNameHeader = 'x-musicsync-device-name';
 
 /// HTTP 426. The one status that means "your software is too old", which is
 /// exactly the situation rather than a generic 400.
@@ -55,6 +72,32 @@ const String kAuthHeader = 'authorization';
 /// (artwork, audio streaming) work without custom header plumbing.
 const String kTokenQueryParam = 'token';
 
+/// Which quality the phone is asking for, by [SyncProfile] id.
+///
+/// Absent means "whatever you have" — which is how a build from before quality
+/// profiles existed asks, and it still gets the right answer.
+const String kProfileQueryParam = 'profile';
+
+/// Headers describing the bytes actually being sent, which are not necessarily
+/// the bytes on the computer's disk.
+///
+/// The phone verifies against [kVariantHashHeader] rather than the track's own
+/// hash: a converted file is a different file, and checking it against the
+/// source would fail every single time. The rest let the phone describe its own
+/// copy truthfully without decoding it.
+abstract final class VariantHeaders {
+  static const hash = 'x-variant-hash';
+  static const profile = 'x-variant-profile';
+  static const format = 'x-variant-format';
+  static const size = 'x-variant-size';
+  static const codec = 'x-variant-codec';
+  static const bitrate = 'x-variant-bitrate';
+  static const sampleRate = 'x-variant-sample-rate';
+  static const channels = 'x-variant-channels';
+
+  const VariantHeaders._();
+}
+
 /// Route builders. The server registers these paths and the client calls them.
 abstract final class ApiRoutes {
   static const status = '/api/status';
@@ -65,6 +108,18 @@ abstract final class ApiRoutes {
   static String track(String id) => '/api/tracks/$id';
   static String trackAudio(String id) => '/api/tracks/$id/audio';
   static String trackArtwork(String id) => '/api/tracks/$id/artwork';
+
+  /// What the computer would send for this track at a given quality, and how
+  /// big it is, without sending it.
+  ///
+  /// Asking first is what makes the transfer itself ordinary: the phone knows
+  /// the size before the first byte, so progress is real rather than
+  /// guessed, a resumed download knows when it is already complete, and a copy
+  /// that is somehow already on disk is recognised without moving it again.
+  /// Producing the file is the slow part, and this is where the waiting
+  /// happens — which is also where the phone can say the computer is busy
+  /// converting rather than appearing to have stalled.
+  static String trackVariant(String id) => '/api/tracks/$id/variant';
 
   const ApiRoutes._();
 }

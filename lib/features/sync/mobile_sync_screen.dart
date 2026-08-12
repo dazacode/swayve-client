@@ -506,6 +506,39 @@ class _StorageCard extends StatelessWidget {
             label: 'Space used',
             value: formatBytes(library.storageUsedBytes),
           ),
+          InfoRow(
+            label: 'Quality',
+            value: mobile.downloadProfile.label,
+            trailing: const Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
+              color: AppColors.textTertiary,
+            ),
+          ),
+          if (mobile.storage.budget case final budget?) ...[
+            const SizedBox(height: AppSpacing.xs),
+            AppProgressBar(
+              value: mobile.storage.fractionUsed,
+              height: 6,
+              color: mobile.storage.isOverBudget
+                  ? AppColors.danger
+                  : AppColors.accent,
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'Limit ${formatBytes(budget)}'
+              '${mobile.storage.isOverBudget ? ' — over it' : ''}',
+              style: AppText.caption,
+            ),
+          ],
+          const SizedBox(height: AppSpacing.md),
+          AppButton(
+            label: 'Download settings',
+            icon: Icons.tune_rounded,
+            variant: AppButtonVariant.ghost,
+            size: AppButtonSize.small,
+            onPressed: () => AppNavigator.openDownloads(context),
+          ),
           if (orphaned.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.lg),
             Text(

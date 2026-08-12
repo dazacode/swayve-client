@@ -198,6 +198,8 @@ class _DesktopSettings extends StatelessWidget {
             ],
           ),
         ),
+        const SizedBox(height: AppSpacing.lg),
+        const _ConversionCard(),
       ],
     );
   }
@@ -217,6 +219,107 @@ class _DesktopSettings extends StatelessWidget {
   }
 }
 
+/// What the computer can do for a phone that has less room than it does.
+///
+/// Its job is to answer one question honestly: is there an encoder here or
+/// not. When there isn't, the app still works — phones receive files exactly as
+/// stored — and this card says so plainly rather than leaving someone to wonder
+/// why a quality setting on their phone appears to do nothing.
+class _ConversionCard extends StatefulWidget {
+  const _ConversionCard();
+
+  @override
+  State<_ConversionCard> createState() => _ConversionCardState();
+}
+
+class _ConversionCardState extends State<_ConversionCard> {
+  int? _cacheBytes;
+  bool _clearing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+  }
+
+  Future<void> _measure() async {
+    final desktop = context.read<DesktopController>();
+    final size = await desktop.transcoder.cacheSizeBytes();
+    if (!mounted) return;
+    setState(() => _cacheBytes = size);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final desktop = context.watch<DesktopController>();
+    final transcoder = desktop.transcoder;
+    final available = transcoder.isAvailable;
+
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SectionHeader(
+            title: 'Converting for phones',
+            subtitle: 'A phone can ask for smaller copies. This computer makes '
+                'them, once, and keeps them for next time.',
+          ),
+          const SizedBox(height: AppSpacing.md),
+          InfoRow(
+            label: 'Encoder',
+            value: available ? 'Ready' : 'Not available',
+          ),
+          Text(transcoder.lookup.message, style: AppText.caption),
+          if (available) ...[
+            const SizedBox(height: AppSpacing.sm),
+            InfoRow(
+              label: 'Converted copies held',
+              value: _cacheBytes == null ? '—' : formatBytes(_cacheBytes!),
+            ),
+            InfoRow(
+              label: 'Converting now',
+              value: transcoder.isConverting
+                  ? pluralize(transcoder.activeConversions, 'song')
+                  : 'Nothing',
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Row(
+              children: [
+                AppButton(
+                  label: 'Clear converted copies',
+                  icon: Icons.delete_sweep_rounded,
+                  variant: AppButtonVariant.ghost,
+                  size: AppButtonSize.small,
+                  busy: _clearing,
+                  onPressed: _clearing ? null : _clear,
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'They rebuild themselves the next time a phone asks, so this '
+              'costs time and nothing else.',
+              style: AppText.caption,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _clear() async {
+    setState(() => _clearing = true);
+    final freed = await context.read<DesktopController>().clearTranscodeCache();
+    if (!mounted) return;
+    setState(() {
+      _clearing = false;
+      _cacheBytes = 0;
+    });
+    showAppMessage(context, '${formatBytes(freed)} freed.');
+  }
+}
+
 class _MobileSettings extends StatelessWidget {
   const _MobileSettings();
 
@@ -227,6 +330,13 @@ class _MobileSettings extends StatelessWidget {
 
     return Column(
       children: [
+        _DeviceNameCard(
+          name: mobile.identity.name,
+          onRename: mobile.rename,
+          title: 'This phone',
+          hint: 'What your computer lists this device as',
+        ),
+        const SizedBox(height: AppSpacing.lg),
         AppCard(
           padding: const EdgeInsets.all(AppSpacing.xl),
           child: Column(
@@ -242,6 +352,18 @@ class _MobileSettings extends StatelessWidget {
                 label: 'Space used',
                 value: formatBytes(library.storageUsedBytes),
               ),
+              if (mobile.storage.budget case final budget?) ...[
+                InfoRow(label: 'Limit', value: formatBytes(budget)),
+                const SizedBox(height: AppSpacing.sm),
+                AppProgressBar(
+                  value: mobile.storage.fractionUsed,
+                  height: 6,
+                  color: mobile.storage.isOverBudget
+                      ? AppColors.danger
+                      : AppColors.accent,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
               InfoRow(
                 label: 'In library',
                 value: pluralize(library.trackCount, 'song'),
@@ -250,28 +372,193 @@ class _MobileSettings extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
+        _DownloadsCard(),
+        const SizedBox(height: AppSpacing.lg),
         AppCard(
           padding: const EdgeInsets.all(AppSpacing.xl),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SectionHeader(title: 'Sync'),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
+              const SizedBox(height: AppSpacing.md),
+              AdaptiveSwitchRow(
+                title: 'Sync automatically',
+                subtitle: 'Check for new music each time the app opens.',
                 value: mobile.autoSync,
                 onChanged: mobile.setAutoSync,
-                title: const Text('Sync automatically', style: AppText.titleSm),
-                subtitle: Text(
-                  'Check for new music each time the app opens.',
-                  style: AppText.caption,
-                ),
               ),
-              if (mobile.isPaired)
+              const SizedBox(height: AppSpacing.md),
+              if (mobile.isPaired) ...[
                 InfoRow(label: 'Computer', value: mobile.server!.name),
+                if (mobile.lastSyncAt != null)
+                  InfoRow(
+                    label: 'Last sync',
+                    value: formatRelativeTime(mobile.lastSyncAt!),
+                  ),
+                const SizedBox(height: AppSpacing.md),
+                AppButton(
+                  label: 'Open sync',
+                  icon: Icons.sync_rounded,
+                  variant: AppButtonVariant.secondary,
+                  size: AppButtonSize.small,
+                  onPressed: () => AppNavigator.openSync(context),
+                ),
+              ] else ...[
+                Text(
+                  'No computer connected. Everything already downloaded still '
+                  'plays; a computer is only needed to receive new songs.',
+                  style: AppText.bodySm,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                AppButton(
+                  label: 'Connect a computer',
+                  icon: Icons.wifi_tethering_rounded,
+                  variant: AppButtonVariant.secondary,
+                  size: AppButtonSize.small,
+                  onPressed: () => AppNavigator.openSync(context),
+                ),
+              ],
             ],
           ),
         ),
+        const SizedBox(height: AppSpacing.lg),
+        _MobileRemoveCard(mobile: mobile),
       ],
+    );
+  }
+}
+
+/// The two things on a phone that throw something away.
+///
+/// In their own card at the bottom, away from the switches. Both are
+/// recoverable in the way that matters — the music is still on the computer —
+/// and both say so, because a red button over someone's music library should
+/// never leave them guessing how much it takes.
+class _MobileRemoveCard extends StatelessWidget {
+  const _MobileRemoveCard({required this.mobile});
+
+  final MobileController mobile;
+
+  @override
+  Widget build(BuildContext context) {
+    final library = context.watch<LibraryStore>();
+    final downloaded = library.downloadedCount;
+
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SectionHeader(title: 'Remove'),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            'Nothing here touches your computer. Anything removed can be '
+            'downloaded again.',
+            style: AppText.caption,
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Wrap(
+            spacing: AppSpacing.md,
+            runSpacing: AppSpacing.sm,
+            children: [
+              AppButton(
+                label: 'Remove all downloads',
+                icon: Icons.delete_sweep_rounded,
+                variant: AppButtonVariant.danger,
+                size: AppButtonSize.small,
+                onPressed:
+                    downloaded == 0 ? null : () => _confirmRemoveAll(context),
+              ),
+              if (mobile.isPaired)
+                AppButton(
+                  label: 'Disconnect computer',
+                  icon: Icons.link_off_rounded,
+                  variant: AppButtonVariant.ghost,
+                  size: AppButtonSize.small,
+                  onPressed: () => _confirmUnpair(context),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmRemoveAll(BuildContext context) async {
+    final library = context.read<LibraryStore>();
+    final count = library.downloadedCount;
+    final size = formatBytes(library.storageUsedBytes);
+
+    final confirmed = await showAdaptiveConfirm(
+      context,
+      title: 'Remove ${pluralize(count, 'song')}?',
+      message: 'Frees $size on this phone. The songs stay in your library and '
+          'on your computer, so you can download them again whenever you want.',
+      confirmLabel: 'Remove',
+      isDestructive: true,
+    );
+    if (!confirmed || !context.mounted) return;
+
+    final freed = await mobile.removeAllDownloads();
+    if (!context.mounted) return;
+    showAppMessage(context, '${formatBytes(freed)} freed.');
+  }
+
+  Future<void> _confirmUnpair(BuildContext context) async {
+    final confirmed = await showAdaptiveConfirm(
+      context,
+      title: 'Disconnect computer?',
+      message: 'Your downloaded music stays on this phone and keeps playing. '
+          "You'll need to pair again to sync new songs.",
+      confirmLabel: 'Disconnect',
+      isDestructive: true,
+    );
+    if (confirmed) await mobile.unpair();
+  }
+}
+
+/// Way in to the download settings, summarising the two numbers that decide
+/// how much of a library fits on the phone.
+class _DownloadsCard extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final mobile = context.watch<MobileController>();
+    final budget = mobile.storage.budget;
+
+    final summary = [
+      mobile.downloadProfile.label,
+      budget == null ? 'no storage limit' : '${formatBytes(budget)} limit',
+      if (mobile.atOtherQuality.isNotEmpty)
+        '${mobile.atOtherQuality.length} at another quality',
+    ].join(' · ');
+
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.xl),
+      onTap: () => AppNavigator.openDownloads(context),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Downloads', style: AppText.titleSm),
+                const SizedBox(height: AppSpacing.xxs),
+                Text(
+                  summary,
+                  style: AppText.caption,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          const Icon(
+            Icons.chevron_right_rounded,
+            size: 20,
+            color: AppColors.textTertiary,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -328,11 +615,13 @@ class _DeviceNameCard extends StatefulWidget {
     required this.name,
     required this.onRename,
     required this.hint,
+    this.title = 'This computer',
   });
 
   final String name;
   final Future<void> Function(String name) onRename;
   final String hint;
+  final String title;
 
   @override
   State<_DeviceNameCard> createState() => _DeviceNameCardState();
@@ -355,7 +644,7 @@ class _DeviceNameCardState extends State<_DeviceNameCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SectionHeader(title: 'This computer', subtitle: widget.hint),
+          SectionHeader(title: widget.title, subtitle: widget.hint),
           const SizedBox(height: AppSpacing.lg),
           Row(
             children: [

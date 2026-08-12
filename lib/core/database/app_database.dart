@@ -5,6 +5,7 @@ import 'package:sqlite3/sqlite3.dart';
 import '../audio/audio_quality.dart';
 import '../models/device.dart';
 import '../models/track.dart';
+import '../models/track_edit.dart';
 
 /// SQLite storage shared by both roles.
 ///
@@ -17,7 +18,7 @@ class AppDatabase {
 
   final Database _db;
 
-  static const _schemaVersion = 2;
+  static const _schemaVersion = 4;
 
   static AppDatabase open(String path) {
     final db = sqlite3.open(path);
@@ -60,6 +61,8 @@ class AppDatabase {
         album         TEXT NOT NULL,
         track_number  INTEGER,
         disc_number   INTEGER,
+        year          INTEGER,
+        genre         TEXT,
         duration_ms   INTEGER NOT NULL DEFAULT 0,
         format        TEXT NOT NULL,
         file_size     INTEGER NOT NULL DEFAULT 0,
@@ -75,7 +78,14 @@ class AppDatabase {
         sample_rate   INTEGER,
         bit_depth     INTEGER,
         bitrate       INTEGER,
-        channels      INTEGER
+        channels      INTEGER,
+        local_codec       TEXT,
+        local_sample_rate INTEGER,
+        local_bit_depth   INTEGER,
+        local_bitrate     INTEGER,
+        local_channels    INTEGER,
+        local_profile     TEXT,
+        local_size        INTEGER
       )
     ''');
     _db
@@ -101,6 +111,7 @@ class AppDatabase {
           last_seen INTEGER
         )
       ''')
+      ..execute(_createEditsTable)
       ..execute('PRAGMA user_version = $_schemaVersion');
   }
 
@@ -124,28 +135,103 @@ class AppDatabase {
         _db.execute('ALTER TABLE tracks ADD COLUMN $column');
       }
     }
+
+    if (from < 3) {
+      // What this device is holding, as opposed to what the computer has.
+      // Null everywhere on an existing phone, which reads correctly: every
+      // file downloaded before quality profiles existed is the original.
+      for (final column in const [
+        'local_codec TEXT',
+        'local_sample_rate INTEGER',
+        'local_bit_depth INTEGER',
+        'local_bitrate INTEGER',
+        'local_channels INTEGER',
+        'local_profile TEXT',
+        'local_size INTEGER',
+      ]) {
+        _db.execute('ALTER TABLE tracks ADD COLUMN $column');
+      }
+    }
+
+    if (from < 4) {
+      for (final column in const ['year INTEGER', 'genre TEXT']) {
+        _db.execute('ALTER TABLE tracks ADD COLUMN $column');
+      }
+      _db.execute(_createEditsTable);
+    }
   }
+
+  /// Corrections made by hand, or accepted from a metadata lookup.
+  ///
+  /// Kept apart from `tracks` rather than written into it, because a scan
+  /// rewrites `tracks` wholesale from what the files say. An edit living in
+  /// that table would be erased by the next rescan — and erased silently,
+  /// which is the worst way to lose someone's work.
+  ///
+  /// Keyed by content hash, not by track id. A hash survives renaming a file,
+  /// moving it, re-indexing it, and the "Rebuild library" button that discards
+  /// every id in the database. Corrections reattach themselves afterwards
+  /// without anyone being asked to do the work twice.
+  static const _createEditsTable = '''
+    CREATE TABLE IF NOT EXISTS track_edits (
+      hash         TEXT PRIMARY KEY,
+      title        TEXT,
+      artist       TEXT,
+      album_artist TEXT,
+      album        TEXT,
+      track_number INTEGER,
+      disc_number  INTEGER,
+      year         INTEGER,
+      genre        TEXT,
+      artwork_path TEXT,
+      source       TEXT NOT NULL DEFAULT 'manual',
+      edited_at    INTEGER NOT NULL
+    )
+  ''';
 
   void dispose() => _db.close();
 
   // ---------------------------------------------------------------- tracks
 
+  /// Every read of a track goes through this.
+  ///
+  /// The left join is what makes a correction stick. `tracks` holds what the
+  /// files say and is rewritten by every scan; `track_edits` holds what someone
+  /// decided they should say instead. Reading them together means a rescan can
+  /// be as destructive as it likes to the scanned half without any correction
+  /// noticing, and no caller has to remember which of the two it wanted.
+  static const _selectTracks = """
+    SELECT t.*,
+           e.title        AS edit_title,
+           e.artist       AS edit_artist,
+           e.album_artist AS edit_album_artist,
+           e.album        AS edit_album,
+           e.track_number AS edit_track_number,
+           e.disc_number  AS edit_disc_number,
+           e.year         AS edit_year,
+           e.genre        AS edit_genre,
+           e.artwork_path AS edit_artwork_path,
+           e.source       AS edit_source
+    FROM tracks t
+    LEFT JOIN track_edits e ON e.hash = t.hash
+  """;
+
   List<Track> allTracks() =>
-      _db.select('SELECT * FROM tracks').map(_rowToTrack).toList();
+      _db.select(_selectTracks).map(_rowToTrack).toList();
 
   Track? trackById(String id) {
-    final rows = _db.select('SELECT * FROM tracks WHERE id = ?', [id]);
+    final rows = _db.select('$_selectTracks WHERE t.id = ?', [id]);
     return rows.isEmpty ? null : _rowToTrack(rows.first);
   }
 
   Track? trackByHash(String hash) {
-    final rows = _db.select('SELECT * FROM tracks WHERE hash = ? LIMIT 1', [hash]);
+    final rows = _db.select('$_selectTracks WHERE t.hash = ? LIMIT 1', [hash]);
     return rows.isEmpty ? null : _rowToTrack(rows.first);
   }
 
   Track? trackBySourcePath(String path) {
     final rows =
-        _db.select('SELECT * FROM tracks WHERE source_path = ? LIMIT 1', [path]);
+        _db.select('$_selectTracks WHERE t.source_path = ? LIMIT 1', [path]);
     return rows.isEmpty ? null : _rowToTrack(rows.first);
   }
 
@@ -176,10 +262,13 @@ class AppDatabase {
     final statement = _db.prepare('''
       INSERT INTO tracks (
         id, hash, title, artist, album_artist, album, track_number, disc_number,
+        year, genre,
         duration_ms, format, file_size, source_path, local_path, artwork_path,
         date_added, last_modified, sync_state, last_played, play_count,
-        codec, sample_rate, bit_depth, bitrate, channels
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        codec, sample_rate, bit_depth, bitrate, channels,
+        local_codec, local_sample_rate, local_bit_depth, local_bitrate,
+        local_channels, local_profile, local_size
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET
         hash = excluded.hash,
         title = excluded.title,
@@ -188,6 +277,8 @@ class AppDatabase {
         album = excluded.album,
         track_number = excluded.track_number,
         disc_number = excluded.disc_number,
+        year = excluded.year,
+        genre = excluded.genre,
         duration_ms = excluded.duration_ms,
         format = excluded.format,
         file_size = excluded.file_size,
@@ -200,7 +291,14 @@ class AppDatabase {
         sample_rate = excluded.sample_rate,
         bit_depth = excluded.bit_depth,
         bitrate = excluded.bitrate,
-        channels = excluded.channels
+        channels = excluded.channels,
+        local_codec = excluded.local_codec,
+        local_sample_rate = excluded.local_sample_rate,
+        local_bit_depth = excluded.local_bit_depth,
+        local_bitrate = excluded.local_bitrate,
+        local_channels = excluded.local_channels,
+        local_profile = excluded.local_profile,
+        local_size = excluded.local_size
     ''');
     try {
       _db.execute('BEGIN');
@@ -214,6 +312,8 @@ class AppDatabase {
           track.album,
           track.trackNumber,
           track.discNumber,
+          track.year,
+          track.genre,
           track.duration.inMilliseconds,
           track.format,
           track.fileSize,
@@ -230,6 +330,16 @@ class AppDatabase {
           track.spec.bitDepth,
           track.spec.bitrate,
           track.spec.channels,
+          track.localSpec?.codec == null ||
+                  track.localSpec!.codec == AudioCodec.unknown
+              ? null
+              : track.localSpec!.codec.name,
+          track.localSpec?.sampleRate,
+          track.localSpec?.bitDepth,
+          track.localSpec?.bitrate,
+          track.localSpec?.channels,
+          track.localProfile,
+          track.localSize,
         ]);
       }
       _db.execute('COMMIT');
@@ -267,8 +377,14 @@ class AppDatabase {
     bool clearLocalPath = false,
   }) {
     if (clearLocalPath) {
+      // The audio is gone, so everything that described *this device's* copy
+      // of it goes too. Leaving "AAC 192" behind on a row with no file would
+      // put a number on screen that nothing on disk backs up.
       _db.execute(
-        'UPDATE tracks SET sync_state = ?, local_path = NULL WHERE id = ?',
+        'UPDATE tracks SET sync_state = ?, local_path = NULL, '
+        'local_codec = NULL, local_sample_rate = NULL, local_bit_depth = NULL, '
+        'local_bitrate = NULL, local_channels = NULL, local_profile = NULL, '
+        'local_size = NULL WHERE id = ?',
         [state.name, id],
       );
     } else if (localPath != null) {
@@ -281,6 +397,132 @@ class AppDatabase {
         'UPDATE tracks SET sync_state = ? WHERE id = ?',
         [state.name, id],
       );
+    }
+  }
+
+  /// Records a finished download, along with what the stored file actually is.
+  ///
+  /// One statement rather than a state change followed by a spec change,
+  /// because a row that says "downloaded" while still describing the previous
+  /// copy is a row the storage screen would add up wrongly.
+  void recordDownload(
+    String id, {
+    required String localPath,
+    required AudioSpec spec,
+    required String profileId,
+    required int size,
+  }) {
+    _db.execute(
+      'UPDATE tracks SET sync_state = ?, local_path = ?, local_codec = ?, '
+      'local_sample_rate = ?, local_bit_depth = ?, local_bitrate = ?, '
+      'local_channels = ?, local_profile = ?, local_size = ? WHERE id = ?',
+      [
+        SyncState.downloaded.name,
+        localPath,
+        spec.codec == AudioCodec.unknown ? null : spec.codec.name,
+        spec.sampleRate,
+        spec.bitDepth,
+        spec.bitrate,
+        spec.channels,
+        profileId,
+        size,
+        id,
+      ],
+    );
+  }
+
+  // ----------------------------------------------------------------- edits
+
+  /// The correction stored against [hash], or null when there isn't one.
+  TrackEdit? editFor(String hash) {
+    final rows =
+        _db.select('SELECT * FROM track_edits WHERE hash = ?', [hash]);
+    return rows.isEmpty ? null : TrackEdit.fromRow(rows.first);
+  }
+
+  Map<String, TrackEdit> allEdits() {
+    final result = <String, TrackEdit>{};
+    for (final row in _db.select('SELECT * FROM track_edits')) {
+      final edit = TrackEdit.fromRow(row);
+      result[edit.hash] = edit;
+    }
+    return result;
+  }
+
+  int editCount() => _db
+      .select('SELECT COUNT(*) AS c FROM track_edits')
+      .first['c'] as int;
+
+  /// Stores [edit], replacing whatever was there.
+  ///
+  /// An edit with nothing set is deleted rather than written: a row of all
+  /// nulls would mean "corrected to exactly what the file already says", which
+  /// is not a correction and would show a track as edited forever.
+  void saveEdit(TrackEdit edit) {
+    if (edit.isEmpty) {
+      clearEdit(edit.hash);
+      return;
+    }
+    _db.execute(
+      'INSERT INTO track_edits (hash, title, artist, album_artist, album, '
+      'track_number, disc_number, year, genre, artwork_path, source, edited_at) '
+      'VALUES (?,?,?,?,?,?,?,?,?,?,?,?) '
+      'ON CONFLICT(hash) DO UPDATE SET '
+      'title = excluded.title, artist = excluded.artist, '
+      'album_artist = excluded.album_artist, album = excluded.album, '
+      'track_number = excluded.track_number, disc_number = excluded.disc_number, '
+      'year = excluded.year, genre = excluded.genre, '
+      'artwork_path = excluded.artwork_path, source = excluded.source, '
+      'edited_at = excluded.edited_at',
+      [
+        edit.hash,
+        edit.title,
+        edit.artist,
+        edit.albumArtist,
+        edit.album,
+        edit.trackNumber,
+        edit.discNumber,
+        edit.year,
+        edit.genre,
+        edit.artworkPath,
+        edit.source,
+        edit.editedAt.millisecondsSinceEpoch,
+      ],
+    );
+  }
+
+  void saveEdits(Iterable<TrackEdit> edits) {
+    if (edits.isEmpty) return;
+    try {
+      _db.execute('BEGIN');
+      for (final edit in edits) {
+        saveEdit(edit);
+      }
+      _db.execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
+  }
+
+  /// Puts a track back to whatever its file says.
+  void clearEdit(String hash) =>
+      _db.execute('DELETE FROM track_edits WHERE hash = ?', [hash]);
+
+  void clearEdits(Iterable<String> hashes) {
+    if (hashes.isEmpty) return;
+    final statement = _db.prepare('DELETE FROM track_edits WHERE hash = ?');
+    try {
+      _db.execute('BEGIN');
+      for (final hash in hashes) {
+        statement.execute([hash]);
+      }
+      _db.execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    } finally {
+      statement.close();
     }
   }
 
@@ -364,21 +606,42 @@ class AppDatabase {
 
   // --------------------------------------------------------------- mapping
 
+  /// The corrected value when there is one, otherwise what the file says.
+  ///
+  /// A row read without the join has no `edit_*` columns at all, so the lookup
+  /// is guarded rather than assumed — that keeps ad-hoc queries working instead
+  /// of throwing on a missing column.
+  static Object? _override(Row row, String column) {
+    try {
+      return row[column];
+    } catch (_) {
+      return null;
+    }
+  }
+
   Track _rowToTrack(Row row) => Track(
         id: row['id'] as String,
         hash: row['hash'] as String,
-        title: row['title'] as String,
-        artist: row['artist'] as String,
-        albumArtist: row['album_artist'] as String,
-        album: row['album'] as String,
-        trackNumber: row['track_number'] as int?,
-        discNumber: row['disc_number'] as int?,
+        title: (_override(row, 'edit_title') as String?) ?? row['title'] as String,
+        artist:
+            (_override(row, 'edit_artist') as String?) ?? row['artist'] as String,
+        albumArtist: (_override(row, 'edit_album_artist') as String?) ??
+            row['album_artist'] as String,
+        album:
+            (_override(row, 'edit_album') as String?) ?? row['album'] as String,
+        trackNumber: (_override(row, 'edit_track_number') as int?) ??
+            row['track_number'] as int?,
+        discNumber: (_override(row, 'edit_disc_number') as int?) ??
+            row['disc_number'] as int?,
+        year: (_override(row, 'edit_year') as int?) ?? row['year'] as int?,
+        genre: (_override(row, 'edit_genre') as String?) ?? row['genre'] as String?,
         duration: Duration(milliseconds: row['duration_ms'] as int),
         format: row['format'] as String,
         fileSize: row['file_size'] as int,
         sourcePath: row['source_path'] as String?,
         localPath: row['local_path'] as String?,
-        artworkPath: row['artwork_path'] as String?,
+        artworkPath: (_override(row, 'edit_artwork_path') as String?) ??
+            row['artwork_path'] as String?,
         dateAdded: DateTime.fromMillisecondsSinceEpoch(row['date_added'] as int),
         lastModified:
             DateTime.fromMillisecondsSinceEpoch(row['last_modified'] as int),
@@ -394,6 +657,17 @@ class AppDatabase {
           bitrate: row['bitrate'] as int?,
           channels: row['channels'] as int?,
         ),
+        localSpec: row['local_codec'] == null
+            ? null
+            : AudioSpec(
+                codec: AudioCodec.fromName(row['local_codec'] as String?),
+                sampleRate: row['local_sample_rate'] as int?,
+                bitDepth: row['local_bit_depth'] as int?,
+                bitrate: row['local_bitrate'] as int?,
+                channels: row['local_channels'] as int?,
+              ),
+        localProfile: row['local_profile'] as String?,
+        localSize: row['local_size'] as int?,
       );
 
   PairedDevice _rowToDevice(Row row) => PairedDevice(
@@ -450,6 +724,20 @@ abstract final class SettingKeys {
   static const repeatMode = 'player_repeat';
   static const recentSearches = 'recent_searches';
   static const checkForUpdates = 'check_for_updates';
+
+  /// Whether the desktop may ask MusicBrainz about an album. Off until asked
+  /// for, like every other thing in here that reaches the internet.
+  static const metadataLookup = 'metadata_lookup';
+
+  // What travels to the phone, and how much of the phone it may occupy.
+  static const downloadProfile = 'download_profile';
+  static const storageBudgetBytes = 'storage_budget_bytes';
+  static const autoFreeSpace = 'auto_free_space';
+
+  // Desktop: how large the encoded-copy cache is allowed to grow, and an
+  // encoder to use in place of the one shipped beside the app.
+  static const transcodeCacheLimitBytes = 'transcode_cache_limit_bytes';
+  static const ffmpegPath = 'ffmpeg_path';
 
   // Sound. One curve is stored per kind of output, so plugging in headphones
   // brings back the curve last used with headphones.

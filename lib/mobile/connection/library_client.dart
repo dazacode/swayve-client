@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../../core/app_info.dart';
+import '../../core/audio/audio_quality.dart';
+import '../../core/audio/sync_profile.dart';
 import '../../core/models/device.dart';
 import '../../core/models/track.dart';
 import '../../core/networking/protocol.dart';
@@ -75,16 +77,80 @@ class RemoteLibrary {
   final List<RemoteTrack> tracks;
 }
 
+/// What the computer says it will send for one track at one quality.
+///
+/// Asked for before the transfer, which is what lets the phone show a real
+/// progress bar, recognise a copy it already finished, and check the bytes
+/// against the right hash — a converted file has its own, and checking it
+/// against the source's would fail every time.
+class RemoteVariant {
+  const RemoteVariant({
+    required this.profileId,
+    required this.hash,
+    required this.size,
+    required this.format,
+    required this.converted,
+    required this.spec,
+  });
+
+  /// The profile actually applied. May be [SyncProfile.original] even when
+  /// something else was asked for — the computer has no encoder, the source
+  /// was already smaller than the target, or the profile leaves this kind of
+  /// file alone.
+  final String profileId;
+
+  final String hash;
+  final int size;
+  final String format;
+  final bool converted;
+  final AudioSpec spec;
+
+  static RemoteVariant? fromJson(Map<String, Object?> json) {
+    final hash = json['hash'] as String?;
+    final size = (json['size'] as num?)?.toInt();
+    if (hash == null || size == null || size <= 0) return null;
+
+    return RemoteVariant(
+      profileId: (json['profileId'] ?? json['profile']) as String? ??
+          SyncProfile.original.id,
+      hash: hash,
+      size: size,
+      format: (json['format'] as String?) ?? 'mp3',
+      converted: json['converted'] == true,
+      spec: switch (json['spec']) {
+        final Map<String, Object?> spec => AudioSpec.fromJson(spec),
+        _ => AudioSpec.unknown,
+      },
+    );
+  }
+}
+
+/// The result of a transfer, including what the computer said it sent.
+typedef DownloadOutcome = ({
+  int received,
+  String? variantHash,
+  String? variantProfile,
+});
+
 /// Talks to the desktop's LAN API.
 ///
 /// Uses `dart:io` directly rather than a package so that audio downloads can be
 /// streamed to disk with progress and resumed from a byte offset.
 class LibraryClient {
-  LibraryClient({required this.baseUri, required this.token, HttpClient? client})
-      : _client = client ?? _defaultClient();
+  LibraryClient({
+    required this.baseUri,
+    required this.token,
+    this.deviceName,
+    HttpClient? client,
+  }) : _client = client ?? _defaultClient();
 
   final Uri baseUri;
   final String token;
+
+  /// What this phone currently calls itself, so the computer's list of paired
+  /// devices follows a rename. Cosmetic — the token is the identity.
+  final String? deviceName;
+
   final HttpClient _client;
 
   static HttpClient _defaultClient() {
@@ -97,13 +163,41 @@ class LibraryClient {
 
   void close() => _client.close(force: true);
 
-  Uri _uri(String path) => baseUri.replace(path: path);
+  Uri _uri(String path, {Map<String, String>? query}) => baseUri.replace(
+        path: path,
+        queryParameters: query == null || query.isEmpty ? null : query,
+      );
 
   /// Stamps every outgoing request with what this build speaks, so the desktop
   /// can turn it away with an explanation instead of failing obscurely.
-  static void _stampVersion(HttpClientRequest request) {
+  static void _stampVersion(HttpClientRequest request, {String? deviceName}) {
     request.headers.set(kProtocolHeader, '$kProtocolVersion');
     request.headers.set(kClientVersionHeader, kAppVersion);
+    final name = deviceName?.trim();
+    if (name != null && name.isNotEmpty) {
+      // Header values must be Latin-1 on the wire, and a phone can be called
+      // anything at all. Anything outside that is dropped rather than risking
+      // an exception on every request over a cosmetic field.
+      if (name.codeUnits.every((unit) => unit >= 0x20 && unit <= 0x7e)) {
+        request.headers.set(kDeviceNameHeader, name);
+      }
+    }
+  }
+
+  /// Pulls a human-readable sentence out of an error body, if there is one.
+  static String? _messageFrom(String body) {
+    try {
+      final json = jsonDecode(body);
+      if (json is Map<String, Object?>) {
+        final message = json['message'];
+        if (message is String && message.trim().isNotEmpty) {
+          return message.trim();
+        }
+      }
+    } catch (_) {
+      // Not JSON — an HTML error page or a plain-text 404 from the router.
+    }
+    return null;
   }
 
   /// Reads a 426 body into an exception carrying the server's own wording.
@@ -206,10 +300,40 @@ class LibraryClient {
     );
   }
 
+  /// Asks what would be sent for [trackId] at [profile], and waits while the
+  /// computer produces it.
+  ///
+  /// Returns null whenever the computer cannot answer — an older build with no
+  /// such route, or a conversion that failed. Null is not an error here: the
+  /// caller falls back to transferring the original, which always works. Only
+  /// pairing and version problems are thrown, because those need saying out
+  /// loud rather than quietly working around.
+  Future<RemoteVariant?> variant({
+    required String trackId,
+    required SyncProfile profile,
+  }) async {
+    if (!profile.convertsAnything) return null;
+    try {
+      final json = await _getJson(
+        ApiRoutes.trackVariant(trackId),
+        query: {kProfileQueryParam: profile.id},
+      );
+      return RemoteVariant.fromJson(json);
+    } on LibraryClientException catch (error) {
+      if (error.kind == ClientErrorKind.unauthorized ||
+          error.kind == ClientErrorKind.updateRequired) {
+        rethrow;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<Uint8List?> artwork(String trackId) async {
     try {
       final request = await _client.getUrl(_uri(ApiRoutes.trackArtwork(trackId)));
-      _stampVersion(request);
+      _stampVersion(request, deviceName: deviceName);
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       final response = await request.close();
       if (response.statusCode != 200) {
@@ -232,10 +356,11 @@ class LibraryClient {
   ///
   /// Returns the number of bytes written. The caller verifies the hash before
   /// treating the file as usable.
-  Future<int> downloadAudio({
+  Future<DownloadOutcome> downloadAudio({
     required String trackId,
     required File target,
     int expectedSize = 0,
+    SyncProfile profile = SyncProfile.original,
     void Function(int received, int total)? onProgress,
     bool allowResume = true,
   }) async {
@@ -244,13 +369,20 @@ class LibraryClient {
       existing = target.lengthSync();
       if (expectedSize > 0 && existing >= expectedSize) {
         // Already complete on disk; let the caller verify it.
-        return existing;
+        return (received: existing, variantHash: null, variantProfile: null);
       }
     }
 
     try {
-      final request = await _client.getUrl(_uri(ApiRoutes.trackAudio(trackId)));
-      _stampVersion(request);
+      final request = await _client.getUrl(
+        _uri(
+          ApiRoutes.trackAudio(trackId),
+          query: profile.convertsAnything
+              ? {kProfileQueryParam: profile.id}
+              : null,
+        ),
+      );
+      _stampVersion(request, deviceName: deviceName);
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       if (existing > 0) {
         request.headers.set(HttpHeaders.rangeHeader, 'bytes=$existing-');
@@ -282,15 +414,22 @@ class LibraryClient {
             'The computer no longer has this file.',
           );
         default:
-          await response.drain<void>();
+          final body = await response.transform(utf8.decoder).join();
           throw LibraryClientException(
             ClientErrorKind.server,
-            'Transfer failed (HTTP ${response.statusCode}).',
+            _messageFrom(body) ??
+                'Transfer failed (HTTP ${response.statusCode}).',
           );
       }
 
       final total = existing +
           (response.contentLength > 0 ? response.contentLength : expectedSize);
+
+      // Read before the body: this is what the received bytes get checked
+      // against, and on a resumed transfer it is the only proof that the
+      // second half belongs to the same file as the first.
+      final variantHash = response.headers.value(VariantHeaders.hash);
+      final variantProfile = response.headers.value(VariantHeaders.profile);
 
       final sink = target.openWrite(
         mode: existing > 0 ? FileMode.writeOnlyAppend : FileMode.writeOnly,
@@ -306,7 +445,11 @@ class LibraryClient {
       } finally {
         await sink.close();
       }
-      return received;
+      return (
+        received: received,
+        variantHash: variantHash,
+        variantProfile: variantProfile,
+      );
     } on SocketException catch (error) {
       throw LibraryClientException(
         ClientErrorKind.unreachable,
@@ -331,10 +474,11 @@ class LibraryClient {
   Future<Map<String, Object?>> _getJson(
     String path, {
     bool authenticated = true,
+    Map<String, String>? query,
   }) async {
     try {
-      final request = await _client.getUrl(_uri(path));
-      _stampVersion(request);
+      final request = await _client.getUrl(_uri(path, query: query));
+      _stampVersion(request, deviceName: deviceName);
       if (authenticated) {
         request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       }
@@ -350,10 +494,18 @@ class LibraryClient {
           'Pairing rejected.',
         );
       }
+      if (response.statusCode == 404 || response.statusCode == 410) {
+        throw LibraryClientException(
+          ClientErrorKind.missing,
+          'The computer no longer has this file.',
+        );
+      }
       if (response.statusCode != 200) {
+        // The server writes its failures for a person to read; prefer its
+        // sentence over an HTTP number nobody can act on.
         throw LibraryClientException(
           ClientErrorKind.server,
-          'Request failed (HTTP ${response.statusCode}).',
+          _messageFrom(body) ?? 'Request failed (HTTP ${response.statusCode}).',
         );
       }
 

@@ -5,7 +5,6 @@ import '../../app/router.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/models/collections.dart';
 import '../../core/services/library_store.dart';
-import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/ambient_backdrop.dart';
 import '../../core/widgets/adaptive.dart';
@@ -14,6 +13,7 @@ import '../../core/widgets/artwork.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/media_cards.dart';
 import '../library/track_list_view.dart';
+import '../player/play_actions.dart';
 
 /// One artist: their albums first, then every song.
 class ArtistDetailScreen extends StatelessWidget {
@@ -92,8 +92,6 @@ class _ArtistHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final player = context.read<PlayerController>();
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -128,7 +126,8 @@ class _ArtistHeader extends StatelessWidget {
                   AppButton(
                     label: 'Play',
                     icon: Icons.play_arrow_rounded,
-                    onPressed: () => player.playAll(
+                    onPressed: () => playAndShow(
+                      context,
                       artist.tracks,
                       queueTitle: artist.name,
                       shuffle: false,
@@ -139,7 +138,8 @@ class _ArtistHeader extends StatelessWidget {
                     label: 'Shuffle',
                     icon: Icons.shuffle_rounded,
                     variant: AppButtonVariant.secondary,
-                    onPressed: () => player.playAll(
+                    onPressed: () => playAndShow(
+                      context,
                       artist.tracks,
                       queueTitle: artist.name,
                       shuffle: true,
@@ -166,7 +166,7 @@ class _ArtistHeader extends StatelessWidget {
                 album: album,
                 onTap: () => AppNavigator.openAlbum(context, album),
                 onPlay: () =>
-                    player.playAll(album.tracks, queueTitle: album.name),
+                    playAndShow(context, album.tracks, queueTitle: album.name),
               );
             },
           ),

@@ -14,6 +14,7 @@ import 'core/services/library_store.dart';
 import 'core/services/player_controller.dart';
 import 'core/services/sound_controller.dart';
 import 'desktop/desktop_controller.dart';
+import 'desktop/metadata/metadata_service.dart';
 import 'mobile/mobile_controller.dart';
 
 Future<void> main() async {
@@ -70,6 +71,14 @@ Future<void> main() async {
                 database: database,
                 library: library,
                 identity: identity,
+                paths: paths,
+              )
+            : null,
+        metadata: role.isDesktop
+            ? MetadataService(
+                database: database,
+                library: library,
+                paths: paths,
               )
             : null,
         mobile: role.isMobile

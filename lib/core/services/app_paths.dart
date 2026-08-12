@@ -63,6 +63,14 @@ class AppPaths {
   /// Where partially downloaded files live until they're verified.
   Directory get tempDir => Directory(p.join(root.path, 'audio', '.partial'));
 
+  /// Smaller copies of the library, made on the computer for phones to take
+  /// (desktop side only).
+  ///
+  /// Not under [audioDir]: this holds derived files that can always be rebuilt
+  /// from the music folder, so it is the one directory in here that is safe to
+  /// delete outright when space is needed.
+  Directory get transcodeDir => Directory(p.join(root.path, 'transcode'));
+
   String artworkFile(String key) => p.join(artworkDir.path, '$key.img');
 
   String audioFile(String trackId, String format) =>

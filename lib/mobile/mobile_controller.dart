@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../core/app_info.dart';
+import '../core/audio/sync_profile.dart';
 import '../core/database/app_database.dart';
 import '../core/models/device.dart';
 import '../core/models/sync_status.dart';
@@ -13,7 +14,9 @@ import '../core/networking/subnet_scanner.dart';
 import '../core/services/app_paths.dart';
 import '../core/services/device_identity.dart';
 import '../core/services/library_store.dart';
+import '../core/utils/formatting.dart';
 import 'connection/library_client.dart';
+import 'storage/storage_manager.dart';
 import 'sync/sync_engine.dart';
 
 /// Drives the phone side: staying paired, noticing new music, and pulling it
@@ -31,12 +34,24 @@ class MobileController extends ChangeNotifier {
   })  : _db = database,
         _library = library,
         _identity = identity,
-        _engine = SyncEngine(database: database, library: library, paths: paths);
+        _engine = SyncEngine(database: database, library: library, paths: paths),
+        storage = StorageManager(
+          database: database,
+          library: library,
+          paths: paths,
+        );
 
   final AppDatabase _db;
   final LibraryStore _library;
-  final DeviceIdentity _identity;
+  DeviceIdentity _identity;
   final SyncEngine _engine;
+
+  /// The size limit on downloaded music, and what it removes to hold it.
+  ///
+  /// Public for the same reason the desktop's transcoder is: settings reads
+  /// and writes it directly, and mirroring a dozen getters through here would
+  /// only hide where the state lives.
+  final StorageManager storage;
 
   static const _discovery = DiscoveryClient();
   static const _scanner = SubnetScanner();
@@ -70,6 +85,40 @@ class MobileController extends ChangeNotifier {
 
   bool get autoSync => _db.getBoolSetting(SettingKeys.autoSync, fallback: true);
 
+  /// How much of each song this phone asks for.
+  SyncProfile get downloadProfile =>
+      SyncProfile.fromId(_db.getSetting(SettingKeys.downloadProfile));
+
+  /// Downloaded songs that came over at some other quality.
+  List<Track> get atOtherQuality => _plan?.otherQuality ?? const [];
+
+  /// Changes the quality future downloads arrive at.
+  ///
+  /// Deliberately does not touch anything already on the phone. Those files
+  /// play, and re-fetching a whole library is an evening — so it is offered on
+  /// the sync screen and never done on the strength of a tap in settings.
+  void setDownloadProfile(SyncProfile profile) {
+    _db.setSetting(SettingKeys.downloadProfile, profile.id);
+    final plan = _plan;
+    if (plan != null) {
+      _plan = SyncPlan(
+        missing: plan.missing,
+        orphaned: plan.orphaned,
+        libraryVersion: plan.libraryVersion,
+        otherQuality:
+            SyncEngine.tracksAtOtherQuality(_library.tracks, profile),
+      );
+    }
+    notifyListeners();
+  }
+
+  /// Fetches everything already downloaded again, at the current quality.
+  Future<void> redownloadAtCurrentQuality() async {
+    final stale = atOtherQuality;
+    if (stale.isEmpty) return;
+    await downloadTracks(stale);
+  }
+
   DateTime? get lastSyncAt {
     final raw = _db.getIntSetting(SettingKeys.lastSyncAt, fallback: 0);
     return raw == 0 ? null : DateTime.fromMillisecondsSinceEpoch(raw);
@@ -79,7 +128,27 @@ class MobileController extends ChangeNotifier {
 
   LibraryClient? _clientFor(PairedDevice device) {
     if (device.host == null || device.port == null) return null;
-    return LibraryClient(baseUri: device.baseUri(), token: device.token);
+    return LibraryClient(
+      baseUri: device.baseUri(),
+      token: device.token,
+      deviceName: _identity.name,
+    );
+  }
+
+  /// This phone's own id and name.
+  DeviceIdentity get identity => _identity;
+
+  /// Renames this phone.
+  ///
+  /// The name is what the computer lists under its paired devices, and it now
+  /// travels on every request — so a rename shows up there on the next sync
+  /// rather than being stuck at whatever it was called on pairing day.
+  Future<void> rename(String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty || trimmed == _identity.name) return;
+    await DeviceIdentity.rename(_db, trimmed);
+    _identity = DeviceIdentity(id: _identity.id, name: trimmed);
+    notifyListeners();
   }
 
   // ------------------------------------------------------------- lifecycle
@@ -330,7 +399,7 @@ class MobileController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      _plan = await _engine.refreshMetadata(client);
+      _plan = await _engine.refreshMetadata(client, profile: downloadProfile);
       _lastCheckedAt = DateTime.now();
       _sync = SyncStatus(
         phase: SyncPhase.idle,
@@ -400,9 +469,17 @@ class MobileController extends ChangeNotifier {
     _busy = true;
     notifyListeners();
     try {
+      if (!await _makeRoomFor(tracks)) {
+        // The budget says no and nothing may be removed to change that. Better
+        // to say so before an hour of transfers than to fill the phone and
+        // fail on the last song.
+        return;
+      }
+
       await _engine.download(
         client: client,
         tracks: tracks,
+        profile: downloadProfile,
         onStatus: (status) {
           _sync = status;
           notifyListeners();
@@ -415,6 +492,10 @@ class MobileController extends ChangeNotifier {
             .toList(),
         orphaned: _plan?.orphaned ?? const [],
         libraryVersion: _plan?.libraryVersion ?? 0,
+        otherQuality: SyncEngine.tracksAtOtherQuality(
+          _library.tracks,
+          downloadProfile,
+        ),
       );
     } finally {
       _busy = false;
@@ -423,8 +504,73 @@ class MobileController extends ChangeNotifier {
     }
   }
 
+  /// Clears space for [tracks] if the storage budget requires it.
+  ///
+  /// Returns false when the download must not go ahead. The estimate is made
+  /// from the chosen profile rather than the computer's file sizes, because
+  /// under any converting profile the latter is an over-estimate — sometimes
+  /// by a factor of five — and refusing a sync that would comfortably have fit
+  /// is a worse failure than being slightly optimistic.
+  Future<bool> _makeRoomFor(List<Track> tracks) async {
+    final budget = storage.budget;
+    if (budget == null) return true;
+
+    final profile = downloadProfile;
+    final incoming = tracks.fold<int>(
+      0,
+      (total, track) =>
+          total +
+          profile.estimateBytes(
+            source: track.spec,
+            duration: track.duration,
+            sourceBytes: track.fileSize,
+          ),
+    );
+
+    // Whatever is being fetched right now must survive the clean-up, or a sync
+    // could delete the song it is about to download.
+    final keep = {for (final track in tracks) track.id};
+    final plan = storage.planEviction(incomingBytes: incoming, keep: keep);
+    if (plan.isEmpty) return true;
+
+    if (!storage.autoFree) {
+      _sync = SyncStatus(
+        phase: SyncPhase.failed,
+        message: 'This would go over your ${formatBytes(budget)} storage '
+            'limit. Raise the limit, or turn on making room automatically, or '
+            'remove some downloads first.',
+      );
+      _error = _sync.message;
+      return false;
+    }
+
+    await storage.apply(plan);
+    notifyListeners();
+    return true;
+  }
+
   void cancelSync() {
     _engine.cancel();
+    notifyListeners();
+  }
+
+  /// Removes the least recently played downloads until the library fits the
+  /// budget again. Returns the bytes recovered.
+  Future<int> freeUpSpace() async {
+    final plan = storage.planEviction();
+    if (plan.isEmpty) return 0;
+    final freed = await storage.apply(plan);
+    notifyListeners();
+    return freed;
+  }
+
+  void setStorageBudget(int? bytes) {
+    storage.budget = bytes;
+    notifyListeners();
+  }
+
+  void setAutoFreeSpace(bool value) {
+    storage.autoFree = value;
     notifyListeners();
   }
 
@@ -447,6 +593,33 @@ class MobileController extends ChangeNotifier {
     );
     notifyListeners();
     return freed;
+  }
+
+  /// Deletes every downloaded file on this phone.
+  ///
+  /// The rows stay, so the library still lists everything the computer has —
+  /// the songs are simply not here any more, which is exactly the state the
+  /// sync screen then offers to fix.
+  Future<int> removeAllDownloads() async {
+    final downloaded = _library.downloadedTracks;
+    if (downloaded.isEmpty) return 0;
+    final freed = await _engine.removeDownloads(downloaded);
+    await _refreshPlan();
+    notifyListeners();
+    return freed;
+  }
+
+  /// Recomputes what is still missing after downloads were removed.
+  Future<void> _refreshPlan() async {
+    _plan = SyncPlan(
+      missing: _library.tracks
+          .where((t) => t.syncState != SyncState.downloaded)
+          .toList(),
+      orphaned: _plan?.orphaned ?? const [],
+      libraryVersion: _plan?.libraryVersion ?? 0,
+      otherQuality:
+          SyncEngine.tracksAtOtherQuality(_library.tracks, downloadProfile),
+    );
   }
 
   Future<void> removeDownload(Track track) async {

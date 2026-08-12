@@ -41,6 +41,19 @@ No cloud, no accounts, no streaming service. Nothing leaves the local network.
   iOS 26+ and the flat blur on older releases
 - Windows: dark title bar, and rounded corners plus a Mica backdrop requested
   on Windows 11 (Windows 7/8 can't run Flutter at all)
+- Metadata editing on the computer, with corrections stored beside the scanned
+  data rather than written into the audio files, so a fix reaches every paired
+  phone without moving a byte of music. Verified end to end against a real
+  server. Optional MusicBrainz lookup fills in what the tags never had. See
+  [Fixing what a library says about itself](#fixing-what-a-library-says-about-itself)
+- Download quality profiles — a phone can ask for AAC at 128 / 192 / 256 kbps
+  instead of the originals, converted on the computer and cached by source
+  hash. Verified against real ffmpeg: a lossless album converts to roughly a
+  fifth of its size, the phone checks the converted file's own hash, and it
+  then describes what it holds rather than what the computer holds. See
+  [Fitting a library onto a phone](#fitting-a-library-onto-a-phone)
+- A storage ceiling on the phone, with least-recently-played eviction that
+  shows what it will remove before removing it
 - Quality read from each file's own headers — FLAC `STREAMINFO`, WAV `fmt `,
   and an MP4 box walk that tells ALAC from AAC, so "Lossless" means the bits
   say so rather than the extension implying it
@@ -54,18 +67,18 @@ ten-band equaliser measured at +6.000 dB where it should be. **The iOS audio tap
 has never run on a device**; it builds in CI and nothing more. See
 [Sound](#sound).
 
-**Builds, but never installed**: iOS. CI on a macOS runner produces a working
-8.3 MB unsigned IPA — it compiles, links, bundles its frameworks (including the
-natively-compiled SQLite) and carries the right `Info.plist`. Nobody here has an
-iPhone, so **its runtime behaviour on a device is unconfirmed**. See
-[BUILDING.md](BUILDING.md) to get the IPA and [iOS setup](#ios-setup) for the
-one platform caveat.
+**Runs on a real iPhone**: the IPA has now been installed and used. Pairing,
+discovery and a full 700-song transfer over the LAN all worked. That first run
+is also what prompted the quality profiles above — the whole library arrived at
+full size, which is more of a phone than a music library should ask for.
 
-Automated coverage: `flutter test` runs 119 tests, including a full
+Automated coverage: `flutter test` runs 217 tests, including a full
 scan → serve → pair → transfer → verify → restart → play-offline pass over
 genuine tagged audio files, colour extraction checked against real generated
 covers, the equaliser's filter maths checked against its own frequency
-response, and the database upgrade checked for losing nothing.
+response, the encoder exercised against real ffmpeg over generated audio, a
+metadata correction followed from the computer to the phone over a real HTTP
+server, and the database upgrade checked for losing nothing.
 
 ---
 
@@ -126,13 +139,16 @@ lib/
 │   ├── scanner/                 Isolate scan + metadata extraction
 │   ├── watcher/                 Debounced folder watching
 │   ├── server/                  shelf API + pairing
+│   ├── metadata/                Corrections + MusicBrainz / Cover Art Archive
+│   ├── transcode/               ffmpeg lookup, encoding, cache
 │   └── desktop_controller.dart
 ├── mobile/                      iPhone only
 │   ├── connection/              HTTP client with typed failures
 │   ├── sync/                    Diff by hash, download, verify
+│   ├── storage/                 Size ceiling + least-recently-played eviction
 │   └── mobile_controller.dart
 └── features/                    home, library, albums, artists, search,
-                                 player, sync, pairing, settings
+                                 player, metadata, sync, pairing, settings
 ```
 
 Adding macOS, Linux or Android is `flutter create --platforms=...` plus nothing:
@@ -190,6 +206,33 @@ Icons stay Material's *rounded* set on both. It sits close enough to SF
 Symbols to pass, and a half-converted mix of two icon families would look worse
 than either one; only the back affordance is swapped, because iOS never uses a
 left-pointing arrow for it.
+
+### The chrome never moves
+
+Both shells follow the same rule, and it is the one that makes the player feel
+like part of the app rather than a screen you visit: **opening something routes
+*inside* the shell.** Each phone tab and each desktop sidebar destination owns a
+[`Navigator`](lib/app/shell/) of its own, so walking into an album, an artist or
+settings leaves the player and the navigation exactly where they were. Pushing
+onto the root navigator instead would cover the whole window and take the player
+with it.
+
+Only two screens deliberately break out to the root navigator — Now Playing and
+pairing — because covering everything is the point of a modal.
+
+That splits navigation in two, which `AppNavigator` encodes directly: `_push`
+for destinations that live inside the shell, the root navigator for the modal
+pair. It also means a modal can send you *into* the shell — "Go to album" from
+inside the player dismisses the sheet and lands on the album with the mini
+player still docked, rather than stacking an album on top of a player that is
+somehow still open behind it.
+
+**Playing something raises the player, on the phone only.** Pressing play is a
+request to listen to something, and every music app on the platform answers it
+by showing you what is playing; starting audio silently behind a list reads as
+a bug even though nothing went wrong. Swiping the player down leaves the song in
+the bar above the tabs. The desktop does the opposite and deliberately so — its
+transport strip is always visible, so it has already answered the question.
 
 ### iOS 26 and Liquid Glass
 
@@ -294,6 +337,182 @@ flutter run -d windows --dart-define=MUSICSYNC_WINBUILD=19045
 
 The Windows *build* override only affects what the Dart side draws. The window
 frame is set by the native runner from the real OS and cannot be faked.
+
+---
+
+## Fixing what a library says about itself
+
+A personal collection is full of `Trak 1`, `Unknown Artist`, and albums split in
+two because half the files spell the band differently. The computer owns the
+library, so the computer is where that gets corrected — and every paired phone
+picks the correction up on its next sync.
+
+### Where corrections live
+
+**Not in your audio files.** They go into a `track_edits` table beside the
+scanned data, and reads join the two so the correction wins. Three reasons, in
+order of how much they'd hurt:
+
+- **A tag rewrite changes the file's hash**, and the hash is how a phone knows
+  it already has a song. Fixing one album's name would otherwise cost a
+  re-download of that album on every paired device — for a change that alters
+  no audio at all.
+- **A mistake can't damage anything.** The files are the only copy of the music;
+  the index is the app's own record of it, and it can be rebuilt from scratch.
+- **Reverting is real.** "Use the files' tags" deletes a row, and the original
+  is simply there again, because it was never overwritten.
+
+The overlay is keyed by **content hash**, not by track id. That means a
+correction survives renaming the file, moving it to another folder, a rescan
+that rewrites every row, and the "Rebuild library" button that throws away every
+id in the database. What it does *not* survive is the audio itself changing —
+a different recording at the same path has no claim on a correction made about
+the old one.
+
+The catch, stated plainly: corrections are Music Sync's, not the files'. Open
+that folder in another player and it still shows the old tags.
+
+### Where corrections come from
+
+Typed in, or taken from **[MusicBrainz](https://musicbrainz.org)** — the open
+music encyclopaedia that Picard, beets and Lidarr all read from, whose core data
+is public domain. No key, no account, nothing to agree to.
+
+Two obligations come with using a donated service, and both are honoured in the
+client rather than left to the caller: **one request per second**, serialised so
+concurrent callers queue rather than firing together, and a **User-Agent that
+identifies this app** and how to reach whoever runs it. Ignoring either gets an
+IP blocked, which would be this app's fault and its user's problem.
+
+Nothing is applied without being shown first. A search returns every pressing —
+the 1959 US CD, the 2004 DualDisc, the 2016 reissue with twenty-one tracks — and
+the one whose track count matches yours is flagged, because that is the fastest
+way to tell which record is actually on your shelf. Tracks are then paired **in
+playing order**, not by title: the whole reason someone reaches for this is that
+the titles are wrong.
+
+Cover art comes from the **Cover Art Archive** for albums that have none.
+
+**Fingerprinting is deliberately left out.** AcoustID and Chromaprint are the
+natural companions here, and the ffmpeg this app already ships can generate the
+fingerprints. But fingerprinting means uploading a description of your audio to
+a third party, and it only helps files whose tags are too poor to search with —
+a much smaller problem than the cost of turning this into an app that sends your
+library away. Searching by tags a file already has needs no key and reveals
+nothing a web search wouldn't.
+
+Like the update check, the lookup is **off until you ask for it**, and the first
+time you press the button it says exactly what it is about to send.
+
+---
+
+## Fitting a library onto a phone
+
+Copied byte-for-byte onto a phone that also holds photos, apps and messages, a
+library is most of the space someone has — and a library only grows while a
+phone does not.
+
+Every streaming service solves this the same way, and this app now does too:
+store **one lossy copy per song, encoded once, at a rate the listener chose**.
+
+| | Codec | Offline tiers | Default |
+|---|---|---|---|
+| Apple Music | AAC-LC | 256 kbps | 256 |
+| Spotify | Ogg Vorbis | 24 / 96 / 160 / 320 | 160 |
+| Here | AAC-LC | 128 / 192 / 256, or the originals | **256** |
+
+**Why AAC and not Opus.** Opus is the better codec at these rates and Vorbis is
+what Spotify ships, but iOS plays neither through AVFoundation — Opus only from
+iOS 17 and only in MP4, Vorbis not at all. Spotify gets away with it by carrying
+its own decoder. AAC is understood by AVPlayer, ExoPlayer and the Windows audio
+graph without anyone shipping anything.
+
+**The rule the services don't need.** Their catalogue is encoded from masters,
+so they never re-compress something already compressed. A personal library is
+full of MP3s that were lossy long before this app saw them, and re-encoding one
+of those spends a second generation of loss. So the default converts **lossless
+sources only** — FLAC, ALAC and WAV become AAC while MP3s and AACs travel
+untouched. The lower two settings will re-encode lossy files, and say so on the
+setting itself.
+
+Measured against a real 724-song library — 626 MP3s, 46 WAVs, 34 FLACs, 18 AACs:
+
+| Setting | On the phone | Saved | Files converted | Compressed twice |
+|---|---|---|---|---|
+| Original files | 6.70 GB | — | 0 | no |
+| **High (AAC 256)** — default | **4.42 GB** | **34%** | 80 | **no** |
+| Balanced (AAC 192) | 3.00 GB | 55% | 473 | yes |
+| Space saver (AAC 128) | 2.30 GB | 66% | 484 | yes |
+
+Two things in that table decided the design, and neither was obvious from
+first principles:
+
+- **80 files out of 724 hold 41% of the bytes.** The WAVs and FLACs are 11% of
+  the songs. That is why the default can return a third of the space without
+  touching a single already-lossy file — and it is a typical library shape, not
+  a quirk of this one.
+- **A 256 kbps target leaves ordinary MP3s alone.** Almost nobody's are above
+  320, so nothing clears the "is it worth a generation of loss" margin. A
+  lossless-only tier at 192 therefore saved 36% against High's 34% — a rounding
+  error for a whole extra setting. That is why the middle tier converts
+  everything at 192 instead, where it is worth a real 55%.
+
+### Where the conversion happens
+
+On the computer, once, into a cache keyed by **source hash + profile**. Keying
+on the hash rather than the path means retagging or renaming a file never throws
+away its encode, and changing its audio always does. The second phone, and the
+re-download after a wipe, are then instant rather than another evening.
+
+Encoding is far slower than the LAN it feeds — several seconds a song against
+well under one to transfer it — so the phone asks about the next few songs while
+the current one is still coming over. The computer runs up to four encoders at
+once (never more; it is still someone's computer), and the two costs overlap
+instead of adding up.
+
+Cover art is deliberately **not** embedded in converted files. The phone already
+caches one image per album and shows it everywhere, so a copy inside each of an
+album's twelve tracks would be the same picture stored twelve times.
+
+Output is bit-exact — no encoder name, no timestamp — so clearing the cache
+rebuilds identical files rather than changing every hash and making every phone
+re-download a library it already has.
+
+### Storage limits
+
+The other half of Apple's answer is **Optimize Storage**: it removes downloads
+you haven't played when space runs short. The shape here is deliberately the
+other way up. Apple's is a *floor* — "keep at least 4 GB" — measured against
+free space, so the same setting behaves differently on a full phone than an
+empty one and nobody can predict when it will act. This is a *ceiling*: music
+may use this much, and when a sync would exceed it the songs played longest ago
+go until it fits.
+
+One number, one meaning, and a screen that shows exactly what would be removed
+before removing it. Off by default, and automatic removal is a separate switch —
+deleting someone's music to make room for other music is a reasonable thing to
+want and an unreasonable thing to assume.
+
+### Staying honest about it
+
+The app already counts how many times your music gets compressed on the way to
+your ears, and a converted download is a new place that count can go up. So the
+phone stores what *it* is holding — codec, bitrate, and which profile produced
+it — separately from what the computer has:
+
+- Now Playing and the quality card describe the local file. A phone showing
+  "Lossless" over something it converted would be the one lie this app has gone
+  out of its way not to tell.
+- The same card also says what the computer still has, because that is the
+  reassuring half.
+- The signal-path row goes to three stages, not two: a file can be compressed
+  when it was made, again when it was converted to fit, and once more by a
+  Bluetooth link.
+- Storage totals add up local sizes. Counting the computer's would show a figure
+  no amount of deleting could ever make true.
+- Bitrates are **measured from the finished file**, not copied from the request.
+  A 192 kbps target is a ceiling the encoder is free to come in under, and it
+  often does.
 
 ---
 
@@ -422,9 +641,23 @@ POST /api/pair                Exchanges a 5-minute pairing code for a device tok
 GET  /api/library/version     Cheap "has anything changed?" check.
 GET  /api/library             Full metadata for every track.
 GET  /api/tracks/:id          One track's metadata.
-GET  /api/tracks/:id/audio    Audio bytes. Supports Range, so transfers resume.
+GET  /api/tracks/:id/variant  What would be sent at ?profile=, and how big it
+                              is. Produces it, so this is where the waiting
+                              happens rather than mid-transfer.
+GET  /api/tracks/:id/audio    Audio bytes, at ?profile=. Supports Range, so
+                              transfers resume.
 GET  /api/tracks/:id/artwork  Cover image.
 ```
+
+`?profile=` is optional on both audio routes. Omitting it means "the file as
+you have it", which is what a build predating quality profiles asks for and
+still the right answer for a phone with room to spare.
+
+An audio response carries `x-variant-hash` — **the hash of the bytes actually
+being sent**, which for a converted file is not the track's own hash. The phone
+verifies against that one. Checking a converted file against its source's hash
+would fail every single time; checking against nothing would let a truncated
+one through.
 
 ### Versions, and making an old build stop working
 

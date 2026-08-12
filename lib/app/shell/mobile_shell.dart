@@ -5,14 +5,27 @@ import '../../features/home/home_screen.dart';
 import '../../features/library/library_screen.dart';
 import '../../features/player/mini_player.dart';
 import '../../features/search/search_screen.dart';
+import '../../core/services/player_controller.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../mobile/mobile_controller.dart';
+import '../router.dart';
 import '../theme/platform.dart';
 import '../theme/tokens.dart';
 import 'nav_destination.dart';
 
 /// Phone layout: three tabs, a mini player above the tab bar, and sync tucked
 /// away behind the home screen's status chip.
+///
+/// The rule that shapes it — the same one the desktop shell follows — is that
+/// **the chrome never moves**. Opening an album, an artist or settings routes
+/// *inside* the current tab, so the player and the tabs stay where they are.
+/// That is what each tab owning its own [Navigator] buys: pushing onto the root
+/// navigator instead would cover the whole screen and take the player with it,
+/// which is exactly what a music app must not do. You should be able to walk
+/// the whole library with a song playing and never lose sight of it.
+///
+/// Only the deliberately modal screens — Now Playing, pairing — go to the root
+/// navigator, because covering everything is the point of those.
 class MobileShell extends StatefulWidget {
   const MobileShell({super.key});
 
@@ -29,16 +42,35 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
     SearchScreen(),
   ];
 
+  late final List<GlobalKey<NavigatorState>> _navigatorKeys = [
+    for (var i = 0; i < _pages.length; i++) GlobalKey<NavigatorState>(),
+  ];
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Lets Now Playing — which is presented over this whole shell — send
+    // someone to an album inside it.
+    ShellNavigation.register(() => _navigatorKeys[_index].currentState);
   }
 
   @override
   void dispose() {
+    ShellNavigation.register(null);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  void _select(int next) {
+    if (next == _index) {
+      // Tapping the tab you are already on returns it to its root. Standard
+      // behaviour everywhere, and the only way back out of a deep stack
+      // without walking every screen in reverse.
+      _navigatorKeys[next].currentState?.popUntil((route) => route.isFirst);
+      return;
+    }
+    setState(() => _index = next);
   }
 
   @override
@@ -55,29 +87,60 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final frosted = AppPlatform.isCupertino;
 
+    // The mini player comes and goes with the queue, and while it is there it
+    // covers the bottom of every list behind it. Only the one field, so
+    // starting a song doesn't rebuild the shell on every position tick.
+    final playerShowing = context.select<PlayerController, bool>(
+      (player) => player.current != null,
+    );
+
+    // What the chrome hides. On iOS the pages run full height under a frosted
+    // bar, so they have to be told; elsewhere the Scaffold has already taken
+    // the room out of the body and adding it again would leave a gap.
+    final chromeInset = frosted
+        ? AppSizes.bottomNavHeight +
+            (playerShowing ? AppSizes.miniPlayerHeight + AppSpacing.xs * 2 : 0)
+        : 0.0;
+
     return Scaffold(
       backgroundColor: AppColors.canvas,
-      // A frosted bar is only worth having if something passes underneath it,
-      // so on iOS the pages run the full height and lists are given the tab
-      // bar's height as extra bottom inset instead of being cut short by it.
       extendBody: frosted,
       body: MediaQuery(
         data: MediaQuery.of(context).copyWith(
           padding: MediaQuery.paddingOf(context).copyWith(
-            bottom: MediaQuery.paddingOf(context).bottom +
-                (frosted ? AppSizes.bottomNavHeight : 0),
+            bottom: MediaQuery.paddingOf(context).bottom + chromeInset,
           ),
         ),
-        child: IndexedStack(index: _index, children: _pages),
+        child: IndexedStack(
+          index: _index,
+          children: [
+            for (var i = 0; i < _pages.length; i++)
+              // Android's back gesture reaches the root navigator, which only
+              // knows about the shell — so without this, back would close the
+              // app while an album was open inside a tab. `enabled` is what
+              // stops the two tabs nobody is looking at from answering.
+              NavigatorPopHandler(
+                enabled: i == _index,
+                onPopWithResult: (_) =>
+                    _navigatorKeys[i].currentState?.maybePop(),
+                child: Navigator(
+                  key: _navigatorKeys[i],
+                  onGenerateRoute: (settings) => PageRouteBuilder<void>(
+                    settings: settings,
+                    transitionDuration: Duration.zero,
+                    reverseTransitionDuration: Duration.zero,
+                    pageBuilder: (_, _, _) => _pages[i],
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
       bottomNavigationBar: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           const MiniPlayer(),
-          _TabBar(
-            index: _index,
-            onSelect: (next) => setState(() => _index = next),
-          ),
+          _TabBar(index: _index, onSelect: _select),
         ],
       ),
     );

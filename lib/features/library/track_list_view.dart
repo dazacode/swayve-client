@@ -10,6 +10,7 @@ import '../../core/widgets/app_page.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/track_tile.dart';
 import '../../mobile/mobile_controller.dart';
+import '../player/play_actions.dart';
 
 /// A scrollable list of songs with playback and (on the phone) per-song
 /// download actions wired in.
@@ -63,7 +64,8 @@ class TrackListView extends StatelessWidget {
           isPlaying: isActive && player.isPlaying,
           showArtwork: !showTrackNumbers,
           trackNumber: showTrackNumbers ? (track.trackNumber ?? index) : null,
-          onTap: () => player.playAll(
+          onTap: () => playAndShow(
+            context,
             tracks,
             startIndex: index - headerCount,
             queueTitle: queueTitle,
@@ -97,7 +99,8 @@ class TrackListView extends StatelessWidget {
         AdaptiveAction(
           label: 'Play',
           icon: Icons.play_arrow_rounded,
-          onPressed: () => player.playTrack(track, queueTitle: queueTitle),
+          onPressed: () =>
+              playTrackAndShow(context, track, queueTitle: queueTitle),
         ),
         AdaptiveAction(
           label: 'Play next',

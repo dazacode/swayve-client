@@ -25,7 +25,8 @@ void main() {
   setUp(() async {
     sandbox = Directory.systemTemp.createTempSync('musicsync_notify_');
     music = Directory(p.join(sandbox.path, 'music'))..createSync();
-    await AppPaths.forRoot(Directory(p.join(sandbox.path, 'storage')));
+    final paths =
+        await AppPaths.forRoot(Directory(p.join(sandbox.path, 'storage')));
 
     db = AppDatabase.openInMemory();
     library = LibraryStore(db);
@@ -33,6 +34,7 @@ void main() {
       database: db,
       library: library,
       identity: const DeviceIdentity(id: 'pc-test', name: 'Test PC'),
+      paths: paths,
     );
   });
 

@@ -18,6 +18,8 @@ class ExtractedMetadata {
     required this.duration,
     this.trackNumber,
     this.discNumber,
+    this.year,
+    this.genre,
     this.artwork,
     this.artworkMimeType,
     this.usedFallback = false,
@@ -31,6 +33,8 @@ class ExtractedMetadata {
   final Duration duration;
   final int? trackNumber;
   final int? discNumber;
+  final int? year;
+  final String? genre;
   final Uint8List? artwork;
   final String? artworkMimeType;
 
@@ -48,6 +52,8 @@ class ExtractedMetadata {
         duration: duration,
         trackNumber: trackNumber,
         discNumber: discNumber,
+        year: year,
+        genre: genre,
         artwork: artwork,
         artworkMimeType: artworkMimeType,
         usedFallback: usedFallback,
@@ -100,6 +106,8 @@ ExtractedMetadata extractMetadata(
     duration: raw.duration ?? Duration.zero,
     trackNumber: raw.trackNumber ?? fallback.trackNumber,
     discNumber: raw.discNumber,
+    year: raw.year,
+    genre: _clean(raw.genre),
     artwork: cover?.bytes,
     artworkMimeType: cover?.mimetype,
     usedFallback: _clean(raw.title) == null,
@@ -136,6 +144,8 @@ class _RawTag {
     this.pictures = const [],
     this.sampleRate,
     this.bitrate,
+    this.year,
+    this.genre,
   });
 
   final String? title;
@@ -152,7 +162,19 @@ class _RawTag {
 
   /// Bits per second — the package reports this in bits, not kilobits.
   final int? bitrate;
+
+  final int? year;
+  final String? genre;
 }
+
+/// Containers disagree about how to store a release date: an integer, a full
+/// `DateTime`, or a list of them. All anyone wants back is the year.
+int? _yearOf(Object? value) => switch (value) {
+      final int year => year >= 1 && year <= 9999 ? year : null,
+      final DateTime date => date.year,
+      final List<DateTime> dates => dates.isEmpty ? null : dates.first.year,
+      _ => null,
+    };
 
 /// Maps each container's tag model onto the fields this app cares about.
 ///
@@ -173,6 +195,8 @@ _RawTag _mapTag(Object tag) {
         pictures: m.pictures,
         sampleRate: m.samplerate,
         bitrate: m.bitrate,
+        year: _yearOf(m.year),
+        genre: m.genres.firstOrNull,
       );
     case Mp4Metadata m:
       return _RawTag(
@@ -186,6 +210,8 @@ _RawTag _mapTag(Object tag) {
         pictures: [if (m.picture != null) m.picture!],
         sampleRate: m.sampleRate,
         bitrate: m.bitrate,
+        year: _yearOf(m.year),
+        genre: m.genre,
       );
     case VorbisMetadata m:
       return _RawTag(
@@ -199,6 +225,8 @@ _RawTag _mapTag(Object tag) {
         pictures: m.pictures,
         sampleRate: m.sampleRate,
         bitrate: m.bitrate,
+        year: _yearOf(m.date),
+        genre: m.genres.firstOrNull,
       );
     case RiffMetadata m:
       return _RawTag(
@@ -211,6 +239,8 @@ _RawTag _mapTag(Object tag) {
         pictures: m.pictures,
         sampleRate: m.samplerate,
         bitrate: m.bitrate,
+        year: _yearOf(m.year),
+        genre: m.genre,
       );
     case ApeMetadata m:
       return _RawTag(
@@ -224,6 +254,8 @@ _RawTag _mapTag(Object tag) {
         pictures: m.pictures,
         sampleRate: m.sampleRate,
         bitrate: m.bitrate,
+        year: _yearOf(m.date),
+        genre: m.genres.firstOrNull,
       );
     default:
       // A container the package learns to parse in a future version: fall back

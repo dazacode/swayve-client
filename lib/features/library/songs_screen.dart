@@ -5,12 +5,12 @@ import '../../app/theme/tokens.dart';
 import '../../core/models/collections.dart';
 import '../../core/models/track.dart';
 import '../../core/services/library_store.dart';
-import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
 import '../../core/widgets/common.dart';
 import 'track_list_view.dart';
+import '../player/play_actions.dart';
 
 /// Every song in the library, sorted and playable as one long queue.
 class SongsScreen extends StatefulWidget {
@@ -77,7 +77,7 @@ class _SongsScreenState extends State<SongsScreen> {
               count: tracks.length,
               sort: _sort,
               onSort: (next) => setState(() => _sort = next),
-              onShuffle: () => _playAll(tracks, shuffle: true),
+              onShuffle: () => _playAll(context, tracks, shuffle: true),
             ),
           ),
           Expanded(child: body),
@@ -92,7 +92,7 @@ class _SongsScreenState extends State<SongsScreen> {
         AppButton(
           label: 'Play all',
           icon: Icons.play_arrow_rounded,
-          onPressed: () => _playAll(tracks),
+          onPressed: () => _playAll(context, tracks),
         ),
         _SortMenu(sort: _sort, onSelected: (next) => setState(() => _sort = next)),
       ],
@@ -100,12 +100,17 @@ class _SongsScreenState extends State<SongsScreen> {
     );
   }
 
-  void _playAll(List<Track> tracks, {bool shuffle = false}) {
-    context.read<PlayerController>().playAll(
-          tracks,
-          queueTitle: 'All songs',
-          shuffle: shuffle,
-        );
+  void _playAll(
+    BuildContext context,
+    List<Track> tracks, {
+    bool shuffle = false,
+  }) {
+    playAndShow(
+      context,
+      tracks,
+      queueTitle: 'All songs',
+      shuffle: shuffle,
+    );
   }
 }
 

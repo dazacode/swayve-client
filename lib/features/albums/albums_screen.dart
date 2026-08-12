@@ -5,11 +5,11 @@ import '../../app/router.dart';
 import '../../app/theme/responsive.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/services/library_store.dart';
-import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/app_page.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/media_cards.dart';
+import '../player/play_actions.dart';
 
 /// Album grid. Column count follows the available width rather than a fixed
 /// phone/desktop split, so a resized window reflows sensibly.
@@ -49,9 +49,8 @@ class AlbumsScreen extends StatelessWidget {
             return AlbumCard(
               album: album,
               onTap: () => AppNavigator.openAlbum(context, album),
-              onPlay: () => context
-                  .read<PlayerController>()
-                  .playAll(album.tracks, queueTitle: album.name),
+              onPlay: () =>
+                  playAndShow(context, album.tracks, queueTitle: album.name),
             );
           },
         );

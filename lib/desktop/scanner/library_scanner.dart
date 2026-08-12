@@ -441,6 +441,8 @@ Future<void> _workerEntryPoint(_WorkerRequest request) async {
         album: metadata.album,
         trackNumber: metadata.trackNumber,
         discNumber: metadata.discNumber,
+        year: metadata.year,
+        genre: metadata.genre,
         duration: metadata.duration,
         format: p.extension(candidate.path).replaceFirst('.', '').toLowerCase(),
         fileSize: candidate.size,

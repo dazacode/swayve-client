@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../app/router.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/models/sync_status.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../mobile/mobile_controller.dart';
-import 'mobile_sync_screen.dart';
 
 /// The phone's one piece of persistent sync UI.
 ///
@@ -20,9 +20,7 @@ class SyncStatusChip extends StatelessWidget {
     final (label, icon, color, spinning) = _describe(mobile);
 
     return GestureDetector(
-      onTap: () => Navigator.of(context, rootNavigator: true).push(
-        MaterialPageRoute<void>(builder: (_) => const MobileSyncScreen()),
-      ),
+      onTap: () => AppNavigator.openSync(context),
       child: Container(
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.md,

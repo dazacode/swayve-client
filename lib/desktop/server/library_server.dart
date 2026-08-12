@@ -2,15 +2,17 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:path/path.dart' as p;
 import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart' as shelf_io;
 import 'package:shelf_router/shelf_router.dart';
 
 import '../../core/app_info.dart';
+import '../../core/audio/sync_profile.dart';
 import '../../core/database/app_database.dart';
 import '../../core/models/device.dart';
+import '../../core/models/track.dart';
 import '../../core/networking/protocol.dart';
+import '../transcode/transcode_service.dart';
 import 'pairing_manager.dart';
 
 /// Result of trying to bring the LAN server up.
@@ -37,13 +39,20 @@ class LibraryServer {
     required AppDatabase database,
     required PairingManager pairing,
     required ServerStatus Function() statusProvider,
+    TranscodeService? transcoder,
   })  : _db = database,
         _pairing = pairing,
-        _statusProvider = statusProvider;
+        _statusProvider = statusProvider,
+        _transcoder = transcoder;
 
   final AppDatabase _db;
   final PairingManager _pairing;
   final ServerStatus Function() _statusProvider;
+
+  /// Produces smaller copies on request. Null in tests and on any build
+  /// without an encoder, in which case every request is answered with the
+  /// original file — a smaller product, not a broken one.
+  final TranscodeService? _transcoder;
 
   HttpServer? _server;
 
@@ -98,6 +107,7 @@ class LibraryServer {
       ..get(ApiRoutes.libraryVersion, _authed(_handleLibraryVersion))
       ..get(ApiRoutes.library, _authed(_handleLibrary))
       ..get('/api/tracks/<id>', _authed(_handleTrack))
+      ..get('/api/tracks/<id>/variant', _authed(_handleVariant))
       ..get('/api/tracks/<id>/audio', _authed(_handleAudio))
       ..get('/api/tracks/<id>/artwork', _authed(_handleArtwork));
     return router;
@@ -148,7 +158,10 @@ class LibraryServer {
       final device = _pairing.deviceForToken(token);
       if (device == null) return _json({'error': 'unknown_token'}, status: 401);
 
-      _pairing.touch(device);
+      // A phone renamed in its own settings says so on every request, so the
+      // paired-devices list here follows along instead of showing whatever it
+      // was called on the day it paired.
+      _pairing.touch(device, name: request.headers[kDeviceNameHeader]);
       return inner(request, device);
     };
   }
@@ -227,28 +240,154 @@ class LibraryServer {
     return _json(track.toWireJson(hasArtwork: track.artworkPath != null));
   }
 
+  /// Describes what would be sent, and produces it, without sending it.
+  Future<Response> _handleVariant(Request request, PairedDevice device) async {
+    final id = request.params['id'];
+    final track = id == null ? null : _db.trackById(id);
+    if (track == null) return _json({'error': 'not_found'}, status: 404);
+
+    final requested = _requestedProfile(request);
+    final AudioVariant variant;
+    try {
+      variant = await _variantFor(track, requested);
+    } on TranscodeException catch (error) {
+      // Answered rather than refused, for the same reason as the audio route:
+      // the phone is about to be sent the original, and it needs the original's
+      // size and hash to receive it correctly. The message rides along so the
+      // failure is still visible rather than silently absorbed.
+      try {
+        final original = await _originalFor(track);
+        return _json({
+          'requested': requested.id,
+          'profile': original.profileId,
+          'hash': original.hash,
+          'size': original.size,
+          'format': original.format,
+          'converted': false,
+          'spec': original.spec.toJson(),
+          'message': error.message,
+        });
+      } on FileSystemException {
+        return _json({'error': 'file_missing'}, status: 410);
+      }
+    } on FileSystemException {
+      return _json({'error': 'file_missing'}, status: 410);
+    }
+
+    return _json({
+      'requested': requested.id,
+      'profile': variant.profileId,
+      'hash': variant.hash,
+      'size': variant.size,
+      'format': variant.format,
+      'converted': variant.converted,
+      'spec': variant.spec.toJson(),
+    });
+  }
+
   Future<Response> _handleAudio(Request request, PairedDevice device) async {
     final id = request.params['id'];
     final track = id == null ? null : _db.trackById(id);
     if (track == null) return _json({'error': 'not_found'}, status: 404);
 
-    final path = track.sourcePath;
-    if (path == null) return _json({'error': 'no_source'}, status: 404);
+    if (track.sourcePath == null) {
+      return _json({'error': 'no_source'}, status: 404);
+    }
 
-    final file = File(path);
-    if (!file.existsSync()) {
-      // The file was deleted or the drive is disconnected; tell the phone
-      // precisely so it can skip instead of retrying forever.
+    AudioVariant variant;
+    try {
+      variant = await _variantFor(track, _requestedProfile(request));
+    } on TranscodeException {
+      // One song the encoder cannot handle — a damaged file, an exotic codec —
+      // must not become a song that can never be synced. The original always
+      // works, and the headers below say that is what was sent, so the phone
+      // stores it and describes it accurately rather than failing forever on
+      // a quality setting it cannot have.
+      try {
+        variant = await _originalFor(track);
+      } on FileSystemException {
+        return _json({'error': 'file_missing'}, status: 410);
+      }
+    } on FileSystemException {
+      // Deleted, or the drive is disconnected; tell the phone precisely so it
+      // can skip instead of retrying forever.
+      return _json({'error': 'file_missing'}, status: 410);
+    }
+
+    if (!variant.file.existsSync()) {
       return _json({'error': 'file_missing'}, status: 410);
     }
 
     return _fileResponse(
       request,
-      file,
-      contentType: _audioContentType(track.format),
-      filename: p.basename(path),
-      extraHeaders: {'x-track-hash': track.hash},
+      variant.file,
+      contentType: _audioContentType(variant.format),
+      filename: '${_safeFilename(track)}.${variant.format}',
+      extraHeaders: {
+        // Kept for phones that predate variants and check this one.
+        'x-track-hash': track.hash,
+        VariantHeaders.hash: variant.hash,
+        VariantHeaders.profile: variant.profileId,
+        VariantHeaders.format: variant.format,
+        VariantHeaders.size: '${variant.size}',
+        VariantHeaders.codec: variant.spec.codec.name,
+        if (variant.spec.bitrate != null)
+          VariantHeaders.bitrate: '${variant.spec.bitrate}',
+        if (variant.spec.sampleRate != null)
+          VariantHeaders.sampleRate: '${variant.spec.sampleRate}',
+        if (variant.spec.channels != null)
+          VariantHeaders.channels: '${variant.spec.channels}',
+      },
     );
+  }
+
+  /// The quality this request asked for, defaulting to the original.
+  ///
+  /// A phone that sends nothing is either old or deliberately asking for the
+  /// files as they are. Both mean the same thing here.
+  SyncProfile _requestedProfile(Request request) {
+    final raw = request.url.queryParameters[kProfileQueryParam];
+    if (raw == null || raw.isEmpty) return SyncProfile.original;
+    return SyncProfile.fromId(raw);
+  }
+
+  Future<AudioVariant> _variantFor(Track track, SyncProfile profile) async {
+    final transcoder = _transcoder;
+    if (transcoder == null || !profile.convertsAnything) {
+      return _originalFor(track);
+    }
+    return transcoder.variantFor(track: track, profile: profile);
+  }
+
+  /// The source file, described as the variant it is.
+  Future<AudioVariant> _originalFor(Track track) async {
+    final file = File(track.sourcePath!);
+    if (!file.existsSync()) {
+      throw const FileSystemException('The source file is gone');
+    }
+    return AudioVariant(
+      file: file,
+      hash: track.hash,
+      // Read from disk rather than taken from the index: an edited file makes
+      // the indexed length stale, and the phone would size a progress bar
+      // against a number of bytes that never arrives.
+      size: await file.length(),
+      spec: track.spec,
+      format: track.format,
+      profileId: SyncProfile.original.id,
+      converted: false,
+    );
+  }
+
+  /// A filename a phone can show and a filesystem will accept.
+  ///
+  /// Only ever seen in a `content-disposition` header, but a converted file has
+  /// no name of its own, and "3f9c1e…m4a" in a download list helps nobody.
+  String _safeFilename(Track track) {
+    final raw = '${track.artist} - ${track.title}';
+    final cleaned = raw.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_').trim();
+    if (cleaned.isEmpty) return track.id;
+    return cleaned.length > 96 ? cleaned.substring(0, 96) : cleaned;
   }
 
   Future<Response> _handleArtwork(Request request, PairedDevice device) async {

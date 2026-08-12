@@ -93,6 +93,29 @@ if(PLUGIN_BUNDLED_LIBRARIES)
     COMPONENT Runtime)
 endif()
 
+# === ffmpeg ===
+# The encoder that converts lossless albums into something a phone has room
+# for. Fetched by tool/fetch_ffmpeg.ps1 rather than committed, so a build
+# without it still succeeds — the app then reports that conversion is
+# unavailable and offers to send original files, which is a working product
+# rather than a broken one.
+set(FFMPEG_BINARY "${CMAKE_CURRENT_SOURCE_DIR}/vendor/ffmpeg/ffmpeg.exe")
+if(EXISTS "${FFMPEG_BINARY}")
+  install(PROGRAMS "${FFMPEG_BINARY}"
+    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+    COMPONENT Runtime)
+  set(FFMPEG_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/vendor/ffmpeg/LICENSE-ffmpeg.txt")
+  if(EXISTS "${FFMPEG_LICENSE}")
+    install(FILES "${FFMPEG_LICENSE}"
+      DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+      COMPONENT Runtime)
+  endif()
+else()
+  message(STATUS
+    "ffmpeg not vendored — run tool/fetch_ffmpeg.ps1 to enable converting "
+    "music to a smaller format on the way to a phone.")
+endif()
+
 # Copy the native assets provided by the build.dart from all packages.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/windows/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"
