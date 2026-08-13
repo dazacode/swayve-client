@@ -104,13 +104,17 @@ class _TrackTileState extends State<TrackTile> {
                   ],
                 ),
               ),
-              const SizedBox(width: AppSpacing.md),
+              // Tighter gaps than the rest of the row, because the indicator
+              // now carries its own padding out to a thumb-sized target — the
+              // spacing you see is unchanged, it just belongs to the control
+              // instead of sitting beside it.
+              const SizedBox(width: AppSpacing.xs),
               _SyncIndicator(
                 state: track.syncState,
                 onDownload: widget.onDownload,
                 hovered: _hovered,
               ),
-              const SizedBox(width: AppSpacing.md),
+              const SizedBox(width: AppSpacing.xs),
               Text(
                 formatDuration(track.duration),
                 style: AppText.caption,
@@ -176,12 +180,31 @@ class _TrackTileState extends State<TrackTile> {
   }
 }
 
+/// The right-hand end of a row: whether this song is on the device, and — when
+/// it isn't — the control that brings it here.
+///
+/// Two things about the download control were wrong for a phone, and neither
+/// mattered while pairing ended by fetching the whole library. Both matter the
+/// moment someone is choosing songs one at a time.
+///
+/// It was drawn in the same tertiary grey as the duration printed beside it, so
+/// the one thing in the row you can act on looked like the label you can't. It
+/// now carries the accent, which everywhere else in this app means "this does
+/// something". And only the glyph itself listened for taps — eighteen points,
+/// under half what Apple asks of a control, and small enough that a near miss
+/// reads as the app ignoring you. It is now a 34-point square: not the full 44,
+/// because a row this dense cannot spare that much width for something which is
+/// not the row's main action, but close to double what it was. Every state
+/// occupies the same square, so rows line up whether or not there is anything
+/// to press.
 class _SyncIndicator extends StatelessWidget {
   const _SyncIndicator({
     required this.state,
     required this.hovered,
     this.onDownload,
   });
+
+  static const double _target = 34;
 
   final SyncState state;
   final bool hovered;
@@ -192,36 +215,79 @@ class _SyncIndicator extends StatelessWidget {
     switch (state) {
       case SyncState.downloaded:
         // Downloaded is the normal case; a quiet dot rather than a badge.
-        return Icon(
-          Icons.check_circle_rounded,
-          size: 15,
-          color: AppColors.textTertiary.withValues(alpha: 0.7),
-        );
-      case SyncState.downloading:
-        return const AdaptiveSpinner(size: 15);
-      case SyncState.failed:
-        return GestureDetector(
-          onTap: onDownload,
-          child: const Tooltip(
-            message: 'Transfer failed — tap to retry',
-            child: Icon(Icons.error_outline_rounded,
-                size: 16, color: AppColors.warning),
+        return _box(
+          Icon(
+            Icons.check_circle_rounded,
+            size: 15,
+            color: AppColors.textTertiary.withValues(alpha: 0.7),
           ),
         );
+      case SyncState.downloading:
+        return _box(const AdaptiveSpinner(size: 15));
+      case SyncState.failed:
+        return _button(
+          tooltip: 'Transfer failed — tap to retry',
+          semanticLabel: 'Retry download',
+          child: const Icon(Icons.error_outline_rounded,
+              size: 18, color: AppColors.warning),
+        );
       case SyncState.remote:
-        if (onDownload == null) return const SizedBox(width: 15);
-        return GestureDetector(
-          onTap: onDownload,
-          child: Tooltip(
-            message: 'Download to this device',
-            child: Icon(
-              Icons.arrow_circle_down_rounded,
-              size: 18,
-              color: hovered ? AppColors.accent : AppColors.textTertiary,
-            ),
+        if (onDownload == null) {
+          return const SizedBox(width: _target, height: _target);
+        }
+        return _button(
+          tooltip: 'Download to this device',
+          semanticLabel: 'Download to this device',
+          child: const Icon(
+            Icons.arrow_circle_down_rounded,
+            size: 20,
+            color: AppColors.accent,
           ),
         );
     }
+  }
+
+  Widget _box(Widget child) => SizedBox(
+        width: _target,
+        height: _target,
+        child: Center(child: child),
+      );
+
+  Widget _button({
+    required String tooltip,
+    required String semanticLabel,
+    required Widget child,
+  }) {
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      child: Tooltip(
+        message: tooltip,
+        child: GestureDetector(
+          onTap: onDownload == null
+              ? null
+              : () {
+                  // Nothing visible happens for a moment — the request goes to
+                  // the computer before the row can change — so the phone
+                  // answers in the hand straight away.
+                  Haptics.tap();
+                  onDownload!();
+                },
+          // The whole square, not just the glyph inside it.
+          behavior: HitTestBehavior.opaque,
+          child: Container(
+            width: _target,
+            height: _target,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: hovered ? AppColors.surfaceHover : Colors.transparent,
+              shape: BoxShape.circle,
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
   }
 }
 

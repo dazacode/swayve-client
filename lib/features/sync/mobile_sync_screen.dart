@@ -1,7 +1,9 @@
+import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
+import '../../app/theme/platform.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/app_info.dart';
 import '../../core/models/sync_status.dart';
@@ -18,12 +20,25 @@ import '../../core/widgets/artwork.dart';
 import '../../core/widgets/common.dart';
 import '../../mobile/mobile_controller.dart';
 import '../../mobile/sync/sync_run.dart';
+import '../library/library_screen.dart';
 import 'sync_setup_sheet.dart';
 
 /// The phone's sync details screen, reached from the status chip.
-class MobileSyncScreen extends StatelessWidget {
+///
+/// Stateful for one reason, and it is not the screen's own appearance: pairing
+/// is driven from here and outlives the card that starts it. The moment a
+/// computer is accepted this screen rebuilds without its "connect" card, so a
+/// flow anchored to that card's context would find itself unmounted half way
+/// through and quietly stop — after pairing had already succeeded. The state
+/// object survives the rebuild, so the flow does too.
+class MobileSyncScreen extends StatefulWidget {
   const MobileSyncScreen({super.key});
 
+  @override
+  State<MobileSyncScreen> createState() => _MobileSyncScreenState();
+}
+
+class _MobileSyncScreenState extends State<MobileSyncScreen> {
   @override
   Widget build(BuildContext context) {
     final mobile = context.watch<MobileController>();
@@ -42,7 +57,7 @@ class MobileSyncScreen extends StatelessWidget {
           padding: const EdgeInsets.only(bottom: AppSpacing.xxl),
           children: [
             if (!mobile.isPaired)
-              const _ConnectCard()
+              _ConnectCard(onConnect: _pair)
             else ...[
               _StatusCard(mobile: mobile),
               const SizedBox(height: AppSpacing.lg),
@@ -62,10 +77,93 @@ class MobileSyncScreen extends StatelessWidget {
       ),
     );
   }
+
+  /// Pairs, then asks how this phone wants to sync, then follows the answer.
+  ///
+  /// The sheet comes after the pairing rather than being part of it, so a phone
+  /// that has already answered once is not asked again — it simply starts
+  /// syncing the way it was told to.
+  ///
+  /// Only one of the two answers leaves anything to do here. "Download
+  /// everything" has already started and this screen is exactly where someone
+  /// would want to watch it from. "Let me choose" starts nothing, and leaving
+  /// someone on a screen whose every control is about syncing the whole library
+  /// is the opposite of the choice they just made — so they go to the library,
+  /// which is where the controls that download one song or one album actually
+  /// live, and where the explanation of them is waiting.
+  Future<void> _pair() async {
+    final paired = await AppNavigator.openPairing(context);
+    if (!paired || !mounted) return;
+
+    final mobile = context.read<MobileController>();
+    if (mobile.hasChosenSyncSetup) {
+      await mobile.refresh(autoDownload: mobile.autoSync);
+      return;
+    }
+
+    final choice = await showSyncSetupSheet(context);
+    if (choice != SyncSetupChoice.chooseManually || !mounted) return;
+    await _openLibrary(context);
+  }
+}
+
+/// Sends someone to their library, where the controls they just chose to use
+/// actually are.
+///
+/// The Library tab is shown rather than a library being pushed on top of this
+/// screen. Pushing one would leave the app holding two: the new one in front,
+/// and the real one still sitting behind its own tab with its own scroll
+/// position — so tapping Library afterwards would appear to lose the place you
+/// were just in.
+///
+/// The fallback matters for the desktop and for tests, where there is no tabbed
+/// shell to move around in and pushing is the only thing that can be done.
+Future<void> _openLibrary(BuildContext context) async {
+  if (ShellNavigation.goToTab(ShellNavigation.libraryTab)) {
+    // This screen sits pushed inside whichever tab opened it, and switching
+    // tabs does not disturb that. Left alone, it would be waiting there the
+    // next time that tab was tapped — a question already answered, asked again
+    // by being still on screen.
+    Navigator.of(context).maybePop();
+    return;
+  }
+
+  // A tab is handed its background by the shell around it. Pushed, it is a
+  // route with nothing behind it, so it brings its own.
+  const library = Scaffold(
+    backgroundColor: AppColors.canvas,
+    body: LibraryScreen(pushed: true),
+  );
+
+  await Navigator.of(context).pushReplacement<void, void>(
+    AppPlatform.isCupertino
+        ? CupertinoPageRoute<void>(builder: (_) => library)
+        : PageRouteBuilder<void>(
+            transitionDuration: AppMotion.normal,
+            reverseTransitionDuration: AppMotion.fast,
+            pageBuilder: (_, _, _) => library,
+            transitionsBuilder: (context, animation, _, child) {
+              final curved =
+                  CurvedAnimation(parent: animation, curve: AppMotion.curve);
+              return FadeTransition(
+                opacity: curved,
+                child: SlideTransition(
+                  position: Tween(
+                    begin: const Offset(0.03, 0),
+                    end: Offset.zero,
+                  ).animate(curved),
+                  child: child,
+                ),
+              );
+            },
+          ),
+  );
 }
 
 class _ConnectCard extends StatelessWidget {
-  const _ConnectCard();
+  const _ConnectCard({required this.onConnect});
+
+  final VoidCallback onConnect;
 
   @override
   Widget build(BuildContext context) {
@@ -86,28 +184,11 @@ class _ConnectCard extends StatelessWidget {
             label: 'Scan QR code',
             icon: Icons.qr_code_scanner_rounded,
             expand: true,
-            onPressed: () => _pair(context),
+            onPressed: onConnect,
           ),
         ],
       ),
     );
-  }
-
-  /// Pairs, then asks how this phone wants to sync.
-  ///
-  /// The sheet follows the pairing rather than being part of it, so a phone
-  /// that has already answered once is not asked again — it simply starts
-  /// syncing the way it was told to.
-  static Future<void> _pair(BuildContext context) async {
-    final paired = await AppNavigator.openPairing(context);
-    if (!paired || !context.mounted) return;
-
-    final mobile = context.read<MobileController>();
-    if (mobile.hasChosenSyncSetup) {
-      await mobile.refresh(autoDownload: mobile.autoSync);
-      return;
-    }
-    await showSyncSetupSheet(context);
   }
 }
 

@@ -2,18 +2,27 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/theme/tokens.dart';
+import '../../core/database/app_database.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
+import '../../core/widgets/adaptive.dart';
+import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
 import '../albums/albums_screen.dart';
 import '../artists/artists_screen.dart';
+import '../sync/manual_download_intro.dart';
 import '../sync/sync_status_chip.dart';
 import 'songs_screen.dart';
 
 /// The phone's Library tab: songs, albums and artists behind one segmented
 /// control, so the tab bar stays at three items.
 class LibraryScreen extends StatefulWidget {
-  const LibraryScreen({super.key});
+  const LibraryScreen({super.key, this.pushed = false});
+
+  /// True when the library has been pushed onto a stack rather than reached
+  /// from its own tab — the one case where it needs a way back, because the tab
+  /// bar is not what put you here.
+  final bool pushed;
 
   @override
   State<LibraryScreen> createState() => _LibraryScreenState();
@@ -21,6 +30,21 @@ class LibraryScreen extends StatefulWidget {
 
 class _LibraryScreenState extends State<LibraryScreen> {
   int _segment = 0;
+
+  /// Whether this phone is owed the one-time explanation of how to download
+  /// music by hand.
+  ///
+  /// Asked once, on the way in, rather than on every build: it is a fact about
+  /// the database that nothing but this screen can change, and re-reading it as
+  /// the library scrolls would be a query per frame for an answer that cannot
+  /// have moved. It is only settled when somebody dismisses the card, so an
+  /// explanation that was never actually looked at is still waiting next time.
+  late bool _showIntro = ManualDownloadIntro.isOwed(context.read<AppDatabase>());
+
+  void _dismissIntro() {
+    ManualDownloadIntro.settle(context.read<AppDatabase>());
+    setState(() => _showIntro = false);
+  }
 
   static const _labels = ['Songs', 'Albums', 'Artists'];
 
@@ -32,9 +56,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
       title: 'Library',
       subtitle: '${pluralize(library.downloadedCount, 'song')} downloaded'
           '${library.trackCount > library.downloadedCount ? ' · ${library.trackCount - library.downloadedCount} to sync' : ''}',
+      leading: widget.pushed
+          ? AppIconButton(
+              icon: AppIcons.back,
+              onPressed: () => Navigator.of(context).maybePop(),
+              tooltip: 'Back',
+            )
+          : null,
       actions: const [SyncStatusChip()],
       body: Column(
         children: [
+          if (_showIntro) ...[
+            ManualDownloadIntroCard(onDismiss: _dismissIntro),
+            const SizedBox(height: AppSpacing.lg),
+          ],
           _Segments(
             labels: _labels,
             index: _segment,

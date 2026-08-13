@@ -126,6 +126,61 @@ With a free Apple ID the app expires after **7 days** and must be re-installed.
 A paid Apple Developer account ($99/yr) raises that to a year and removes the
 3-app limit.
 
+**Do not let the tool strip app extensions.** Sideloadly offers to remove
+extensions (`PlugIns`), and the option exists for a real reason: with a free
+Apple ID every extension needs its own App ID, out of an allowance of about ten
+a week and three installed apps at once. Turning it on removes
+`SyncActivity.appex`, and with it the Lock Screen and Dynamic Island progress —
+silently, because the app keeps working perfectly in every other respect.
+Settings → Lock Screen progress inside the app says which of these happened, so
+check there before hunting for a bug.
+
+### Live Activities on a sideloaded build
+
+Worth writing down, because almost everything published about this is wrong in
+one direction or the other.
+
+**There is no ActivityKit entitlement to add.** People hit a code-signing
+failure demanding `com.apple.developer.activitykit.allow-third-party-activity`,
+go looking for the capability in the developer portal, and cannot find it. Apple
+Developer Technical Support's answer is that
+[it is not a real entitlement](https://developer.apple.com/forums/thread/808712);
+the fix is to remove it. What actually enables a Live Activity is
+`NSSupportsLiveActivities` in the app's `Info.plist` plus a widget extension
+containing an `ActivityConfiguration` — both of which this project has, and it
+carries **no `.entitlements` file at all**. That is deliberate, and it is why
+the build signs cleanly with a free Apple ID.
+
+**Local updates need no paid account.** Live Activities driven by the app itself
+— which is all this app does — require neither Push Notifications nor App
+Groups. That matters, because the popular Flutter package for this
+([`live_activities`](https://pub.dev/packages/live_activities)) requires **both**,
+and a free personal team can have **neither**. Its way of getting data into the
+extension is a shared App Group container; this project instead passes the state
+over a method channel straight into ActivityKit inside the app process, so
+nothing needs sharing and no capability is needed to share it. A paid
+certificate makes a sideload last a year instead of seven days, which is a real
+convenience — but it is not what makes the Dynamic Island work.
+
+So if the activity never appears, it is one of four things, in the order worth
+checking:
+
+1. The extension was stripped at install time (see above).
+2. Live Activities are off in **Settings → Music Sync → Live Activities**, or
+   globally under Face ID & Passcode for the Lock Screen.
+3. The iPhone is older than iOS 16.2.
+4. The sync was started while the app was in the background — iOS only lets a
+   foreground app *start* an activity. Opening the app and syncing from there is
+   enough.
+
+And the honest limit, which no amount of signing changes: **a suspended app
+cannot download and cannot refresh its activity.** iOS suspends a backgrounded
+app within seconds unless it is playing audio. The sync is stopped deliberately
+on the way out so nothing is lost, and the activity carries a stale date so it
+falls back to "paused" rather than freezing mid-bar. Making transfers genuinely
+continue in the background would mean moving them to a native background
+`URLSession`, which is a different piece of work altogether.
+
 ### If you want a *signed* IPA instead
 
 You'd add an `exportOptions.plist` and store your certificate, provisioning

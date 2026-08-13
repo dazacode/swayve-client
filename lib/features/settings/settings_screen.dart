@@ -9,6 +9,7 @@ import '../../core/networking/protocol.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/sound_controller.dart';
+import '../../core/services/sync_activity.dart';
 import '../../core/services/update_checker.dart';
 import '../../core/utils/external_url.dart';
 import '../../core/utils/formatting.dart';
@@ -422,8 +423,129 @@ class _MobileSettings extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
+        const _LockScreenCard(),
+        const SizedBox(height: AppSpacing.lg),
         _MobileRemoveCard(mobile: mobile),
       ],
+    );
+  }
+}
+
+/// Whether a sync will show itself on the Lock Screen, and why not when it
+/// won't.
+///
+/// Every way this feature fails is silent: the sync runs perfectly and the Lock
+/// Screen simply stays empty. That is indistinguishable from a bug unless the
+/// app says which of the three things happened — and one of them is a switch in
+/// Settings that takes two taps to put right, so leaving somebody to guess
+/// would be a poor trade for a card this small.
+class _LockScreenCard extends StatefulWidget {
+  const _LockScreenCard();
+
+  @override
+  State<_LockScreenCard> createState() => _LockScreenCardState();
+}
+
+class _LockScreenCardState extends State<_LockScreenCard> {
+  final _activity = SyncActivity();
+  LiveActivitySupport? _support;
+
+  @override
+  void initState() {
+    super.initState();
+    _check();
+  }
+
+  Future<void> _check() async {
+    final support = await _activity.support();
+    if (mounted) setState(() => _support = support);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final support = _support;
+    // Nothing is claimed until the platform has answered, and platforms where
+    // the idea does not exist say nothing at all rather than explaining an
+    // absence nobody noticed.
+    if (support == null || support == LiveActivitySupport.notThisPlatform) {
+      return const SizedBox.shrink();
+    }
+
+    final (tint, glyph, title) = switch (support) {
+      LiveActivitySupport.ready =>
+        (AppColors.success, Icons.check_circle_outline_rounded, 'On'),
+      LiveActivitySupport.turnedOff =>
+        (AppColors.warning, Icons.toggle_off_outlined, 'Turned off'),
+      LiveActivitySupport.missingExtension =>
+        (AppColors.textTertiary, Icons.extension_off_outlined, 'Not installed'),
+      LiveActivitySupport.systemTooOld => (
+          AppColors.textTertiary,
+          Icons.phonelink_off_rounded,
+          'Not on this iPhone'
+        ),
+      LiveActivitySupport.notThisPlatform =>
+        (AppColors.textTertiary, Icons.close_rounded, ''),
+    };
+
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SectionHeader(
+            title: 'Lock Screen progress',
+            subtitle: 'A sync in progress, on the Lock Screen and in the '
+                'Dynamic Island.',
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              Icon(glyph, size: 18, color: tint),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(child: Text(title, style: AppText.titleSm)),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            switch (support) {
+              LiveActivitySupport.ready =>
+                'The next sync will show its progress without the app being '
+                    'open. Downloads still stop when iPhone suspends the app, '
+                    'and the card says so when they do.',
+              LiveActivitySupport.turnedOff =>
+                'Live Activities are switched off for this app. Settings → '
+                    'Music Sync → Live Activities turns them back on.',
+              LiveActivitySupport.missingExtension =>
+                'This copy of the app was installed without the part that '
+                    'draws it. Sideloading tools offer to strip app '
+                    'extensions — with a free Apple ID each one uses up an App '
+                    'ID, so the option exists for a reason and is easy to '
+                    'leave on. Reinstall with extensions kept to get it back.',
+              LiveActivitySupport.systemTooOld =>
+                'Live Activities need iOS 16.2 or newer. Everything else in '
+                    'the app works exactly as it does elsewhere.',
+              LiveActivitySupport.notThisPlatform => '',
+            },
+            style: AppText.bodySm,
+          ),
+          if (support == LiveActivitySupport.turnedOff) ...[
+            const SizedBox(height: AppSpacing.lg),
+            AppButton(
+              label: 'Open Settings',
+              icon: Icons.open_in_new_rounded,
+              variant: AppButtonVariant.secondary,
+              size: AppButtonSize.small,
+              onPressed: () async {
+                await openAppSettings();
+                // Coming back is the moment the answer may have changed, and
+                // a card still saying "turned off" after someone has just
+                // turned it on would be the last thing they read.
+                await _check();
+              },
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

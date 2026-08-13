@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -16,6 +18,27 @@ Future<bool> openExternalUrl(Uri url) async {
     return await launchUrl(url, mode: LaunchMode.externalApplication);
   } catch (error) {
     debugPrint('Could not open $url: $error');
+    return false;
+  }
+}
+
+/// Opens this app's own page in the system Settings app.
+///
+/// The one exception to the rule above, and a narrow one: `app-settings:` goes
+/// to a page belonging to this app rather than to anything else on the phone,
+/// and it is the only way to reach switches iOS does not let an app change for
+/// itself — Live Activities among them. Telling somebody to go and find that
+/// page by hand, when the button could take them to it, is the kind of small
+/// unhelpfulness that adds up.
+Future<bool> openAppSettings() async {
+  if (!Platform.isIOS) return false;
+  try {
+    return await launchUrl(
+      Uri.parse('app-settings:'),
+      mode: LaunchMode.externalApplication,
+    );
+  } catch (error) {
+    debugPrint('Could not open Settings: $error');
     return false;
   }
 }

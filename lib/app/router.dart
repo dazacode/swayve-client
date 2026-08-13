@@ -148,6 +148,7 @@ abstract final class AppNavigator {
 /// and the one you want is always the nearest.
 abstract final class ShellNavigation {
   static NavigatorState? Function()? _resolver;
+  static void Function(int index)? _tabSelector;
 
   /// Called by the shell as it builds. Passing null unregisters.
   static void register(NavigatorState? Function()? resolver) {
@@ -155,6 +156,34 @@ abstract final class ShellNavigation {
   }
 
   static NavigatorState? get current => _resolver?.call();
+
+  /// Lets the phone's shell be told which tab to show.
+  ///
+  /// Registered by [MobileShell] and by nothing else. Null on the desktop,
+  /// which has no tabs to move between.
+  static void registerTabs(void Function(int index)? selector) {
+    _tabSelector = selector;
+  }
+
+  /// The phone's tabs, in the order the bar draws them.
+  static const int homeTab = 0;
+  static const int libraryTab = 1;
+  static const int searchTab = 2;
+
+  /// Shows [index], returning false when there is no tabbed shell to show it
+  /// in — the desktop, or a screen under test.
+  ///
+  /// Sending someone to a *tab* rather than pushing that tab's screen matters
+  /// more than it sounds. The library is a place in this app, not a page: push
+  /// it and there are suddenly two libraries, the pushed one in front and the
+  /// real one still sitting behind its own tab, each with its own scroll
+  /// position and neither aware of the other.
+  static bool goToTab(int index) {
+    final selector = _tabSelector;
+    if (selector == null) return false;
+    selector(index);
+    return true;
+  }
 }
 
 /// Horizontal push used for drilling into a collection.

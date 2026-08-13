@@ -80,9 +80,48 @@ final class SyncActivityBridge: NSObject {
       show(arguments, result: result)
     case "end":
       end(arguments, result: result)
+    case "support":
+      result(Self.support())
     default:
       result(FlutterMethodNotImplemented)
     }
+  }
+
+  /// The three separate reasons an activity may never appear.
+  ///
+  /// Reported rather than inferred from a failed request, because two of them
+  /// are indistinguishable at that point: an app whose extension was stripped
+  /// on the way in and an app whose owner turned Live Activities off both throw
+  /// on the way past, and only one of those is worth telling somebody how to
+  /// fix.
+  ///
+  /// The extension is looked for in the bundle rather than assumed present. It
+  /// is a separate binary embedded under `PlugIns`, and the sideloading tools
+  /// this app is installed with can be told to leave extensions out — with a
+  /// free Apple ID every extension consumes one of a small weekly allowance of
+  /// App IDs, so people turn that option on and then wonder where the feature
+  /// went.
+  private static func support() -> [String: Any] {
+    var hasExtension = false
+    if let plugIns = Bundle.main.builtInPlugInsURL,
+       let contents = try? FileManager.default.contentsOfDirectory(
+        at: plugIns,
+        includingPropertiesForKeys: nil
+       ) {
+      hasExtension = contents.contains { $0.pathExtension == "appex" }
+    }
+
+    #if canImport(ActivityKit)
+    if #available(iOS 16.2, *) {
+      return [
+        "systemTooOld": false,
+        "hasExtension": hasExtension,
+        "enabled": ActivityAuthorizationInfo().areActivitiesEnabled,
+      ]
+    }
+    #endif
+
+    return ["systemTooOld": true, "hasExtension": hasExtension, "enabled": false]
   }
 
   #if canImport(ActivityKit)

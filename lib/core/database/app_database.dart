@@ -877,6 +877,13 @@ abstract final class SettingKeys {
   /// Set once the phone has been through the "how should this sync" sheet, so
   /// it is offered on the first pairing and never again unasked.
   static const syncSetupDone = 'sync_setup_done';
+
+  /// Whether this phone is still owed the one-time explanation of how music is
+  /// fetched by hand. Written only when someone chooses to pick their own songs
+  /// rather than take the whole library, and spent the moment the explanation
+  /// reaches the screen — so it is shown exactly once, and never at all to a
+  /// phone that asked for everything.
+  static const manualDownloadIntro = 'manual_download_intro';
   static const pairedServerId = 'paired_server_id';
   static const shuffle = 'player_shuffle';
   static const repeatMode = 'player_repeat';

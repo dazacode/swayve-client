@@ -23,6 +23,13 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<!-- Declared on the extension as well as on the app. Apple's own
+	     instructions name only the app, and the extension's copy is redundant
+	     on a correctly built target — but it costs nothing, several widely
+	     followed setups insist on it, and an activity that silently never
+	     appears is far too expensive a thing to be strict about. -->
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionPointIdentifier</key>

@@ -53,11 +53,26 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
     // Lets Now Playing — which is presented over this whole shell — send
     // someone to an album inside it.
     ShellNavigation.register(() => _navigatorKeys[_index].currentState);
+    // And lets a screen inside one tab send somebody to another, which is the
+    // only honest way to say "go to your library" from the sync screen.
+    ShellNavigation.registerTabs(_goToTab);
+  }
+
+  /// Shows a tab, from outside the tab bar.
+  ///
+  /// The tab is returned to its root on the way, because arriving somewhere by
+  /// being sent should look the same as arriving there by tapping — and the tab
+  /// may well be several screens deep from something done half an hour ago.
+  void _goToTab(int index) {
+    if (index < 0 || index >= _pages.length || !mounted) return;
+    _navigatorKeys[index].currentState?.popUntil((route) => route.isFirst);
+    if (index != _index) setState(() => _index = index);
   }
 
   @override
   void dispose() {
     ShellNavigation.register(null);
+    ShellNavigation.registerTabs(null);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
