@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../app/router.dart';
 import '../../core/models/track.dart';
 import '../../core/services/app_role.dart';
+import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/utils/haptics.dart';
@@ -87,6 +88,8 @@ class TrackListSliver extends StatelessWidget {
           },
           onContextMenu: () =>
               showTrackActions(context, track, queueTitle: queueTitle),
+          onArtworkTap: () => _openAlbum(context, track),
+          onArtistTap: () => _openArtist(context, track),
         );
       },
     );
@@ -257,6 +260,22 @@ class _SyncAffordance extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Sends the row to the album this track is from, if the library has one.
+///
+/// A track played off a queue built from a wire payload the library hasn't
+/// caught up to yet resolves to nothing, and the tap is quietly a no-op
+/// rather than opening a page with no songs on it.
+void _openAlbum(BuildContext context, Track track) {
+  final album = context.read<LibraryStore>().albumByKey(track.albumKey);
+  if (album != null) AppNavigator.openAlbum(context, album);
+}
+
+/// Sends the row to this track's artist, if the library has one.
+void _openArtist(BuildContext context, Track track) {
+  final artist = context.read<LibraryStore>().artistByKey(track.artistKey);
+  if (artist != null) AppNavigator.openArtist(context, artist);
 }
 
 /// Everything that can be done to one song.

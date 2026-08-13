@@ -171,7 +171,7 @@ class NowPlayingScreen extends StatelessWidget {
   ) {
     final library = context.read<LibraryStore>();
     final album = library.albumByKey(track.albumKey);
-    final artist = library.artistByKey(track.albumArtist.trim().toLowerCase());
+    final artist = library.artistByKey(track.artistKey);
 
     showAdaptiveMenu(
       context,

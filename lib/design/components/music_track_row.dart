@@ -29,6 +29,8 @@ class MusicTrackRow extends StatefulWidget {
     this.onTap,
     this.onMore,
     this.onContextMenu,
+    this.onArtworkTap,
+    this.onArtistTap,
     this.isCurrent = false,
     this.isPlaying = false,
     this.showArtwork = true,
@@ -41,6 +43,17 @@ class MusicTrackRow extends StatefulWidget {
   final Track track;
 
   final VoidCallback? onTap;
+
+  /// Sends the row's own artwork to the album it's from, instead of playing.
+  /// Null wherever there's no album to go to — inside that album's own page,
+  /// say, or a queue that hasn't been given a library to resolve against.
+  final VoidCallback? onArtworkTap;
+
+  /// Sends the artist line to their page, instead of playing. Only wired when
+  /// [subtitle] is left at its default — a caller supplying its own subtitle
+  /// text is not necessarily naming the artist, so there is nothing to send
+  /// this to.
+  final VoidCallback? onArtistTap;
 
   /// The overflow affordance. Appears on hover with a pointer, and is always
   /// present on touch, where there is no hover to reveal it.
@@ -144,11 +157,15 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
                     current: current,
                   ),
                 if (widget.showArtwork) ...[
-                  MusicArtwork(
-                    size: AppSizes.rowArtwork,
-                    shape: ArtworkShape.album,
-                    path: track.artworkPath,
-                    label: track.album,
+                  _RowHotspot(
+                    onTap: widget.onArtworkTap,
+                    semanticLabel: 'Go to album, ${track.album}',
+                    child: MusicArtwork(
+                      size: AppSizes.rowArtwork,
+                      shape: ArtworkShape.album,
+                      path: track.artworkPath,
+                      label: track.album,
+                    ),
                   ),
                   const SizedBox(width: AppSpace.sm),
                 ],
@@ -163,11 +180,17 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      Text(
-                        widget.subtitle ?? track.artist,
-                        style: AppType.metadata.copyWith(color: secondary),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      _RowHotspot(
+                        onTap: widget.subtitle == null
+                            ? widget.onArtistTap
+                            : null,
+                        semanticLabel: 'Go to artist, ${track.artist}',
+                        child: Text(
+                          widget.subtitle ?? track.artist,
+                          style: AppType.metadata.copyWith(color: secondary),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ],
                   ),
@@ -330,6 +353,43 @@ class _EqualizerGlyphState extends State<EqualizerGlyph>
     final t = (_controller.value + phase) % 1.0;
     final wave = t < 0.5 ? t * 2 : (1 - t) * 2;
     return 3 + wave * 9;
+  }
+}
+
+/// A patch of a row that goes somewhere other than what tapping the row does.
+///
+/// A no-op (rather than the row's own [MusicTrackRow.onTap]) when [onTap] is
+/// null, so an album or artist that can't be resolved — a queue row with
+/// nothing to look it up against, say — quietly falls back to the row's
+/// normal behaviour instead of claiming a destination it doesn't have.
+class _RowHotspot extends StatelessWidget {
+  const _RowHotspot({
+    required this.onTap,
+    required this.semanticLabel,
+    required this.child,
+  });
+
+  final VoidCallback? onTap;
+  final String semanticLabel;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (onTap == null) return child;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: Semantics(
+        button: true,
+        label: semanticLabel,
+        excludeSemantics: true,
+        child: GestureDetector(
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: child,
+        ),
+      ),
+    );
   }
 }
 

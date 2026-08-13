@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../../app/router.dart';
+import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/utils/haptics.dart';
@@ -250,6 +253,23 @@ class _QueueRow extends StatelessWidget {
         onTap: onTap,
         isCurrent: isCurrent,
         isPlaying: isCurrent && player.isPlaying,
+        // Closed first, matching every other menu action in the app: a queue
+        // sheet left open behind an album page reads as two navigations
+        // fighting over the screen rather than one.
+        onArtworkTap: () {
+          final album =
+              context.read<LibraryStore>().albumByKey(track.albumKey);
+          if (album == null) return;
+          Navigator.of(context).pop();
+          AppNavigator.openAlbum(context, album);
+        },
+        onArtistTap: () {
+          final artist =
+              context.read<LibraryStore>().artistByKey(track.artistKey);
+          if (artist == null) return;
+          Navigator.of(context).pop();
+          AppNavigator.openArtist(context, artist);
+        },
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
