@@ -13,6 +13,7 @@
 library;
 
 export 'components/advanced_disclosure.dart';
+export 'components/app_slider.dart';
 export 'components/empty_state.dart';
 export 'components/hover_tip.dart';
 export 'components/media_tiles.dart';

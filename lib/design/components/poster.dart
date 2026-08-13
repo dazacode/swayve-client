@@ -33,8 +33,13 @@ class PosterField extends StatefulWidget {
   /// Distinguishes one release from another when there is no artwork.
   final String seed;
 
-  /// Used until the cover has been read, and when there is none. Defaults to
-  /// [PosterPalette.neutral], which is graphite rather than an invented hue.
+  /// Used until the cover has been read, and when there is none.
+  ///
+  /// Left unset, "when there is none" resolves to [PosterPalette.seeded]
+  /// instead of graphite — a release with no artwork still gets its own
+  /// colour, deterministically, rather than falling out of the poster
+  /// language entirely. Pass this only to pin a specific palette regardless
+  /// of artwork (see the component gallery's hue swatches).
   final PosterPalette? fallback;
 
   @override
@@ -44,10 +49,16 @@ class PosterField extends StatefulWidget {
 class _PosterFieldState extends State<PosterField> {
   late PosterPalette _palette = _seed();
 
-  PosterPalette _seed() =>
-      PosterPalette.cached(widget.artworkPath) ??
-      widget.fallback ??
-      PosterPalette.neutral;
+  PosterPalette _seed() {
+    final cached = PosterPalette.cached(widget.artworkPath);
+    if (cached != null) return cached;
+    if (widget.fallback != null) return widget.fallback!;
+
+    final path = widget.artworkPath;
+    return (path == null || path.isEmpty)
+        ? PosterPalette.seeded(widget.seed)
+        : PosterPalette.neutral;
+  }
 
   @override
   void initState() {
@@ -66,10 +77,10 @@ class _PosterFieldState extends State<PosterField> {
   Future<void> _resolve() async {
     final path = widget.artworkPath;
 
-    // With no cover there is nothing to read, and resolving anyway would answer
-    // [PosterPalette.neutral] and overwrite whatever the caller passed as
-    // [fallback] — which is precisely the case that parameter exists for.
-    if (path == null || path.isEmpty) return;
+    // An explicit fallback pins the palette regardless of artwork — resolving
+    // anyway would overwrite it the moment this future completes, which is
+    // precisely what that parameter exists to prevent.
+    if ((path == null || path.isEmpty) && widget.fallback != null) return;
 
     final resolved = await PosterPalette.resolve(path, seed: widget.seed);
     // The track can change while a cover is being decoded, and landing a stale

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/services/library_store.dart';
 import '../../design/design.dart';
 import '../../desktop/desktop_controller.dart';
 import '../../features/albums/albums_screen.dart';
@@ -365,6 +366,7 @@ class _Sidebar extends StatelessWidget {
             ),
             const SizedBox(height: AppSpace.md),
             ...pinned,
+            _LibraryStats(collapsed: collapsed),
             _DeviceStatus(collapsed: collapsed),
           ],
         ),
@@ -558,6 +560,73 @@ class _SidebarItemState extends State<_SidebarItem> {
       );
     }
     return row;
+  }
+}
+
+/// The library's shape, at a glance: how many songs, and how those songs
+/// break down into albums and artists.
+///
+/// Desktop is the source, not a synced copy of one (see the README's role
+/// table), so there is no honest "N on device" fraction to print the way the
+/// phone has one — the whole library is always local by definition. This
+/// stops at the counts themselves and leaves *is it current* to
+/// [_DeviceStatus] directly below, which already says so.
+class _LibraryStats extends StatelessWidget {
+  const _LibraryStats({required this.collapsed});
+
+  final bool collapsed;
+
+  @override
+  Widget build(BuildContext context) {
+    // Only the three counts are read, and only they trigger a rebuild — the
+    // track list itself changes far more often than its shape does, and nothing
+    // here needs to know about an individual track.
+    final (tracks, albums, artists) =
+        context.select<LibraryStore, (int, int, int)>(
+      (library) =>
+          (library.trackCount, library.albums.length, library.artists.length),
+    );
+
+    // No room for a number this size once the rail narrows to icons; the
+    // collapsed status dot below is the one bit that still fits at that width.
+    if (collapsed) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        _iconLane,
+        AppSpace.lg,
+        AppSpace.md,
+        AppSpace.md,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text('$tracks', style: AppType.heading),
+              const SizedBox(width: AppSpace.xs),
+              // Optical, not systematic: see SectionHeader's identical
+              // correction for why the small label needs a nudge to sit on the
+              // heading's baseline rather than its own.
+              const Padding(
+                padding: EdgeInsets.only(bottom: 1),
+                child: UtilityLabel('Songs'),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpace.xxs),
+          Text(
+            '$albums ALBUMS  ·  $artists ARTISTS',
+            style: AppType.utility,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
   }
 }
 

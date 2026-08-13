@@ -139,7 +139,7 @@ class _HomeContent extends StatelessWidget {
               // to a column, so a long greeting is cropped by the edge instead
               // of shrunk to fit inside it.
               0,
-              feature == null ? AppSpace.xl : AppSpace.lg,
+              feature == null ? AppSpace.xl : AppSpace.md,
             ),
             child: _Masthead(library: library, role: role, gutter: gutter),
           ),
@@ -149,7 +149,7 @@ class _HomeContent extends StatelessWidget {
           SliverToBoxAdapter(
             child: _FeatureRelease(album: feature, gutter: gutter),
           ),
-          const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xxl)),
+          const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xl)),
         ],
 
         if (shelfAlbums.isNotEmpty) ...[
@@ -334,10 +334,14 @@ class _FeatureRelease extends StatelessWidget {
         final width = constraints.maxWidth;
 
         // Above phone width the cover stops growing and moves beside the block
-        // instead. A 900pt square is not a feature, it is a wall.
+        // instead. A 900pt square is not a feature, it is a wall — and even
+        // beside the caption, a cover sized to the old 0.42 ran the whole
+        // block past the fold on an ordinary desktop window before a single
+        // shelf came into view. This is one row of emphasis, not a landing
+        // page.
         final beside = Layout.fromWidth(width).isAtLeastMedium;
         final coverSize =
-            beside ? (width * 0.42).clamp(260.0, 460.0) : width;
+            beside ? (width * 0.24).clamp(180.0, 260.0) : width;
 
         return PosterField(
           artworkPath: album.artworkPath,
@@ -349,15 +353,15 @@ class _FeatureRelease extends StatelessWidget {
                     Expanded(
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(
-                          AppSpace.xl,
-                          AppSpace.xl,
+                          AppSpace.lg,
+                          AppSpace.lg,
                           0,
-                          AppSpace.xl,
+                          AppSpace.lg,
                         ),
                         child: _FeatureCaption(
                           album: album,
                           gutter: gutter,
-                          width: width - coverSize - AppSpace.xl,
+                          width: width - coverSize - AppSpace.lg,
                         ),
                       ),
                     ),
@@ -371,9 +375,9 @@ class _FeatureRelease extends StatelessWidget {
                     Padding(
                       padding: EdgeInsets.fromLTRB(
                         gutter,
-                        AppSpace.lg,
+                        AppSpace.md,
                         0,
-                        AppSpace.xl,
+                        AppSpace.lg,
                       ),
                       child: _FeatureCaption(
                         album: album,

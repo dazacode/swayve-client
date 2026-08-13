@@ -1,0 +1,218 @@
+import 'package:flutter/material.dart';
+
+import '../../app/theme/platform.dart';
+import '../tokens/app_colors.dart';
+
+/// A horizontal drag slider — the seek bar and the volume control.
+///
+/// Material's `Slider` always mounts an `OverlayPortal` for its value
+/// indicator, even with `showValueIndicator: ShowValueIndicator.never` —
+/// confirmed from source by the Flutter team in
+/// https://github.com/flutter/flutter/issues/190357, still open. That portal
+/// serializes an orphan semantics node the Windows accessibility bridge
+/// rejects, corrupting the AXTree until the process crashes — the same
+/// failure family [HoverTip] routes `Tooltip` around, just from a different
+/// widget, and with no theme flag able to skip it.
+///
+/// So on real Windows this never mounts `Slider` at all: it draws its own
+/// track and thumb and drives them from a plain `Semantics(slider: true)`
+/// node, which carries no portal to corrupt. Everywhere else it is Material's
+/// ordinary slider, themed to match.
+class AppSlider extends StatefulWidget {
+  const AppSlider({
+    required this.value,
+    required this.onChanged,
+    this.onChangeEnd,
+    this.min = 0,
+    this.max = 1,
+    this.trackHeight = 3,
+    this.thumbRadius = 5,
+    this.activeColor = AppColors.accent,
+    this.inactiveColor = AppColors.surfaceRaised,
+    this.thumbColor = AppColors.textPrimary,
+    this.semanticLabel,
+    super.key,
+  });
+
+  final double value;
+  final double min;
+  final double max;
+
+  /// Null disables the slider, exactly as it does on [Slider].
+  final ValueChanged<double>? onChanged;
+
+  final ValueChanged<double>? onChangeEnd;
+
+  final double trackHeight;
+  final double thumbRadius;
+  final Color activeColor;
+  final Color inactiveColor;
+  final Color thumbColor;
+
+  /// Read before the value, e.g. "Volume". Matches `Slider.semanticFormatterCallback`'s
+  /// absence: without one, only the percentage is announced.
+  final String? semanticLabel;
+
+  @override
+  State<AppSlider> createState() => _AppSliderState();
+}
+
+class _AppSliderState extends State<AppSlider> {
+  bool _hovered = false;
+  bool _dragging = false;
+
+  bool get _enabled => widget.onChanged != null;
+
+  double get _range => widget.max - widget.min;
+
+  double _clamped(double value) => value.clamp(widget.min, widget.max);
+
+  /// Material's own default step when a `Slider` has no `divisions`: 5% of
+  /// the range, per keyboard press or accessibility increase/decrease.
+  double get _step => _range == 0 ? 0 : _range * 0.05;
+
+  void _moveTo(double dx, double width) {
+    if (!_enabled || width <= 0) return;
+    final fraction = (dx / width).clamp(0.0, 1.0);
+    widget.onChanged!(_clamped(widget.min + fraction * _range));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!AppPlatform.isWindowsDevice) {
+      return SliderTheme(
+        data: SliderTheme.of(context).copyWith(
+          trackHeight: widget.trackHeight,
+          activeTrackColor: widget.activeColor,
+          inactiveTrackColor: widget.inactiveColor,
+          thumbColor: widget.thumbColor,
+          overlayColor: widget.activeColor.withValues(alpha: 0.12),
+          thumbShape: RoundSliderThumbShape(
+            enabledThumbRadius: widget.thumbRadius,
+            elevation: 0,
+            pressedElevation: 0,
+          ),
+          overlayShape: RoundSliderOverlayShape(
+            overlayRadius: widget.thumbRadius * 2.8,
+          ),
+          trackShape: const RoundedRectSliderTrackShape(),
+          showValueIndicator: ShowValueIndicator.never,
+        ),
+        child: Slider(
+          min: widget.min,
+          max: widget.max,
+          value: _clamped(widget.value),
+          onChanged: widget.onChanged,
+          onChangeEnd: widget.onChangeEnd,
+          label: widget.semanticLabel,
+        ),
+      );
+    }
+
+    final fraction =
+        _range == 0 ? 0.0 : (_clamped(widget.value) - widget.min) / _range;
+    final percent = (fraction * 100).round();
+    final thumbDiameter = widget.thumbRadius * 2;
+    final overlayDiameter = _hovered || _dragging
+        ? widget.thumbRadius * 5.6
+        : 0.0;
+
+    return Semantics(
+      slider: true,
+      enabled: _enabled,
+      label: widget.semanticLabel,
+      value: '$percent%',
+      increasedValue: '${(percent + 5).clamp(0, 100)}%',
+      decreasedValue: '${(percent - 5).clamp(0, 100)}%',
+      onIncrease: _enabled
+          ? () => widget.onChanged!(_clamped(widget.value + _step))
+          : null,
+      onDecrease: _enabled
+          ? () => widget.onChanged!(_clamped(widget.value - _step))
+          : null,
+      child: MouseRegion(
+        cursor:
+            _enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: SizedBox(
+          height: widget.thumbRadius * 5.6,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (details) =>
+                    _moveTo(details.localPosition.dx, width),
+                onHorizontalDragStart: _enabled
+                    ? (details) {
+                        setState(() => _dragging = true);
+                        _moveTo(details.localPosition.dx, width);
+                      }
+                    : null,
+                onHorizontalDragUpdate: _enabled
+                    ? (details) => _moveTo(details.localPosition.dx, width)
+                    : null,
+                onHorizontalDragEnd: _enabled
+                    ? (_) {
+                        setState(() => _dragging = false);
+                        widget.onChangeEnd?.call(_clamped(widget.value));
+                      }
+                    : null,
+                child: Stack(
+                  alignment: Alignment.centerLeft,
+                  clipBehavior: Clip.none,
+                  children: [
+                    Container(
+                      height: widget.trackHeight,
+                      decoration: BoxDecoration(
+                        color: widget.inactiveColor,
+                        borderRadius:
+                            BorderRadius.circular(widget.trackHeight / 2),
+                      ),
+                    ),
+                    Container(
+                      width: (width * fraction).clamp(0, width),
+                      height: widget.trackHeight,
+                      decoration: BoxDecoration(
+                        color: _enabled
+                            ? widget.activeColor
+                            : AppColors.textDisabled,
+                        borderRadius:
+                            BorderRadius.circular(widget.trackHeight / 2),
+                      ),
+                    ),
+                    Positioned(
+                      left:
+                          (width * fraction).clamp(0, width) -
+                          thumbDiameter / 2,
+                      child: Container(
+                        width: overlayDiameter,
+                        height: overlayDiameter,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: widget.activeColor.withValues(alpha: 0.16),
+                        ),
+                        child: Container(
+                          width: thumbDiameter,
+                          height: thumbDiameter,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: _enabled
+                                ? widget.thumbColor
+                                : AppColors.textDisabled,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}

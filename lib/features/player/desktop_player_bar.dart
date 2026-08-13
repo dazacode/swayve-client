@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/theme/platform.dart';
+import '../../core/audio/audio_quality.dart';
 import '../../core/models/track.dart';
 import '../../core/services/player_controller.dart';
 import '../../design/design.dart';
@@ -191,7 +192,7 @@ class _CenterControls extends StatelessWidget {
   }
 }
 
-/// The queue, and the volume this machine is playing at.
+/// What the file is, the volume this machine is playing at, and the queue.
 class _RightControls extends StatelessWidget {
   const _RightControls();
 
@@ -199,10 +200,21 @@ class _RightControls extends StatelessWidget {
   Widget build(BuildContext context) {
     final player = context.read<PlayerController>();
     final hasTrack = context.select<PlayerController, bool>((p) => p.hasTrack);
+    final spec = context.select<PlayerController, AudioSpec?>(
+      (p) => p.current?.heldSpec,
+    );
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
+        // Collapses itself when there's nothing worth saying — an unmeasured
+        // spec or nothing playing — so no spacer is added on its behalf.
+        if (spec != null && spec.tier.shortLabel.isNotEmpty) ...[
+          QualityBadge(spec),
+          const SizedBox(width: AppSpace.sm),
+        ],
+        const _VolumeControl(),
+        const SizedBox(width: AppSpace.xs),
         _Tip(
           message: 'Up next',
           child: TransportButton(
@@ -214,8 +226,6 @@ class _RightControls extends StatelessWidget {
                 hasTrack ? () => showQueueSheet(context, player) : null,
           ),
         ),
-        const SizedBox(width: AppSpace.xs),
-        const _VolumeControl(),
       ],
     );
   }
@@ -270,25 +280,15 @@ class _VolumeControlState extends State<_VolumeControl> {
         ),
         SizedBox(
           width: 110,
-          child: SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              trackHeight: 2,
-              // Not accent. Signal Blue means "this is the live thing", and a
-              // volume slider is a setting rather than playback.
-              activeTrackColor: AppColors.textSecondary,
-              inactiveTrackColor: AppColors.surfaceRaised,
-              thumbColor: AppColors.textPrimary,
-              overlayColor: AppColors.hoverOverlay,
-              thumbShape: const RoundSliderThumbShape(
-                enabledThumbRadius: 4,
-                elevation: 0,
-                pressedElevation: 0,
-              ),
-              overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
-              trackShape: const RoundedRectSliderTrackShape(),
-              showValueIndicator: ShowValueIndicator.never,
-            ),
-            child: Slider(value: _volume, onChanged: _setVolume),
+          child: AppSlider(
+            value: _volume,
+            trackHeight: 2,
+            thumbRadius: 4,
+            // Not accent. Signal Blue means "this is the live thing", and a
+            // volume slider is a setting rather than playback.
+            activeColor: AppColors.textSecondary,
+            semanticLabel: 'Volume',
+            onChanged: _setVolume,
           ),
         ),
       ],

@@ -55,6 +55,14 @@ class PosterPalette {
     inkSoft: AppColors.textSecondary,
   );
 
+  /// A poster whose colour is a deterministic hash of [seed].
+  ///
+  /// This is what a release with no artwork gets — never [neutral] — so a
+  /// song with a missing cover still reads as *that song's* colour rather
+  /// than as an inert grey box indistinguishable from every other one.
+  static PosterPalette seeded(String seed) =>
+      fromTint(ArtworkPalette.seedColor(seed));
+
   /// Builds a poster from a tint produced by [ArtworkPalette].
   static PosterPalette fromTint(Color? tint) {
     if (tint == null) return neutral;
@@ -103,9 +111,13 @@ class PosterPalette {
 
   /// Resolves the poster for [artworkPath], decoding the cover if this is the
   /// first time it has been asked for.
+  ///
+  /// With no path at all, this still resolves — to [seeded], through
+  /// [ArtworkPalette]'s own fallback — rather than answering [neutral]. A
+  /// missing cover is not the same fact as a genuinely monochrome one, and
+  /// only the latter should read as grey.
   static Future<PosterPalette> resolve(String? artworkPath,
       {String seed = ''}) async {
-    if (artworkPath == null || artworkPath.isEmpty) return neutral;
     final tint = await ArtworkPalette.resolve(artworkPath, seed: seed);
     return fromTint(tint);
   }

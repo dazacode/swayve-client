@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import '../theme/music_theme.dart';
+import '../theme/poster_palette.dart';
 import '../tokens/app_colors.dart';
 import '../tokens/app_space.dart';
 import '../tokens/app_type.dart';
@@ -141,16 +142,30 @@ class _Placeholder extends StatelessWidget {
     final music = context.music;
     final initials = _initials(label);
 
+    // The fixed greys above are tuned for the canvas: `artworkPlaceholder` sits
+    // a step above `AppColors.canvas`, and the mark a step above that. Inside a
+    // poster there is no canvas underneath — this is the artist's hero portrait
+    // or an album's own cover, drawn directly on the record's field — so the
+    // same two greys read as a hole punched in the page instead of a blank on
+    // it, and the mark all but disappears into its own background. A wash of
+    // the poster's ink is the same "deliberate blank" idea in the poster's own
+    // voice, the way the track row and its hover state already borrow it.
+    final poster = PosterSurface.maybeOf(context);
+    final fill = poster == null
+        ? music.artworkPlaceholder
+        : poster.ink.withValues(alpha: 0.12);
+    final mark = poster?.inkSoft ?? music.artworkPlaceholderMark;
+
     return Container(
       width: size,
       height: size,
-      color: music.artworkPlaceholder,
+      color: fill,
       alignment: Alignment.center,
       child: initials == null
           ? Icon(
               _noteGlyph,
               size: (size * 0.3).clamp(12.0, 40.0),
-              color: music.artworkPlaceholderMark,
+              color: mark,
             )
           : FittedBox(
               fit: BoxFit.scaleDown,
@@ -162,7 +177,7 @@ class _Placeholder extends StatelessWidget {
                     // Scales with the tile so a 44pt row and a 320pt hero get
                     // visually the same treatment rather than the same number.
                     fontSize: (size * 0.34).clamp(11.0, 64.0),
-                    color: music.artworkPlaceholderMark,
+                    color: mark,
                     letterSpacing: -0.5,
                   ),
                   maxLines: 1,

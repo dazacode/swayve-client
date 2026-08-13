@@ -37,27 +37,81 @@ enum _SongSort {
 class _SongsScreenState extends State<SongsScreen> {
   _SongSort _sort = _SongSort.title;
 
-  // The sorted view, held between builds.
+  /// Selected genre tab, lowercased for matching. Null is "All". Kept as the
+  /// genre itself rather than a tab index, so a library reload that drops a
+  /// genre from the top-N ranking degrades to "All" instead of silently
+  /// pointing at whatever now sits at the old index.
+  String? _genre;
+
+  /// How many distinct genres get their own tab. A library with fifty
+  /// one-off tags on ripped files should not produce fifty tabs — the masthead
+  /// is for the handful of genres that actually describe the collection.
+  static const _maxGenreTabs = 6;
+
+  // The genre facets, held between builds for the same reason `_sorted` is:
+  // recomputing them is a pass over every track, and this screen rebuilds for
+  // reasons that have nothing to do with the library changing.
+  List<Track>? _genresFrom;
+  List<String?> _genreKeys = const [null];
+  List<String> _genreLabels = const ['All'];
+  List<int> _genreCounts = const [];
+
+  void _refreshGenres(List<Track> tracks) {
+    if (identical(_genresFrom, tracks)) return;
+
+    final counts = <String, int>{};
+    final display = <String, String>{};
+    for (final track in tracks) {
+      final raw = track.genre?.trim();
+      if (raw == null || raw.isEmpty) continue;
+      final key = raw.toLowerCase();
+      counts[key] = (counts[key] ?? 0) + 1;
+      display.putIfAbsent(key, () => raw);
+    }
+
+    final ranked = counts.keys.toList()
+      ..sort((a, b) {
+        final byCount = counts[b]!.compareTo(counts[a]!);
+        return byCount != 0 ? byCount : display[a]!.compareTo(display[b]!);
+      });
+    final top = ranked.take(_maxGenreTabs).toList();
+
+    _genresFrom = tracks;
+    _genreKeys = [null, for (final key in top) key];
+    _genreLabels = ['All', for (final key in top) display[key]!];
+    _genreCounts = [tracks.length, for (final key in top) counts[key]!];
+  }
+
+  // The sorted (and, when a genre tab is selected, filtered) view, held
+  // between builds.
   //
   // Copying and re-sorting the whole library is O(n log n) over every track the
   // device knows about, and it was happening on every build — which on a phone
   // means on every frame that anything above this screen animated. The order
-  // can only change when the sort does or when the library is reloaded, and
-  // both of those are observable, so the work is done then and not again.
+  // can only change when the sort or the genre filter does, or when the
+  // library is reloaded, and all of those are observable, so the work is done
+  // then and not again.
   List<Track>? _sorted;
   List<Track>? _sortedFrom;
   _SongSort? _sortedBy;
+  String? _sortedGenre;
 
-  List<Track> _order(List<Track> tracks) {
+  List<Track> _order(List<Track> tracks, String? genre) {
     final cached = _sorted;
     if (cached != null &&
         _sortedBy == _sort &&
-        identical(_sortedFrom, tracks) &&
-        cached.length == tracks.length) {
+        _sortedGenre == genre &&
+        identical(_sortedFrom, tracks)) {
       return cached;
     }
 
-    final list = [...tracks];
+    final filtered = genre == null
+        ? tracks
+        : tracks.where(
+            (t) => (t.genre?.trim().toLowerCase() ?? '') == genre,
+          );
+
+    final list = [...filtered];
     switch (_sort) {
       case _SongSort.title:
         list.sort(compareTracksByTitle);
@@ -79,6 +133,7 @@ class _SongsScreenState extends State<SongsScreen> {
     _sorted = list;
     _sortedFrom = tracks;
     _sortedBy = _sort;
+    _sortedGenre = genre;
     return list;
   }
 
@@ -88,7 +143,16 @@ class _SongsScreenState extends State<SongsScreen> {
     // place and notifies, which leaves this list identical — so starting a song
     // no longer rebuilds and re-sorts the whole library behind the player.
     final source = context.select<LibraryStore, List<Track>>((s) => s.tracks);
-    final tracks = _order(source);
+    _refreshGenres(source);
+
+    // Falls back to "All" the moment the selected genre drops out of the
+    // top-N ranking, so the tab that reads as selected and the list that is
+    // actually showing never disagree.
+    final rawGenreIndex = _genreKeys.indexOf(_genre);
+    final genreIndex = rawGenreIndex < 0 ? 0 : rawGenreIndex;
+    final effectiveGenre = _genreKeys[genreIndex];
+
+    final tracks = _order(source, effectiveGenre);
     final gutter = Layout.gutter(Layout.of(context));
 
     if (tracks.isEmpty) {
@@ -119,6 +183,25 @@ class _SongsScreenState extends State<SongsScreen> {
             onShuffle: () => _playAll(context, tracks, shuffle: true),
           ),
         ),
+        // Hidden rather than reduced to a lone "All" tab: a library where no
+        // file carries genre metadata has nothing for a genre picker to pick
+        // between, and a row that always reads as selected is not a control.
+        if (_genreKeys.length > 1) ...[
+          Padding(
+            // No right gutter, deliberately — the same crop the Library tab's
+            // own masthead uses: the genre you are not on is meant to be cut
+            // by the edge of the screen, which is what says "there is more
+            // this way" without a chevron.
+            padding: EdgeInsets.only(left: gutter),
+            child: PosterTabs(
+              labels: _genreLabels,
+              index: genreIndex,
+              counts: _genreCounts,
+              onChanged: (i) => setState(() => _genre = _genreKeys[i]),
+            ),
+          ),
+          const SizedBox(height: AppSpace.md),
+        ],
         Expanded(
           child: TrackListView(
             tracks: tracks,
@@ -220,24 +303,57 @@ class _SortMenu extends StatelessWidget {
   final _SongSort sort;
   final ValueChanged<_SongSort> onSelected;
 
-  @override
-  Widget build(BuildContext context) {
-    return PopupMenuButton<_SongSort>(
-      tooltip: 'Sort',
-      initialValue: sort,
-      icon: const Icon(
-        Icons.sort_rounded,
-        size: 20,
-        color: AppColors.textSecondary,
+  // Not `PopupMenuButton`: it always wraps its icon in a bare `Tooltip` —
+  // even with no `tooltip:` given, it falls back to a localised "Show menu"
+  // string — and this button lives in the `IndexedStack` every desktop
+  // destination sits in, so that `Tooltip` is mounted from the moment the app
+  // opens. That's the crash in HoverTip's doc comment, so this calls
+  // `showMenu` itself and draws its own icon through [HoverTip] instead.
+  Future<void> _open(BuildContext context) async {
+    final button = context.findRenderObject()! as RenderBox;
+    final overlay =
+        Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
+    final position = RelativeRect.fromRect(
+      Rect.fromPoints(
+        button.localToGlobal(Offset.zero, ancestor: overlay),
+        button.localToGlobal(
+          button.size.bottomRight(Offset.zero),
+          ancestor: overlay,
+        ),
       ),
-      onSelected: onSelected,
-      itemBuilder: (context) => [
+      Offset.zero & overlay.size,
+    );
+    final value = await showMenu<_SongSort>(
+      context: context,
+      position: position,
+      initialValue: sort,
+      items: [
         for (final value in _SongSort.values)
           PopupMenuItem(
             value: value,
             child: Text(value.label, style: AppType.body),
           ),
       ],
+    );
+    if (value != null) onSelected(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return HoverTip(
+      message: 'Sort',
+      child: InkWell(
+        borderRadius: AppRadii.allPill,
+        onTap: () => _open(context),
+        child: const Padding(
+          padding: EdgeInsets.all(AppSpace.xs),
+          child: Icon(
+            Icons.sort_rounded,
+            size: 20,
+            color: AppColors.textSecondary,
+          ),
+        ),
+      ),
     );
   }
 }

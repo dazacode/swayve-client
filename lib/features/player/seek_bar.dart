@@ -73,39 +73,20 @@ class _SeekBarState extends State<SeekBar> {
         final value = _dragValue ?? positionMs;
         final remaining = duration - position;
 
-        final line = SliderTheme(
-          data: SliderTheme.of(context).copyWith(
-            trackHeight: widget.dense ? 2 : 3,
-            activeTrackColor: AppColors.accent,
-            inactiveTrackColor: AppColors.surfaceRaised,
-            thumbColor: AppColors.textPrimary,
-            overlayColor: AppColors.accentWash,
-            thumbShape: RoundSliderThumbShape(
-              enabledThumbRadius: widget.dense ? 4 : 5,
-              // Hierarchy comes from surface value, not elevation — a drop
-              // shadow under a 5pt dot is the one place it would never be
-              // read as depth anyway.
-              elevation: 0,
-              pressedElevation: 0,
-            ),
-            overlayShape: RoundSliderOverlayShape(
-              overlayRadius: widget.dense ? 10 : 14,
-            ),
-            trackShape: const RoundedRectSliderTrackShape(),
-            showValueIndicator: ShowValueIndicator.never,
-          ),
-          child: Slider(
-            min: 0,
-            max: totalMs <= 0 ? 1 : totalMs,
-            value: totalMs <= 0 ? 0 : value.clamp(0, totalMs),
-            onChanged: totalMs <= 0
-                ? null
-                : (next) => setState(() => _dragValue = next),
-            onChangeEnd: (next) {
-              widget.player.seek(Duration(milliseconds: next.round()));
-              setState(() => _dragValue = null);
-            },
-          ),
+        final line = AppSlider(
+          min: 0,
+          max: totalMs <= 0 ? 1 : totalMs,
+          value: totalMs <= 0 ? 0 : value.clamp(0, totalMs),
+          trackHeight: widget.dense ? 2 : 3,
+          thumbRadius: widget.dense ? 4 : 5,
+          semanticLabel: 'Seek',
+          onChanged: totalMs <= 0
+              ? null
+              : (next) => setState(() => _dragValue = next),
+          onChangeEnd: (next) {
+            widget.player.seek(Duration(milliseconds: next.round()));
+            setState(() => _dragValue = null);
+          },
         );
 
         final elapsed = formatDuration(position);
@@ -118,7 +99,9 @@ class _SeekBarState extends State<SeekBar> {
           SeekLabels.inline => Row(
               children: [
                 _Time(elapsed, align: TextAlign.right),
+                const SizedBox(width: AppSpace.xxs),
                 Expanded(child: line),
+                const SizedBox(width: AppSpace.xxs),
                 _Time(left),
               ],
             ),
