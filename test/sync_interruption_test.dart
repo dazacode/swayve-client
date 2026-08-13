@@ -276,44 +276,57 @@ class _SlowLibraryServer {
 
   Future<void> _serve() async {
     await for (final request in _server) {
-      final range = request.headers.value(HttpHeaders.rangeHeader);
-      if (range != null) ranges.add(range);
-
-      var start = 0;
-      if (range != null && range.startsWith('bytes=')) {
-        start = int.tryParse(range.substring(6).split('-').first) ?? 0;
-      }
-
-      final body = _bytes.sublist(start);
-      request.response
-        ..statusCode = start > 0 ? HttpStatus.partialContent : HttpStatus.ok
-        ..headers.set('content-type', 'audio/mpeg')
-        ..headers.set('accept-ranges', 'bytes')
-        ..headers.set('x-variant-hash', _hash())
-        ..headers.set('x-variant-profile', 'original')
-        ..headers.contentLength = body.length;
-      if (start > 0) {
-        request.response.headers
-            .set('content-range', 'bytes $start-${_bytes.length - 1}/${_bytes.length}');
-      }
-
-      // Small chunks with a pause between them. Without the pause the whole
-      // file crosses loopback in a single event loop turn and there is no
-      // "part-way through" for a cancellation to land in.
-      const chunk = 64 * 1024;
+      // Every request is handled inside its own guard, and the guard covers the
+      // headers as well as the body. A cancelled transfer leaves a socket that
+      // is already gone, and even setting a header on it can throw — which,
+      // uncaught, would end this loop and leave the *next* request unanswered
+      // for as long as the test was willing to wait. A server that stops
+      // answering after the first stopped download is not a useful stand-in for
+      // one that doesn't.
       try {
-        for (var offset = 0; offset < body.length; offset += chunk) {
-          final end =
-              offset + chunk < body.length ? offset + chunk : body.length;
-          request.response.add(body.sublist(offset, end));
-          await request.response.flush();
-          await Future<void>.delayed(const Duration(milliseconds: 12));
-        }
-        await request.response.close();
+        await _respond(request);
       } catch (_) {
-        // The client hung up mid-stream, which is precisely what a stopped
-        // transfer looks like from this end.
+        // The client hung up, which is precisely what a stopped transfer looks
+        // like from this end.
       }
     }
+  }
+
+  Future<void> _respond(HttpRequest request) async {
+    final range = request.headers.value(HttpHeaders.rangeHeader);
+    if (range != null) ranges.add(range);
+
+    var start = 0;
+    if (range != null && range.startsWith('bytes=')) {
+      start = int.tryParse(range.substring(6).split('-').first) ?? 0;
+    }
+    start = start.clamp(0, _bytes.length);
+
+    final body = _bytes.sublist(start);
+    request.response
+      ..statusCode = start > 0 ? HttpStatus.partialContent : HttpStatus.ok
+      ..headers.set('content-type', 'audio/mpeg')
+      ..headers.set('accept-ranges', 'bytes')
+      ..headers.set('x-variant-hash', _hash())
+      ..headers.set('x-variant-profile', 'original')
+      ..headers.contentLength = body.length;
+    if (start > 0) {
+      request.response.headers.set(
+        'content-range',
+        'bytes $start-${_bytes.length - 1}/${_bytes.length}',
+      );
+    }
+
+    // Small chunks with a pause between them. Without the pause the whole file
+    // crosses loopback in a single event loop turn and there is no "part-way
+    // through" for a cancellation to land in.
+    const chunk = 64 * 1024;
+    for (var offset = 0; offset < body.length; offset += chunk) {
+      final end = offset + chunk < body.length ? offset + chunk : body.length;
+      request.response.add(body.sublist(offset, end));
+      await request.response.flush();
+      await Future<void>.delayed(const Duration(milliseconds: 12));
+    }
+    await request.response.close();
   }
 }

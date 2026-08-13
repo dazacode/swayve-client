@@ -451,6 +451,67 @@ class LibraryClient {
     bool allowResume = true,
     CancelSignal? cancel,
   }) async {
+    try {
+      return await _downloadAudioOnce(
+        trackId: trackId,
+        target: target,
+        expectedSize: expectedSize,
+        profile: profile,
+        onProgress: onProgress,
+        allowResume: allowResume,
+        cancel: cancel,
+      );
+    } on LibraryClientException catch (error) {
+      if (!_isStaleConnection(error)) rethrow;
+      if (cancel?.isCancelled ?? false) rethrow;
+
+      // Not a computer that went away — a connection that had. Requests are
+      // sent down a pooled, kept-alive socket, and either end may quietly drop
+      // one it considers idle: the desktop after its own timeout, or the
+      // network itself. Aborting a transfer makes it likelier still, since the
+      // socket the stopped song was using is exactly the one the next request
+      // reaches for.
+      //
+      // The distinguishing mark is that nothing came back at all, not even a
+      // status line, so nothing has been received and nothing can have been
+      // written. Asking once more on a fresh connection is safe, and it is what
+      // separates "your computer is asleep" from a socket that had simply been
+      // sitting still — a distinction the person holding the phone should never
+      // have to make.
+      return _downloadAudioOnce(
+        trackId: trackId,
+        target: target,
+        expectedSize: expectedSize,
+        profile: profile,
+        onProgress: onProgress,
+        allowResume: allowResume,
+        cancel: cancel,
+      );
+    }
+  }
+
+  /// True for the failure a dead kept-alive connection produces.
+  ///
+  /// Matched on the message because `dart:io` gives these no code of their own.
+  /// Deliberately narrow: anything vaguer would start retrying real network
+  /// faults, and a phone that cannot reach its computer should say so rather
+  /// than trying twice as slowly.
+  static bool _isStaleConnection(LibraryClientException error) {
+    if (error.kind != ClientErrorKind.unreachable) return false;
+    final message = error.message.toLowerCase();
+    return message.contains('connection closed before full header') ||
+        message.contains('connection closed while receiving data');
+  }
+
+  Future<DownloadOutcome> _downloadAudioOnce({
+    required String trackId,
+    required File target,
+    required int expectedSize,
+    required SyncProfile profile,
+    required void Function(int received, int total)? onProgress,
+    required bool allowResume,
+    required CancelSignal? cancel,
+  }) async {
     if (cancel?.isCancelled ?? false) throw const SyncCancelledException();
 
     var existing = 0;
