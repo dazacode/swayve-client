@@ -276,19 +276,20 @@ class _SlowLibraryServer {
 
   Future<void> _serve() async {
     await for (final request in _server) {
-      // Every request is handled inside its own guard, and the guard covers the
-      // headers as well as the body. A cancelled transfer leaves a socket that
-      // is already gone, and even setting a header on it can throw — which,
-      // uncaught, would end this loop and leave the *next* request unanswered
-      // for as long as the test was willing to wait. A server that stops
-      // answering after the first stopped download is not a useful stand-in for
-      // one that doesn't.
-      try {
-        await _respond(request);
-      } catch (_) {
+      // Deliberately not awaited, and this is the whole reason the test exists
+      // in the shape it does. A stopped transfer leaves this end still writing
+      // into a socket nobody is reading, and what happens then is not the same
+      // on every platform: Windows fails the write almost at once, while macOS
+      // simply blocks until the send buffer drains — which, with the client
+      // gone, is never. Handled one at a time, that stalled write would hold up
+      // the *next* request indefinitely, and the resumed download would appear
+      // to hang when in fact it had never been answered.
+      //
+      // A real server handles requests concurrently, so this one does too.
+      unawaited(_respond(request).catchError((Object _) {
         // The client hung up, which is precisely what a stopped transfer looks
         // like from this end.
-      }
+      }));
     }
   }
 

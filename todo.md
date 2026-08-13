@@ -51,9 +51,7 @@
       the whole library has downloaded
     - one sheet after it asks how this phone should sync — quality, storage
       limit, auto-sync — with the real library's sizes in front of you
-
-- add settigns on mobile 
-
+      
 - update to Flutter 3.47 https://flutter.dev/blog/whats-new-in-flutter-3-47 
 
 - test: material UI3 on Android with apk and apk on github action 
