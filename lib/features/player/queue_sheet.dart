@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../../app/theme/tokens.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/utils/haptics.dart';
-import '../../core/widgets/app_button.dart';
-import '../../core/widgets/artwork.dart';
-import '../../core/widgets/common.dart';
+import '../../core/widgets/common.dart' show SheetGrabber;
+import '../../design/design.dart';
 
 /// Shows what's playing and what's coming, and lets the queue be edited.
 void showQueueSheet(BuildContext context, PlayerController player) {
@@ -14,9 +12,7 @@ void showQueueSheet(BuildContext context, PlayerController player) {
     context: context,
     backgroundColor: AppColors.surface,
     isScrollControlled: true,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.lg)),
-    ),
+    shape: const RoundedRectangleBorder(borderRadius: AppRadii.topLarge),
     builder: (_) => QueueSheet(player: player),
   );
 }
@@ -70,56 +66,7 @@ class _QueueSheetState extends State<QueueSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const SheetGrabber(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.lg,
-                AppSpacing.sm,
-                AppSpacing.sm,
-                AppSpacing.md,
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: SectionHeader(
-                      title: 'Queue',
-                      subtitle: _player.queueTitle ?? 'Your library',
-                    ),
-                  ),
-                  AppIconButton(
-                    icon: Icons.shuffle_rounded,
-                    iconSize: 20,
-                    color: _player.shuffle
-                        ? AppColors.accent
-                        : AppColors.textTertiary,
-                    tooltip: _player.shuffle ? 'Shuffle on' : 'Shuffle off',
-                    toggled: _player.shuffle,
-                    onPressed: () {
-                      Haptics.toggle();
-                      _player.toggleShuffle();
-                    },
-                  ),
-                  AppIconButton(
-                    icon: _player.repeat == PlayerRepeat.one
-                        ? Icons.repeat_one_rounded
-                        : Icons.repeat_rounded,
-                    iconSize: 20,
-                    color: _player.repeat != PlayerRepeat.off
-                        ? AppColors.accent
-                        : AppColors.textTertiary,
-                    toggled: _player.repeat != PlayerRepeat.off,
-                    tooltip: switch (_player.repeat) {
-                      PlayerRepeat.off => 'Repeat off',
-                      PlayerRepeat.all => 'Repeating queue',
-                      PlayerRepeat.one => 'Repeating song',
-                    },
-                    onPressed: () {
-                      Haptics.toggle();
-                      _player.cycleRepeat();
-                    },
-                  ),
-                ],
-              ),
-            ),
+            _Header(player: _player),
             if (current != null) ...[
               const _QueueLabel('Now playing'),
               _QueueRow(
@@ -129,24 +76,24 @@ class _QueueSheetState extends State<QueueSheet> {
                 onTap: null,
               ),
             ],
-            const _QueueLabel('Next up'),
+            _QueueLabel('Next up', count: upcoming.length),
             Flexible(
               child: upcoming.isEmpty
-                  ? const Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        AppSpacing.lg,
-                        AppSpacing.sm,
-                        AppSpacing.lg,
-                        AppSpacing.xl,
+                  ? Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpace.md,
+                        AppSpace.xs,
+                        AppSpace.md,
+                        AppSpace.xl,
                       ),
                       child: Text(
                         'Nothing after this one.',
-                        style: AppText.bodySm,
+                        style: AppType.metadata,
                       ),
                     )
                   : ReorderableListView.builder(
                       shrinkWrap: true,
-                      padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+                      padding: const EdgeInsets.only(bottom: AppSpace.lg),
                       buildDefaultDragHandles: false,
                       itemCount: upcoming.length,
                       onReorderItem: _reorder,
@@ -180,25 +127,99 @@ class _QueueSheetState extends State<QueueSheet> {
   }
 }
 
-class _QueueLabel extends StatelessWidget {
-  const _QueueLabel(this.text);
+/// Where the queue came from, and the two modes that change what follows.
+class _Header extends StatelessWidget {
+  const _Header({required this.player});
 
-  final String text;
+  final PlayerController player;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        AppSpacing.sm,
-        AppSpacing.lg,
-        AppSpacing.xs,
+        AppSpace.md,
+        AppSpace.xs,
+        AppSpace.xs,
+        AppSpace.sm,
       ),
-      child: Text(text, style: AppText.eyebrow),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                UtilityLabel('Queue', trailing: '${player.queue.length}'),
+                const SizedBox(height: AppSpace.xxs),
+                Text(
+                  player.queueTitle ?? 'Your library',
+                  style: AppType.section,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpace.xs),
+          TransportButton(
+            icon: Icons.shuffle_rounded,
+            semanticLabel: player.shuffle ? 'Shuffle on' : 'Shuffle off',
+            active: player.shuffle,
+            badge: true,
+            size: AppSizes.minTouchTarget,
+            iconSize: 20,
+            onPressed: () {
+              Haptics.toggle();
+              player.toggleShuffle();
+            },
+          ),
+          TransportButton(
+            icon: player.repeat == PlayerRepeat.one
+                ? Icons.repeat_one_rounded
+                : Icons.repeat_rounded,
+            semanticLabel: switch (player.repeat) {
+              PlayerRepeat.off => 'Repeat off',
+              PlayerRepeat.all => 'Repeating queue',
+              PlayerRepeat.one => 'Repeating song',
+            },
+            active: player.repeat != PlayerRepeat.off,
+            badge: true,
+            size: AppSizes.minTouchTarget,
+            iconSize: 20,
+            onPressed: () {
+              Haptics.toggle();
+              player.cycleRepeat();
+            },
+          ),
+        ],
+      ),
     );
   }
 }
 
+class _QueueLabel extends StatelessWidget {
+  const _QueueLabel(this.text, {this.count});
+
+  final String text;
+  final int? count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpace.md,
+        AppSpace.sm,
+        AppSpace.md,
+        AppSpace.xxs,
+      ),
+      child: UtilityLabel(text, trailing: count?.toString()),
+    );
+  }
+}
+
+/// One song in the queue: the product's single track row, plus the two things
+/// only a queue needs — a drag handle and a swipe that removes it.
 class _QueueRow extends StatelessWidget {
   const _QueueRow({
     required this.index,
@@ -222,53 +243,27 @@ class _QueueRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final track = player.queue[index];
 
-    final row = InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.lg,
-          vertical: AppSpacing.sm,
-        ),
-        child: Row(
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
+      child: MusicTrackRow(
+        track: track,
+        onTap: onTap,
+        isCurrent: isCurrent,
+        isPlaying: isCurrent && player.isPlaying,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Artwork(size: 44, path: track.artworkPath, seed: track.albumKey),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    track.title,
-                    style: AppText.titleSm.copyWith(
-                      color:
-                          isCurrent ? AppColors.accent : AppColors.textPrimary,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    track.artist,
-                    style: AppText.caption,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Text(formatDuration(track.duration), style: AppText.caption),
+            Text(formatDuration(track.duration), style: AppType.monoSmall),
             if (dragHandleIndex != null) ...[
-              const SizedBox(width: AppSpacing.sm),
+              const SizedBox(width: AppSpace.xxs),
               ReorderableDragStartListener(
                 index: dragHandleIndex!,
                 child: const Padding(
-                  padding: EdgeInsets.all(AppSpacing.xs),
+                  padding: EdgeInsets.all(AppSpace.xxs),
                   child: Icon(
                     Icons.drag_handle_rounded,
                     size: 20,
-                    color: AppColors.textTertiary,
+                    color: AppColors.textDisabled,
                   ),
                 ),
               ),
@@ -283,18 +278,44 @@ class _QueueRow extends StatelessWidget {
     return Dismissible(
       key: ValueKey('dismiss-${track.id}'),
       direction: DismissDirection.endToStart,
-      background: Container(
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: AppSpacing.xl),
-        color: AppColors.danger.withValues(alpha: 0.18),
-        child: const Icon(Icons.remove_circle_outline_rounded,
-            size: 20, color: AppColors.danger),
-      ),
+      background: const _RemoveBackground(),
       onDismissed: (_) {
         Haptics.tap();
         player.removeFromQueue(index);
       },
       child: row,
+    );
+  }
+}
+
+/// What sits behind a row being swiped away.
+///
+/// A surface value and a word, not a block of red. The colour is on the glyph
+/// and the label, where it reinforces something already stated in text.
+class _RemoveBackground extends StatelessWidget {
+  const _RemoveBackground();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      alignment: Alignment.centerRight,
+      padding: const EdgeInsets.only(right: AppSpace.lg),
+      color: AppColors.surfaceRaised,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.remove_circle_outline_rounded,
+            size: 18,
+            color: AppColors.negative,
+          ),
+          const SizedBox(width: AppSpace.xs),
+          Text(
+            'Remove',
+            style: AppType.control.copyWith(color: AppColors.negative),
+          ),
+        ],
+      ),
     );
   }
 }

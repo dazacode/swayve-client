@@ -4,19 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/theme/platform.dart';
-import '../../app/theme/tokens.dart';
 import '../../core/models/artist_profile.dart';
 import '../../core/models/collections.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/external_url.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/adaptive.dart';
-import '../../core/widgets/app_button.dart';
-import '../../core/widgets/app_input.dart';
-import '../../core/widgets/app_page.dart';
-import '../../core/widgets/app_surface.dart';
-import '../../core/widgets/artwork.dart';
-import '../../core/widgets/common.dart';
+import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
+import '../../design/design.dart';
 import '../../desktop/metadata/artist_service.dart';
 import '../../desktop/metadata/wikipedia.dart';
 
@@ -26,6 +21,12 @@ import '../../desktop/metadata/wikipedia.dart';
 /// tags agree on — so this is the only screen in the app that creates a record
 /// rather than correcting one. Nothing here touches a single audio file, and
 /// nothing is fetched from the internet until it is asked for.
+///
+/// The credit block under the biography is not decoration and is not allowed to
+/// be quiet: Wikipedia's prose is CC BY-SA and a Commons photograph carries
+/// whatever terms its photographer chose, and both are given away on the
+/// condition that they are named and linked. It is set at reading size, with
+/// its links intact.
 class ArtistEditorScreen extends StatefulWidget {
   const ArtistEditorScreen({required this.artistKey, super.key});
 
@@ -70,71 +71,61 @@ class _ArtistEditorScreenState extends State<ArtistEditorScreen> {
     final artist = library.artistByKey(widget.artistKey);
 
     if (artist == null) {
-      return Scaffold(
-        backgroundColor: AppColors.canvas,
-        body: AppPage(
-          title: 'Edit artist',
-          leading: AppIconButton(
-            icon: AppIcons.back,
-            onPressed: () => Navigator.of(context).maybePop(),
-          ),
-          body: const EmptyState(
-            icon: Icons.person_outline_rounded,
-            title: 'That artist is no longer here',
-            message: 'Every song naming them may have been removed from the '
-                'music folder.',
-          ),
+      return const _EditorShell(
+        title: 'Edit artist',
+        body: EmptyState(
+          headline: 'THAT ARTIST\nIS GONE.',
+          message: 'Every song naming them may have been removed from the '
+              'music folder.',
+          tone: EmptyTone.warning,
         ),
       );
     }
 
     if (!_loaded) _load(artist);
 
-    return Scaffold(
-      backgroundColor: AppColors.canvas,
-      body: AppPage(
-        title: 'Edit artist',
-        subtitle: artist.name,
-        leading: AppIconButton(
-          icon: AppIcons.back,
-          onPressed: () => Navigator.of(context).maybePop(),
+    final gutter = Layout.gutter(Layout.of(context));
+
+    return _EditorShell(
+      title: 'Edit artist',
+      subtitle: artist.name,
+      actions: [
+        FilledButton(
+          onPressed: _dirty ? () => _save(artist) : null,
+          child: const Text('Save'),
         ),
-        actions: [
-          AppButton(
-            label: 'Save',
-            icon: Icons.check_rounded,
-            onPressed: _dirty ? () => _save(artist) : null,
+      ],
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(gutter, AppSpace.lg, gutter, AppSpace.xxl),
+        children: [
+          _DetailsSection(
+            artist: artist,
+            name: _name,
+            biography: _biography,
+            busy: artists.isBusy,
+            onChanged: _markDirty,
+            onChooseImage: () => _chooseImage(artist),
+            onRemoveImage:
+                artist.profile?.hasImage ?? false ? () => _removeImage(artist) : null,
+            onRevert: artist.profile == null ? null : () => _revert(artist),
+          ),
+          const _SectionBreak(),
+          _LookupSection(
+            artist: artist,
+            query: _query,
+            matches: _matches,
+            searched: _searched,
+            onSearch: () => _search(artist),
+            onApply: (match) => _apply(artist, match),
           ),
         ],
-        body: ListView(
-          padding: const EdgeInsets.only(bottom: AppSpacing.xxl),
-          children: [
-            _DetailsCard(
-              artist: artist,
-              name: _name,
-              biography: _biography,
-              busy: artists.isBusy,
-              onChanged: () => setState(() => _dirty = true),
-              onChooseImage: () => _chooseImage(artist),
-              onRemoveImage: artist.profile?.hasImage ?? false
-                  ? () => _removeImage(artist)
-                  : null,
-              onRevert:
-                  artist.profile == null ? null : () => _revert(artist),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            _LookupCard(
-              artist: artist,
-              query: _query,
-              matches: _matches,
-              searched: _searched,
-              onSearch: () => _search(artist),
-              onApply: (match) => _apply(artist, match),
-            ),
-          ],
-        ),
       ),
     );
+  }
+
+  void _markDirty() {
+    if (_dirty) return;
+    setState(() => _dirty = true);
   }
 
   // ------------------------------------------------------------------ saves
@@ -298,9 +289,116 @@ class _ArtistEditorScreenState extends State<ArtistEditorScreen> {
   }
 }
 
+/// The frame every editor screen sits in.
+///
+/// Utility mode: a compact title rather than a hero, one primary action, and a
+/// hairline between the header and the form. Nothing here is a card.
+class _EditorShell extends StatelessWidget {
+  const _EditorShell({
+    required this.title,
+    required this.body,
+    this.subtitle,
+    this.actions = const <Widget>[],
+  });
+
+  final String title;
+  final String? subtitle;
+  final Widget body;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final breakpoint = Layout.of(context);
+    final gutter = Layout.gutter(breakpoint);
+
+    return Scaffold(
+      backgroundColor: AppColors.canvas,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                AppSpace.xs,
+                AppSpace.xs,
+                gutter,
+                AppSpace.sm,
+              ),
+              child: Row(
+                children: [
+                  TransportButton(
+                    icon: AppIcons.back,
+                    semanticLabel: 'Back',
+                    onPressed: () => Navigator.of(context).maybePop(),
+                  ),
+                  const SizedBox(width: AppSpace.xs),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          title,
+                          style: AppType.section,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (subtitle != null)
+                          Text(
+                            subtitle!,
+                            style: AppType.metadata,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                      ],
+                    ),
+                  ),
+                  for (final action in actions) ...[
+                    const SizedBox(width: AppSpace.md),
+                    action,
+                  ],
+                ],
+              ),
+            ),
+            const Divider(),
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: Layout.maxContentWidth(breakpoint),
+                  ),
+                  child: body,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Space, a hairline, space. What separates two sections here instead of a
+/// second card inside the first one.
+class _SectionBreak extends StatelessWidget {
+  const _SectionBreak();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Column(
+      children: [
+        SizedBox(height: AppSpace.xl),
+        Divider(),
+        SizedBox(height: AppSpace.xl),
+      ],
+    );
+  }
+}
+
 /// The picture, the name and the words — everything that can be typed.
-class _DetailsCard extends StatelessWidget {
-  const _DetailsCard({
+class _DetailsSection extends StatelessWidget {
+  const _DetailsSection({
     required this.artist,
     required this.name,
     required this.biography,
@@ -322,132 +420,145 @@ class _DetailsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final profile = artist.profile;
-
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Column(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionHeader(title: 'The artist', expressive: false),
+        const SizedBox(height: AppSpace.xs),
+        Text(
+          'Shown here and on every paired phone.',
+          style: AppType.metadata,
+        ),
+        const SizedBox(height: AppSpace.lg),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Column(
+              children: [
+                MusicArtwork(
+                  size: 120,
+                  shape: ArtworkShape.artist,
+                  path: artist.artworkPath,
+                  label: artist.name,
+                ),
+                const SizedBox(height: AppSpace.sm),
+                OutlinedButton(
+                  onPressed: busy ? null : onChooseImage,
+                  child: Text(artist.hasPhoto ? 'Change' : 'Choose a picture'),
+                ),
+                if (onRemoveImage != null)
+                  TextButton(
+                    onPressed: busy ? null : onRemoveImage,
+                    child: const Text('Remove'),
+                  ),
+              ],
+            ),
+            const SizedBox(width: AppSpace.xl),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Artwork(
-                    size: 120,
-                    path: artist.artworkPath,
-                    seed: artist.key,
-                    radius: BorderRadius.circular(120),
+                  _Field(
+                    label: 'Name',
+                    controller: name,
+                    onChanged: onChanged,
                   ),
-                  const SizedBox(height: AppSpacing.md),
-                  AppButton(
-                    label: artist.hasPhoto ? 'Change' : 'Choose a picture',
-                    icon: Icons.image_outlined,
-                    variant: AppButtonVariant.secondary,
-                    size: AppButtonSize.small,
-                    onPressed: busy ? null : onChooseImage,
+                  const SizedBox(height: AppSpace.xs),
+                  Text(
+                    'Their songs are tagged "${artist.taggedName}". Clear this '
+                    'box to use that.',
+                    style: AppType.metadata,
                   ),
-                  if (onRemoveImage != null) ...[
-                    const SizedBox(height: AppSpacing.sm),
-                    AppButton(
-                      label: 'Remove',
-                      variant: AppButtonVariant.ghost,
-                      size: AppButtonSize.small,
-                      onPressed: busy ? null : onRemoveImage,
-                    ),
-                  ],
+                  const SizedBox(height: AppSpace.lg),
+                  _ProseField(
+                    controller: biography,
+                    label: 'Biography',
+                    hint: 'A few sentences about who they are.',
+                    onChanged: onChanged,
+                  ),
                 ],
               ),
-              const SizedBox(width: AppSpacing.xl),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SectionHeader(
-                      title: 'The artist',
-                      subtitle: 'Shown here and on every paired phone',
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    AppTextField(
-                      controller: name,
-                      label: 'Name',
-                      onChanged: (_) => onChanged(),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Text(
-                      'Their songs are tagged "${artist.taggedName}". Clear '
-                      'this box to use that.',
-                      style: AppText.caption,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          _ProseField(
-            controller: biography,
-            label: 'Biography',
-            hint: 'A few sentences about who they are.',
-            onChanged: onChanged,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          _ProvenanceNote(artist: artist),
-          if (profile != null && (profile.imageAttribution != null)) ...[
-            const SizedBox(height: AppSpacing.xs),
-            _AttributionLink(
-              label: profile.imageAttribution!,
-              url: profile.imageSourceUrl,
             ),
           ],
-          if (onRevert != null) ...[
-            const SizedBox(height: AppSpacing.md),
-            AppButton(
-              label: 'Forget these details',
-              icon: Icons.undo_rounded,
-              variant: AppButtonVariant.ghost,
-              size: AppButtonSize.small,
+        ),
+        const SizedBox(height: AppSpace.lg),
+        _Provenance(artist: artist),
+        if (onRevert != null) ...[
+          const SizedBox(height: AppSpace.xs),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
               onPressed: onRevert,
+              child: const Text('Forget these details'),
             ),
-          ],
+          ),
         ],
-      ),
+      ],
     );
   }
 }
 
-/// Where what is on screen came from, in one line.
-class _ProvenanceNote extends StatelessWidget {
-  const _ProvenanceNote({required this.artist});
+/// Where what is on screen came from, and who has to be credited for it.
+///
+/// This block is a legal obligation rather than a nicety. Wikipedia's text is
+/// CC BY-SA: quoting it obliges the app to say so and to link the article, so
+/// the authors and the edit history stay reachable. A Commons photograph
+/// carries its own terms, file by file, and those are shown as the file itself
+/// records them. A picture whose credit could not be read still links its
+/// description page, which is where the authoritative wording lives.
+class _Provenance extends StatelessWidget {
+  const _Provenance({required this.artist});
 
   final Artist artist;
 
   @override
   Widget build(BuildContext context) {
     final profile = artist.profile;
+
     if (profile == null) {
       return Text(
         'Nothing has been written about ${artist.taggedName} yet. '
         '${pluralize(artist.tracks.length, 'song')} in the library name them.',
-        style: AppText.caption,
+        style: AppType.metadata,
       );
     }
 
-    final source = ArtistProfileSource.label(profile.source);
     final fetched = profile.fetchedAt;
+    final source = ArtistProfileSource.label(profile.source);
     final line =
         fetched == null ? source : '$source · ${formatRelativeTime(fetched)}';
+
+    // Shown whenever there is a source to name, not only when the biography
+    // still reads exactly as it was fetched: editing a few words of CC BY-SA
+    // text produces a derivative, which carries the same condition.
+    final textCredit = profile.textAttribution ??
+        (profile.sourceUrl == null ? null : 'From Wikipedia, licensed CC BY-SA');
+
+    final imageCredit = profile.imageAttribution ??
+        (profile.hasImage && profile.imageSourceUrl != null
+            ? 'Photo: terms are on its page at Wikimedia Commons'
+            : null);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(line, style: AppText.caption),
-        if (profile.sourceUrl != null) ...[
-          const SizedBox(height: AppSpacing.xs),
+        const UtilityLabel('Where this came from'),
+        const SizedBox(height: AppSpace.xs),
+        Text(line, style: AppType.metadata),
+        if (textCredit != null) ...[
+          const SizedBox(height: AppSpace.xs),
           _AttributionLink(
-            label: 'Wikipedia, licensed CC BY-SA — open the article',
+            label: textCredit,
+            linkLabel: 'Open the article',
             url: profile.sourceUrl,
+          ),
+        ],
+        if (imageCredit != null) ...[
+          const SizedBox(height: AppSpace.xs),
+          _AttributionLink(
+            label: imageCredit,
+            linkLabel: 'Open the picture\'s page',
+            url: profile.imageSourceUrl,
           ),
         ],
       ],
@@ -459,174 +570,113 @@ class _ProvenanceNote extends StatelessWidget {
 ///
 /// The link is the point rather than a nicety: crediting a source without
 /// saying where it is credits nobody, and both Wikipedia's text and a Commons
-/// photograph are given away on exactly that condition.
-class _AttributionLink extends StatelessWidget {
-  const _AttributionLink({required this.label, required this.url});
+/// photograph are given away on exactly that condition. Set at body size — a
+/// credit nobody can read is not a credit.
+class _AttributionLink extends StatefulWidget {
+  const _AttributionLink({
+    required this.label,
+    required this.linkLabel,
+    required this.url,
+  });
 
   final String label;
+
+  /// What the tappable half says. Only rendered when there is a [url].
+  final String linkLabel;
   final String? url;
 
   @override
+  State<_AttributionLink> createState() => _AttributionLinkState();
+}
+
+class _AttributionLinkState extends State<_AttributionLink> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    final target = url == null ? null : Uri.tryParse(url!);
-    final style = AppText.caption.copyWith(
-      color: target == null ? AppColors.textTertiary : AppColors.accent,
+    final target = widget.url == null ? null : Uri.tryParse(widget.url!);
+    final label = Text(
+      widget.label,
+      style: AppType.body.copyWith(color: AppColors.textSecondary),
     );
 
-    if (target == null) return Text(label, style: style);
+    if (target == null) return label;
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: () => openExternalUrl(target),
-        child: Text(label, style: style),
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        label,
+        MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: GestureDetector(
+            onTap: () => openExternalUrl(target),
+            behavior: HitTestBehavior.opaque,
+            child: Semantics(
+              link: true,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpace.xxs),
+                child: Text(
+                  widget.linkLabel,
+                  style: AppType.body.copyWith(
+                    color: _hovered
+                        ? AppColors.textPrimary
+                        : AppColors.textSecondary,
+                    decoration: TextDecoration.underline,
+                    decorationColor: AppColors.textDisabled,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
 
-/// The Wikipedia half.
-class _LookupCard extends StatelessWidget {
-  const _LookupCard({
-    required this.artist,
-    required this.query,
-    required this.matches,
-    required this.searched,
-    required this.onSearch,
-    required this.onApply,
+/// An uppercase label over a box.
+class _Field extends StatelessWidget {
+  const _Field({
+    required this.label,
+    required this.controller,
+    this.onChanged,
+    this.hint,
+    this.onSubmitted,
   });
 
-  final Artist artist;
-  final TextEditingController query;
-  final List<ArticleMatch> matches;
-  final bool searched;
-  final VoidCallback onSearch;
-  final ValueChanged<ArticleMatch> onApply;
+  final String label;
+  final TextEditingController controller;
+  final VoidCallback? onChanged;
+  final String? hint;
+  final ValueChanged<String>? onSubmitted;
 
   @override
   Widget build(BuildContext context) {
-    final artists = context.watch<ArtistProfileService>();
-
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SectionHeader(
-            title: 'Look them up',
-            subtitle: 'Wikipedia for the words, Wikimedia Commons for the '
-                'picture. No account and no key. Off until you ask for it.',
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: AppTextField(
-                  controller: query,
-                  label: 'Search for',
-                  hint: artist.name,
-                  onSubmitted: (_) => onSearch(),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              AppButton(
-                label: 'Search Wikipedia',
-                icon: Icons.travel_explore_rounded,
-                variant: AppButtonVariant.secondary,
-                busy: artists.isBusy,
-                onPressed: artists.isBusy ? null : onSearch,
-              ),
-            ],
-          ),
-          if (searched && matches.isEmpty && !artists.isBusy) ...[
-            const SizedBox(height: AppSpacing.lg),
-            Text(
-              'Nothing matched. Try the name as it is written on the record, '
-              'or add what they do — "Bush band" rather than "Bush".',
-              style: AppText.bodySm,
-            ),
-          ],
-          if (matches.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.lg),
-            Text(
-              'Names are shared. Read the description before choosing — an '
-              'encyclopaedia has an article for the band and one for the '
-              'politician, and nothing here can tell which record is yours.',
-              style: AppText.caption,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            for (final match in matches) ...[
-              _MatchRow(match: match, onApply: () => onApply(match)),
-              const Divider(height: 1, color: AppColors.border),
-            ],
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _MatchRow extends StatelessWidget {
-  const _MatchRow({required this.match, required this.onApply});
-
-  final ArticleMatch match;
-  final VoidCallback onApply;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  match.title,
-                  style: AppText.titleSm,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (match.subtitle.isNotEmpty) ...[
-                  const SizedBox(height: AppSpacing.xxs),
-                  Text(
-                    match.subtitle,
-                    style: AppText.caption,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          AppButton(
-            label: 'Read it',
-            variant: AppButtonVariant.ghost,
-            size: AppButtonSize.small,
-            onPressed: () => openExternalUrl(match.pageUrl),
-          ),
-          const SizedBox(width: AppSpacing.xs),
-          AppButton(
-            label: 'Use this',
-            variant: AppButtonVariant.ghost,
-            size: AppButtonSize.small,
-            onPressed: onApply,
-          ),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        UtilityLabel(label),
+        const SizedBox(height: AppSpace.xs),
+        TextField(
+          controller: controller,
+          onChanged: onChanged == null ? null : (_) => onChanged!(),
+          onSubmitted: onSubmitted,
+          style: AppType.body,
+          decoration: InputDecoration(hintText: hint),
+        ),
+      ],
     );
   }
 }
 
 /// A text box for a paragraph rather than a line.
 ///
-/// [AppTextField] is deliberately single-line — it was built for pairing codes
-/// and settings — and typing a biography into a box one line tall is a way of
-/// discouraging anyone from typing one at all. Same surface, same border, same
-/// selection behaviour; only the height differs.
+/// Same surface, same border and same selection behaviour as every other box
+/// on the screen; only the height differs. Typing a biography into a box one
+/// line tall is a way of discouraging anyone from typing one at all.
 class _ProseField extends StatelessWidget {
   const _ProseField({
     required this.controller,
@@ -646,40 +696,258 @@ class _ProseField extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(label, style: AppText.caption),
-        const SizedBox(height: AppSpacing.sm),
-        Container(
-          decoration: BoxDecoration(
-            color: AppColors.surfaceHigh,
-            borderRadius: AppRadius.allMd,
-            border: Border.all(color: AppColors.border),
-          ),
-          child: TextField(
-            controller: controller,
-            onChanged: (_) => onChanged(),
-            minLines: 5,
-            maxLines: 14,
-            keyboardType: TextInputType.multiline,
-            textCapitalization: TextCapitalization.sentences,
-            style: AppText.body,
-            cursorColor: AppColors.accent,
-            cursorRadius:
-                AppPlatform.isCupertino ? const Radius.circular(2) : null,
-            selectionControls:
-                AppPlatform.isCupertino ? cupertinoTextSelectionControls : null,
-            decoration: InputDecoration(
-              hintText: hint,
-              hintStyle: AppText.body.copyWith(color: AppColors.textTertiary),
-              border: InputBorder.none,
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.md,
-                vertical: AppSpacing.md,
-              ),
-            ),
-          ),
+        UtilityLabel(label),
+        const SizedBox(height: AppSpace.xs),
+        TextField(
+          controller: controller,
+          onChanged: (_) => onChanged(),
+          minLines: 5,
+          maxLines: 14,
+          keyboardType: TextInputType.multiline,
+          textCapitalization: TextCapitalization.sentences,
+          style: AppType.body,
+          cursorRadius:
+              AppPlatform.isCupertino ? const Radius.circular(2) : null,
+          selectionControls:
+              AppPlatform.isCupertino ? cupertinoTextSelectionControls : null,
+          decoration: InputDecoration(hintText: hint),
         ),
       ],
+    );
+  }
+}
+
+/// The Wikipedia half.
+///
+/// Every candidate is shown and none of them is applied: the search puts
+/// articles on screen, and a confirmation dialog is still between the row and
+/// the library.
+class _LookupSection extends StatelessWidget {
+  const _LookupSection({
+    required this.artist,
+    required this.query,
+    required this.matches,
+    required this.searched,
+    required this.onSearch,
+    required this.onApply,
+  });
+
+  final Artist artist;
+  final TextEditingController query;
+  final List<ArticleMatch> matches;
+  final bool searched;
+  final VoidCallback onSearch;
+  final ValueChanged<ArticleMatch> onApply;
+
+  @override
+  Widget build(BuildContext context) {
+    final artists = context.watch<ArtistProfileService>();
+    final profile = artist.profile;
+    final keepsBiography =
+        (profile?.isManual(ArtistProfileField.biography) ?? false) &&
+            (profile?.hasBiography ?? false);
+    final keepsImage = (profile?.isManual(ArtistProfileField.image) ?? false) &&
+        (profile?.hasImage ?? false);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionHeader(title: 'Look them up', expressive: false),
+        const SizedBox(height: AppSpace.xs),
+        Text(
+          'Wikipedia for the words, Wikimedia Commons for the picture. No '
+          'account and no key, and nothing leaves this computer until you ask '
+          'for it.',
+          style: AppType.metadata,
+        ),
+        const SizedBox(height: AppSpace.md),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: _Field(
+                label: 'Search for',
+                controller: query,
+                hint: artist.name,
+                onSubmitted: (_) => onSearch(),
+              ),
+            ),
+            const SizedBox(width: AppSpace.md),
+            OutlinedButton(
+              onPressed: artists.isBusy ? null : onSearch,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (artists.isBusy) ...[
+                    const AdaptiveSpinner(size: 14),
+                    const SizedBox(width: AppSpace.xs),
+                  ],
+                  Text(artists.isBusy ? 'Searching…' : 'Search Wikipedia'),
+                ],
+              ),
+            ),
+          ],
+        ),
+        if (searched && matches.isEmpty && !artists.isBusy) ...[
+          const SizedBox(height: AppSpace.lg),
+          const SizedBox(
+            height: 240,
+            child: EmptyState(
+              headline: 'NO\nMATCHES.',
+              message: 'Try the name as it is written on the record, or add '
+                  'what they do — "Bush band" rather than "Bush".',
+              tone: EmptyTone.warning,
+            ),
+          ),
+        ],
+        if (matches.isNotEmpty) ...[
+          const SizedBox(height: AppSpace.lg),
+          Text(
+            'Nothing is applied until you confirm it. Names are shared — an '
+            'encyclopaedia has an article for the band and one for the '
+            'politician, and nothing here can tell which record is yours, so '
+            'read the description before choosing.',
+            style: AppType.metadata,
+          ),
+          const SizedBox(height: AppSpace.md),
+          const Divider(),
+          for (final match in matches)
+            _MatchRow(
+              match: match,
+              keepsBiography: keepsBiography,
+              keepsImage: keepsImage,
+              onApply: () => onApply(match),
+            ),
+        ],
+      ],
+    );
+  }
+}
+
+/// One candidate article, and what accepting it would change.
+class _MatchRow extends StatelessWidget {
+  const _MatchRow({
+    required this.match,
+    required this.keepsBiography,
+    required this.keepsImage,
+    required this.onApply,
+  });
+
+  final ArticleMatch match;
+
+  /// Set when this artist's biography or picture was written or chosen here.
+  /// A lookup leaves those alone, and the row says so rather than promising a
+  /// change that will not happen.
+  final bool keepsBiography;
+  final bool keepsImage;
+
+  final VoidCallback onApply;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpace.md),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // The circle says "a person or a band" before a word is read.
+              // Deliberately the initials rather than the search thumbnail:
+              // drawing that would fetch a picture from Wikimedia before
+              // anybody had chosen this article.
+              MusicArtwork(
+                size: AppSizes.rowArtwork,
+                shape: ArtworkShape.artist,
+                label: match.title,
+              ),
+              const SizedBox(width: AppSpace.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      match.title,
+                      style: AppType.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (match.subtitle.isNotEmpty) ...[
+                      const SizedBox(height: AppSpace.xxs),
+                      Text(
+                        match.subtitle,
+                        style: AppType.metadata,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                    const SizedBox(height: AppSpace.sm),
+                    _ProposalLine(
+                      label: 'Biography',
+                      value: keepsBiography
+                          ? 'kept — you wrote this one yourself'
+                          : 'replaced by the article\'s opening paragraphs, '
+                              'credited to Wikipedia under CC BY-SA and linked '
+                              'back to it',
+                    ),
+                    _ProposalLine(
+                      label: 'Picture',
+                      value: keepsImage
+                          ? 'kept — you chose this one yourself'
+                          : 'the article\'s picture, if it has a freely '
+                              'licensed one, with the credit and licence '
+                              'Commons records for it',
+                    ),
+                    const _ProposalLine(
+                      label: 'Name',
+                      value: 'unchanged — the article title is only used to '
+                          'find it',
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpace.md),
+              TextButton(
+                onPressed: () => openExternalUrl(match.pageUrl),
+                child: const Text('Read it'),
+              ),
+              const SizedBox(width: AppSpace.xs),
+              TextButton(
+                onPressed: onApply,
+                child: const Text('Use this'),
+              ),
+            ],
+          ),
+        ),
+        const Divider(),
+      ],
+    );
+  }
+}
+
+/// `PICTURE   the article's picture, if it has a freely licensed one`.
+///
+/// What one field would become. The row exists so nobody has to accept a
+/// lookup to find out what it does.
+class _ProposalLine extends StatelessWidget {
+  const _ProposalLine({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpace.xxs),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 104, child: UtilityLabel(label)),
+          const SizedBox(width: AppSpace.xs),
+          Expanded(child: Text(value, style: AppType.metadata)),
+        ],
+      ),
     );
   }
 }

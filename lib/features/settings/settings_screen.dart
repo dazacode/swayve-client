@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
-import '../../app/theme/tokens.dart';
 import '../../core/app_info.dart';
 import '../../core/database/app_database.dart';
 import '../../core/networking/protocol.dart';
@@ -20,10 +19,620 @@ import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_input.dart';
 import '../../core/widgets/app_page.dart';
-import '../../core/widgets/app_surface.dart';
-import '../../core/widgets/common.dart';
+import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
+import '../../design/design.dart';
 import '../../desktop/desktop_controller.dart';
 import '../../mobile/mobile_controller.dart';
+
+// ---------------------------------------------------------------------------
+// The settings kit.
+//
+// Settings is the product in utility mode: dense, scannable, quiet. There is no
+// hero type on these screens and no card around anything — a section is a
+// utility label followed by rows sitting directly on the canvas, separated by a
+// hairline and a gap (§7).
+//
+// The widgets below are the whole vocabulary those screens are built from, and
+// they live here rather than in three copies because the audit found three
+// near-identical chips and two near-identical option rows scattered across the
+// feature. `sound_settings_screen.dart` and `download_settings_screen.dart`
+// import them from here. They are deliberately not public API: nothing outside
+// `features/settings` should reach for them until they have earned a place in
+// `lib/design/components`, at which point sync's copies can go too.
+// ---------------------------------------------------------------------------
+
+/// A run of settings: a utility header, then rows on the canvas.
+///
+/// Rows given as [rows] are separated by a hairline. Anything that is not a
+/// row — a meter, a paragraph, a group of buttons, an Advanced disclosure —
+/// goes in [header] or [footer], where it gets space instead of a rule.
+class SettingsSection extends StatelessWidget {
+  const SettingsSection({
+    required this.title,
+    this.rows = const <Widget>[],
+    this.count,
+    this.actionLabel,
+    this.onAction,
+    this.header,
+    this.footer,
+    super.key,
+  });
+
+  final String title;
+
+  /// The rows of the section, separated by a hairline.
+  final List<Widget> rows;
+
+  final int? count;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  /// Sits between the header and the rows — a storage meter, for instance.
+  final Widget? header;
+
+  /// Sits under the rows: explanation, actions, Advanced.
+  final Widget? footer;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpace.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionHeader(
+            title: title,
+            count: count,
+            actionLabel: actionLabel,
+            onAction: onAction,
+            expressive: false,
+          ),
+          if (header != null) ...[
+            const SizedBox(height: AppSpace.md),
+            header!,
+          ],
+          if (rows.isNotEmpty) ...[
+            const SizedBox(height: AppSpace.xs),
+            for (var i = 0; i < rows.length; i++) ...[
+              if (i > 0) const Divider(),
+              rows[i],
+            ],
+          ],
+          if (footer != null) ...[
+            const SizedBox(height: AppSpace.md),
+            footer!,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// One line of a section: what it is on the left, what it says on the right.
+///
+/// Technical values — sizes, rates, formats, ports, paths — pass [mono], which
+/// is the whole reason the secondary face exists.
+class SettingsRow extends StatelessWidget {
+  const SettingsRow({
+    required this.label,
+    this.value,
+    this.subtitle,
+    this.mono = false,
+    this.valueColor,
+    this.trailing,
+    this.onTap,
+    this.chevron,
+    super.key,
+  });
+
+  final String label;
+  final String? value;
+  final String? subtitle;
+
+  /// Sets [value] in the technical voice.
+  final bool mono;
+
+  final Color? valueColor;
+
+  /// A [StatusLabel], a [QualityBadge] — something the value can't be said in.
+  final Widget? trailing;
+
+  /// Present when the row goes somewhere, which is what puts a chevron on it.
+  final VoidCallback? onTap;
+
+  /// Overrides the chevron, for a tappable row that isn't navigational.
+  final bool? chevron;
+
+  @override
+  Widget build(BuildContext context) {
+    final showChevron = chevron ?? (onTap != null);
+
+    final row = Container(
+      constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
+      padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(label, style: AppType.body),
+                if (subtitle != null) ...[
+                  const SizedBox(height: AppSpace.xxs),
+                  Text(subtitle!, style: AppType.metadata),
+                ],
+              ],
+            ),
+          ),
+          if (value != null) ...[
+            const SizedBox(width: AppSpace.md),
+            Flexible(
+              child: Text(
+                value!,
+                style: (mono ? AppType.monoSmall : AppType.metadata)
+                    .copyWith(color: valueColor),
+                textAlign: TextAlign.end,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+          if (trailing != null) ...[
+            const SizedBox(width: AppSpace.md),
+            trailing!,
+          ],
+          if (showChevron) ...[
+            const SizedBox(width: AppSpace.xs),
+            const Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
+              color: AppColors.textDisabled,
+            ),
+          ],
+        ],
+      ),
+    );
+
+    if (onTap == null) return row;
+    return _Pressable(onTap: onTap!, child: row);
+  }
+}
+
+/// A settings row whose control is a switch.
+///
+/// Wraps [AdaptiveSwitchRow] rather than replacing it: which switch is drawn is
+/// platform behaviour, and Apple's capsule on iOS against Material's track
+/// everywhere else is deliberate. All this adds is the row's own metrics, so a
+/// switch line and a value line are the same height.
+class SettingsSwitchRow extends StatelessWidget {
+  const SettingsSwitchRow({
+    required this.title,
+    required this.value,
+    required this.onChanged,
+    this.subtitle,
+    super.key,
+  });
+
+  final String title;
+  final String? subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
+      padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
+      child: AdaptiveSwitchRow(
+        title: title,
+        subtitle: subtitle,
+        value: value,
+        onChanged: onChanged,
+      ),
+    );
+  }
+}
+
+/// One choice out of several, with a radio mark.
+///
+/// The single option row for the whole feature. It replaces `_ProfileOption`,
+/// and `_ProfileRow` in `features/sync/sync_setup_sheet.dart` is the same widget
+/// again and should be folded into this one.
+class SettingsOptionRow extends StatelessWidget {
+  const SettingsOptionRow({
+    required this.title,
+    required this.selected,
+    required this.onTap,
+    this.value,
+    this.summary,
+    this.note,
+    super.key,
+  });
+
+  final String title;
+  final bool selected;
+  final VoidCallback onTap;
+
+  /// The number that makes the choice — a projected size. Set in the technical
+  /// voice, and picked out in the accent on the option in force.
+  final String? value;
+
+  final String? summary;
+
+  /// A consequence worth spelling out before the choice is made.
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) {
+    return _Pressable(
+      onTap: onTap,
+      selected: selected,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Icon(
+                selected
+                    ? Icons.radio_button_checked_rounded
+                    : Icons.radio_button_off_rounded,
+                size: 20,
+                color: selected ? AppColors.accent : AppColors.textDisabled,
+              ),
+            ),
+            const SizedBox(width: AppSpace.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: Text(title, style: AppType.body)),
+                      if (value != null) ...[
+                        const SizedBox(width: AppSpace.md),
+                        Text(
+                          value!,
+                          style: AppType.monoSmall.copyWith(
+                            color: selected
+                                ? AppColors.accent
+                                : AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (summary != null) ...[
+                    const SizedBox(height: AppSpace.xxs),
+                    Text(summary!, style: AppType.metadata),
+                  ],
+                  if (note != null) ...[
+                    const SizedBox(height: AppSpace.xs),
+                    Text(note!, style: AppType.caption),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A selectable chip.
+///
+/// The one chip for the whole feature, replacing `_BudgetChip` and
+/// `_PresetChip`; `_LimitChip` in `features/sync/sync_setup_sheet.dart` is the
+/// third copy and should be folded into this one.
+///
+/// A pill, and one of the few places the shape is allowed to be one: §8 lists a
+/// selected filter chip as a case where the capsule carries meaning rather than
+/// decorating a rectangle.
+class SettingsChip extends StatelessWidget {
+  const SettingsChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.enabled = true,
+    this.mono = false,
+    super.key,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final bool enabled;
+
+  /// True when the label is a measurement — `8 GB` — rather than a name.
+  final bool mono;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = selected ? AppColors.accent : AppColors.textSecondary;
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      enabled: enabled,
+      label: label,
+      excludeSemantics: true,
+      child: Opacity(
+        opacity: enabled ? 1 : 0.4,
+        child: MouseRegion(
+          cursor:
+              enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+          child: GestureDetector(
+            onTap: enabled ? onTap : null,
+            child: AnimatedContainer(
+              duration: AppMotion.of(context, AppMotion.instant),
+              curve: AppMotion.curve,
+              constraints: const BoxConstraints(minHeight: AppSpace.xl),
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpace.md,
+                vertical: AppSpace.xs,
+              ),
+              decoration: BoxDecoration(
+                color: selected ? AppColors.accentWash : Colors.transparent,
+                borderRadius: AppRadii.allPill,
+                border: Border.all(
+                  color: selected ? AppColors.accent : AppColors.divider,
+                ),
+              ),
+              child: Text(
+                label,
+                style: (mono ? AppType.monoSmall : AppType.metadata)
+                    .copyWith(color: color),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The Advanced disclosure (§46).
+///
+/// Bundle identifiers, protocol numbers, encoder banners, absolute paths and
+/// network addresses are all real and all reachable — they are simply not the
+/// default view of a settings screen. Collapsed by default, one tap away, and
+/// the only place in the product where a port number is allowed on screen.
+class SettingsAdvanced extends StatefulWidget {
+  const SettingsAdvanced({required this.rows, this.label = 'Advanced', super.key});
+
+  /// The diagnostics, as ordinary rows.
+  final List<Widget> rows;
+
+  final String label;
+
+  @override
+  State<SettingsAdvanced> createState() => _SettingsAdvancedState();
+}
+
+class _SettingsAdvancedState extends State<SettingsAdvanced> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Pressable(
+          onTap: () => setState(() => _open = !_open),
+          child: Container(
+            constraints:
+                const BoxConstraints(minHeight: AppSizes.minTouchTarget),
+            padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
+            child: Row(
+              children: [
+                Expanded(child: UtilityLabel(widget.label)),
+                AnimatedRotation(
+                  turns: _open ? 0.25 : 0,
+                  duration: AppMotion.of(context, AppMotion.fast),
+                  curve: AppMotion.curve,
+                  child: const Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: AppColors.textDisabled,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        AnimatedSize(
+          duration: AppMotion.of(context, AppMotion.fast),
+          curve: AppMotion.curve,
+          alignment: Alignment.topCenter,
+          child: _open
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < widget.rows.length; i++) ...[
+                      if (i > 0) const Divider(),
+                      widget.rows[i],
+                    ],
+                  ],
+                )
+              : const SizedBox(width: double.infinity),
+        ),
+      ],
+    );
+  }
+}
+
+/// A quiet line of explanation under a section.
+class SettingsNote extends StatelessWidget {
+  const SettingsNote(this.text, {this.quiet = false, this.color, super.key});
+
+  final String text;
+
+  /// Caption size rather than metadata: for the second sentence of an
+  /// explanation, not for anything that has to be read.
+  final bool quiet;
+
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text,
+      style:
+          (quiet ? AppType.caption : AppType.metadata).copyWith(color: color),
+    );
+  }
+}
+
+/// How loudly an action should ask to be pressed.
+enum SettingsActionTone { primary, secondary, quiet, danger }
+
+/// A button in a settings section.
+///
+/// Built on the themed Material buttons rather than on the old `AppButton`,
+/// which draws a pill with an accent glow behind it — a shadow the design
+/// system does not have (§6) and a shape it reserves for meaning (§8).
+class SettingsAction extends StatelessWidget {
+  const SettingsAction({
+    required this.label,
+    this.onPressed,
+    this.tone = SettingsActionTone.secondary,
+    this.busy = false,
+    super.key,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final SettingsActionTone tone;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onPressed != null && !busy;
+    final action = enabled ? onPressed : null;
+
+    final style = ButtonStyle(
+      textStyle: WidgetStatePropertyAll(
+        AppType.body.copyWith(fontWeight: FontWeight.w600),
+      ),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: AppSpace.md, vertical: AppSpace.xs),
+      ),
+      minimumSize: const WidgetStatePropertyAll(
+        Size(0, AppSizes.minTouchTarget),
+      ),
+    );
+
+    final child = busy
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const AdaptiveSpinner(size: 14, color: AppColors.textSecondary),
+              const SizedBox(width: AppSpace.xs),
+              Text(label),
+            ],
+          )
+        : Text(label);
+
+    return switch (tone) {
+      SettingsActionTone.primary =>
+        FilledButton(onPressed: action, style: style, child: child),
+      SettingsActionTone.secondary =>
+        OutlinedButton(onPressed: action, style: style, child: child),
+      SettingsActionTone.quiet =>
+        TextButton(onPressed: action, style: style, child: child),
+      SettingsActionTone.danger => TextButton(
+          onPressed: action,
+          style: style.copyWith(
+            foregroundColor: WidgetStateProperty.resolveWith(
+              (states) => states.contains(WidgetState.disabled)
+                  ? AppColors.textDisabled
+                  : AppColors.negative,
+            ),
+          ),
+          child: child,
+        ),
+    };
+  }
+}
+
+/// A group of buttons that wraps rather than overflows.
+class SettingsActions extends StatelessWidget {
+  const SettingsActions(this.children, {super.key});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: AppSpace.sm,
+      runSpacing: AppSpace.xs,
+      children: children,
+    );
+  }
+}
+
+/// Hover and press feedback for a row, without needing a `Material` above it.
+///
+/// `InkWell` would be the obvious choice and is the wrong one here: the desktop
+/// shell renders these screens embedded, outside a `Scaffold`, and an ink
+/// response with no `Material` ancestor throws.
+class _Pressable extends StatefulWidget {
+  const _Pressable({
+    required this.onTap,
+    required this.child,
+    this.selected = false,
+  });
+
+  final VoidCallback onTap;
+  final Widget child;
+  final bool selected;
+
+  @override
+  State<_Pressable> createState() => _PressableState();
+}
+
+class _PressableState extends State<_Pressable> {
+  bool _hovered = false;
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        onTap: widget.onTap,
+        child: Semantics(
+          button: true,
+          selected: widget.selected ? true : null,
+          child: AnimatedContainer(
+            duration: AppMotion.of(context, AppMotion.instant),
+            curve: AppMotion.curve,
+            color: _pressed
+                ? AppColors.pressOverlay
+                : _hovered
+                    ? AppColors.hoverOverlay
+                    : Colors.transparent,
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The screen.
+// ---------------------------------------------------------------------------
 
 /// Settings for whichever half of the product is running.
 class SettingsScreen extends StatelessWidget {
@@ -44,14 +653,14 @@ class SettingsScreen extends StatelessWidget {
               icon: AppIcons.back,
               onPressed: () => Navigator.of(context).maybePop(),
             ),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: AppSpacing.xxl),
+      body: SettingsList(
         children: [
-          if (role.isDesktop) const _DesktopSettings() else const _MobileSettings(),
-          const SizedBox(height: AppSpacing.lg),
-          const _SoundCard(),
-          const SizedBox(height: AppSpacing.lg),
-          const _AboutCard(),
+          if (role.isDesktop)
+            const _DesktopSettings()
+          else
+            const _MobileSettings(),
+          const _SoundSection(),
+          const _AboutSection(),
         ],
       ),
     );
@@ -61,6 +670,41 @@ class SettingsScreen extends StatelessWidget {
   }
 }
 
+/// The scroll view every settings screen uses.
+///
+/// A column of sections rather than a lazy list, which §11 allows: these are a
+/// dozen fixed rows, not a library. The width is capped because a label at one
+/// end of a 3000px window and its value at the other is not a row anybody can
+/// read across.
+class SettingsList extends StatelessWidget {
+  const SettingsList({required this.children, super.key});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: EdgeInsets.only(
+        bottom: AppSpace.xxl + MediaQuery.paddingOf(context).bottom,
+      ),
+      children: [
+        Center(
+          child: ConstrainedBox(
+            constraints:
+                const BoxConstraints(maxWidth: AppSizes.maxProseWidth),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------------ desktop
+
 class _DesktopSettings extends StatelessWidget {
   const _DesktopSettings();
 
@@ -68,142 +712,82 @@ class _DesktopSettings extends StatelessWidget {
   Widget build(BuildContext context) {
     final desktop = context.watch<DesktopController>();
     final library = context.watch<LibraryStore>();
+    final folder = desktop.musicFolder;
 
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        AppCard(
-          padding: const EdgeInsets.all(AppSpacing.xl),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        SettingsSection(
+          title: 'Music folder',
+          rows: [
+            SettingsRow(
+              label: 'Folder',
+              value: folder == null ? 'None chosen' : _shortPath(folder),
+              mono: folder != null,
+              valueColor: folder == null ? AppColors.textDisabled : null,
+            ),
+            SettingsRow(
+              label: 'Songs indexed',
+              value: pluralize(library.trackCount, 'song'),
+            ),
+            const SettingsRow(
+              label: 'Formats',
+              value: 'MP3, M4A, AAC, FLAC, WAV',
+              mono: true,
+            ),
+          ],
+          footer: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SectionHeader(
-                title: 'Music folder',
-                subtitle: 'Everything inside this folder becomes your library',
+              const SettingsNote(
+                'Everything inside this folder becomes your library.',
               ),
-              const SizedBox(height: AppSpacing.lg),
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceHigh,
-                  borderRadius: AppRadius.allMd,
-                  border: Border.all(color: AppColors.border),
+              const SizedBox(height: AppSpace.md),
+              SettingsActions([
+                SettingsAction(
+                  label: desktop.hasFolder ? 'Change folder' : 'Choose folder',
+                  tone: desktop.hasFolder
+                      ? SettingsActionTone.secondary
+                      : SettingsActionTone.primary,
+                  onPressed: desktop.chooseFolder,
                 ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.folder_rounded,
-                        size: 18, color: AppColors.textSecondary),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: Text(
-                        desktop.musicFolder ?? 'No folder selected',
-                        style: AppText.bodySm.copyWith(
-                          color: desktop.musicFolder == null
-                              ? AppColors.textTertiary
-                              : AppColors.textPrimary,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+                if (desktop.hasFolder) ...[
+                  SettingsAction(
+                    label: 'Rescan now',
+                    busy: desktop.isScanning,
+                    onPressed: desktop.isScanning ? null : desktop.rescan,
+                  ),
+                  SettingsAction(
+                    label: 'Rebuild library',
+                    tone: SettingsActionTone.quiet,
+                    onPressed: desktop.isScanning
+                        ? null
+                        : () => desktop.rescan(force: true),
+                  ),
+                  SettingsAction(
+                    label: 'Forget',
+                    tone: SettingsActionTone.danger,
+                    onPressed: () => _confirmForget(context, desktop),
+                  ),
+                ],
+              ]),
+              if (folder != null)
+                SettingsAdvanced(
+                  rows: [
+                    SettingsRow(label: 'Full path', value: folder, mono: true),
                   ],
                 ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              Row(
-                children: [
-                  AppButton(
-                    label: desktop.hasFolder ? 'Change folder' : 'Choose folder',
-                    icon: Icons.folder_open_rounded,
-                    onPressed: desktop.chooseFolder,
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  if (desktop.hasFolder)
-                    AppButton(
-                      label: 'Rescan now',
-                      icon: Icons.refresh_rounded,
-                      variant: AppButtonVariant.secondary,
-                      busy: desktop.isScanning,
-                      onPressed: desktop.isScanning ? null : desktop.rescan,
-                    ),
-                  const SizedBox(width: AppSpacing.md),
-                  if (desktop.hasFolder)
-                    AppButton(
-                      label: 'Rebuild library',
-                      icon: Icons.build_rounded,
-                      variant: AppButtonVariant.ghost,
-                      size: AppButtonSize.small,
-                      onPressed: desktop.isScanning
-                          ? null
-                          : () => desktop.rescan(force: true),
-                    ),
-                  const Spacer(),
-                  if (desktop.hasFolder)
-                    AppButton(
-                      label: 'Forget',
-                      variant: AppButtonVariant.danger,
-                      size: AppButtonSize.small,
-                      onPressed: () => _confirmForget(context, desktop),
-                    ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              InfoRow(
-                label: 'Songs indexed',
-                value: pluralize(library.trackCount, 'song'),
-              ),
-              InfoRow(
-                label: 'Formats',
-                value: 'MP3, M4A, AAC, FLAC, WAV',
-              ),
             ],
           ),
         ),
-        const SizedBox(height: AppSpacing.lg),
-        _DeviceNameCard(
+        _DeviceNameSection(
+          title: 'This computer',
+          hint: 'Shown on your phone when pairing',
           name: desktop.identity.name,
           onRename: desktop.rename,
-          hint: 'Shown on your phone when pairing',
         ),
-        const SizedBox(height: AppSpacing.lg),
-        AppCard(
-          padding: const EdgeInsets.all(AppSpacing.xl),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SectionHeader(title: 'Network'),
-              const SizedBox(height: AppSpacing.md),
-              InfoRow(
-                label: 'Sharing',
-                value: desktop.isServerRunning ? 'On' : 'Off',
-              ),
-              InfoRow(
-                label: 'Port',
-                value: '${desktop.serverPort ?? '—'}',
-              ),
-              InfoRow(
-                label: 'Addresses',
-                value: desktop.addresses.isEmpty
-                    ? 'None detected'
-                    : desktop.addresses.join(', '),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Row(
-                children: [
-                  AppButton(
-                    label: desktop.isServerRunning ? 'Stop sharing' : 'Start sharing',
-                    variant: AppButtonVariant.secondary,
-                    size: AppButtonSize.small,
-                    onPressed: desktop.isServerRunning
-                        ? desktop.stopServer
-                        : desktop.startServer,
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        const _ConversionCard(),
+        const _SharingSection(),
+        const _ConversionSection(),
       ],
     );
   }
@@ -223,20 +807,92 @@ class _DesktopSettings extends StatelessWidget {
   }
 }
 
+/// The last two segments of a path.
+///
+/// The whole thing is a diagnostic — it belongs under Advanced with the ports
+/// and the identifiers (§46) — but the folder somebody chose is still the
+/// subject of the section, and `Music` on its own would not tell two of them
+/// apart. The tail names it; the full path is one tap away.
+String _shortPath(String path) {
+  final parts = path
+      .split(RegExp(r'[\\/]+'))
+      .where((segment) => segment.isNotEmpty)
+      .toList();
+  if (parts.length <= 2) return path;
+  return '…/${parts[parts.length - 2]}/${parts.last}';
+}
+
+/// Whether phones can reach this computer, and — under Advanced — where.
+class _SharingSection extends StatelessWidget {
+  const _SharingSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final desktop = context.watch<DesktopController>();
+    final running = desktop.isServerRunning;
+
+    return SettingsSection(
+      title: 'Sharing',
+      rows: [
+        SettingsRow(
+          label: 'Sharing with your phones',
+          trailing: StatusLabel(
+            running ? 'On' : 'Off',
+            tone: running ? StatusTone.active : StatusTone.neutral,
+          ),
+        ),
+      ],
+      footer: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SettingsNote(
+            running
+                ? 'Your phones can find this computer while the app is open.'
+                : 'Phones cannot reach this computer until sharing is on.',
+          ),
+          const SizedBox(height: AppSpace.md),
+          SettingsActions([
+            SettingsAction(
+              label: running ? 'Stop sharing' : 'Start sharing',
+              onPressed: running ? desktop.stopServer : desktop.startServer,
+            ),
+          ]),
+          SettingsAdvanced(
+            rows: [
+              SettingsRow(
+                label: 'Port',
+                value: '${desktop.serverPort ?? '—'}',
+                mono: true,
+              ),
+              SettingsRow(
+                label: 'Addresses',
+                value: desktop.addresses.isEmpty
+                    ? 'None detected'
+                    : desktop.addresses.join(', '),
+                mono: desktop.addresses.isNotEmpty,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// What the computer can do for a phone that has less room than it does.
 ///
 /// Its job is to answer one question honestly: is there an encoder here or
 /// not. When there isn't, the app still works — phones receive files exactly as
-/// stored — and this card says so plainly rather than leaving someone to wonder
-/// why a quality setting on their phone appears to do nothing.
-class _ConversionCard extends StatefulWidget {
-  const _ConversionCard();
+/// stored — and this section says so plainly rather than leaving someone to
+/// wonder why a quality setting on their phone appears to do nothing.
+class _ConversionSection extends StatefulWidget {
+  const _ConversionSection();
 
   @override
-  State<_ConversionCard> createState() => _ConversionCardState();
+  State<_ConversionSection> createState() => _ConversionSectionState();
 }
 
-class _ConversionCardState extends State<_ConversionCard> {
+class _ConversionSectionState extends State<_ConversionSection> {
   int? _cacheBytes;
   bool _clearing = false;
 
@@ -258,55 +914,77 @@ class _ConversionCardState extends State<_ConversionCard> {
     final desktop = context.watch<DesktopController>();
     final transcoder = desktop.transcoder;
     final available = transcoder.isAvailable;
+    final encoderPath = transcoder.lookup.encoder?.path;
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return SettingsSection(
+      title: 'Converting for phones',
+      rows: [
+        SettingsRow(
+          label: 'Encoder',
+          trailing: StatusLabel(
+            available ? 'Ready' : 'Not available',
+            tone: available ? StatusTone.positive : StatusTone.caution,
+          ),
+        ),
+        if (available) ...[
+          SettingsRow(
+            label: 'Converted copies held',
+            value: _cacheBytes == null ? '—' : formatBytes(_cacheBytes!),
+            mono: _cacheBytes != null,
+          ),
+          SettingsRow(
+            label: 'Converting now',
+            value: transcoder.isConverting
+                ? pluralize(transcoder.activeConversions, 'song')
+                : 'Nothing',
+          ),
+        ],
+      ],
+      footer: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SectionHeader(
-            title: 'Converting for phones',
-            subtitle: 'A phone can ask for smaller copies. This computer makes '
-                'them, once, and keeps them for next time.',
+          const SettingsNote(
+            'A phone can ask for smaller copies. This computer makes them, '
+            'once, and keeps them for next time.',
           ),
-          const SizedBox(height: AppSpacing.md),
-          InfoRow(
-            label: 'Encoder',
-            value: available ? 'Ready' : 'Not available',
-          ),
-          Text(transcoder.lookup.message, style: AppText.caption),
+          // When there is no encoder the message is a sentence worth reading;
+          // when there is one it is an ffmpeg banner, which is a diagnostic and
+          // lives under Advanced with the rest of them.
+          if (!available) ...[
+            const SizedBox(height: AppSpace.xs),
+            SettingsNote(transcoder.lookup.message),
+          ],
           if (available) ...[
-            const SizedBox(height: AppSpacing.sm),
-            InfoRow(
-              label: 'Converted copies held',
-              value: _cacheBytes == null ? '—' : formatBytes(_cacheBytes!),
-            ),
-            InfoRow(
-              label: 'Converting now',
-              value: transcoder.isConverting
-                  ? pluralize(transcoder.activeConversions, 'song')
-                  : 'Nothing',
-            ),
-            const SizedBox(height: AppSpacing.md),
-            Row(
-              children: [
-                AppButton(
-                  label: 'Clear converted copies',
-                  icon: Icons.delete_sweep_rounded,
-                  variant: AppButtonVariant.ghost,
-                  size: AppButtonSize.small,
-                  busy: _clearing,
-                  onPressed: _clearing ? null : _clear,
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
+            const SizedBox(height: AppSpace.md),
+            SettingsActions([
+              SettingsAction(
+                label: 'Clear converted copies',
+                busy: _clearing,
+                onPressed: _clearing ? null : _clear,
+              ),
+            ]),
+            const SizedBox(height: AppSpace.xs),
+            const SettingsNote(
               'They rebuild themselves the next time a phone asks, so this '
               'costs time and nothing else.',
-              style: AppText.caption,
+              quiet: true,
             ),
           ],
+          SettingsAdvanced(
+            rows: [
+              SettingsRow(
+                label: 'Encoder report',
+                value: transcoder.lookup.message,
+                mono: true,
+              ),
+              if (encoderPath != null)
+                SettingsRow(
+                  label: 'Encoder path',
+                  value: encoderPath,
+                  mono: true,
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -324,6 +1002,8 @@ class _ConversionCardState extends State<_ConversionCard> {
   }
 }
 
+// ------------------------------------------------------------------- mobile
+
 class _MobileSettings extends StatelessWidget {
   const _MobileSettings();
 
@@ -331,104 +1011,132 @@ class _MobileSettings extends StatelessWidget {
   Widget build(BuildContext context) {
     final mobile = context.watch<MobileController>();
     final library = context.watch<LibraryStore>();
+    final storage = mobile.storage;
+    final budget = storage.budget;
 
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _DeviceNameCard(
-          name: mobile.identity.name,
-          onRename: mobile.rename,
+        _DeviceNameSection(
           title: 'This phone',
           hint: 'What your computer lists this device as',
+          name: mobile.identity.name,
+          onRename: mobile.rename,
         ),
-        const SizedBox(height: AppSpacing.lg),
-        AppCard(
-          padding: const EdgeInsets.all(AppSpacing.xl),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SectionHeader(title: 'Storage'),
-              const SizedBox(height: AppSpacing.md),
-              InfoRow(
-                label: 'Downloaded songs',
-                value: pluralize(library.downloadedCount, 'song'),
+        SettingsSection(
+          title: 'Storage',
+          rows: [
+            SettingsRow(
+              label: 'Downloaded songs',
+              value: pluralize(library.downloadedCount, 'song'),
+            ),
+            SettingsRow(
+              label: 'Space used',
+              value: formatBytes(library.storageUsedBytes),
+              mono: true,
+            ),
+            if (budget != null)
+              SettingsRow(
+                label: 'Limit',
+                value: formatBytes(budget),
+                mono: true,
+                valueColor:
+                    storage.isOverBudget ? AppColors.negative : null,
               ),
-              InfoRow(
-                label: 'Space used',
-                value: formatBytes(library.storageUsedBytes),
-              ),
-              if (mobile.storage.budget case final budget?) ...[
-                InfoRow(label: 'Limit', value: formatBytes(budget)),
-                const SizedBox(height: AppSpacing.sm),
-                AppProgressBar(
-                  value: mobile.storage.fractionUsed,
-                  height: 6,
-                  color: mobile.storage.isOverBudget
-                      ? AppColors.danger
+            SettingsRow(
+              label: 'In library',
+              value: pluralize(library.trackCount, 'song'),
+            ),
+          ],
+          footer: budget == null
+              ? null
+              : ProgressLine(
+                  value: storage.fractionUsed,
+                  height: 4,
+                  color: storage.isOverBudget
+                      ? AppColors.negative
                       : AppColors.accent,
                 ),
-                const SizedBox(height: AppSpacing.sm),
-              ],
-              InfoRow(
-                label: 'In library',
-                value: pluralize(library.trackCount, 'song'),
-              ),
-            ],
-          ),
         ),
-        const SizedBox(height: AppSpacing.lg),
-        _DownloadsCard(),
-        const SizedBox(height: AppSpacing.lg),
-        AppCard(
-          padding: const EdgeInsets.all(AppSpacing.xl),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SectionHeader(title: 'Sync'),
-              const SizedBox(height: AppSpacing.md),
-              AdaptiveSwitchRow(
-                title: 'Sync automatically',
-                subtitle: 'Check for new music each time the app opens.',
-                value: mobile.autoSync,
-                onChanged: mobile.setAutoSync,
-              ),
-              const SizedBox(height: AppSpacing.md),
-              if (mobile.isPaired) ...[
-                InfoRow(label: 'Computer', value: mobile.server!.name),
-                if (mobile.lastSyncAt != null)
-                  InfoRow(
-                    label: 'Last sync',
-                    value: formatRelativeTime(mobile.lastSyncAt!),
-                  ),
-                const SizedBox(height: AppSpacing.md),
-                AppButton(
-                  label: 'Open sync',
-                  icon: Icons.sync_rounded,
-                  variant: AppButtonVariant.secondary,
-                  size: AppButtonSize.small,
-                  onPressed: () => AppNavigator.openSync(context),
+        const _DownloadsSection(),
+        SettingsSection(
+          title: 'Sync',
+          rows: [
+            SettingsSwitchRow(
+              title: 'Sync automatically',
+              subtitle: 'Check for new music each time the app opens.',
+              value: mobile.autoSync,
+              onChanged: mobile.setAutoSync,
+            ),
+            if (mobile.isPaired) ...[
+              SettingsRow(label: 'Computer', value: mobile.server!.name),
+              if (mobile.lastSyncAt != null)
+                SettingsRow(
+                  label: 'Last sync',
+                  value: formatRelativeTime(mobile.lastSyncAt!),
                 ),
-              ] else ...[
-                Text(
+            ],
+          ],
+          footer: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!mobile.isPaired) ...[
+                const SettingsNote(
                   'No computer connected. Everything already downloaded still '
                   'plays; a computer is only needed to receive new songs.',
-                  style: AppText.bodySm,
                 ),
-                const SizedBox(height: AppSpacing.md),
-                AppButton(
-                  label: 'Connect a computer',
-                  icon: Icons.wifi_tethering_rounded,
-                  variant: AppButtonVariant.secondary,
-                  size: AppButtonSize.small,
+                const SizedBox(height: AppSpace.md),
+              ],
+              SettingsActions([
+                SettingsAction(
+                  label:
+                      mobile.isPaired ? 'Open sync' : 'Connect a computer',
                   onPressed: () => AppNavigator.openSync(context),
                 ),
-              ],
+              ]),
             ],
           ),
         ),
-        const SizedBox(height: AppSpacing.lg),
-        const _LockScreenCard(),
-        const SizedBox(height: AppSpacing.lg),
-        _MobileRemoveCard(mobile: mobile),
+        const _LockScreenSection(),
+        _RemoveSection(mobile: mobile),
+      ],
+    );
+  }
+}
+
+/// Way in to the download settings, showing the two numbers that decide how
+/// much of a library fits on the phone.
+class _DownloadsSection extends StatelessWidget {
+  const _DownloadsSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final mobile = context.watch<MobileController>();
+    final budget = mobile.storage.budget;
+    final stale = mobile.atOtherQuality;
+
+    void open() => AppNavigator.openDownloads(context);
+
+    return SettingsSection(
+      title: 'Downloads',
+      rows: [
+        SettingsRow(
+          label: 'Download quality',
+          value: mobile.downloadProfile.label,
+          onTap: open,
+        ),
+        SettingsRow(
+          label: 'Storage limit',
+          value: budget == null ? 'No limit' : formatBytes(budget),
+          mono: budget != null,
+          onTap: open,
+        ),
+        if (stale.isNotEmpty)
+          SettingsRow(
+            label: 'At another quality',
+            value: pluralize(stale.length, 'song'),
+            onTap: open,
+          ),
       ],
     );
   }
@@ -441,15 +1149,15 @@ class _MobileSettings extends StatelessWidget {
 /// Screen simply stays empty. That is indistinguishable from a bug unless the
 /// app says which of the three things happened — and one of them is a switch in
 /// Settings that takes two taps to put right, so leaving somebody to guess
-/// would be a poor trade for a card this small.
-class _LockScreenCard extends StatefulWidget {
-  const _LockScreenCard();
+/// would be a poor trade for a section this small.
+class _LockScreenSection extends StatefulWidget {
+  const _LockScreenSection();
 
   @override
-  State<_LockScreenCard> createState() => _LockScreenCardState();
+  State<_LockScreenSection> createState() => _LockScreenSectionState();
 }
 
-class _LockScreenCardState extends State<_LockScreenCard> {
+class _LockScreenSectionState extends State<_LockScreenSection> {
   final _activity = SyncActivity();
   LiveActivityReport? _report;
 
@@ -493,54 +1201,36 @@ class _LockScreenCardState extends State<_LockScreenCard> {
     }
     final support = report.support;
 
-    final (tint, glyph, title) = switch (support) {
-      LiveActivitySupport.ready =>
-        (AppColors.success, Icons.check_circle_outline_rounded, 'On'),
-      LiveActivitySupport.turnedOff =>
-        (AppColors.warning, Icons.toggle_off_outlined, 'Turned off'),
-      LiveActivitySupport.renamedApart => (
-          AppColors.warning,
-          Icons.link_off_rounded,
-          'Installed under another name'
-        ),
+    final (tone, word) = switch (support) {
+      LiveActivitySupport.ready => (StatusTone.positive, 'On'),
+      LiveActivitySupport.turnedOff => (StatusTone.caution, 'Turned off'),
+      LiveActivitySupport.renamedApart =>
+        (StatusTone.caution, 'Installed apart'),
       LiveActivitySupport.missingExtension =>
-        (AppColors.textTertiary, Icons.extension_off_outlined, 'Not installed'),
-      LiveActivitySupport.systemTooOld => (
-          AppColors.textTertiary,
-          Icons.phonelink_off_rounded,
-          'Not on this iPhone'
-        ),
-      LiveActivitySupport.notThisPlatform =>
-        (AppColors.textTertiary, Icons.close_rounded, ''),
+        (StatusTone.neutral, 'Not installed'),
+      LiveActivitySupport.systemTooOld =>
+        (StatusTone.neutral, 'Not on this iPhone'),
+      LiveActivitySupport.notThisPlatform => (StatusTone.neutral, ''),
     };
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return SettingsSection(
+      title: 'Lock Screen progress',
+      rows: [
+        SettingsRow(
+          label: Platform.isAndroid
+              ? 'In the notification shade and on the Lock Screen'
+              : 'On the Lock Screen and in the Dynamic Island',
+          trailing: StatusLabel(word, tone: tone),
+        ),
+      ],
+      footer: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SectionHeader(
-            title: 'Lock Screen progress',
-            subtitle: Platform.isAndroid
-                ? 'A sync in progress, in the notification shade and on the '
-                    'Lock Screen.'
-                : 'A sync in progress, on the Lock Screen and in the '
-                    'Dynamic Island.',
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Row(
-            children: [
-              Icon(glyph, size: 18, color: tint),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(child: Text(title, style: AppText.titleSm)),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
+          SettingsNote(
             switch (support) {
               // The two platforms are not describing the same behaviour here,
               // and saying so is the point. iOS suspends a backgrounded app
-              // within seconds, so the sync stops and the card admits it;
+              // within seconds, so the sync stops and the section admits it;
               // Android runs a foreground service and the count really does
               // keep climbing. A shared sentence would have to be false for
               // one of them.
@@ -575,35 +1265,10 @@ class _LockScreenCardState extends State<_LockScreenCard> {
                     'the app works exactly as it does elsewhere.',
               LiveActivitySupport.notThisPlatform => '',
             },
-            style: AppText.bodySm,
           ),
-          // The evidence, when there is a disagreement to see. Two identifiers
-          // side by side settle in one glance an argument that otherwise takes
-          // a rebuild and a reinstall to have.
-          if (support == LiveActivitySupport.renamedApart) ...[
-            const SizedBox(height: AppSpacing.md),
-            InfoRow(label: 'App', value: report.appId),
-            InfoRow(label: 'Extension', value: report.extensionId),
-          ],
-          if (support == LiveActivitySupport.turnedOff) ...[
-            const SizedBox(height: AppSpacing.lg),
-            AppButton(
-              label: 'Open Settings',
-              icon: Icons.open_in_new_rounded,
-              variant: AppButtonVariant.secondary,
-              size: AppButtonSize.small,
-              onPressed: () async {
-                await SyncActivity().openSettings();
-                // Coming back is the moment the answer may have changed, and
-                // a card still saying "turned off" after someone has just
-                // turned it on would be the last thing they read.
-                await _check();
-              },
-            ),
-          ],
           if (support.isReady) ...[
-            const SizedBox(height: AppSpacing.lg),
-            Text(
+            const SizedBox(height: AppSpace.xs),
+            SettingsNote(
               Platform.isAndroid
                   ? 'It sits quietly in the shade rather than buzzing: the '
                       'channel is set to silent, so a sync that takes an hour '
@@ -612,17 +1277,48 @@ class _LockScreenCardState extends State<_LockScreenCard> {
                       'Island as well. Every other iPhone shows it on the Lock '
                       'Screen and in Notification Centre, and never at the top '
                       'of the screen while you are using something else.',
-              style: AppText.caption,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            AppButton(
-              label: 'Show a test card',
-              icon: Icons.play_circle_outline_rounded,
-              variant: AppButtonVariant.secondary,
-              size: AppButtonSize.small,
-              onPressed: () => _showSample(context),
+              quiet: true,
             ),
           ],
+          if (support == LiveActivitySupport.turnedOff ||
+              support.isReady) ...[
+            const SizedBox(height: AppSpace.md),
+            SettingsActions([
+              if (support == LiveActivitySupport.turnedOff)
+                SettingsAction(
+                  label: 'Open Settings',
+                  onPressed: () async {
+                    await SyncActivity().openSettings();
+                    // Coming back is the moment the answer may have changed,
+                    // and a section still saying "turned off" after someone
+                    // has just turned it on would be the last thing they read.
+                    await _check();
+                  },
+                ),
+              if (support.isReady)
+                SettingsAction(
+                  label: 'Show a test card',
+                  onPressed: () => _showSample(context),
+                ),
+            ]),
+          ],
+          // The evidence, when there is a disagreement to see. Two identifiers
+          // side by side settle in one glance an argument that otherwise takes
+          // a rebuild and a reinstall to have — and a bundle identifier is
+          // exactly the kind of thing §46 keeps out of the default view.
+          if (report.appId.isNotEmpty || report.extensionId.isNotEmpty)
+            SettingsAdvanced(
+              rows: [
+                if (report.appId.isNotEmpty)
+                  SettingsRow(label: 'App', value: report.appId, mono: true),
+                if (report.extensionId.isNotEmpty)
+                  SettingsRow(
+                    label: 'Extension',
+                    value: report.extensionId,
+                    mono: true,
+                  ),
+              ],
+            ),
         ],
       ),
     );
@@ -631,12 +1327,12 @@ class _LockScreenCardState extends State<_LockScreenCard> {
 
 /// The two things on a phone that throw something away.
 ///
-/// In their own card at the bottom, away from the switches. Both are
-/// recoverable in the way that matters — the music is still on the computer —
-/// and both say so, because a red button over someone's music library should
-/// never leave them guessing how much it takes.
-class _MobileRemoveCard extends StatelessWidget {
-  const _MobileRemoveCard({required this.mobile});
+/// At the bottom, away from the switches. Both are recoverable in the way that
+/// matters — the music is still on the computer — and both say so, because a
+/// destructive button over someone's music library should never leave them
+/// guessing how much it takes.
+class _RemoveSection extends StatelessWidget {
+  const _RemoveSection({required this.mobile});
 
   final MobileController mobile;
 
@@ -645,41 +1341,30 @@ class _MobileRemoveCard extends StatelessWidget {
     final library = context.watch<LibraryStore>();
     final downloaded = library.downloadedCount;
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return SettingsSection(
+      title: 'Remove',
+      footer: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SectionHeader(title: 'Remove'),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
+          const SettingsNote(
             'Nothing here touches your computer. Anything removed can be '
             'downloaded again.',
-            style: AppText.caption,
           ),
-          const SizedBox(height: AppSpacing.lg),
-          Wrap(
-            spacing: AppSpacing.md,
-            runSpacing: AppSpacing.sm,
-            children: [
-              AppButton(
-                label: 'Remove all downloads',
-                icon: Icons.delete_sweep_rounded,
-                variant: AppButtonVariant.danger,
-                size: AppButtonSize.small,
-                onPressed:
-                    downloaded == 0 ? null : () => _confirmRemoveAll(context),
+          const SizedBox(height: AppSpace.md),
+          SettingsActions([
+            SettingsAction(
+              label: 'Remove all downloads',
+              tone: SettingsActionTone.danger,
+              onPressed:
+                  downloaded == 0 ? null : () => _confirmRemoveAll(context),
+            ),
+            if (mobile.isPaired)
+              SettingsAction(
+                label: 'Disconnect computer',
+                tone: SettingsActionTone.quiet,
+                onPressed: () => _confirmUnpair(context),
               ),
-              if (mobile.isPaired)
-                AppButton(
-                  label: 'Disconnect computer',
-                  icon: Icons.link_off_rounded,
-                  variant: AppButtonVariant.ghost,
-                  size: AppButtonSize.small,
-                  onPressed: () => _confirmUnpair(context),
-                ),
-            ],
-          ),
+          ]),
         ],
       ),
     );
@@ -718,117 +1403,57 @@ class _MobileRemoveCard extends StatelessWidget {
   }
 }
 
-/// Way in to the download settings, summarising the two numbers that decide
-/// how much of a library fits on the phone.
-class _DownloadsCard extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final mobile = context.watch<MobileController>();
-    final budget = mobile.storage.budget;
-
-    final summary = [
-      mobile.downloadProfile.label,
-      budget == null ? 'no storage limit' : '${formatBytes(budget)} limit',
-      if (mobile.atOtherQuality.isNotEmpty)
-        '${mobile.atOtherQuality.length} at another quality',
-    ].join(' · ');
-
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      onTap: () => AppNavigator.openDownloads(context),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Downloads', style: AppText.titleSm),
-                const SizedBox(height: AppSpacing.xxs),
-                Text(
-                  summary,
-                  style: AppText.caption,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          const Icon(
-            Icons.chevron_right_rounded,
-            size: 20,
-            color: AppColors.textTertiary,
-          ),
-        ],
-      ),
-    );
-  }
-}
+// -------------------------------------------------------------------- shared
 
 /// Way in to the sound settings, showing enough state that the trip is only
 /// worth making when something actually needs changing.
-class _SoundCard extends StatelessWidget {
-  const _SoundCard();
+class _SoundSection extends StatelessWidget {
+  const _SoundSection();
 
   @override
   Widget build(BuildContext context) {
     final sound = context.watch<SoundController>();
 
-    final summary = switch ((sound.hasEngine, sound.isProcessing)) {
-      (false, _) => 'No audio effect on this platform',
-      (true, false) => 'Equaliser off · ${sound.route.name}',
-      (true, true) => '${sound.matchedPreset?.name ?? 'Custom'} · '
-          '${sound.route.name}',
+    final equaliser = switch ((sound.hasEngine, sound.isProcessing)) {
+      (false, _) => 'Not on this platform',
+      (true, false) => 'Off',
+      (true, true) => sound.matchedPreset?.name ?? 'Custom',
     };
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      onTap: () => AppNavigator.openSound(context),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Sound', style: AppText.titleSm),
-                const SizedBox(height: AppSpacing.xxs),
-                Text(
-                  summary,
-                  style: AppText.caption,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          const Icon(
-            Icons.chevron_right_rounded,
-            size: 20,
-            color: AppColors.textTertiary,
-          ),
-        ],
-      ),
+    void open() => AppNavigator.openSound(context);
+
+    return SettingsSection(
+      title: 'Sound',
+      rows: [
+        SettingsRow(label: 'Equaliser', value: equaliser, onTap: open),
+        SettingsRow(
+          label: 'Playing through',
+          value: sound.route.name,
+          onTap: open,
+        ),
+      ],
     );
   }
 }
 
-class _DeviceNameCard extends StatefulWidget {
-  const _DeviceNameCard({
+class _DeviceNameSection extends StatefulWidget {
+  const _DeviceNameSection({
+    required this.title,
+    required this.hint,
     required this.name,
     required this.onRename,
-    required this.hint,
-    this.title = 'This computer',
   });
 
+  final String title;
+  final String hint;
   final String name;
   final Future<void> Function(String name) onRename;
-  final String hint;
-  final String title;
 
   @override
-  State<_DeviceNameCard> createState() => _DeviceNameCardState();
+  State<_DeviceNameSection> createState() => _DeviceNameSectionState();
 }
 
-class _DeviceNameCardState extends State<_DeviceNameCard> {
+class _DeviceNameSectionState extends State<_DeviceNameSection> {
   late final TextEditingController _controller =
       TextEditingController(text: widget.name);
 
@@ -840,13 +1465,13 @@ class _DeviceNameCardState extends State<_DeviceNameCard> {
 
   @override
   Widget build(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return SettingsSection(
+      title: widget.title,
+      footer: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SectionHeader(title: widget.title, subtitle: widget.hint),
-          const SizedBox(height: AppSpacing.lg),
+          SettingsNote(widget.hint),
+          const SizedBox(height: AppSpace.sm),
           Row(
             children: [
               Expanded(
@@ -856,34 +1481,30 @@ class _DeviceNameCardState extends State<_DeviceNameCard> {
                   onSubmitted: widget.onRename,
                 ),
               ),
-              const SizedBox(width: AppSpacing.md),
-              AppButton(
-                label: 'Save',
-                variant: AppButtonVariant.secondary,
-                onPressed: () async {
-                  await widget.onRename(_controller.text);
-                  if (context.mounted) {
-                    showAppMessage(context, 'Name updated.');
-                  }
-                },
-              ),
+              const SizedBox(width: AppSpace.sm),
+              SettingsAction(label: 'Save', onPressed: _save),
             ],
           ),
         ],
       ),
     );
   }
+
+  Future<void> _save() async {
+    await widget.onRename(_controller.text);
+    if (mounted) showAppMessage(context, 'Name updated.');
+  }
 }
 
 /// Version, and the only place in the app that can reach the internet.
-class _AboutCard extends StatefulWidget {
-  const _AboutCard();
+class _AboutSection extends StatefulWidget {
+  const _AboutSection();
 
   @override
-  State<_AboutCard> createState() => _AboutCardState();
+  State<_AboutSection> createState() => _AboutSectionState();
 }
 
-class _AboutCardState extends State<_AboutCard> {
+class _AboutSectionState extends State<_AboutSection> {
   static const _checker = UpdateChecker();
 
   bool _checking = false;
@@ -935,93 +1556,75 @@ class _AboutCardState extends State<_AboutCard> {
     final update = _latest;
     final hasUpdate = update != null && update.isNewerThanThisBuild;
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return SettingsSection(
+      title: 'About',
+      rows: [
+        const SettingsRow(label: 'Version', value: kAppVersion, mono: true),
+        if (hasUpdate)
+          SettingsRow(
+            label: '${update.name} is available',
+            subtitle: 'You have $kAppVersion.',
+            trailing: const StatusLabel('New', tone: StatusTone.active),
+          ),
+        SettingsSwitchRow(
+          title: 'Check GitHub for updates',
+          subtitle: 'The only thing in this app that uses the internet. Off '
+              'by default. It sends nothing about you or your music — just '
+              'asks what the newest release is.',
+          value: _autoCheck,
+          onChanged: (value) {
+            setState(
+              () => _db.setBoolSetting(SettingKeys.checkForUpdates, value),
+            );
+            if (value) _check(quiet: true);
+          },
+        ),
+      ],
+      footer: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Music Sync', style: AppText.titleSm),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            'Your music, on your devices. Nothing leaves your home network — '
-            'no accounts, no cloud, no streaming service.',
-            style: AppText.bodySm,
+          const SettingsNote(
+            'Music Sync. Your music, on your devices. Nothing leaves your home '
+            'network — no accounts, no cloud, no streaming service.',
           ),
-          const SizedBox(height: AppSpacing.lg),
-          InfoRow(label: 'Version', value: kAppVersion),
-          InfoRow(label: 'Sync protocol', value: '$kProtocolVersion'),
-          // Worth showing because the two kinds of id behave differently when
-          // the app is reinstalled: one the system assigns comes back the
-          // same and rejoins the pairing the computer already has, one this
-          // app generated does not and arrives as a new device.
-          if (DeviceIdentity.isSystemAssigned)
-            const InfoRow(
-              label: 'Device ID',
-              // Short enough to fit the row. "Assigned by Android" is the part
-              // that matters: it is what makes reinstalling the app rejoin the
-              // pairing rather than arrive as a second phone.
-              value: 'Assigned by Android',
-            ),
-          const Divider(height: AppSpacing.xl),
-          AdaptiveSwitchRow(
-            title: 'Check GitHub for updates',
-            subtitle: 'The only thing in this app that uses the internet. Off '
-                'by default. It sends nothing about you or your music — just '
-                'asks what the newest release is.',
-            value: _autoCheck,
-            onChanged: (value) {
-              setState(
-                () => _db.setBoolSetting(SettingKeys.checkForUpdates, value),
-              );
-              if (value) _check(quiet: true);
-            },
-          ),
-          if (hasUpdate) ...[
-            const SizedBox(height: AppSpacing.md),
-            Container(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              decoration: BoxDecoration(
-                color: AppColors.accentWash,
-                borderRadius: AppRadius.allMd,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('${update.name} is available', style: AppText.titleSm),
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    'You have $kAppVersion.',
-                    style: AppText.caption,
-                  ),
-                ],
-              ),
-            ),
-          ],
           if (_outcome != null) ...[
-            const SizedBox(height: AppSpacing.md),
-            Text(_outcome!, style: AppText.caption),
+            const SizedBox(height: AppSpace.xs),
+            SettingsNote(_outcome!, quiet: true),
           ],
-          const SizedBox(height: AppSpacing.lg),
-          Row(
-            children: [
-              AppButton(
-                label: 'Check now',
-                icon: Icons.refresh_rounded,
-                variant: AppButtonVariant.secondary,
-                size: AppButtonSize.small,
-                busy: _checking,
-                onPressed: _checking ? null : _check,
+          const SizedBox(height: AppSpace.md),
+          SettingsActions([
+            SettingsAction(
+              label: 'Check now',
+              busy: _checking,
+              onPressed: _checking ? null : _check,
+            ),
+            SettingsAction(
+              label: hasUpdate ? 'Get it' : 'Releases',
+              tone: hasUpdate
+                  ? SettingsActionTone.primary
+                  : SettingsActionTone.quiet,
+              onPressed: () => _open(update?.page ?? releasesPage()),
+            ),
+          ]),
+          SettingsAdvanced(
+            rows: [
+              SettingsRow(
+                label: 'Sync protocol',
+                value: '$kProtocolVersion',
+                mono: true,
               ),
-              const SizedBox(width: AppSpacing.md),
-              AppButton(
-                label: hasUpdate ? 'Get it' : 'Releases',
-                icon: Icons.open_in_new_rounded,
-                variant: hasUpdate
-                    ? AppButtonVariant.primary
-                    : AppButtonVariant.ghost,
-                size: AppButtonSize.small,
-                onPressed: () => _open(update?.page ?? releasesPage()),
-              ),
+              // Worth showing because the two kinds of id behave differently
+              // when the app is reinstalled: one the system assigns comes back
+              // the same and rejoins the pairing the computer already has, one
+              // this app generated does not and arrives as a new device.
+              if (DeviceIdentity.isSystemAssigned)
+                const SettingsRow(
+                  label: 'Device ID',
+                  // "Assigned by Android" is the part that matters: it is what
+                  // makes reinstalling the app rejoin the pairing rather than
+                  // arrive as a second phone.
+                  value: 'Assigned by Android',
+                ),
             ],
           ),
         ],

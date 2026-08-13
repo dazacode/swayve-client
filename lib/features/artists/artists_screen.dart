@@ -2,62 +2,74 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
-import '../../app/theme/responsive.dart';
-import '../../app/theme/tokens.dart';
+import '../../core/models/collections.dart';
 import '../../core/services/library_store.dart';
-import '../../core/utils/formatting.dart';
 import '../../core/widgets/app_page.dart';
-import '../../core/widgets/common.dart';
-import '../../core/widgets/media_cards.dart';
+import '../../design/design.dart';
+import '../albums/albums_screen.dart' show EditorialGrid, EditorialMasthead;
 
-/// Artist grid.
+/// Every artist, as a spread of circles at different sizes.
+///
+/// The shape is the whole signal: a round image in this product means a person,
+/// and it needs no other label to say so. The sizes are the composition — two
+/// portraits set at different scales and offset from one another read as a page
+/// somebody laid out, where a wall of identical circles reads as a directory.
+///
+/// Like the albums listing, this stays on the dark canvas. It shows hundreds of
+/// people, so none of them gets to colour the page.
 class ArtistsScreen extends StatelessWidget {
   const ArtistsScreen({super.key, this.embedded = false});
 
+  /// True when hosted inside the phone's Library tab, which supplies its own
+  /// page heading.
   final bool embedded;
 
   @override
   Widget build(BuildContext context) {
-    final artists = context.watch<LibraryStore>().artists;
+    // Only the derived list, so starting a song does not rebuild the grid.
+    final artists = context.select<LibraryStore, List<Artist>>((s) => s.artists);
+    final gutter = Layout.gutter(Layout.of(context));
 
     if (artists.isEmpty) {
       const empty = EmptyState(
-        icon: Icons.person_rounded,
-        title: 'No artists yet',
-        message: 'Artists are grouped automatically from your songs\' tags.',
+        headline: 'NO ARTISTS\nYET.',
+        message: "Artists are grouped automatically from your songs' tags.",
       );
-      return embedded ? empty : const AppPage(title: 'Artists', body: empty);
+      return embedded ? empty : const SafeArea(child: empty);
     }
 
-    final grid = LayoutBuilder(
-      builder: (context, constraints) {
-        final columns = Responsive.gridColumns(constraints.maxWidth);
-        return GridView.builder(
-          padding: listBottomPadding(context, extra: AppSizes.miniPlayerHeight),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            crossAxisSpacing: AppSpacing.lg,
-            mainAxisSpacing: AppSpacing.xl,
-            childAspectRatio: 0.8,
+    final view = CustomScrollView(
+      slivers: [
+        if (!embedded)
+          SliverToBoxAdapter(
+            child: EditorialMasthead(title: 'Artists', count: artists.length),
           ),
-          itemCount: artists.length,
-          itemBuilder: (context, index) {
-            final artist = artists[index];
-            return ArtistCard(
-              artist: artist,
-              onTap: () => AppNavigator.openArtist(context, artist),
-            );
-          },
-        );
-      },
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            gutter,
+            0,
+            gutter,
+            listBottomPadding(context, extra: AppSizes.miniPlayerHeight).bottom,
+          ),
+          sliver: EditorialGrid(
+            itemCount: artists.length,
+            // Centred rather than hung from the left: a circle has no edge to
+            // line up with, and centring is what lets two different diameters
+            // sit beside each other without looking misaligned.
+            alignment: Alignment.topCenter,
+            itemBuilder: (context, index, width) {
+              final artist = artists[index];
+              return ArtistTile(
+                artist: artist,
+                width: width,
+                onTap: () => AppNavigator.openArtist(context, artist),
+              );
+            },
+          ),
+        ),
+      ],
     );
 
-    if (embedded) return grid;
-
-    return AppPage(
-      title: 'Artists',
-      subtitle: pluralize(artists.length, 'artist'),
-      body: grid,
-    );
+    return embedded ? view : SafeArea(bottom: false, child: view);
   }
 }

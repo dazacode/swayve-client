@@ -1,106 +1,163 @@
 import 'package:flutter/material.dart';
 
-import '../../app/theme/platform.dart';
-import '../../app/theme/tokens.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
+import '../../design/design.dart';
 
-/// Scrubber wired straight to the player's position stream.
+/// Where the two timestamps sit relative to the line.
+enum SeekLabels {
+  /// No timestamps at all.
+  none,
+
+  /// Under the line, pushed to either edge. The full-screen player.
+  below,
+
+  /// Either side of the line, on one row. The desktop strip, which has width
+  /// to spare and no height to give away.
+  inline,
+}
+
+/// The scrubber, wired straight to the player's position stream.
 ///
-/// While the user is dragging, the thumb follows the finger rather than the
-/// stream, so the bar never fights the gesture.
+/// A thin line rather than a piece of hardware: the track is two pixels, the
+/// handle is small, and there is no elevation under it. What is being shown is
+/// how far through a song you are, and a chunky slider makes that read as a
+/// setting rather than as progress.
+///
+/// The right-hand time is always the *remaining* time, negative. It answers the
+/// question people actually ask a player — how long is left — where the total
+/// duration makes them do the subtraction themselves.
+///
+/// Position arrives only through [PlayerController.positionStream], and the
+/// [StreamBuilder] is kept as the innermost thing that rebuilds, so ten updates
+/// a second cost one row of text and a line rather than a whole screen.
 class SeekBar extends StatefulWidget {
   const SeekBar({
     required this.player,
-    this.showLabels = true,
-    this.compact = false,
+    this.labels = SeekLabels.below,
+    this.dense = false,
     super.key,
   });
 
   final PlayerController player;
-  final bool showLabels;
-  final bool compact;
+
+  final SeekLabels labels;
+
+  /// Slightly tighter geometry, for the desktop transport strip.
+  final bool dense;
 
   @override
   State<SeekBar> createState() => _SeekBarState();
 }
 
 class _SeekBarState extends State<SeekBar> {
+  /// Non-null while a drag is in flight. The handle follows the finger instead
+  /// of the stream for as long as it is set, so the bar never fights the
+  /// gesture it is being given.
   double? _dragValue;
 
   @override
   Widget build(BuildContext context) {
-    final duration = widget.player.duration;
-
     return StreamBuilder<Duration>(
       stream: widget.player.positionStream,
       builder: (context, snapshot) {
+        // Read fresh on every tick: a track's real duration arrives from the
+        // engine after the source loads, and the tagged value stands in
+        // meanwhile.
+        final duration = widget.player.duration;
         final position = snapshot.data ?? Duration.zero;
         final totalMs = duration.inMilliseconds.toDouble();
         final positionMs = position.inMilliseconds
             .clamp(0, duration.inMilliseconds)
             .toDouble();
         final value = _dragValue ?? positionMs;
-
         final remaining = duration - position;
 
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SliderTheme(
-              data: SliderThemeData(
-                // Apple's scrubber is a hairline with a small round handle;
-                // Material's is a thicker track with a bigger thumb. Matching
-                // the platform here matters because the seek bar is the
-                // control people touch most in a player.
-                trackHeight: AppPlatform.isCupertino
-                    ? (widget.compact ? 2.5 : 3)
-                    : (widget.compact ? 3 : 4),
-                activeTrackColor: AppColors.accent,
-                inactiveTrackColor: AppColors.surfaceHigh,
-                thumbColor: Colors.white,
-                overlayColor: AppColors.accent.withValues(alpha: 0.15),
-                thumbShape: RoundSliderThumbShape(
-                  enabledThumbRadius: AppPlatform.isCupertino
-                      ? (widget.compact ? 4 : 5.5)
-                      : (widget.compact ? 5 : 6.5),
-                  elevation: AppPlatform.isCupertino ? 2 : 1,
-                ),
-                overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-                trackShape: const RoundedRectSliderTrackShape(),
-              ),
-              child: Slider(
-                min: 0,
-                max: totalMs <= 0 ? 1 : totalMs,
-                value: totalMs <= 0 ? 0 : value.clamp(0, totalMs),
-                onChanged: totalMs <= 0
-                    ? null
-                    : (next) => setState(() => _dragValue = next),
-                onChangeEnd: (next) {
-                  widget.player.seek(Duration(milliseconds: next.round()));
-                  setState(() => _dragValue = null);
-                },
-              ),
+        final line = SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: widget.dense ? 2 : 3,
+            activeTrackColor: AppColors.accent,
+            inactiveTrackColor: AppColors.surfaceRaised,
+            thumbColor: AppColors.textPrimary,
+            overlayColor: AppColors.accentWash,
+            thumbShape: RoundSliderThumbShape(
+              enabledThumbRadius: widget.dense ? 4 : 5,
+              // Hierarchy comes from surface value, not elevation — a drop
+              // shadow under a 5pt dot is the one place it would never be
+              // read as depth anyway.
+              elevation: 0,
+              pressedElevation: 0,
             ),
-            if (widget.showLabels)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(formatDuration(position), style: AppText.caption),
-                    Text(
-                      remaining.isNegative
-                          ? formatDuration(duration)
-                          : '-${formatDuration(remaining)}',
-                      style: AppText.caption,
-                    ),
-                  ],
-                ),
-              ),
-          ],
+            overlayShape: RoundSliderOverlayShape(
+              overlayRadius: widget.dense ? 10 : 14,
+            ),
+            trackShape: const RoundedRectSliderTrackShape(),
+            showValueIndicator: ShowValueIndicator.never,
+          ),
+          child: Slider(
+            min: 0,
+            max: totalMs <= 0 ? 1 : totalMs,
+            value: totalMs <= 0 ? 0 : value.clamp(0, totalMs),
+            onChanged: totalMs <= 0
+                ? null
+                : (next) => setState(() => _dragValue = next),
+            onChangeEnd: (next) {
+              widget.player.seek(Duration(milliseconds: next.round()));
+              setState(() => _dragValue = null);
+            },
+          ),
         );
+
+        final elapsed = formatDuration(position);
+        final left = remaining.isNegative
+            ? formatDuration(duration)
+            : '-${formatDuration(remaining)}';
+
+        return switch (widget.labels) {
+          SeekLabels.none => line,
+          SeekLabels.inline => Row(
+              children: [
+                _Time(elapsed, align: TextAlign.right),
+                Expanded(child: line),
+                _Time(left),
+              ],
+            ),
+          SeekLabels.below => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                line,
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: AppSpace.xs),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(elapsed, style: AppType.monoSmall),
+                      Text(left, style: AppType.monoSmall),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+        };
       },
+    );
+  }
+}
+
+/// A fixed-width timestamp, so the line either side of it doesn't shift as the
+/// digits change.
+class _Time extends StatelessWidget {
+  const _Time(this.text, {this.align = TextAlign.left});
+
+  final String text;
+  final TextAlign align;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 46,
+      child: Text(text, style: AppType.monoSmall, textAlign: align),
     );
   }
 }

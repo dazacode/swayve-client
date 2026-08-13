@@ -22,16 +22,13 @@ library;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../app/theme/tokens.dart';
 import '../../core/audio/sync_profile.dart';
 import '../../core/database/app_database.dart';
 import '../../core/models/track.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/adaptive.dart';
-import '../../core/widgets/app_button.dart';
-import '../../core/widgets/app_surface.dart';
-import '../../core/widgets/common.dart';
+import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
 import '../../mobile/storage/storage_manager.dart';
 import 'manual_download_intro.dart';
@@ -58,10 +55,8 @@ Future<SyncSetupChoice?> showSyncSetupSheet(BuildContext context) async {
 
   return showModalBottomSheet<SyncSetupChoice>(
     context: context,
-    backgroundColor: AppColors.surface,
     isScrollControlled: true,
     useSafeArea: true,
-    shape: const RoundedRectangleBorder(borderRadius: AppRadius.topXl),
     builder: (sheetContext) => _SyncSetupSheet(loading: pending),
   );
 }
@@ -105,14 +100,14 @@ class _SyncSetupSheetState extends State<_SyncSetupSheet> {
             'stopped part-way, and whatever has arrived stays.'
         : _ready
             ? 'Your whole library comes over at ${profile.label} as soon as '
-                'your computer answers.'
+                'your PC answers.'
             : 'Working out how much there is to bring over…';
     final chooseDetail = counted
         ? 'Nothing is downloaded now. All '
             '${pluralize(pending.length, 'song')} still appear in your '
             'library, and you bring them over a song or an album at a time.'
         : 'Nothing is downloaded now. Your library still lists every song on '
-            'your computer, and you bring them over a song or an album at a '
+            'your PC, and you bring them over a song or an album at a '
             'time.';
 
     return DraggableScrollableSheet(
@@ -123,28 +118,25 @@ class _SyncSetupSheetState extends State<_SyncSetupSheet> {
       builder: (context, scrollController) => ListView(
         controller: scrollController,
         padding: const EdgeInsets.fromLTRB(
-          AppSpacing.xl,
-          AppSpacing.lg,
-          AppSpacing.xl,
-          AppSpacing.xxl,
+          AppSpace.lg,
+          AppSpace.sm,
+          AppSpace.lg,
+          AppSpace.xxl,
         ),
         children: [
           Center(
             child: Container(
               width: 36,
               height: 4,
-              decoration: BoxDecoration(
-                color: AppColors.border,
-                borderRadius: AppRadius.allPill,
+              decoration: const BoxDecoration(
+                color: AppColors.dividerStrong,
+                borderRadius: AppRadii.allPill,
               ),
             ),
           ),
-          const SizedBox(height: AppSpacing.xl),
-          Text(
-            'How should this phone sync?',
-            style: AppText.headline,
-          ),
-          const SizedBox(height: AppSpacing.sm),
+          const SizedBox(height: AppSpace.xl),
+          Text('How should this phone sync?', style: AppType.heading),
+          const SizedBox(height: AppSpace.xs),
           Text(
             _summary(
               ready: _ready,
@@ -152,51 +144,46 @@ class _SyncSetupSheetState extends State<_SyncSetupSheet> {
               count: pending.length,
               bytes: projected,
             ),
-            style: AppText.bodySm,
+            style: AppType.body.copyWith(color: AppColors.textSecondary),
           ),
-          const SizedBox(height: AppSpacing.xl),
+          const SizedBox(height: AppSpace.xl),
           _QualitySection(
             profile: profile,
             tracks: pending.isEmpty ? library.tracks : pending,
             onChanged: mobile.setDownloadProfile,
           ),
-          const SizedBox(height: AppSpacing.lg),
+          const SizedBox(height: AppSpace.xl),
           _LimitSection(mobile: mobile),
-          const SizedBox(height: AppSpacing.lg),
-          AppCard(
-            padding: const EdgeInsets.all(AppSpacing.xl),
-            child: AdaptiveSwitchRow(
-              title: 'Keep it up to date on its own',
-              subtitle: 'New music added on your computer arrives whenever this '
-                  'app is open near it. Off means nothing downloads until you '
-                  'ask.',
-              value: mobile.autoSync,
-              onChanged: mobile.setAutoSync,
-            ),
+          const SizedBox(height: AppSpace.xl),
+          AdaptiveSwitchRow(
+            title: 'Keep it up to date on its own',
+            subtitle: 'New music added on your PC arrives whenever this app is '
+                'open near it. Off means nothing downloads until you ask.',
+            value: mobile.autoSync,
+            onChanged: mobile.setAutoSync,
           ),
-          const SizedBox(height: AppSpacing.xl),
+          const SizedBox(height: AppSpace.xl),
+          const Divider(),
+          const SizedBox(height: AppSpace.lg),
           // Two options, weighted the same, because they are the same size of
           // decision. The old shape — a filled button over an apologetic "not
           // now" link — asked the question and answered it in the same breath,
           // and picking your own music is not a refusal to sync.
           if (counted && pending.isEmpty)
-            AppButton(
-              label: 'Done',
-              expand: true,
+            FilledButton(
               onPressed: () => _finish(context, null),
+              child: const Text('Done'),
             )
           else ...[
-            _ChoiceCard(
-              icon: Icons.download_rounded,
+            _ChoiceRow(
               title: 'Download everything now',
               detail: everythingDetail,
               onTap: _ready
                   ? () => _finish(context, SyncSetupChoice.downloadEverything)
                   : null,
             ),
-            const SizedBox(height: AppSpacing.md),
-            _ChoiceCard(
-              icon: Icons.touch_app_rounded,
+            const Divider(),
+            _ChoiceRow(
               title: 'Let me choose what to sync',
               detail: chooseDetail,
               // The consequence stated rather than performed. Leaving "keep it
@@ -209,11 +196,11 @@ class _SyncSetupSheetState extends State<_SyncSetupSheet> {
               onTap: () => _finish(context, SyncSetupChoice.chooseManually),
             ),
           ],
-          const SizedBox(height: AppSpacing.lg),
+          const SizedBox(height: AppSpace.lg),
           Text(
             'All of this lives in Downloads afterwards, and a sync can be '
             'stopped at any time without losing what has already arrived.',
-            style: AppText.caption,
+            style: AppType.caption,
             textAlign: TextAlign.center,
           ),
         ],
@@ -251,12 +238,12 @@ class _SyncSetupSheetState extends State<_SyncSetupSheet> {
     // holds everything when the computer simply went quiet would be the sheet's
     // one outright untruth.
     if (!planKnown) {
-      return 'Your computer went quiet before it could say what it has. The '
-          'answers below still hold, and take effect as soon as the two find '
-          'each other again.';
+      return 'Your PC went quiet before it could say what it has. The answers '
+          'below still hold, and take effect as soon as the two find each '
+          'other again.';
     }
     if (count == 0) {
-      return 'Everything on your computer is already on this phone.';
+      return 'Everything on your PC is already on this phone.';
     }
     return '${pluralize(count, 'song')} to bring over, about '
         '${formatBytes(bytes)} at the quality below.';
@@ -278,16 +265,18 @@ class _SyncSetupSheetState extends State<_SyncSetupSheet> {
 
 /// One of the two ways this can end: a heading, what actually happens, and —
 /// where there is one — the setting the choice carries with it.
-class _ChoiceCard extends StatelessWidget {
-  const _ChoiceCard({
-    required this.icon,
+///
+/// A row on the canvas rather than a panel. Two filled cards side by side would
+/// be two things to read; two runs of type separated by a rule are two things
+/// to choose between.
+class _ChoiceRow extends StatelessWidget {
+  const _ChoiceRow({
     required this.title,
     required this.detail,
     required this.onTap,
     this.note,
   });
 
-  final IconData icon;
   final String title;
   final String detail;
   final String? note;
@@ -297,62 +286,55 @@ class _ChoiceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final enabled = onTap != null;
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      color: AppColors.surfaceHigh,
+    return InkWell(
       onTap: onTap,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: AppColors.accentWash,
-              borderRadius: AppRadius.allMd,
-            ),
-            child: Icon(
-              icon,
-              size: 19,
-              color: enabled ? AppColors.accent : AppColors.textTertiary,
-            ),
-          ),
-          const SizedBox(width: AppSpacing.lg),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  title,
-                  style: AppText.titleMd.copyWith(
-                    color: enabled
-                        ? AppColors.textPrimary
-                        : AppColors.textTertiary,
+      borderRadius: AppRadii.allSmall,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpace.md),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    style: AppType.title.copyWith(
+                      color: enabled
+                          ? AppColors.textPrimary
+                          : AppColors.textDisabled,
+                    ),
                   ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(detail, style: AppText.bodySm),
-                if (note != null) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(note!, style: AppText.caption),
+                  const SizedBox(height: AppSpace.xxs),
+                  Text(
+                    detail,
+                    style: AppType.metadata
+                        .copyWith(color: AppColors.textSecondary),
+                  ),
+                  if (note != null) ...[
+                    const SizedBox(height: AppSpace.xs),
+                    Text(note!, style: AppType.caption),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-          // The same marker the pairing screen puts on a computer you can
-          // choose. Two panels of prose with nothing on them would read as
-          // things to consider rather than things to press.
-          const SizedBox(width: AppSpacing.md),
-          Padding(
-            padding: const EdgeInsets.only(top: AppSpacing.sm),
-            child: Icon(
-              AppIcons.forward,
-              size: 20,
-              color: enabled ? AppColors.textSecondary : AppColors.textTertiary,
+            // The same marker the pairing screen puts on a computer you can
+            // choose. Two runs of prose with nothing on them would read as
+            // things to consider rather than things to press.
+            const SizedBox(width: AppSpace.sm),
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpace.xxs),
+              child: Icon(
+                AppIcons.forward,
+                size: 20,
+                color:
+                    enabled ? AppColors.textSecondary : AppColors.textDisabled,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -372,25 +354,24 @@ class _QualitySection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SectionHeader(
-            title: 'Quality',
-            subtitle: 'Your computer keeps the originals either way.',
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionHeader(title: 'Quality', expressive: false),
+        const SizedBox(height: AppSpace.xxs),
+        Text(
+          'Your PC keeps the originals either way.',
+          style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: AppSpace.xs),
+        for (final option in SyncProfile.values)
+          _ProfileRow(
+            profile: option,
+            selected: option.id == profile.id,
+            projected: _SyncSetupSheetState._projectedBytes(tracks, option),
+            onTap: () => onChanged(option),
           ),
-          const SizedBox(height: AppSpacing.md),
-          for (final option in SyncProfile.values)
-            _ProfileRow(
-              profile: option,
-              selected: option.id == profile.id,
-              projected: _SyncSetupSheetState._projectedBytes(tracks, option),
-              onTap: () => onChanged(option),
-            ),
-        ],
-      ),
+      ],
     );
   }
 }
@@ -410,49 +391,57 @@ class _ProfileRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: AppRadius.allMd,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Icon(
-                selected
-                    ? Icons.radio_button_checked_rounded
-                    : Icons.radio_button_off_rounded,
-                size: 20,
-                color: selected ? AppColors.accent : AppColors.textTertiary,
+    return Semantics(
+      inMutuallyExclusiveGroup: true,
+      selected: selected,
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: AppRadii.allSmall,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(
+                  selected
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_off_rounded,
+                  size: 20,
+                  color:
+                      selected ? AppColors.accent : AppColors.textDisabled,
+                ),
               ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(child: Text(profile.label, style: AppText.titleSm)),
-                      const SizedBox(width: AppSpacing.md),
-                      Text(
-                        '≈ ${formatBytes(projected)}',
-                        style: AppText.label.copyWith(
-                          color: selected
-                              ? AppColors.accent
-                              : AppColors.textSecondary,
+              const SizedBox(width: AppSpace.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(profile.label, style: AppType.title),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.xxs),
-                  Text(profile.summary, style: AppText.caption),
-                ],
+                        const SizedBox(width: AppSpace.sm),
+                        Text(
+                          '≈ ${formatBytes(projected)}',
+                          style: AppType.monoSmall.copyWith(
+                            color: selected
+                                ? AppColors.accent
+                                : AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpace.xxs),
+                    Text(profile.summary, style: AppType.caption),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -469,50 +458,51 @@ class _LimitSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final budget = mobile.storage.budget;
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SectionHeader(
-            title: 'Storage limit',
-            subtitle: 'The most of this phone the music may ever use.',
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: [
-              _LimitChip(
-                label: 'No limit',
-                selected: budget == null,
-                onTap: () => mobile.setStorageBudget(null),
-              ),
-              for (final choice in StorageManager.budgetChoices)
-                _LimitChip(
-                  label: formatBytes(choice),
-                  selected: budget == choice,
-                  onTap: () => mobile.setStorageBudget(choice),
-                ),
-            ],
-          ),
-          if (budget != null) ...[
-            const Divider(height: AppSpacing.xl, color: AppColors.border),
-            AdaptiveSwitchRow(
-              title: 'Make room automatically',
-              subtitle: 'When a sync would go over, the songs played longest '
-                  'ago come off first. Off means it stops and tells you '
-                  'instead.',
-              value: mobile.storage.autoFree,
-              onChanged: mobile.setAutoFreeSpace,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionHeader(title: 'Storage limit', expressive: false),
+        const SizedBox(height: AppSpace.xxs),
+        Text(
+          'The most of this phone the music may ever use.',
+          style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: AppSpace.md),
+        Wrap(
+          spacing: AppSpace.xs,
+          runSpacing: AppSpace.xs,
+          children: [
+            _LimitChip(
+              label: 'No limit',
+              selected: budget == null,
+              onTap: () => mobile.setStorageBudget(null),
             ),
+            for (final choice in StorageManager.budgetChoices)
+              _LimitChip(
+                label: formatBytes(choice),
+                selected: budget == choice,
+                onTap: () => mobile.setStorageBudget(choice),
+              ),
           ],
+        ),
+        if (budget != null) ...[
+          const SizedBox(height: AppSpace.md),
+          AdaptiveSwitchRow(
+            title: 'Make room automatically',
+            subtitle: 'When a sync would go over, the songs played longest ago '
+                'come off first. Off means it stops and tells you instead.',
+            value: mobile.storage.autoFree,
+            onChanged: mobile.setAutoFreeSpace,
+          ),
         ],
-      ),
+      ],
     );
   }
 }
 
+/// A size to stop at. A pill because the shape is doing semantic work here —
+/// this is a chosen option out of a row of them, which is the one case §8
+/// leaves the pill for.
 class _LimitChip extends StatelessWidget {
   const _LimitChip({
     required this.label,
@@ -526,24 +516,30 @@ class _LimitChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.sm,
-        ),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.accentWash : AppColors.surfaceHigh,
-          borderRadius: AppRadius.allPill,
-          border: Border.all(
-            color: selected ? AppColors.accent : AppColors.border,
+    return Semantics(
+      inMutuallyExclusiveGroup: true,
+      selected: selected,
+      button: true,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: AppMotion.of(context, AppMotion.instant),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpace.sm,
+            vertical: AppSpace.xs,
           ),
-        ),
-        child: Text(
-          label,
-          style: AppText.label.copyWith(
-            color: selected ? AppColors.accent : AppColors.textSecondary,
+          decoration: BoxDecoration(
+            color: selected ? AppColors.accentWash : AppColors.surface,
+            borderRadius: AppRadii.allPill,
+            border: Border.all(
+              color: selected ? AppColors.accent : AppColors.divider,
+            ),
+          ),
+          child: Text(
+            label,
+            style: AppType.utility.copyWith(
+              color: selected ? AppColors.accent : AppColors.textSecondary,
+            ),
           ),
         ),
       ),

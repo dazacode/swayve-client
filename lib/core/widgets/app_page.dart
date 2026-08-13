@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../../app/theme/platform.dart';
-import '../../app/theme/responsive.dart';
-import '../../app/theme/tokens.dart';
+import '../../design/design.dart';
 
 /// Standard page frame: a large title, optional actions, and a body that gets
 /// responsive horizontal padding.
 ///
-/// Every top-level screen uses it so headings, gutters and scroll behaviour are
-/// identical throughout the app.
+/// Every top-level screen uses it, so headings, gutters and scroll behaviour
+/// are identical throughout the app — and so the editorial type scale arrives
+/// on every screen without each one choosing a size for itself.
 class AppPage extends StatelessWidget {
   const AppPage({
     required this.title,
@@ -32,13 +32,14 @@ class AppPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final size = Responsive.of(context);
-    final gutter = Responsive.pagePadding(size);
+    final breakpoint = Layout.of(context);
+    final gutter = Layout.gutter(breakpoint);
+    final width = MediaQuery.sizeOf(context).width;
 
     // iOS shrinks a large title into the navigation bar as the page scrolls;
     // the title is never simply static at the top. Doing it here means every
     // screen gets the behaviour without knowing about it.
-    if (AppPlatform.isCupertino && !size.isAtLeastExpanded) {
+    if (AppPlatform.isCupertino && !breakpoint.isAtLeastExpanded) {
       return _CupertinoPage(
         title: title,
         subtitle: subtitle,
@@ -58,16 +59,16 @@ class AppPage extends StatelessWidget {
           Padding(
             padding: EdgeInsets.fromLTRB(
               gutter,
-              size.isAtLeastExpanded ? AppSpacing.xxl : AppSpacing.xl,
+              breakpoint.isAtLeastExpanded ? AppSpace.xl : AppSpace.lg,
               gutter,
-              AppSpacing.lg,
+              AppSpace.md,
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 if (leading != null) ...[
                   leading!,
-                  const SizedBox(width: AppSpacing.md),
+                  const SizedBox(width: AppSpace.sm),
                 ],
                 Expanded(
                   child: Column(
@@ -76,17 +77,21 @@ class AppPage extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: size.isAtLeastExpanded
-                            ? AppText.display
-                            : AppText.headline,
+                        // The page title is the one piece of expressive type on
+                        // an otherwise utility screen, so it takes the display
+                        // ramp rather than a fixed size — 27pt on a small phone
+                        // and 52pt on a wide desktop, from the same token.
+                        style: breakpoint.isAtLeastExpanded
+                            ? AppType.displayFor(width)
+                            : AppType.heading,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                       if (subtitle != null) ...[
-                        const SizedBox(height: AppSpacing.xs),
+                        const SizedBox(height: AppSpace.xxs),
                         Text(
                           subtitle!,
-                          style: AppText.bodySm,
+                          style: AppType.metadata,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -95,13 +100,13 @@ class AppPage extends StatelessWidget {
                   ),
                 ),
                 if (actions.isNotEmpty) ...[
-                  const SizedBox(width: AppSpacing.lg),
+                  const SizedBox(width: AppSpace.md),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       for (final action in actions) ...[
                         action,
-                        const SizedBox(width: AppSpacing.sm),
+                        const SizedBox(width: AppSpace.xs),
                       ],
                     ],
                   ),
@@ -175,6 +180,7 @@ class _CupertinoPageState extends State<_CupertinoPage> {
   @override
   Widget build(BuildContext context) {
     final collapsed = _t > 0.5;
+    final width = MediaQuery.sizeOf(context).width;
 
     return SafeArea(
       bottom: false,
@@ -185,9 +191,9 @@ class _CupertinoPageState extends State<_CupertinoPage> {
           Padding(
             padding: EdgeInsets.fromLTRB(
               widget.gutter,
-              AppSpacing.sm,
+              AppSpace.xs,
               widget.gutter,
-              AppSpacing.sm,
+              AppSpace.xs,
             ),
             child: Row(
               children: [
@@ -195,10 +201,10 @@ class _CupertinoPageState extends State<_CupertinoPage> {
                 Expanded(
                   child: AnimatedOpacity(
                     opacity: collapsed ? 1 : 0,
-                    duration: AppMotion.fast,
+                    duration: AppMotion.of(context, AppMotion.fast),
                     child: Text(
                       widget.title,
-                      style: AppText.titleSm,
+                      style: AppType.title,
                       textAlign: TextAlign.center,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -211,7 +217,7 @@ class _CupertinoPageState extends State<_CupertinoPage> {
                     children: [
                       for (final action in widget.actions) ...[
                         action,
-                        const SizedBox(width: AppSpacing.sm),
+                        const SizedBox(width: AppSpace.xs),
                       ],
                     ],
                   )
@@ -231,9 +237,9 @@ class _CupertinoPageState extends State<_CupertinoPage> {
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(
                     widget.gutter,
-                    AppSpacing.xs,
+                    AppSpace.xxs,
                     widget.gutter,
-                    AppSpacing.lg,
+                    AppSpace.md,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -241,15 +247,15 @@ class _CupertinoPageState extends State<_CupertinoPage> {
                     children: [
                       Text(
                         widget.title,
-                        style: AppText.display.copyWith(fontSize: 32),
+                        style: AppType.displayFor(width),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                       if (widget.subtitle != null) ...[
-                        const SizedBox(height: AppSpacing.xs),
+                        const SizedBox(height: AppSpace.xxs),
                         Text(
                           widget.subtitle!,
-                          style: AppText.bodySm,
+                          style: AppType.metadata,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -278,9 +284,18 @@ class _CupertinoPageState extends State<_CupertinoPage> {
   }
 }
 
-/// Bottom padding that keeps the last list row clear of the mini player and the
-/// home indicator.
+/// Bottom padding that keeps the last list row clear of the home indicator.
+///
+/// [extra] used to carry the mini player's height, because the phone's chrome
+/// was translucent and lists scrolled underneath it. It no longer is: the mini
+/// player and the tab bar are opaque and live in the `Scaffold`'s
+/// `bottomNavigationBar`, so the body is already inset above them and anything
+/// added here is dead space at the foot of every list.
+///
+/// The parameter stays for the genuine cases — a screen with its own floating
+/// action row — but a caller passing `AppSizes.miniPlayerHeight` is describing
+/// a layout the app no longer has.
 EdgeInsets listBottomPadding(BuildContext context, {double extra = 0}) =>
     EdgeInsets.only(
-      bottom: AppSpacing.xxl + extra + MediaQuery.paddingOf(context).bottom,
+      bottom: AppSpace.xl + extra + MediaQuery.paddingOf(context).bottom,
     );

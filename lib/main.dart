@@ -1,14 +1,10 @@
 import 'dart:io';
 
-import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio_background/just_audio_background.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'app/app.dart';
-import 'app/theme/platform.dart';
-import 'app/theme/tokens.dart';
 import 'core/database/app_database.dart';
 import 'core/services/app_paths.dart';
 import 'core/services/app_role.dart';
@@ -16,12 +12,35 @@ import 'core/services/device_identity.dart';
 import 'core/services/library_store.dart';
 import 'core/services/player_controller.dart';
 import 'core/services/sound_controller.dart';
+import 'design/design.dart';
+import 'design/gallery/component_gallery.dart';
 import 'desktop/desktop_controller.dart';
 import 'desktop/metadata/metadata_service.dart';
 import 'mobile/mobile_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // The design-system catalogue, for looking at every component at once
+  // without walking the application to find them:
+  //
+  //     flutter run -d windows --dart-define=MUSICSYNC_GALLERY=true
+  //
+  // Returns before any of the startup work below, so it needs no database, no
+  // library and no audio engine — which is the point. A component that only
+  // renders once a real library is loaded is a component that can't be
+  // reviewed in isolation.
+  if (ComponentGallery.enabled) {
+    runApp(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.dark(),
+        scrollBehavior: const AppScrollBehavior(),
+        home: const ComponentGallery(),
+      ),
+    );
+    return;
+  }
 
   final role = detectAppRole();
 
@@ -38,17 +57,16 @@ Future<void> main() async {
       );
     }
 
+    // No wallpaper accent is read here any more.
+    //
+    // Signal Blue is the product's identity, and it is what makes a screenshot
+    // of the Android build recognisably the same application as the Windows
+    // one. A Material You accent would have made the brand colour different on
+    // every phone. Android still gets its dynamic colour where the *system*
+    // draws — the media notification and lock-screen controls — which is where
+    // the convention actually earns its place.
     if (Platform.isAndroid) {
-      await _adoptSystemAccent();
       _drawBehindTheSystemBars();
-    }
-
-    // Compiling the glass shaders costs a beat, and paying it here avoids a
-    // white flash the first time a glass surface appears. Only worth it on the
-    // platforms that will actually draw the material — everywhere else the
-    // chrome is opaque and the shaders would never be used.
-    if (AppPlatform.usesLiquidGlass) {
-      await LiquidGlassWidgets.initialize(enablePerformanceMonitor: false);
     }
 
     final paths = await AppPaths.init(role);
@@ -63,12 +81,7 @@ Future<void> main() async {
     final sound = SoundController(database: database, player: player);
 
     runApp(
-      // Glass reads the brightness cascade to decide how it tints. The resolver
-      // bridges Material's ThemeMode across, since the package deliberately
-      // imports no Material at all.
-      LiquidGlassWidgets.wrap(
-        brightnessResolver: Theme.maybeBrightnessOf,
-        child: MusicSyncApp(
+      MusicSyncApp(
         role: role,
         database: database,
         library: library,
@@ -97,31 +110,11 @@ Future<void> main() async {
                 identity: identity,
               )
             : null,
-        ),
       ),
     );
   } catch (error, stackTrace) {
     debugPrint('Fatal startup error: $error\n$stackTrace');
     runApp(StartupErrorApp(message: '$error'));
-  }
-}
-
-/// Takes Android's wallpaper accent, before the first frame is built.
-///
-/// Read once rather than through `DynamicColorBuilder`, because the palette
-/// does not change while the app is open and the design tokens are plain
-/// statics that 366 call sites read directly. Doing it here means no widget
-/// has to know this happened.
-///
-/// Android 11 and earlier have no core palette and throw or answer null; that
-/// is not a failure, it is the brand violet staying where it is.
-Future<void> _adoptSystemAccent() async {
-  try {
-    final palette = await DynamicColorPlugin.getCorePalette();
-    final primary = palette?.primary.get(60);
-    AppColors.adoptSystemPalette(primary == null ? null : Color(primary));
-  } catch (error) {
-    debugPrint('Theme: no system palette to read ($error)');
   }
 }
 

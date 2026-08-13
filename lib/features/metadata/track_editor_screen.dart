@@ -2,19 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-import '../../app/theme/tokens.dart';
 import '../../core/database/app_database.dart';
 import '../../core/models/track.dart';
 import '../../core/models/track_edit.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/adaptive.dart';
-import '../../core/widgets/app_button.dart';
-import '../../core/widgets/app_input.dart';
-import '../../core/widgets/app_page.dart';
-import '../../core/widgets/app_surface.dart';
-import '../../core/widgets/artwork.dart';
-import '../../core/widgets/common.dart';
+import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
+import '../../design/design.dart';
 import '../../desktop/metadata/metadata_service.dart';
 import '../../desktop/metadata/musicbrainz.dart';
 
@@ -92,71 +87,63 @@ class _TrackEditorScreenState extends State<TrackEditorScreen> {
     final track = library.trackById(widget.trackId);
 
     if (track == null) {
-      return Scaffold(
-        backgroundColor: AppColors.canvas,
-        body: AppPage(
-          title: 'Edit song',
-          leading: AppIconButton(
-            icon: AppIcons.back,
-            onPressed: () => Navigator.of(context).maybePop(),
-          ),
-          body: const EmptyState(
-            icon: Icons.music_note_rounded,
-            title: 'That song is no longer here',
-            message: 'It may have been removed from the music folder.',
-          ),
+      return const _EditorShell(
+        title: 'Edit song',
+        body: EmptyState(
+          headline: 'THAT SONG\nIS GONE.',
+          message: 'It may have been removed from the music folder.',
+          tone: EmptyTone.warning,
         ),
       );
     }
 
     if (!_loaded) _load(track);
 
-    return Scaffold(
-      backgroundColor: AppColors.canvas,
-      body: AppPage(
-        title: 'Edit song',
-        subtitle: track.title,
-        leading: AppIconButton(
-          icon: AppIcons.back,
-          onPressed: () => Navigator.of(context).maybePop(),
+    final gutter = Layout.gutter(Layout.of(context));
+    final edit = metadata.editFor(track);
+
+    return _EditorShell(
+      title: 'Edit song',
+      subtitle: track.title,
+      actions: [
+        FilledButton(
+          onPressed: _dirty ? () => _save(track) : null,
+          child: const Text('Save'),
         ),
-        actions: [
-          AppButton(
-            label: 'Save',
-            icon: Icons.check_rounded,
-            onPressed: _dirty ? () => _save(track) : null,
+      ],
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(gutter, AppSpace.lg, gutter, AppSpace.xxl),
+        children: [
+          _SongFields(
+            track: track,
+            title: _title,
+            artist: _artist,
+            albumArtist: _albumArtist,
+            album: _album,
+            trackNumber: _trackNumber,
+            discNumber: _discNumber,
+            year: _year,
+            genre: _genre,
+            edit: edit,
+            onChanged: _markDirty,
+            onRevert: edit == null ? null : () => _revert(track),
+          ),
+          const _SectionBreak(),
+          _LookupSection(
+            track: track,
+            matches: _matches,
+            searched: _searched,
+            onSearch: () => _search(track),
+            onApply: (match) => _apply(track, match),
           ),
         ],
-        body: ListView(
-          padding: const EdgeInsets.only(bottom: AppSpacing.xxl),
-          children: [
-            _SongFields(
-              track: track,
-              title: _title,
-              artist: _artist,
-              albumArtist: _albumArtist,
-              album: _album,
-              trackNumber: _trackNumber,
-              discNumber: _discNumber,
-              year: _year,
-              genre: _genre,
-              edit: metadata.editFor(track),
-              onChanged: () => setState(() => _dirty = true),
-              onRevert:
-                  metadata.editFor(track) == null ? null : () => _revert(track),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            _LookupCard(
-              track: track,
-              matches: _matches,
-              searched: _searched,
-              onSearch: () => _search(track),
-              onApply: (match) => _apply(track, match),
-            ),
-          ],
-        ),
       ),
     );
+  }
+
+  void _markDirty() {
+    if (_dirty) return;
+    setState(() => _dirty = true);
   }
 
   // ------------------------------------------------------------------ saves
@@ -264,6 +251,152 @@ class _TrackEditorScreenState extends State<TrackEditorScreen> {
   }
 }
 
+/// The frame every editor screen sits in.
+///
+/// Utility mode: a compact title rather than a hero, one primary action, and a
+/// hairline between the header and the form. Nothing here is a card.
+class _EditorShell extends StatelessWidget {
+  const _EditorShell({
+    required this.title,
+    required this.body,
+    this.subtitle,
+    this.actions = const <Widget>[],
+  });
+
+  final String title;
+  final String? subtitle;
+  final Widget body;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final breakpoint = Layout.of(context);
+    final gutter = Layout.gutter(breakpoint);
+
+    return Scaffold(
+      backgroundColor: AppColors.canvas,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                AppSpace.xs,
+                AppSpace.xs,
+                gutter,
+                AppSpace.sm,
+              ),
+              child: Row(
+                children: [
+                  TransportButton(
+                    icon: AppIcons.back,
+                    semanticLabel: 'Back',
+                    onPressed: () => Navigator.of(context).maybePop(),
+                  ),
+                  const SizedBox(width: AppSpace.xs),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          title,
+                          style: AppType.section,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (subtitle != null)
+                          Text(
+                            subtitle!,
+                            style: AppType.metadata,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                      ],
+                    ),
+                  ),
+                  for (final action in actions) ...[
+                    const SizedBox(width: AppSpace.md),
+                    action,
+                  ],
+                ],
+              ),
+            ),
+            const Divider(),
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: Layout.maxContentWidth(breakpoint),
+                  ),
+                  child: body,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Space, a hairline, space. What separates two sections here instead of a
+/// second card inside the first one.
+class _SectionBreak extends StatelessWidget {
+  const _SectionBreak();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Column(
+      children: [
+        SizedBox(height: AppSpace.xl),
+        Divider(),
+        SizedBox(height: AppSpace.xl),
+      ],
+    );
+  }
+}
+
+/// An uppercase label over a box.
+class _Field extends StatelessWidget {
+  const _Field({
+    required this.label,
+    required this.controller,
+    required this.onChanged,
+    this.hint,
+    this.keyboardType,
+    this.inputFormatters,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final VoidCallback onChanged;
+  final String? hint;
+  final TextInputType? keyboardType;
+  final List<TextInputFormatter>? inputFormatters;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        UtilityLabel(label),
+        const SizedBox(height: AppSpace.xs),
+        TextField(
+          controller: controller,
+          onChanged: (_) => onChanged(),
+          style: AppType.body,
+          keyboardType: keyboardType,
+          inputFormatters: inputFormatters,
+          decoration: InputDecoration(hintText: hint),
+        ),
+      ],
+    );
+  }
+}
+
 /// Everything the library says about this one song.
 class _SongFields extends StatelessWidget {
   const _SongFields({
@@ -296,157 +429,218 @@ class _SongFields extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Artwork(size: 96, path: track.artworkPath, seed: track.albumKey),
-              const SizedBox(width: AppSpacing.lg),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SectionHeader(
-                      title: 'The song',
-                      subtitle: 'Clear a box to go back to what the file says',
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    AppTextField(
-                      controller: title,
-                      label: 'Title',
-                      onChanged: (_) => onChanged(),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    AppTextField(
-                      controller: artist,
-                      label: 'Artist',
-                      onChanged: (_) => onChanged(),
-                    ),
-                  ],
-                ),
+    final source = edit;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionHeader(title: 'The song', expressive: false),
+        const SizedBox(height: AppSpace.xs),
+        Text(
+          'Clear a box to go back to what the file says.',
+          style: AppType.metadata,
+        ),
+        const SizedBox(height: AppSpace.lg),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            MusicArtwork(
+              size: 96,
+              shape: ArtworkShape.album,
+              path: track.artworkPath,
+              label: track.album,
+            ),
+            const SizedBox(width: AppSpace.lg),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _Field(
+                    label: 'Title',
+                    controller: title,
+                    onChanged: onChanged,
+                  ),
+                  const SizedBox(height: AppSpace.md),
+                  _Field(
+                    label: 'Artist',
+                    controller: artist,
+                    onChanged: onChanged,
+                  ),
+                ],
               ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: AppTextField(
-                  controller: album,
-                  label: 'Album',
-                  onChanged: (_) => onChanged(),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: AppTextField(
-                  controller: albumArtist,
-                  label: 'Album artist',
-                  onChanged: (_) => onChanged(),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 88,
-                child: AppTextField(
-                  controller: trackNumber,
-                  label: 'Track',
-                  hint: '#',
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(3),
-                  ],
-                  onChanged: (_) => onChanged(),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              SizedBox(
-                width: 88,
-                child: AppTextField(
-                  controller: discNumber,
-                  label: 'Disc',
-                  hint: '#',
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(2),
-                  ],
-                  onChanged: (_) => onChanged(),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              SizedBox(
-                width: 110,
-                child: AppTextField(
-                  controller: year,
-                  label: 'Year',
-                  hint: '1979',
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(4),
-                  ],
-                  onChanged: (_) => onChanged(),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: AppTextField(
-                  controller: genre,
-                  label: 'Genre',
-                  onChanged: (_) => onChanged(),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            edit == null
-                ? 'Showing what the file itself says. '
-                    '${track.format.toUpperCase()}, '
-                    '${formatDuration(track.duration)}.'
-                : '${EditSource.label(edit!.source)}. '
-                    '${track.format.toUpperCase()}, '
-                    '${formatDuration(track.duration)}.',
-            style: AppText.caption,
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            'Corrections are kept in this app\'s own library. Nothing is '
-            'written into the audio file, so the copies on your phone never '
-            'have to be downloaded again.',
-            style: AppText.caption,
-          ),
-          if (onRevert != null) ...[
-            const SizedBox(height: AppSpacing.md),
-            AppButton(
-              label: 'Use the file\'s tags',
-              icon: Icons.undo_rounded,
-              variant: AppButtonVariant.ghost,
-              size: AppButtonSize.small,
-              onPressed: onRevert,
             ),
           ],
-        ],
-      ),
+        ),
+        const SizedBox(height: AppSpace.md),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _Field(
+                label: 'Album',
+                controller: album,
+                onChanged: onChanged,
+              ),
+            ),
+            const SizedBox(width: AppSpace.md),
+            Expanded(
+              child: _Field(
+                label: 'Album artist',
+                controller: albumArtist,
+                onChanged: onChanged,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpace.md),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 88,
+              child: _Field(
+                label: 'Track',
+                controller: trackNumber,
+                hint: '#',
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(3),
+                ],
+                onChanged: onChanged,
+              ),
+            ),
+            const SizedBox(width: AppSpace.md),
+            SizedBox(
+              width: 88,
+              child: _Field(
+                label: 'Disc',
+                controller: discNumber,
+                hint: '#',
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(2),
+                ],
+                onChanged: onChanged,
+              ),
+            ),
+            const SizedBox(width: AppSpace.md),
+            SizedBox(
+              width: 110,
+              child: _Field(
+                label: 'Year',
+                controller: year,
+                hint: '1979',
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(4),
+                ],
+                onChanged: onChanged,
+              ),
+            ),
+            const SizedBox(width: AppSpace.md),
+            Expanded(
+              child: _Field(
+                label: 'Genre',
+                controller: genre,
+                onChanged: onChanged,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpace.lg),
+        Row(
+          children: [
+            if (source == null)
+              Text(
+                'SHOWING THE FILE\'S OWN TAGS',
+                style: AppType.utility.copyWith(color: AppColors.textDisabled),
+              )
+            else
+              StatusLabel(
+                EditSource.label(source.source),
+                tone: StatusTone.positive,
+              ),
+            if (onRevert != null) ...[
+              const SizedBox(width: AppSpace.sm),
+              TextButton(
+                onPressed: onRevert,
+                child: const Text('Use the file\'s tags'),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: AppSpace.md),
+        _FileFacts(track: track),
+        const SizedBox(height: AppSpace.md),
+        Text(
+          'Corrections are kept in this app\'s own library, filed against the '
+          'file\'s content hash. Nothing is written into the audio file, so '
+          'the copies on your phone never have to be downloaded again.',
+          style: AppType.metadata,
+        ),
+      ],
+    );
+  }
+}
+
+/// The file itself, in the secondary voice.
+///
+/// Everything here is read-only and technical, which is exactly what the mono
+/// face is for: a format, a running time, a size and the hash a correction is
+/// filed under are not sentences and should not be set as if they were.
+class _FileFacts extends StatelessWidget {
+  const _FileFacts({required this.track});
+
+  final Track track;
+
+  @override
+  Widget build(BuildContext context) {
+    final hash = track.hash;
+    final shortHash = hash.length <= 16 ? hash : '${hash.substring(0, 16)}…';
+
+    return Wrap(
+      spacing: AppSpace.xl,
+      runSpacing: AppSpace.sm,
+      children: [
+        _Fact(label: 'Format', value: track.format.toUpperCase()),
+        _Fact(label: 'Length', value: formatDuration(track.duration)),
+        _Fact(label: 'Size', value: formatBytes(track.fileSize)),
+        _Fact(label: 'Content hash', value: shortHash),
+      ],
+    );
+  }
+}
+
+class _Fact extends StatelessWidget {
+  const _Fact({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        UtilityLabel(label),
+        const SizedBox(height: AppSpace.xxs),
+        Text(value, style: AppType.mono),
+      ],
     );
   }
 }
 
 /// The MusicBrainz half.
-class _LookupCard extends StatelessWidget {
-  const _LookupCard({
+///
+/// Every candidate is shown and none of them is applied: the search puts
+/// recordings on screen, and a confirmation dialog is still between the row
+/// and the library.
+class _LookupSection extends StatelessWidget {
+  const _LookupSection({
     required this.track,
     required this.matches,
     required this.searched,
@@ -470,128 +664,240 @@ class _LookupCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final metadata = context.watch<MetadataService>();
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SectionHeader(
-            title: 'Look it up',
-            subtitle: 'MusicBrainz — the open music encyclopaedia, no account '
-                'and no key. Off until you ask for it.',
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Row(
-            children: [
-              AppButton(
-                label: 'Search MusicBrainz',
-                icon: Icons.travel_explore_rounded,
-                variant: AppButtonVariant.secondary,
-                busy: metadata.isBusy,
-                onPressed: metadata.isBusy ? null : onSearch,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionHeader(title: 'Look it up', expressive: false),
+        const SizedBox(height: AppSpace.xs),
+        Text(
+          'MusicBrainz — the open music encyclopaedia. No account and no key, '
+          'and nothing leaves this computer until you ask for it.',
+          style: AppType.metadata,
+        ),
+        const SizedBox(height: AppSpace.md),
+        Row(
+          children: [
+            OutlinedButton(
+              onPressed: metadata.isBusy ? null : onSearch,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (metadata.isBusy) ...[
+                    const AdaptiveSpinner(size: 14),
+                    const SizedBox(width: AppSpace.xs),
+                  ],
+                  Text(metadata.isBusy ? 'Searching…' : 'Search MusicBrainz'),
+                ],
               ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Text(
-                  'Searches for "${track.title}" by ${track.artist}.',
-                  style: AppText.caption,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
+            ),
+            const SizedBox(width: AppSpace.md),
+            Expanded(
+              child: Text(
+                'Searches for "${track.title}" by ${track.artist}.',
+                style: AppType.metadata,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
-            ],
-          ),
-          if (searched && matches.isEmpty && !metadata.isBusy) ...[
-            const SizedBox(height: AppSpacing.lg),
-            Text(
-              'Nothing matched. The title or artist here may be too far off to '
-              'search with — correct them above and try again.',
-              style: AppText.bodySm,
             ),
           ],
-          if (matches.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.lg),
-            Text(
-              'The same song is often recorded more than once. The running '
-              'time is the quickest way to tell which one is yours '
-              '(${formatDuration(track.duration)} here).',
-              style: AppText.caption,
+        ),
+        if (searched && matches.isEmpty && !metadata.isBusy) ...[
+          const SizedBox(height: AppSpace.lg),
+          const SizedBox(
+            height: 240,
+            child: EmptyState(
+              headline: 'NO\nMATCHES.',
+              message: 'The title or artist here may be too far off to search '
+                  'with. Correct them above and try again.',
+              tone: EmptyTone.warning,
             ),
-            const SizedBox(height: AppSpacing.md),
-            for (final match in matches) ...[
-              _MatchRow(
-                match: match,
-                sameLength: match.length != null &&
-                    (match.length! - track.duration).abs() <= _lengthTolerance,
-                onApply: () => onApply(match),
-              ),
-              const Divider(height: 1, color: AppColors.border),
-            ],
-          ],
+          ),
         ],
-      ),
+        if (matches.isNotEmpty) ...[
+          const SizedBox(height: AppSpace.lg),
+          Text(
+            'Nothing is applied until you confirm it. The same song is often '
+            'recorded more than once, and the running time is the quickest way '
+            'to tell which one is yours — this one runs '
+            '${formatDuration(track.duration)}.',
+            style: AppType.metadata,
+          ),
+          const SizedBox(height: AppSpace.md),
+          const Divider(),
+          for (final match in matches)
+            _MatchRow(
+              match: match,
+              track: track,
+              sameLength: match.length != null &&
+                  (match.length! - track.duration).abs() <= _lengthTolerance,
+              onApply: () => onApply(match),
+            ),
+        ],
+      ],
     );
   }
 }
 
+/// One candidate recording, and what accepting it would change.
 class _MatchRow extends StatelessWidget {
   const _MatchRow({
     required this.match,
+    required this.track,
     required this.sameLength,
     required this.onApply,
   });
 
   final RecordingMatch match;
+  final Track track;
   final bool sameLength;
   final VoidCallback onApply;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+    // The track and disc numbers are deliberately absent: [applyRecording]
+    // leaves them alone, so listing them as changes would describe something
+    // that is not going to happen.
+    final changes = <Widget>[
+      if (match.title != track.title)
+        _ChangeLine(label: 'Title', from: track.title, to: match.title),
+      if (match.artist.isNotEmpty && match.artist != track.artist)
+        _ChangeLine(label: 'Artist', from: track.artist, to: match.artist),
+      if (match.album != null && match.album != track.album)
+        _ChangeLine(label: 'Album', from: track.album, to: match.album!),
+      if (match.year != null && match.year != track.year)
+        _ChangeLine(
+          label: 'Year',
+          from: track.year?.toString() ?? '',
+          to: '${match.year}',
+          mono: true,
+        ),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpace.md),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Not this song's own cover: the row describes a recording the
+              // archive holds, and borrowing the artwork already on screen
+              // would imply it had been matched to it.
+              MusicArtwork(
+                size: AppSizes.rowArtwork,
+                shape: ArtworkShape.album,
+                label: match.album ?? match.title,
+              ),
+              const SizedBox(width: AppSpace.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Flexible(
-                      child: Text(
-                        match.title,
-                        style: AppText.titleSm,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            match.title,
+                            style: AppType.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (sameLength) ...[
+                          const SizedBox(width: AppSpace.sm),
+                          const StatusLabel(
+                            'Same length',
+                            tone: StatusTone.positive,
+                          ),
+                        ],
+                      ],
                     ),
-                    if (sameLength) ...[
-                      const SizedBox(width: AppSpacing.sm),
-                      const StatusPill(
-                        label: 'SAME LENGTH',
-                        color: AppColors.success,
-                      ),
-                    ],
+                    const SizedBox(height: AppSpace.xxs),
+                    Text(
+                      match.subtitle.isEmpty
+                          ? match.artist
+                          : '${match.artist} · ${match.subtitle}',
+                      style: AppType.metadata,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: AppSpace.sm),
+                    if (changes.isEmpty)
+                      Text(
+                        'These details already match what is on screen.',
+                        style: AppType.metadata,
+                      )
+                    else
+                      ...changes,
                   ],
                 ),
-                const SizedBox(height: AppSpacing.xxs),
-                Text(
-                  match.subtitle.isEmpty
-                      ? match.artist
-                      : '${match.artist} · ${match.subtitle}',
-                  style: AppText.caption,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(width: AppSpace.md),
+              TextButton(
+                onPressed: onApply,
+                child: const Text('Use this'),
+              ),
+            ],
           ),
-          const SizedBox(width: AppSpacing.md),
-          AppButton(
-            label: 'Use this',
-            variant: AppButtonVariant.ghost,
-            size: AppButtonSize.small,
-            onPressed: onApply,
+        ),
+        const Divider(),
+      ],
+    );
+  }
+}
+
+/// `TITLE   Heroes → "Heroes"`.
+///
+/// The row exists so nobody has to accept a lookup to find out what it does.
+class _ChangeLine extends StatelessWidget {
+  const _ChangeLine({
+    required this.label,
+    required this.from,
+    required this.to,
+    this.mono = false,
+  });
+
+  final String label;
+  final String from;
+  final String to;
+
+  /// Numbers, durations and formats read in the secondary voice.
+  final bool mono;
+
+  @override
+  Widget build(BuildContext context) {
+    final current = mono ? AppType.monoSmall : AppType.metadata;
+    final proposed = mono
+        ? AppType.mono.copyWith(color: AppColors.textPrimary)
+        : AppType.body;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpace.xxs),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 104, child: UtilityLabel(label)),
+          const SizedBox(width: AppSpace.xs),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: from.trim().isEmpty ? 'nothing' : from,
+                    style: current.copyWith(color: AppColors.textDisabled),
+                  ),
+                  TextSpan(
+                    text: '  →  ',
+                    style:
+                        AppType.metadata.copyWith(color: AppColors.textDisabled),
+                  ),
+                  TextSpan(text: to, style: proposed),
+                ],
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
         ],
       ),

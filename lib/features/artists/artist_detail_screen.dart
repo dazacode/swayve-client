@@ -2,81 +2,154 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
-import '../../app/theme/tokens.dart';
 import '../../core/models/artist_profile.dart';
 import '../../core/models/collections.dart';
+import '../../core/models/track.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/external_url.dart';
-import '../../core/utils/formatting.dart';
-import '../../core/widgets/ambient_backdrop.dart';
-import '../../core/widgets/adaptive.dart';
-import '../../core/widgets/app_button.dart';
-import '../../core/widgets/artwork.dart';
-import '../../core/widgets/common.dart';
-import '../../core/widgets/media_cards.dart';
+import '../../core/widgets/app_page.dart';
+import '../../design/design.dart';
+import '../albums/album_detail_screen.dart'
+    show PosterBackButton, PosterGlyphButton, PosterPlayDisc, PosterTextAction;
 import '../library/track_list_view.dart';
 import '../player/play_actions.dart';
 
-/// One artist: their albums first, then every song.
-class ArtistDetailScreen extends StatelessWidget {
+/// One artist, as a poster.
+///
+/// The page takes its colour from their picture and holds it edge to edge, and
+/// the name is set at hero scale and allowed to run off the right edge rather
+/// than be shrunk to fit. That crop is the point: a name sized to the container
+/// reads as a field in a form, and a name that leaves the page reads as a
+/// printed spread. [BleedHeadline] carries the whole string in semantics, so
+/// nothing is lost by the pixels being cut.
+///
+/// Everything below — the biography, the records, the songs — sits on the same
+/// field, in the same ink. The Wikipedia and photographer credits are part of
+/// the terms the text and the picture are here under, so they are recoloured
+/// for the field and never dropped.
+class ArtistDetailScreen extends StatefulWidget {
   const ArtistDetailScreen({required this.artistKey, super.key});
 
   final String artistKey;
 
   @override
+  State<ArtistDetailScreen> createState() => _ArtistDetailScreenState();
+}
+
+class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
+  // The artist's records, held between builds.
+  //
+  // Grouping walks every one of their songs and sorts each resulting record,
+  // and it was happening on every build of this page — including every frame
+  // of the album shelf being flung sideways. The grouping can only change when
+  // the songs do, so it is redone when they do and not otherwise.
+  List<Album>? _albums;
+  List<Track>? _albumsFrom;
+
+  List<Album> _albumsOf(Artist artist) {
+    final cached = _albums;
+    if (cached != null && identical(_albumsFrom, artist.tracks)) return cached;
+    final grouped = groupIntoAlbums(artist.tracks);
+    _albums = grouped;
+    _albumsFrom = artist.tracks;
+    return grouped;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final artist = context.watch<LibraryStore>().artistByKey(artistKey);
+    // Selected rather than watched, so starting one of their songs does not
+    // rebuild — and regroup — the whole page that started it.
+    final artist = context.select<LibraryStore, Artist?>(
+      (s) => s.artistByKey(widget.artistKey),
+    );
 
     if (artist == null) {
       return const Scaffold(
         backgroundColor: AppColors.canvas,
-        body: EmptyState(
-          icon: Icons.person_outline_rounded,
-          title: 'Artist unavailable',
-          message: 'They were removed from your library.',
+        body: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PosterBackButton(),
+              Expanded(
+                child: EmptyState(
+                  headline: 'ARTIST\nGONE.',
+                  message: 'They were removed from your library.',
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }
 
-    final albums = groupIntoAlbums(artist.tracks);
+    final albums = _albumsOf(artist);
+    final gutter = Layout.gutter(Layout.of(context));
+    final headingPadding = EdgeInsets.symmetric(horizontal: gutter);
 
     return Scaffold(
       backgroundColor: AppColors.canvas,
-      body: AmbientBackdrop(
+      body: PosterField(
         artworkPath: artist.artworkPath,
         seed: artist.key,
-        intensity: 0.45,
-        stop: 0.4,
         child: SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(AppSpacing.sm),
-                child: Row(
-                  children: [
-                    AppIconButton(
-                      icon: AppIcons.back,
-                      onPressed: () => Navigator.of(context).maybePop(),
-                      tooltip: 'Back',
+          bottom: false,
+          child: CustomScrollView(
+            slivers: [
+              const SliverToBoxAdapter(child: PosterBackButton()),
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  gutter,
+                  AppSpace.md,
+                  gutter,
+                  AppSpace.xl,
+                ),
+                sliver: SliverToBoxAdapter(child: _ArtistPoster(artist: artist)),
+              ),
+
+              if (albums.length > 1) ...[
+                SliverPadding(
+                  padding: headingPadding,
+                  sliver: SliverToBoxAdapter(
+                    child: _PosterHeading(
+                      title: 'Albums',
+                      count: albums.length,
                     ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Text(
-                        artist.name,
-                        style: AppText.titleSm,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: AppSpace.md),
+                    child: _PosterAlbumStrip(
+                      albums: albums,
+                      padding: headingPadding,
                     ),
-                  ],
+                  ),
+                ),
+                const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xxl)),
+              ],
+
+              SliverPadding(
+                padding: headingPadding,
+                sliver: SliverToBoxAdapter(
+                  child: _PosterHeading(
+                    title: 'Songs',
+                    count: artist.tracks.length,
+                  ),
                 ),
               ),
-              Expanded(
-                child: TrackListView(
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  gutter - AppSpace.xs,
+                  AppSpace.md,
+                  gutter - AppSpace.xs,
+                  listBottomPadding(context, extra: AppSizes.miniPlayerHeight)
+                      .bottom,
+                ),
+                sliver: TrackListSliver(
                   tracks: artist.tracks,
                   queueTitle: artist.name,
-                  header: _ArtistHeader(artist: artist, albums: albums),
                 ),
               ),
             ],
@@ -87,122 +160,325 @@ class ArtistDetailScreen extends StatelessWidget {
   }
 }
 
-class _ArtistHeader extends StatelessWidget {
-  const _ArtistHeader({required this.artist, required this.albums});
+/// The portrait, the name, and what can be done with the artist.
+///
+/// The circle is pushed to the right of the column and the name is anchored to
+/// the left of it, so the two cross rather than stack — the offset is what
+/// stops a photograph above a title from reading as a profile header.
+class _ArtistPoster extends StatelessWidget {
+  const _ArtistPoster({required this.artist});
 
   final Artist artist;
-  final List<Album> albums;
+
+  /// Past this the circle stops being a portrait and becomes a moon.
+  static const _maxPortrait = 320.0;
 
   @override
   Widget build(BuildContext context) {
+    final wide = Layout.of(context).isAtLeastExpanded;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Measured rather than taken from the window: on the desktop this
+        // column sits inside a sidebar and a max-width clamp.
+        final available = constraints.maxWidth;
+        final portrait = wide
+            ? (available * 0.3).clamp(180.0, _maxPortrait)
+            : (available * 0.62).clamp(150.0, _maxPortrait);
+
+        // Circular, always, at every size (§5).
+        final art = MusicArtwork(
+          size: portrait,
+          shape: ArtworkShape.artist,
+          path: artist.artworkPath,
+          label: artist.name,
+        );
+
+        final details = _ArtistDetails(artist: artist);
+
+        if (wide) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              art,
+              const SizedBox(width: AppSpace.xl),
+              Expanded(child: details),
+            ],
+          );
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Align(alignment: Alignment.centerRight, child: art),
+            const SizedBox(height: AppSpace.lg),
+            details,
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _ArtistDetails extends StatelessWidget {
+  const _ArtistDetails({required this.artist});
+
+  final Artist artist;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = PosterSurface.inkOf(context);
+    final isMobile = context.read<AppRole>().isMobile;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-          child: Column(
-            children: [
-              Artwork(
-                size: 150,
-                path: artist.artworkPath,
-                seed: artist.key,
-                radius: BorderRadius.circular(150),
+        // Set to the composition rather than to the column: a long name runs
+        // off the right edge instead of dropping two type sizes to fit.
+        BleedHeadline(artist.name, maxLines: 1),
+        const SizedBox(height: AppSpace.md),
+        Wrap(
+          spacing: AppSpace.lg,
+          runSpacing: AppSpace.xs,
+          children: [
+            UtilityLabel('Albums', trailing: '${artist.albumCount}', color: ink),
+            UtilityLabel(
+              'Songs',
+              trailing: '${artist.tracks.length}',
+              color: ink,
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpace.lg),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PosterPlayDisc(
+              label: 'Play this artist',
+              onPressed: () => playAndShow(
+                context,
+                artist.tracks,
+                queueTitle: artist.name,
+                shuffle: false,
               ),
-              const SizedBox(height: AppSpacing.lg),
-              Text(
-                artist.name,
-                style: AppText.headline,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(width: AppSpace.sm),
+            PosterGlyphButton(
+              icon: Icons.shuffle_rounded,
+              label: 'Shuffle this artist',
+              onPressed: () => playAndShow(
+                context,
+                artist.tracks,
+                queueTitle: artist.name,
+                shuffle: true,
               ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                '${pluralize(artist.albumCount, 'album')} · '
-                '${pluralize(artist.tracks.length, 'song')}',
-                style: AppText.caption,
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: AppSpacing.md,
-                runSpacing: AppSpacing.sm,
-                children: [
-                  AppButton(
-                    label: 'Play',
-                    icon: Icons.play_arrow_rounded,
-                    onPressed: () => playAndShow(
-                      context,
-                      artist.tracks,
-                      queueTitle: artist.name,
-                      shuffle: false,
+            ),
+          ],
+        ),
+        // The computer owns the library, so it is the only side that can write
+        // to it. A phone showing this would be offering to edit something it
+        // only holds a copy of.
+        if (!isMobile) ...[
+          const SizedBox(height: AppSpace.xs),
+          PosterTextAction(
+            icon: Icons.edit_outlined,
+            label: 'Edit artist',
+            onPressed: () => AppNavigator.openArtistEditor(context, artist),
+          ),
+        ],
+        if (_hasDetails(artist.profile)) ...[
+          const SizedBox(height: AppSpace.lg),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: AppSizes.maxProseWidth),
+            child: _ProfileDetails(profile: artist.profile!),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// A section on the field: the run's name, with its size set beside it as a
+/// small superscript rather than on a line of its own.
+///
+/// [SectionHeader] would be the component for this, but it sets its title in
+/// [AppColors.textPrimary] — near-white, which is exactly the colour that
+/// disappears on a light field.
+class _PosterHeading extends StatelessWidget {
+  const _PosterHeading({required this.title, required this.count});
+
+  final String title;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = PosterSurface.inkOf(context);
+
+    return Semantics(
+      header: true,
+      label: '$title, $count',
+      excludeSemantics: true,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Flexible(
+            child: Text(
+              title,
+              style: AppType.section.copyWith(color: ink),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: AppSpace.xs),
+          // Raised to the cap line of the heading, which is what makes it read
+          // as a superscript count rather than as a second word.
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpace.xxs),
+            child: UtilityLabel('$count', color: ink),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The artist's records, along the field.
+///
+/// [MediaShelf] and [AlbumTile] would be the components for this, and both set
+/// their captions in the canvas text colours. This is the same shelf — lazy,
+/// with the trailing tile deliberately cut to say the row scrolls — with the
+/// type in the poster's ink.
+class _PosterAlbumStrip extends StatelessWidget {
+  const _PosterAlbumStrip({required this.albums, required this.padding});
+
+  final List<Album> albums;
+  final EdgeInsets padding;
+
+  /// How many covers are visible at once. The fraction is what reveals the cut
+  /// tile at the edge.
+  static const _visibleTiles = 2.3;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final available = constraints.maxWidth - padding.horizontal;
+        final tile = (available / _visibleTiles).clamp(112.0, 168.0);
+
+        // The strip has to declare a height before its children are laid out,
+        // so the caption block is computed rather than measured — and scaled by
+        // the text scaler, which is what stops it being clipped for anyone
+        // running large type.
+        final height = tile + MediaTileLabel.heightFor(context);
+
+        return SizedBox(
+          height: height,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: padding,
+            itemCount: albums.length,
+            clipBehavior: Clip.none,
+            separatorBuilder: (_, _) => const SizedBox(width: AppSpace.sm),
+            itemBuilder: (context, index) => _PosterAlbumTile(
+              album: albums[index],
+              size: tile,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _PosterAlbumTile extends StatefulWidget {
+  const _PosterAlbumTile({required this.album, required this.size});
+
+  final Album album;
+  final double size;
+
+  @override
+  State<_PosterAlbumTile> createState() => _PosterAlbumTileState();
+}
+
+class _PosterAlbumTileState extends State<_PosterAlbumTile> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final album = widget.album;
+    final ink = PosterSurface.inkOf(context);
+    final inkSoft = PosterSurface.inkSoftOf(context);
+
+    return Semantics(
+      button: true,
+      label: '${album.name}, ${album.artist}',
+      excludeSemantics: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onTap: () => AppNavigator.openAlbum(context, album),
+          behavior: HitTestBehavior.opaque,
+          child: SizedBox(
+            width: widget.size,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Stack(
+                  children: [
+                    MusicArtwork(
+                      size: widget.size,
+                      shape: ArtworkShape.album,
+                      path: album.artworkPath,
+                      label: album.name,
                     ),
-                  ),
-                  AppButton(
-                    label: 'Shuffle',
-                    icon: Icons.shuffle_rounded,
-                    variant: AppButtonVariant.secondary,
-                    onPressed: () => playAndShow(
-                      context,
-                      artist.tracks,
-                      queueTitle: artist.name,
-                      shuffle: true,
+                    // The pointer-only shortcut into playback, exactly as the
+                    // canvas tile has it. On touch the tap already opens the
+                    // record, and there is no hover to reveal this.
+                    Positioned(
+                      right: AppSpace.xs,
+                      bottom: AppSpace.xs,
+                      child: AnimatedOpacity(
+                        opacity: _hovered ? 1 : 0,
+                        duration: AppMotion.of(context, AppMotion.fast),
+                        child: IgnorePointer(
+                          ignoring: !_hovered,
+                          child: PosterPlayDisc(
+                            size: PlayButton.small,
+                            label: 'Play ${album.name}',
+                            onPressed: () => playAndShow(
+                              context,
+                              album.tracks,
+                              queueTitle: album.name,
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                  // The computer owns the library, so it is the only side that
-                  // can write to it. A phone showing this would be offering to
-                  // edit something it only holds a copy of.
-                  if (!context.read<AppRole>().isMobile)
-                    AppButton(
-                      label: 'Edit artist',
-                      icon: Icons.edit_rounded,
-                      variant: AppButtonVariant.secondary,
-                      onPressed: () =>
-                          AppNavigator.openArtistEditor(context, artist),
-                    ),
-                ],
-              ),
-              if (_hasDetails(artist.profile)) ...[
-                const SizedBox(height: AppSpacing.xl),
-                // Full width inside a column that centres everything else: the
-                // name and the counts are captions under a portrait, but prose
-                // that is centred is prose nobody finishes reading.
-                SizedBox(
-                  width: double.infinity,
-                  child: _ProfileDetails(profile: artist.profile!),
+                  ],
+                ),
+                const SizedBox(height: AppSpace.xs),
+                Text(
+                  album.name,
+                  style: AppType.title.copyWith(color: ink),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  album.artist,
+                  style: AppType.metadata.copyWith(color: inkSoft),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
-            ],
+            ),
           ),
         ),
-        const SizedBox(height: AppSpacing.xxl),
-        if (albums.length > 1) ...[
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: AppSpacing.md),
-            child: SectionHeader(title: 'Albums'),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          MediaShelf(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-            itemCount: albums.length,
-            itemBuilder: (context, index) {
-              final album = albums[index];
-              return AlbumCard(
-                album: album,
-                onTap: () => AppNavigator.openAlbum(context, album),
-                onPlay: () =>
-                    playAndShow(context, album.tracks, queueTitle: album.name),
-              );
-            },
-          ),
-          const SizedBox(height: AppSpacing.xxl),
-        ],
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: AppSpacing.md),
-          child: SectionHeader(title: 'Songs'),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-      ],
+      ),
     );
   }
 }
@@ -230,8 +506,10 @@ bool _hasDetails(ArtistProfile? profile) =>
 /// The attribution lines are not decoration and are not optional. Wikipedia's
 /// text is CC BY-SA and a Commons picture carries whatever its photographer
 /// asked for; both are here on the condition that the source is named and
-/// reachable. They stay visible collapsed and expanded, and they stay visible
-/// on the phone, which fetched nothing and is only showing what it was sent.
+/// reachable. They stay visible collapsed and expanded, they stay visible on
+/// the phone, which fetched nothing and is only showing what it was sent — and
+/// on a poster they are recoloured into the ink rather than left in an accent
+/// that a saturated field would swallow.
 class _ProfileDetails extends StatefulWidget {
   const _ProfileDetails({required this.profile});
 
@@ -250,7 +528,8 @@ class _ProfileDetailsState extends State<_ProfileDetails> {
   Widget build(BuildContext context) {
     final profile = widget.profile;
     final text = profile.biography?.trim() ?? '';
-    final style = AppText.bodySm.copyWith(color: AppColors.textSecondary);
+    final style =
+        AppType.body.copyWith(color: PosterSurface.inkSoftOf(context));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -274,7 +553,7 @@ class _ProfileDetailsState extends State<_ProfileDetails> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   AnimatedSize(
-                    duration: AppMotion.fast,
+                    duration: AppMotion.of(context, AppMotion.fast),
                     curve: AppMotion.curve,
                     alignment: Alignment.topCenter,
                     child: Text(
@@ -285,31 +564,27 @@ class _ProfileDetailsState extends State<_ProfileDetails> {
                           _expanded || !long ? null : TextOverflow.ellipsis,
                     ),
                   ),
-                  if (long) ...[
-                    const SizedBox(height: AppSpacing.xs),
-                    Row(
-                      children: [
-                        AppButton(
-                          label: _expanded ? 'Show less' : 'Read more',
-                          variant: AppButtonVariant.ghost,
-                          size: AppButtonSize.small,
-                          onPressed: () =>
-                              setState(() => _expanded = !_expanded),
-                        ),
-                      ],
+                  if (long)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: PosterTextAction(
+                        label: _expanded ? 'Show less' : 'Read more',
+                        onPressed: () => setState(() => _expanded = !_expanded),
+                      ),
                     ),
-                  ],
                 ],
               );
             },
           ),
-        if (profile.textAttribution != null)
+        if (profile.textAttribution != null) ...[
+          const SizedBox(height: AppSpace.xs),
           _Credit(
             label: profile.textAttribution!,
             url: profile.sourceUrl,
           ),
+        ],
         if (profile.imageAttribution != null) ...[
-          const SizedBox(height: AppSpacing.xxs),
+          const SizedBox(height: AppSpace.xxs),
           _Credit(
             label: profile.imageAttribution!,
             url: profile.imageSourceUrl,
@@ -345,6 +620,11 @@ bool _exceedsLines({
 /// Naming a source without saying where it is credits nobody, so the line is
 /// the link. It degrades to plain text rather than disappearing when there is
 /// no address to open — a credit that cannot be followed is still a credit.
+///
+/// On the canvas a link is Signal Blue; on a poster there is no colour left to
+/// spend, so the underline is what marks it as one. That is a stronger signal
+/// than the accent was in any case, and it does not depend on being able to
+/// tell blue from black.
 class _Credit extends StatelessWidget {
   const _Credit({required this.label, required this.url});
 
@@ -354,19 +634,31 @@ class _Credit extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final target = url == null ? null : Uri.tryParse(url!);
-    final style = AppText.caption.copyWith(
-      color: target == null ? AppColors.textTertiary : AppColors.accent,
+    final ink = PosterSurface.inkOf(context);
+    final inkSoft = PosterSurface.inkSoftOf(context);
+
+    if (target == null) {
+      return Text(label, style: AppType.caption.copyWith(color: inkSoft));
+    }
+
+    final style = AppType.caption.copyWith(
+      color: ink,
+      decoration: TextDecoration.underline,
+      decorationColor: ink,
     );
 
-    if (target == null) return Text(label, style: style);
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        // With a context, so Android reads the biography and its licence
-        // inside the app rather than handing the reader to Chrome.
-        onTap: () => openExternalUrl(target, context: context),
-        child: Text(label, style: style),
+    return Semantics(
+      link: true,
+      label: label,
+      excludeSemantics: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          // With a context, so Android reads the biography and its licence
+          // inside the app rather than handing the reader to Chrome.
+          onTap: () => openExternalUrl(target, context: context),
+          child: Text(label, style: style),
+        ),
       ),
     );
   }

@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../../app/theme/tokens.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/utils/haptics.dart';
-import '../../core/widgets/common.dart';
+import '../../core/widgets/common.dart' show SheetGrabber;
+import '../../design/design.dart';
 
 /// Durations offered by the sleep timer, matching what music players settle on.
 const _sleepOptions = <Duration>[
@@ -21,9 +21,7 @@ void showSleepTimerSheet(BuildContext context, PlayerController player) {
   showModalBottomSheet<void>(
     context: context,
     backgroundColor: AppColors.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.lg)),
-    ),
+    shape: const RoundedRectangleBorder(borderRadius: AppRadii.topLarge),
     builder: (sheetContext) {
       final active = player.sleepAt != null;
 
@@ -41,28 +39,28 @@ void showSleepTimerSheet(BuildContext context, PlayerController player) {
             const SheetGrabber(),
             const Padding(
               padding: EdgeInsets.fromLTRB(
-                AppSpacing.lg,
-                AppSpacing.sm,
-                AppSpacing.lg,
-                AppSpacing.md,
+                AppSpace.md,
+                AppSpace.xs,
+                AppSpace.md,
+                AppSpace.md,
               ),
-              child: SectionHeader(
-                title: 'Sleep timer',
-                subtitle: 'Playback stops on its own',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  UtilityLabel('Sleep timer'),
+                  SizedBox(height: AppSpace.xxs),
+                  Text('Playback stops on its own', style: AppType.section),
+                ],
               ),
             ),
             for (final option in _sleepOptions)
-              ListTile(
-                leading: const Icon(Icons.schedule_rounded),
-                title: Text(
-                  formatDurationLong(option),
-                  style: AppText.body,
-                ),
+              _TimerOption(
+                label: formatDurationLong(option),
                 onTap: () => choose(option),
               ),
-            ListTile(
-              leading: const Icon(Icons.music_note_rounded),
-              title: const Text('End of this song', style: AppText.body),
+            _TimerOption(
+              label: 'End of this song',
               onTap: () {
                 Haptics.toggle();
                 player.sleepAtEndOfTrack();
@@ -70,25 +68,89 @@ void showSleepTimerSheet(BuildContext context, PlayerController player) {
               },
             ),
             if (active) ...[
-              const Divider(height: 1, color: AppColors.border),
-              ListTile(
-                leading: const Icon(Icons.close_rounded,
-                    color: AppColors.danger),
-                title: const Text(
-                  'Turn off timer',
-                  style: TextStyle(color: AppColors.danger),
-                ),
-                subtitle: Text(
-                  'Currently stops in ${formatDuration(player.sleepRemaining!)}',
-                  style: AppText.caption,
-                ),
+              const Divider(height: AppSpace.md, color: AppColors.divider),
+              _TimerOption(
+                label: 'Turn off timer',
+                detail: 'Currently stops in '
+                    '${formatDuration(player.sleepRemaining!)}',
+                tone: AppColors.negative,
                 onTap: () => choose(null),
               ),
             ],
-            const SizedBox(height: AppSpacing.md),
+            const SizedBox(height: AppSpace.md),
           ],
         ),
       );
     },
   );
+}
+
+/// One row of the sheet.
+///
+/// Text, a hover wash and nothing else. A list of durations does not need an
+/// icon per line — five identical clock faces down the left edge are noise,
+/// and the numbers are already the fastest thing on the row to read.
+class _TimerOption extends StatefulWidget {
+  const _TimerOption({
+    required this.label,
+    required this.onTap,
+    this.detail,
+    this.tone,
+  });
+
+  final String label;
+  final String? detail;
+  final Color? tone;
+  final VoidCallback onTap;
+
+  @override
+  State<_TimerOption> createState() => _TimerOptionState();
+}
+
+class _TimerOptionState extends State<_TimerOption> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final music = context.music;
+
+    return Semantics(
+      button: true,
+      label: widget.label,
+      excludeSemantics: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          behavior: HitTestBehavior.opaque,
+          child: AnimatedContainer(
+            duration: AppMotion.of(context, AppMotion.instant),
+            color: _hovered ? music.rowHover : null,
+            constraints: const BoxConstraints(
+              minHeight: AppSizes.minTouchTarget,
+            ),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpace.md,
+              vertical: AppSpace.sm,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  widget.label,
+                  style: AppType.body.copyWith(color: widget.tone),
+                ),
+                if (widget.detail != null)
+                  Text(widget.detail!, style: AppType.metadata),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

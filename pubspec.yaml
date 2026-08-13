@@ -79,9 +79,12 @@ dependencies:
   # keeps launching outward there.
   webview_flutter: ^4.14.1
 
-  # Material You. Android 12 and later hand out a palette derived from the
-  # wallpaper, and this is the only supported way to read it.
-  dynamic_color: ^1.9.0
+  # No dynamic_color. Android 12 and later hand out a wallpaper-derived palette,
+  # and this app deliberately does not take it: Signal Blue is the product's
+  # identity, and an accent that changes with the wallpaper would mean the brand
+  # colour is different on every phone. Material You remains where the *system*
+  # draws — the media notification and lock-screen controls — which is where the
+  # convention actually earns its place. See lib/design/tokens/app_colors.dart.
 
   # A device identity that survives being reinstalled, so a phone rejoins the
   # pairing it already had instead of arriving at the computer as a stranger.
@@ -102,7 +105,28 @@ dependencies:
   # purely to serve this app.
   sound_engine:
     path: packages/sound_engine
-  liquid_glass_widgets: ^0.29.4
+  # Shortest-column packing of variable-height children, which is the one thing
+  # a plain SliverGrid cannot do — it is what lets the album and artist grids
+  # put one large cover beside two small ones and knock the rows out of
+  # alignment. The alternative was a custom RenderSliver.
+  #
+  # Masonry rather than the quilted delegate, deliberately: quilted cells are
+  # strictly square, so a tile has no room for a caption unless the artwork
+  # shrinks inside it — which on the small tiles would have meant a 66pt cover
+  # beside a 264pt one, or dropping the album and artist names entirely.
+  #
+  # No flutter_animate. It was added for entrance staggers and then used by
+  # nothing: the pages here lead with one dominant element that is already on
+  # screen at the first frame, and fading that in delays the only thing worth
+  # looking at. Anything still wanted was a plain AnimatedOpacity.
+  flutter_staggered_grid_view: ^0.7.0
+
+  # No liquid_glass_widgets. The Graphic Player language is explicit that blur
+  # is not a foundational primitive: the interface has to look right built from
+  # solid rectangles, text, images and icons, and hierarchy comes from surface
+  # value rather than from a material. Removing it took two `BackdropFilter`
+  # sites and a shader package out of the app, along with the shader warm-up
+  # that used to run before the first frame on iOS 26.
 
 dev_dependencies:
   flutter_test:
@@ -125,6 +149,46 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  # Geist, bundled rather than fetched.
+  #
+  # The product's identity is largely typographic, so the face cannot be
+  # whatever the operating system happens to ship — Segoe UI, SF Pro and Roboto
+  # set the same headline three noticeably different ways. Bundling is also the
+  # only option that survives the app's own premise: a phone with no network,
+  # playing music it already holds, still has to draw its interface.
+  #
+  # Only these five weights exist as files. `AppType` is written against exactly
+  # this list; asking for a weight that isn't here makes the engine synthesise
+  # one, and synthesised bold on a grotesk smears at display sizes.
+  #
+  # Licensed under the SIL Open Font License — see assets/fonts/OFL.txt, which
+  # ships with the app because the licence requires it to.
+  fonts:
+    - family: Geist
+      fonts:
+        - asset: assets/fonts/Geist-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Geist-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Geist-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Geist-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Geist-Black.ttf
+          weight: 900
+
+    # The secondary voice, for technical metadata only: durations, formats,
+    # sample rates, file sizes. Two weights is all that role needs.
+    - family: GeistMono
+      fonts:
+        - asset: assets/fonts/GeistMono-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/GeistMono-Medium.ttf
+          weight: 500
+
+  assets:
+    - assets/fonts/OFL.txt
 
   # To add assets to your application, add an assets section, like this:
   # assets:

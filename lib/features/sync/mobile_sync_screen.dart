@@ -1,10 +1,10 @@
 import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
 import '../../app/theme/platform.dart';
-import '../../app/theme/tokens.dart';
 import '../../core/app_info.dart';
 import '../../core/models/sync_status.dart';
 import '../../core/models/track.dart';
@@ -13,11 +13,9 @@ import '../../core/services/library_store.dart';
 import '../../core/utils/external_url.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/adaptive.dart';
-import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
-import '../../core/widgets/app_surface.dart';
-import '../../core/widgets/artwork.dart';
-import '../../core/widgets/common.dart';
+import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
+import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
 import '../../mobile/sync/sync_run.dart';
 import '../library/library_screen.dart';
@@ -25,10 +23,16 @@ import 'sync_setup_sheet.dart';
 
 /// The phone's sync details screen, reached from the status chip.
 ///
+/// The screen is about music, not about a network. It leads with the computer's
+/// name and one word for what is happening — Connected, Syncing, Offline — and
+/// keeps versions, addresses and the exact text of any failure in the Advanced
+/// drawer at the bottom, where somebody diagnosing a problem can still find
+/// every one of them.
+///
 /// Stateful for one reason, and it is not the screen's own appearance: pairing
 /// is driven from here and outlives the card that starts it. The moment a
-/// computer is accepted this screen rebuilds without its "connect" card, so a
-/// flow anchored to that card's context would find itself unmounted half way
+/// computer is accepted this screen rebuilds without its "connect" panel, so a
+/// flow anchored to that panel's context would find itself unmounted half way
 /// through and quietly stop — after pairing had already succeeded. The state
 /// object survives the rebuild, so the flow does too.
 class MobileSyncScreen extends StatefulWidget {
@@ -48,32 +52,39 @@ class _MobileSyncScreenState extends State<MobileSyncScreen> {
       backgroundColor: AppColors.canvas,
       body: AppPage(
         title: 'Sync',
-        subtitle: mobile.isPaired ? mobile.server!.name : 'No computer yet',
-        leading: AppIconButton(
+        leading: TransportButton(
           icon: AppIcons.back,
+          semanticLabel: 'Back',
           onPressed: () => Navigator.of(context).maybePop(),
         ),
-        body: ListView(
-          padding: const EdgeInsets.only(bottom: AppSpacing.xxl),
-          children: [
-            if (!mobile.isPaired)
-              _ConnectCard(onConnect: _pair)
-            else ...[
-              _StatusCard(mobile: mobile),
-              const SizedBox(height: AppSpacing.lg),
-              if (mobile.link == LinkState.incompatible)
-                _UpdateRequiredCard(mobile: mobile)
-              else if (mobile.syncStatus.isRunning)
-                _ProgressCard(status: mobile.syncStatus, mobile: mobile)
-              else
-                _ActionsCard(mobile: mobile),
-              const SizedBox(height: AppSpacing.lg),
-              _StorageCard(mobile: mobile, library: library),
-              const SizedBox(height: AppSpacing.lg),
-              _SettingsCard(mobile: mobile),
-            ],
-          ],
-        ),
+        body: mobile.isPaired
+            ? ListView(
+                padding: const EdgeInsets.only(bottom: AppSpace.xxl),
+                children: [
+                  _ComputerHeader(mobile: mobile),
+                  const SizedBox(height: AppSpace.xl),
+                  if (mobile.link == LinkState.incompatible)
+                    _UpdateNeeded(mobile: mobile)
+                  else if (mobile.syncStatus.isRunning)
+                    _Running(status: mobile.syncStatus, mobile: mobile)
+                  else
+                    _WhatIsLeft(mobile: mobile),
+                  const SizedBox(height: AppSpace.xl),
+                  _OnThisPhone(mobile: mobile, library: library),
+                  const SizedBox(height: AppSpace.xl),
+                  _SyncSettings(mobile: mobile),
+                  const SizedBox(height: AppSpace.xl),
+                  _AdvancedSection(mobile: mobile),
+                ],
+              )
+            : EmptyState(
+                headline: 'NO PC\nYET.',
+                message: 'Open Music Sync on your PC and choose "Pair phone". '
+                    'Scan the code it shows with this phone. Both need to be '
+                    'on the same Wi‑Fi.',
+                actionLabel: 'Scan QR code',
+                onAction: _pair,
+              ),
       ),
     );
   }
@@ -139,8 +150,8 @@ Future<void> _openLibrary(BuildContext context) async {
     AppPlatform.isCupertino
         ? CupertinoPageRoute<void>(builder: (_) => library)
         : PageRouteBuilder<void>(
-            transitionDuration: AppMotion.normal,
-            reverseTransitionDuration: AppMotion.fast,
+            transitionDuration: AppMotion.of(context, AppMotion.standard),
+            reverseTransitionDuration: AppMotion.of(context, AppMotion.fast),
             pageBuilder: (_, _, _) => library,
             transitionsBuilder: (context, animation, _, child) {
               final curved =
@@ -160,46 +171,88 @@ Future<void> _openLibrary(BuildContext context) async {
   );
 }
 
-class _ConnectCard extends StatelessWidget {
-  const _ConnectCard({required this.onConnect});
+/// The computer, named, with one word for how things stand with it.
+class _ComputerHeader extends StatelessWidget {
+  const _ComputerHeader({required this.mobile});
 
-  final VoidCallback onConnect;
+  final MobileController mobile;
 
   @override
   Widget build(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('Connect to your computer', style: AppText.titleLg),
-          const SizedBox(height: AppSpacing.sm),
+    final width = MediaQuery.sizeOf(context).width;
+
+    // Being out of date is not being offline: the computer answered. Saying
+    // "offline" here would contradict the section below it.
+    final (label, tone) = switch (mobile.link) {
+      LinkState.connected => ('Connected', StatusTone.positive),
+      LinkState.searching => ('Looking for it', StatusTone.neutral),
+      LinkState.incompatible => ('Update needed', StatusTone.caution),
+      LinkState.offline => (Availability.offline, StatusTone.neutral),
+      LinkState.unpaired => ('Not paired', StatusTone.neutral),
+    };
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const UtilityLabel('Your PC'),
+        const SizedBox(height: AppSpace.xs),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: Text(
+                mobile.server!.name,
+                style: AppType.displayFor(width),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: AppSpace.sm),
+            TransportButton(
+              icon: Icons.refresh_rounded,
+              semanticLabel: 'Check again',
+              onPressed: mobile.isBusy ? null : () => mobile.connect(),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpace.xs),
+        Row(
+          children: [
+            StatusLabel(label, tone: tone),
+            if (mobile.lastSyncAt != null) ...[
+              const SizedBox(width: AppSpace.md),
+              Flexible(
+                child: Text(
+                  'Last sync ${formatRelativeTime(mobile.lastSyncAt!)}',
+                  style: AppType.caption,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ],
+        ),
+        if (mobile.link == LinkState.offline) ...[
+          const SizedBox(height: AppSpace.xs),
           Text(
-            'Open Music Sync on your PC and choose "Pair phone". Then scan the '
-            'code shown there. Both devices need to be on the same Wi‑Fi.',
-            style: AppText.bodySm,
-          ),
-          const SizedBox(height: AppSpacing.xl),
-          AppButton(
-            label: 'Scan QR code',
-            icon: Icons.qr_code_scanner_rounded,
-            expand: true,
-            onPressed: onConnect,
+            'Your PC is not answering. Everything already on this phone plays '
+            'as normal.',
+            style: AppType.metadata.copyWith(color: AppColors.textSecondary),
           ),
         ],
-      ),
+      ],
     );
   }
 }
 
 /// Shown when the two halves of the app can't work together.
 ///
-/// It names which device is behind and what version each is on, because
-/// "update the app" is useless advice when you own both and don't know which
-/// one is stale. Downloaded music is unaffected, and the card says so — this
-/// is a blocked sync, not a broken player.
-class _UpdateRequiredCard extends StatelessWidget {
-  const _UpdateRequiredCard({required this.mobile});
+/// It names which device is behind, because "update the app" is useless advice
+/// when you own both and don't know which one is stale. The version numbers
+/// themselves are in Advanced at the foot of the screen. Downloaded music is
+/// unaffected, and this says so — a blocked sync is not a broken player.
+class _UpdateNeeded extends StatelessWidget {
+  const _UpdateNeeded({required this.mobile});
 
   final MobileController mobile;
 
@@ -207,82 +260,43 @@ class _UpdateRequiredCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final onThisPhone = mobile.updateNeeded == Compatibility.updateThisDevice;
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.system_update_alt_rounded,
-                  size: 20, color: AppColors.warning),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Text(
-                  onThisPhone ? 'Update this phone' : 'Update your computer',
-                  style: AppText.titleLg,
-                ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const StatusLabel('Update needed', tone: StatusTone.caution),
+        const SizedBox(height: AppSpace.xs),
+        Text(
+          onThisPhone ? 'Update this phone' : 'Update your PC',
+          style: AppType.section,
+        ),
+        const SizedBox(height: AppSpace.xs),
+        Text(
+          mobile.error ??
+              'These two copies of Music Sync are too far apart to sync.',
+          style: AppType.body.copyWith(color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: AppSpace.xs),
+        Text(
+          'Music already on this phone keeps playing normally.',
+          style: AppType.caption,
+        ),
+        const SizedBox(height: AppSpace.md),
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton(
+                onPressed: () => _openReleases(context),
+                child: const Text('Get the latest version'),
               ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            mobile.error ??
-                'These two copies of Music Sync are too far apart to sync.',
-            style: AppText.bodySm,
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          InfoRow(label: 'This phone', value: kAppVersion),
-          InfoRow(
-            label: mobile.server?.name ?? 'Computer',
-            value: mobile.serverVersion.isEmpty
-                ? 'Unknown'
-                : mobile.serverVersion,
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: AppColors.success.withValues(alpha: 0.1),
-              borderRadius: AppRadius.allMd,
             ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(Icons.check_circle_outline_rounded,
-                    size: 17, color: AppColors.success),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Text(
-                    'Music already on this phone keeps playing normally.',
-                    style: AppText.bodySm,
-                  ),
-                ),
-              ],
+            const SizedBox(width: AppSpace.sm),
+            TextButton(
+              onPressed: mobile.isBusy ? null : () => mobile.connect(),
+              child: const Text('Retry'),
             ),
-          ),
-          const SizedBox(height: AppSpacing.xl),
-          Row(
-            children: [
-              Expanded(
-                child: AppButton(
-                  label: 'Get the latest version',
-                  icon: Icons.open_in_new_rounded,
-                  expand: true,
-                  onPressed: () => _openReleases(context),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              AppButton(
-                label: 'Retry',
-                variant: AppButtonVariant.secondary,
-                busy: mobile.isBusy,
-                onPressed: mobile.isBusy ? null : () => mobile.connect(),
-              ),
-            ],
-          ),
-        ],
-      ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -293,302 +307,203 @@ class _UpdateRequiredCard extends StatelessWidget {
     // nowhere to put a download — the system browser does.
     final opened = await openExternalUrl(url);
     if (opened || !context.mounted) return;
-    // No browser, or the platform refused. The address is short enough to
-    // type, so show it rather than failing silently.
-    showAppMessage(context, 'Open $url on a computer to download it.');
-  }
-}
-
-class _StatusCard extends StatelessWidget {
-  const _StatusCard({required this.mobile});
-
-  final MobileController mobile;
-
-  @override
-  Widget build(BuildContext context) {
-    final stale = mobile.link == LinkState.incompatible;
-
-    // Being out of date is not being offline: the computer answered. Showing a
-    // "disconnected" icon here would contradict the card below it.
-    final (tint, glyph) = switch (mobile.link) {
-      LinkState.connected => (AppColors.success, Icons.computer_rounded),
-      LinkState.incompatible =>
-        (AppColors.warning, Icons.system_update_alt_rounded),
-      _ => (AppColors.textTertiary, Icons.cloud_off_rounded),
-    };
-
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: tint.withValues(alpha: 0.14),
-                  borderRadius: AppRadius.allMd,
-                ),
-                child: Icon(glyph, size: 21, color: tint),
-              ),
-              const SizedBox(width: AppSpacing.lg),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(mobile.server!.name, style: AppText.titleMd),
-                    const SizedBox(height: 2),
-                    Text(
-                      switch (mobile.link) {
-                        LinkState.connected => 'Connected',
-                        LinkState.searching => 'Looking for it…',
-                        LinkState.offline =>
-                          'Not reachable — your music still plays offline',
-                        LinkState.incompatible =>
-                          'Reachable, but one of you needs updating',
-                        LinkState.unpaired => 'Not paired',
-                      },
-                      style: AppText.bodySm,
-                    ),
-                  ],
-                ),
-              ),
-              AppIconButton(
-                icon: Icons.refresh_rounded,
-                onPressed: mobile.isBusy ? null : () => mobile.connect(),
-                tooltip: 'Check again',
-              ),
-            ],
-          ),
-          // When the pair is out of date the card below states the case in
-          // full, so repeating it here would just be the same sentence twice.
-          if (mobile.error != null && !stale) ...[
-            const SizedBox(height: AppSpacing.lg),
-            Container(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              decoration: BoxDecoration(
-                color: AppColors.warning.withValues(alpha: 0.1),
-                borderRadius: AppRadius.allMd,
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(Icons.info_outline_rounded,
-                      size: 17, color: AppColors.warning),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(child: Text(mobile.error!, style: AppText.bodySm)),
-                ],
-              ),
-            ),
-          ],
-          if (mobile.lastSyncAt != null) ...[
-            const SizedBox(height: AppSpacing.md),
-            InfoRow(
-              label: 'Last sync',
-              value: formatRelativeTime(mobile.lastSyncAt!),
-            ),
-          ],
-        ],
-      ),
+    // No browser, or the platform refused. Rather than printing an address at
+    // someone, it goes on the clipboard — the same recovery, without a URL on
+    // a music screen. The address itself is under Advanced for anyone who
+    // wants to read it.
+    await Clipboard.setData(ClipboardData(text: url.toString()));
+    if (!context.mounted) return;
+    showAppMessage(
+      context,
+      'Link copied. Open it on a computer to download the update.',
     );
   }
 }
 
-/// The "Syncing 12 of 36" panel, with the song currently transferring.
-class _ProgressCard extends StatelessWidget {
-  const _ProgressCard({required this.status, required this.mobile});
+/// The "8 of 12" panel, with the song currently coming across.
+class _Running extends StatelessWidget {
+  const _Running({required this.status, required this.mobile});
 
   final SyncStatus status;
   final MobileController mobile;
 
   @override
   Widget build(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    final checking = status.phase == SyncPhase.checking;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: StatusLabel(
+                mobile.isStopping
+                    ? 'Stopping'
+                    : checking
+                        ? 'Checking'
+                        : Availability.syncing,
+                tone: StatusTone.active,
+              ),
+            ),
+            TextButton(
+              // Disabled rather than removed once pressed: a button that still
+              // invites a second press is a button that looks like it ignored
+              // the first.
+              onPressed: mobile.isStopping ? null : mobile.cancelSync,
+              child: Text(mobile.isStopping ? 'Stopping…' : 'Stop'),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpace.xs),
+        Text(
+          mobile.isStopping
+              ? 'Finishing the current song. What has arrived stays on this '
+                  'phone.'
+              : checking
+                  ? 'Looking for new music…'
+                  : '${status.completed} of ${pluralize(status.total, 'song')}',
+          style: AppType.title,
+        ),
+        const SizedBox(height: AppSpace.md),
+        ProgressLine(value: status.progress),
+        if (status.currentTitle != null) ...[
+          const SizedBox(height: AppSpace.md),
           Row(
             children: [
               Expanded(
-                child: Text(
-                  mobile.isStopping ? 'Stopping' : 'Syncing',
-                  style: AppText.titleLg,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      status.currentTitle!,
+                      style: AppType.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      status.currentArtist ?? '',
+                      style: AppType.metadata,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ),
               ),
-              AppButton(
-                label: mobile.isStopping ? 'Stopping…' : 'Stop',
-                variant: AppButtonVariant.ghost,
-                size: AppButtonSize.small,
-                // Disabled rather than removed once pressed: a button that
-                // still invites a second press is a button that looks like it
-                // ignored the first.
-                onPressed: mobile.isStopping ? null : mobile.cancelSync,
+              const SizedBox(width: AppSpace.sm),
+              // Deliberately not an EqualizerGlyph: those bars mean "this is
+              // the song playing" everywhere else in the product, and a song
+              // being fetched is not a song being heard.
+              const StatusLabel(
+                Availability.syncing,
+                tone: StatusTone.active,
+                showDot: false,
               ),
             ],
           ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            mobile.isStopping
-                ? 'Finishing the current transfer. What has arrived stays on '
-                    'this phone.'
-                : status.phase == SyncPhase.checking
-                    ? 'Checking for new music…'
-                    : '${status.completed} of ${pluralize(status.total, 'song')}',
-            style: AppText.bodySm,
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          AppProgressBar(value: status.progress, height: 6),
-          if (status.currentTitle != null) ...[
-            const SizedBox(height: AppSpacing.lg),
-            Row(
-              children: [
-                const AdaptiveSpinner(),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        status.currentTitle!,
-                        style: AppText.titleSm,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        status.currentArtist ?? '',
-                        style: AppText.caption,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ],
         ],
-      ),
+      ],
     );
   }
 }
 
-class _ActionsCard extends StatelessWidget {
-  const _ActionsCard({required this.mobile});
+/// What is left to bring over, and the one button that does it.
+class _WhatIsLeft extends StatelessWidget {
+  const _WhatIsLeft({required this.mobile});
 
   final MobileController mobile;
 
   @override
   Widget build(BuildContext context) {
     final plan = mobile.plan;
-    final pending = plan?.missing ?? const [];
+    final pending = plan?.missing ?? const <Track>[];
     final status = mobile.syncStatus;
     final paused = mobile.pausedRun;
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (paused != null) ...[
-            _PausedRun(mobile: mobile, run: paused),
-          ] else if (pending.isEmpty) ...[
-            Row(
-              children: [
-                const Icon(Icons.check_circle_rounded,
-                    size: 20, color: AppColors.success),
-                const SizedBox(width: AppSpacing.md),
-                const Expanded(
-                  child: Text('Everything is on this phone',
-                      style: AppText.titleSm),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              'New music you add on your computer will appear here '
-              'automatically.',
-              style: AppText.bodySm,
-            ),
-          ] else ...[
-            Text(
-              '${pluralize(pending.length, 'song')} to sync',
-              style: AppText.titleLg,
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              '${formatBytes(plan!.missingBytes)} will be downloaded to this '
-              'phone.',
-              style: AppText.bodySm,
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            _UpcomingPreview(tracks: pending.take(3).toList()),
-          ],
-          // A paused run states its own case above; repeating the engine's
-          // "sync stopped" line underneath would say it twice.
-          if (status.message != null && paused == null) ...[
-            const SizedBox(height: AppSpacing.lg),
-            Text(
-              status.message!,
-              style: AppText.bodySm.copyWith(
-                color: status.phase == SyncPhase.failed
-                    ? AppColors.warning
-                    : AppColors.textSecondary,
-              ),
-            ),
-          ],
-          const SizedBox(height: AppSpacing.xl),
-          Row(
-            children: [
-              Expanded(
-                child: AppButton(
-                  label: switch (paused) {
-                    final run? => 'Continue — ${pluralize(run.remaining, 'song')} left',
-                    _ => pending.isEmpty ? 'Check for new music' : 'Sync all',
-                  },
-                  icon: paused == null && pending.isEmpty
-                      ? Icons.refresh_rounded
-                      : Icons.download_rounded,
-                  expand: true,
-                  busy: mobile.isBusy,
-                  onPressed: mobile.isBusy
-                      ? null
-                      : () => paused != null || pending.isNotEmpty
-                          ? mobile.syncAll()
-                          : mobile.refresh(),
-                ),
-              ),
-              if (paused != null) ...[
-                const SizedBox(width: AppSpacing.md),
-                AppButton(
-                  label: 'Start over',
-                  variant: AppButtonVariant.ghost,
-                  size: AppButtonSize.small,
-                  onPressed: mobile.isBusy ? null : mobile.forgetPausedRun,
-                ),
-              ],
-            ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (paused != null)
+          _PausedRun(run: paused)
+        else if (pending.isEmpty) ...[
+          const StatusLabel('Library up to date', tone: StatusTone.positive),
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            'Everything on your PC is on this phone. New music you add there '
+            'appears here on its own.',
+            style: AppType.body.copyWith(color: AppColors.textSecondary),
+          ),
+        ] else ...[
+          UtilityLabel('To sync', trailing: '${pending.length}'),
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            '${pluralize(pending.length, 'song')} to bring over',
+            style: AppType.section,
+          ),
+          const SizedBox(height: AppSpace.xxs),
+          Text(
+            '${formatBytes(plan!.missingBytes)} of music.',
+            style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: AppSpace.md),
+          _UpcomingPreview(tracks: pending.take(3).toList()),
+        ],
+        // A paused run states its own case above; repeating the engine's
+        // "sync stopped" line underneath would say it twice.
+        if (status.message != null && paused == null) ...[
+          const SizedBox(height: AppSpace.md),
+          if (status.phase == SyncPhase.failed)
+            const StatusLabel("Sync didn't finish", tone: StatusTone.caution),
+          if (status.phase == SyncPhase.failed)
+            const SizedBox(height: AppSpace.xxs),
+          Text(
+            status.message!,
+            style: AppType.metadata.copyWith(color: AppColors.textSecondary),
           ),
         ],
-      ),
+        const SizedBox(height: AppSpace.lg),
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton(
+                onPressed: mobile.isBusy
+                    ? null
+                    : () => paused != null || pending.isNotEmpty
+                        ? mobile.syncAll()
+                        : mobile.refresh(),
+                child: Text(
+                  switch (paused) {
+                    final run? =>
+                      'Continue — ${pluralize(run.remaining, 'song')} left',
+                    _ => pending.isEmpty ? 'Check for new music' : 'Sync all',
+                  },
+                ),
+              ),
+            ),
+            if (paused != null) ...[
+              const SizedBox(width: AppSpace.sm),
+              TextButton(
+                onPressed: mobile.isBusy ? null : mobile.forgetPausedRun,
+                child: const Text('Start over'),
+              ),
+            ],
+          ],
+        ),
+      ],
     );
   }
 }
 
 /// What is left of a sync that stopped part-way.
 ///
-/// Worth its own panel because the fear it answers is specific: closing the app
-/// during a long transfer *looks* like it threw the work away. Naming both
+/// Worth stating in full because the fear it answers is specific: closing the
+/// app during a long transfer *looks* like it threw the work away. Naming both
 /// halves — what arrived and what is left — is what makes it obvious that
 /// nothing has to be done twice.
 class _PausedRun extends StatelessWidget {
-  const _PausedRun({required this.mobile, required this.run});
+  const _PausedRun({required this.run});
 
-  final MobileController mobile;
   final SyncRun run;
 
   @override
@@ -599,24 +514,20 @@ class _PausedRun extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Icon(Icons.pause_circle_outline_rounded,
-                size: 20, color: AppColors.accent),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Text('Sync paused', style: AppText.titleLg),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.sm),
+        const StatusLabel('Paused', tone: StatusTone.caution),
+        const SizedBox(height: AppSpace.xs),
         Text(
-          '$done of ${pluralize(total, 'song')} arrived and stayed. The rest '
-          'picks up from where it stopped — nothing is downloaded twice.',
-          style: AppText.bodySm,
+          '$done of ${pluralize(total, 'song')}',
+          style: AppType.section,
         ),
-        const SizedBox(height: AppSpacing.lg),
-        AppProgressBar(value: total == 0 ? null : done / total, height: 6),
+        const SizedBox(height: AppSpace.xxs),
+        Text(
+          'What arrived stayed. The rest picks up from where it stopped — '
+          'nothing is downloaded twice.',
+          style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: AppSpace.md),
+        ProgressLine(value: total == 0 ? null : done / total),
       ],
     );
   }
@@ -633,20 +544,38 @@ class _UpcomingPreview extends StatelessWidget {
       children: [
         for (final track in tracks)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+            padding: const EdgeInsets.symmetric(vertical: AppSpace.xxs),
             child: Row(
               children: [
-                Artwork(size: 34, path: track.artworkPath, seed: track.albumKey),
-                const SizedBox(width: AppSpacing.md),
+                MusicArtwork(
+                  size: AppSizes.rowArtwork - 8,
+                  shape: ArtworkShape.album,
+                  path: track.artworkPath,
+                  label: track.album,
+                ),
+                const SizedBox(width: AppSpace.sm),
                 Expanded(
-                  child: Text(
-                    '${track.title} — ${track.artist}',
-                    style: AppText.bodySm,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        track.title,
+                        style: AppType.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        track.artist,
+                        style: AppType.metadata,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                   ),
                 ),
-                Text(formatBytes(track.fileSize), style: AppText.caption),
+                const SizedBox(width: AppSpace.sm),
+                Text(formatBytes(track.fileSize), style: AppType.monoSmall),
               ],
             ),
           ),
@@ -655,132 +584,311 @@ class _UpcomingPreview extends StatelessWidget {
   }
 }
 
-class _StorageCard extends StatelessWidget {
-  const _StorageCard({required this.mobile, required this.library});
+/// What this phone is holding.
+class _OnThisPhone extends StatelessWidget {
+  const _OnThisPhone({required this.mobile, required this.library});
 
   final MobileController mobile;
   final LibraryStore library;
 
   @override
   Widget build(BuildContext context) {
-    final orphaned = mobile.plan?.orphaned ?? const [];
+    final orphaned = mobile.plan?.orphaned ?? const <Track>[];
+    final downloaded = library.downloadedCount;
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SectionHeader(title: 'On this phone'),
-          const SizedBox(height: AppSpacing.md),
-          InfoRow(
-            label: 'Downloaded',
-            value: pluralize(library.downloadedCount, 'song'),
-          ),
-          InfoRow(
-            label: 'Space used',
-            value: formatBytes(library.storageUsedBytes),
-          ),
-          InfoRow(
-            label: 'Quality',
-            value: mobile.downloadProfile.label,
-            trailing: const Icon(
-              Icons.chevron_right_rounded,
-              size: 18,
-              color: AppColors.textTertiary,
-            ),
-          ),
-          if (mobile.storage.budget case final budget?) ...[
-            const SizedBox(height: AppSpacing.xs),
-            AppProgressBar(
-              value: mobile.storage.fractionUsed,
-              height: 6,
-              color: mobile.storage.isOverBudget
-                  ? AppColors.danger
-                  : AppColors.accent,
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              'Limit ${formatBytes(budget)}'
-              '${mobile.storage.isOverBudget ? ' — over it' : ''}',
-              style: AppText.caption,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionHeader(title: 'On this phone', expressive: false),
+        const SizedBox(height: AppSpace.sm),
+        Text(
+          '${pluralize(downloaded, 'song')} on device',
+          style: AppType.section,
+        ),
+        const SizedBox(height: AppSpace.xxs),
+        Row(
+          children: [
+            if (downloaded > 0) ...[
+              const StatusLabel('Ready offline', tone: StatusTone.positive),
+              const SizedBox(width: AppSpace.md),
+            ],
+            UtilityLabel(
+              'Space used',
+              trailing: formatBytes(library.storageUsedBytes),
             ),
           ],
-          const SizedBox(height: AppSpacing.md),
-          AppButton(
-            label: 'Download settings',
-            icon: Icons.tune_rounded,
-            variant: AppButtonVariant.ghost,
-            size: AppButtonSize.small,
-            onPressed: () => AppNavigator.openDownloads(context),
+        ),
+        if (mobile.storage.budget case final budget?) ...[
+          const SizedBox(height: AppSpace.sm),
+          ProgressLine(
+            value: mobile.storage.fractionUsed,
+            color: mobile.storage.isOverBudget ? AppColors.negative : null,
           ),
-          if (orphaned.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.lg),
-            Text(
-              '${pluralize(orphaned.length, 'song')} on this phone '
-              '${orphaned.length == 1 ? 'is' : 'are'} no longer in your '
-              "computer's library.",
-              style: AppText.bodySm,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            AppButton(
-              label: 'Free up space',
-              icon: Icons.cleaning_services_rounded,
-              variant: AppButtonVariant.secondary,
-              size: AppButtonSize.small,
+          const SizedBox(height: AppSpace.xxs),
+          Text(
+            'Limit ${formatBytes(budget)}'
+            '${mobile.storage.isOverBudget ? ' — over it' : ''}',
+            style: AppType.caption,
+          ),
+        ],
+        const SizedBox(height: AppSpace.sm),
+        _SettingRow(
+          label: 'Download quality',
+          value: mobile.downloadProfile.label,
+          onTap: () => AppNavigator.openDownloads(context),
+        ),
+        if (orphaned.isNotEmpty) ...[
+          const SizedBox(height: AppSpace.sm),
+          Text(
+            '${pluralize(orphaned.length, 'song')} on this phone '
+            '${orphaned.length == 1 ? 'is' : 'are'} no longer on your PC.',
+            style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: AppSpace.xs),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(
               onPressed: () async {
                 final freed = await mobile.freeUpOrphaned();
                 if (context.mounted) {
                   showAppMessage(context, 'Freed ${formatBytes(freed)}.');
                 }
               },
+              child: const Text('Free up space'),
             ),
-          ],
+          ),
         ],
+      ],
+    );
+  }
+}
+
+/// A row that opens somewhere else: what it is, what it currently says, and a
+/// chevron. No card, no fill — the rule under it is the whole decoration.
+class _SettingRow extends StatelessWidget {
+  const _SettingRow({
+    required this.label,
+    required this.value,
+    required this.onTap,
+  });
+
+  final String label;
+  final String value;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: AppRadii.allSmall,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
+        child: Row(
+          children: [
+            Expanded(child: Text(label, style: AppType.body)),
+            const SizedBox(width: AppSpace.sm),
+            Text(
+              value,
+              style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+            ),
+            const SizedBox(width: AppSpace.xxs),
+            Icon(AppIcons.forward, size: 18, color: AppColors.textDisabled),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _SettingsCard extends StatelessWidget {
-  const _SettingsCard({required this.mobile});
+class _SyncSettings extends StatelessWidget {
+  const _SyncSettings({required this.mobile});
 
   final MobileController mobile;
 
   @override
   Widget build(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AdaptiveSwitchRow(
-            title: 'Sync automatically',
-            subtitle: 'Download new music whenever the app opens near your '
-                'computer.',
-            value: mobile.autoSync,
-            onChanged: mobile.setAutoSync,
-          ),
-          const Divider(height: AppSpacing.xl),
-          AppButton(
-            label: 'Disconnect this computer',
-            variant: AppButtonVariant.danger,
-            size: AppButtonSize.small,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AdaptiveSwitchRow(
+          title: 'Sync automatically',
+          subtitle: 'Download new music whenever the app opens near your PC.',
+          value: mobile.autoSync,
+          onChanged: mobile.setAutoSync,
+        ),
+        const SizedBox(height: AppSpace.md),
+        const Divider(),
+        const SizedBox(height: AppSpace.xs),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.negative),
             onPressed: () => _confirmUnpair(context),
+            child: const Text('Disconnect this PC'),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
   Future<void> _confirmUnpair(BuildContext context) async {
     final confirmed = await showAdaptiveConfirm(
       context,
-      title: 'Disconnect computer?',
+      title: 'Disconnect this PC?',
       message: 'Your downloaded music stays on this phone and keeps playing. '
           "You'll need to pair again to sync new songs.",
       confirmLabel: 'Disconnect',
       isDestructive: true,
     );
     if (confirmed) mobile.unpair();
+  }
+}
+
+/// Versions, addresses and the exact words of whatever went wrong.
+///
+/// §46: none of this is deleted, because it is what a person diagnosing a
+/// stubborn connection actually needs. It is simply not what a music app opens
+/// by showing.
+class _AdvancedSection extends StatelessWidget {
+  const _AdvancedSection({required this.mobile});
+
+  final MobileController mobile;
+
+  @override
+  Widget build(BuildContext context) {
+    final server = mobile.server;
+    final stale = mobile.link == LinkState.incompatible;
+
+    return _Advanced(
+      children: [
+        const _DetailRow(label: 'This phone', value: kAppVersion),
+        _DetailRow(
+          label: server?.name ?? 'Your PC',
+          value: mobile.serverVersion.isEmpty ? 'Unknown' : mobile.serverVersion,
+        ),
+        if (server?.host != null)
+          _DetailRow(
+            label: 'Address',
+            value: '${server!.host}:${server.port ?? '—'}',
+          ),
+        _DetailRow(label: 'Protocol', value: '$kProtocolVersion'),
+        if (mobile.plan != null)
+          _DetailRow(
+            label: 'Library version',
+            value: '${mobile.plan!.libraryVersion}',
+          ),
+        if (mobile.lastCheckedAt != null)
+          _DetailRow(
+            label: 'Last checked',
+            value: formatRelativeTime(mobile.lastCheckedAt!),
+          ),
+        // When the pair is out of date the section above states the case in
+        // full, so repeating it here would be the same sentence twice.
+        if (mobile.error != null && !stale)
+          _DetailRow(label: 'Last problem', value: mobile.error!),
+        _DetailRow(label: 'Downloads page', value: releasesPage().toString()),
+      ],
+    );
+  }
+}
+
+/// The collapsed technical drawer.
+class _Advanced extends StatefulWidget {
+  const _Advanced({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  State<_Advanced> createState() => _AdvancedState();
+}
+
+class _AdvancedState extends State<_Advanced> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          button: true,
+          expanded: _open,
+          label: 'Advanced',
+          excludeSemantics: true,
+          child: InkWell(
+            onTap: () => setState(() => _open = !_open),
+            borderRadius: AppRadii.allSmall,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const UtilityLabel('Advanced'),
+                  const SizedBox(width: AppSpace.xxs),
+                  AnimatedRotation(
+                    turns: _open ? 0.25 : 0,
+                    duration: AppMotion.of(context, AppMotion.fast),
+                    curve: AppMotion.curve,
+                    child: const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 16,
+                      color: AppColors.textDisabled,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        AnimatedCrossFade(
+          firstChild: const SizedBox(width: double.infinity),
+          secondChild: Padding(
+            padding: const EdgeInsets.only(top: AppSpace.xs),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: widget.children,
+            ),
+          ),
+          crossFadeState:
+              _open ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+          duration: AppMotion.of(context, AppMotion.fast),
+          sizeCurve: AppMotion.curve,
+        ),
+      ],
+    );
+  }
+}
+
+/// One line of technical detail: what it is, and what it says.
+class _DetailRow extends StatelessWidget {
+  const _DetailRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpace.xxs),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+            ),
+          ),
+          const SizedBox(width: AppSpace.md),
+          Flexible(
+            child: SelectableText(
+              value,
+              style: AppType.monoSmall,
+              textAlign: TextAlign.right,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

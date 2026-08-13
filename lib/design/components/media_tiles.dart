@@ -1,0 +1,270 @@
+import 'package:flutter/material.dart';
+
+import '../../core/models/collections.dart';
+import '../tokens/app_colors.dart';
+import '../tokens/app_motion.dart';
+import '../tokens/app_space.dart';
+import 'music_artwork.dart';
+
+/// An album, as a tile in a grid or a shelf.
+///
+/// Artwork first and artwork large: the cover is the content, and the label
+/// under it is a caption. No card, no border, no shadow — the tile is the image
+/// and two lines of type sitting on the canvas.
+class AlbumTile extends StatefulWidget {
+  const AlbumTile({
+    required this.album,
+    required this.onTap,
+    this.onPlay,
+    this.width,
+    super.key,
+  });
+
+  final Album album;
+  final VoidCallback onTap;
+
+  /// Shown as a play button over the cover when a pointer is on it. Omitted on
+  /// touch, where there is no hover and the tap already opens the album.
+  final VoidCallback? onPlay;
+
+  /// Fixed width for a shelf. Null lets a grid decide.
+  final double? width;
+
+  @override
+  State<AlbumTile> createState() => _AlbumTileState();
+}
+
+class _AlbumTileState extends State<AlbumTile> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final album = widget.album;
+
+    return Semantics(
+      button: true,
+      label: '${album.name}, ${album.artist}',
+      excludeSemantics: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          behavior: HitTestBehavior.opaque,
+          child: SizedBox(
+            width: widget.width,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final size = constraints.maxWidth;
+                    return Stack(
+                      children: [
+                        MusicArtwork(
+                          size: size,
+                          shape: ArtworkShape.album,
+                          path: album.artworkPath,
+                          label: album.name,
+                        ),
+                        if (widget.onPlay != null)
+                          Positioned(
+                            right: AppSpace.xs,
+                            bottom: AppSpace.xs,
+                            child: _HoverPlay(
+                              visible: _hovered,
+                              onPressed: widget.onPlay!,
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+                MediaTileLabel(title: album.name, subtitle: album.artist),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// An artist, as a tile.
+///
+/// Circular, and centred under its circle. The shape is the whole signal — a
+/// round image in this product means a person, and it needs no other label to
+/// say so.
+class ArtistTile extends StatelessWidget {
+  const ArtistTile({
+    required this.artist,
+    required this.onTap,
+    this.width,
+    super.key,
+  });
+
+  final Artist artist;
+  final VoidCallback onTap;
+  final double? width;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: artist.name,
+      excludeSemantics: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: SizedBox(
+            width: width,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                LayoutBuilder(
+                  builder: (context, constraints) => MusicArtwork(
+                    size: constraints.maxWidth,
+                    shape: ArtworkShape.artist,
+                    path: artist.artworkPath,
+                    label: artist.name,
+                  ),
+                ),
+                MediaTileLabel(
+                  title: artist.name,
+                  subtitle: _countLabel,
+                  centered: true,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  String get _countLabel {
+    final albums = artist.albumCount;
+    final tracks = artist.tracks.length;
+    if (albums > 1) return '$albums albums · $tracks songs';
+    return '$tracks ${tracks == 1 ? 'song' : 'songs'}';
+  }
+}
+
+/// The play affordance that appears over a cover under the pointer.
+///
+/// It moves up as it fades in — a small piece of weight that makes it feel
+/// attached to the tile rather than switched on over it.
+class _HoverPlay extends StatelessWidget {
+  const _HoverPlay({required this.visible, required this.onPressed});
+
+  final bool visible;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSlide(
+      offset: visible ? Offset.zero : const Offset(0, 0.25),
+      duration: AppMotion.of(context, AppMotion.fast),
+      curve: AppMotion.curve,
+      child: AnimatedOpacity(
+        opacity: visible ? 1 : 0,
+        duration: AppMotion.of(context, AppMotion.fast),
+        child: IgnorePointer(
+          ignoring: !visible,
+          child: Semantics(
+            button: true,
+            label: 'Play',
+            excludeSemantics: true,
+            child: GestureDetector(
+              onTap: onPressed,
+              child: Container(
+                width: 36,
+                height: 36,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppColors.accent,
+                ),
+                child: const Icon(
+                  Icons.play_arrow_rounded,
+                  size: 22,
+                  color: AppColors.textOnAccent,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A horizontal run of tiles.
+///
+/// Lazy, because a library shelf can be twenty items and there is no reason to
+/// build twenty covers to show two and a half. The trailing fraction is
+/// deliberate: a partially visible tile at the right edge is what tells the eye
+/// the row scrolls, without an arrow or a dot indicator.
+class MediaShelf extends StatelessWidget {
+  const MediaShelf({
+    required this.itemCount,
+    required this.itemBuilder,
+    this.maxItemWidth = 168,
+    this.padding = const EdgeInsets.symmetric(horizontal: AppSpace.md),
+    this.centeredLabels = false,
+    super.key,
+  });
+
+  final int itemCount;
+  final Widget Function(BuildContext context, int index, double width)
+      itemBuilder;
+  final double maxItemWidth;
+  final EdgeInsets padding;
+
+  /// Artist shelves centre their captions, album shelves don't. Only affects
+  /// the height reservation, which is the same either way today but would not
+  /// be if the label gained a line.
+  final bool centeredLabels;
+
+  /// How many tiles are visible at once. The fraction is what reveals the cut
+  /// tile at the edge.
+  static const _visibleTiles = 2.3;
+
+  @override
+  Widget build(BuildContext context) {
+    if (itemCount == 0) return const SizedBox.shrink();
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final available = constraints.maxWidth - padding.horizontal;
+        final itemWidth =
+            (available / _visibleTiles).clamp(112.0, maxItemWidth);
+
+        // The shelf has to declare a height before its children are laid out,
+        // so the label block is computed rather than measured. Scaling it by
+        // the text scaler is what stops the captions being clipped for anyone
+        // running large type.
+        final height = itemWidth + MediaTileLabel.heightFor(context);
+
+        return SizedBox(
+          height: height,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: padding,
+            itemCount: itemCount,
+            clipBehavior: Clip.none,
+            separatorBuilder: (_, _) => const SizedBox(width: AppSpace.sm),
+            itemBuilder: (context, index) => SizedBox(
+              width: itemWidth,
+              child: itemBuilder(context, index, itemWidth),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

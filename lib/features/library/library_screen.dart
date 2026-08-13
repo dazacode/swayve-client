@@ -1,21 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../app/theme/tokens.dart';
 import '../../core/database/app_database.dart';
 import '../../core/services/library_store.dart';
-import '../../core/utils/formatting.dart';
 import '../../core/widgets/adaptive.dart';
-import '../../core/widgets/app_button.dart';
-import '../../core/widgets/app_page.dart';
+import '../../design/design.dart';
 import '../albums/albums_screen.dart';
 import '../artists/artists_screen.dart';
 import '../sync/manual_download_intro.dart';
 import '../sync/sync_status_chip.dart';
 import 'songs_screen.dart';
 
-/// The phone's Library tab: songs, albums and artists behind one segmented
-/// control, so the tab bar stays at three items.
+/// The phone's Library tab: songs, albums and artists behind one masthead, so
+/// the tab bar stays at three items.
+///
+/// Editorial register. The section names *are* the page's headline — set at
+/// display scale with the one you are not on cut off by the right edge, which
+/// is both the affordance and the composition. A pill segmented control would
+/// say the same thing in a tenth of the space and read like a settings screen.
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key, this.pushed = false});
 
@@ -29,7 +31,19 @@ class LibraryScreen extends StatefulWidget {
 }
 
 class _LibraryScreenState extends State<LibraryScreen> {
+  static const _labels = ['Songs', 'Albums', 'Artists'];
+
   int _segment = 0;
+
+  /// Which segments have ever been looked at.
+  ///
+  /// An [IndexedStack] builds every child it is given, so all three listings —
+  /// a table of every song, a grid of every album, a grid of every artist —
+  /// used to be constructed before the first frame of a tab showing one of
+  /// them. Building them on first visit and keeping them afterwards costs one
+  /// frame the first time each is opened and preserves every scroll position
+  /// from then on, which is the half of [IndexedStack] worth having.
+  final Set<int> _visited = {0};
 
   /// Whether this phone is owed the one-time explanation of how to download
   /// music by hand.
@@ -46,43 +60,117 @@ class _LibraryScreenState extends State<LibraryScreen> {
     setState(() => _showIntro = false);
   }
 
-  static const _labels = ['Songs', 'Albums', 'Artists'];
+  void _select(int next) {
+    if (next == _segment) return;
+    setState(() {
+      _segment = next;
+      _visited.add(next);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    final library = context.watch<LibraryStore>();
+    // Four numbers, not the store. Starting a song notifies it and none of
+    // these move when it does — so the library no longer rebuilds behind the
+    // player. The two collection lengths are re-derived only when the library
+    // reloads, so reading them here is the same cost as reading the two counts
+    // this already took.
+    final (downloaded, total, albumCount, artistCount) =
+        context.select<LibraryStore, (int, int, int, int)>(
+      (library) => (
+        library.downloadedCount,
+        library.trackCount,
+        library.albums.length,
+        library.artists.length,
+      ),
+    );
+    final gutter = Layout.gutter(Layout.of(context));
+    final pending = total - downloaded;
 
-    return AppPage(
-      title: 'Library',
-      subtitle: '${pluralize(library.downloadedCount, 'song')} downloaded'
-          '${library.trackCount > library.downloadedCount ? ' · ${library.trackCount - library.downloadedCount} to sync' : ''}',
-      leading: widget.pushed
-          ? AppIconButton(
-              icon: AppIcons.back,
-              onPressed: () => Navigator.of(context).maybePop(),
-              tooltip: 'Back',
-            )
-          : null,
-      actions: const [SyncStatusChip()],
-      body: Column(
+    return SafeArea(
+      bottom: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_showIntro) ...[
-            ManualDownloadIntroCard(onDismiss: _dismissIntro),
-            const SizedBox(height: AppSpacing.lg),
-          ],
-          _Segments(
-            labels: _labels,
-            index: _segment,
-            onChanged: (next) => setState(() => _segment = next),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              widget.pushed ? gutter - AppSpace.xs : gutter,
+              AppSpace.xs,
+              gutter - AppSpace.xs,
+              0,
+            ),
+            child: Row(
+              children: [
+                if (widget.pushed) ...[
+                  TransportButton(
+                    icon: AppIcons.back,
+                    semanticLabel: 'Back',
+                    onPressed: () => Navigator.of(context).maybePop(),
+                  ),
+                  const SizedBox(width: AppSpace.xxs),
+                ],
+                const Spacer(),
+                const SyncStatusChip(),
+              ],
+            ),
           ),
-          const SizedBox(height: AppSpacing.lg),
+          Padding(
+            padding: EdgeInsets.fromLTRB(gutter, AppSpace.xs, gutter, 0),
+            child: const UtilityLabel('Your library'),
+          ),
+          const SizedBox(height: AppSpace.xs),
+          Padding(
+            // No right gutter, deliberately. The section you are not on is
+            // meant to be cut by the edge of the screen: that crop is what says
+            // "there is more this way", and closing it up would turn a masthead
+            // back into a tidy little control.
+            padding: EdgeInsets.only(left: gutter),
+            child: PosterTabs(
+              labels: _labels,
+              index: _segment,
+              onChanged: _select,
+              // The section names are this page's headline, so they take the
+              // hero ramp rather than the display one — the masthead is the
+              // composition, not a control sitting above it.
+              style: AppType.heroFor(MediaQuery.sizeOf(context).width),
+              // Superscript figures beside each word, which is where the size
+              // of a collection belongs on a page like this. It also frees the
+              // line below to say only what this phone is actually holding.
+              counts: [total, albumCount, artistCount],
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              gutter,
+              AppSpace.md,
+              gutter,
+              AppSpace.lg,
+            ),
+            child: Wrap(
+              spacing: AppSpace.lg,
+              runSpacing: AppSpace.xs,
+              children: [
+                // The section's own count now rides on the masthead as a
+                // superscript, so this line is left to say only what the phone
+                // is holding — which is the thing the masthead cannot.
+                UtilityLabel('On device', trailing: '$downloaded'),
+                if (pending > 0) UtilityLabel('To sync', trailing: '$pending'),
+              ],
+            ),
+          ),
+          if (_showIntro)
+            Padding(
+              padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.md),
+              child: ManualDownloadIntroCard(onDismiss: _dismissIntro),
+            ),
           Expanded(
             child: IndexedStack(
               index: _segment,
-              children: const [
-                SongsScreen(embedded: true),
-                AlbumsScreen(embedded: true),
-                ArtistsScreen(embedded: true),
+              children: [
+                for (var i = 0; i < _labels.length; i++)
+                  _visited.contains(i)
+                      ? _page(i)
+                      : const SizedBox.shrink(),
               ],
             ),
           ),
@@ -90,57 +178,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
       ),
     );
   }
-}
 
-class _Segments extends StatelessWidget {
-  const _Segments({
-    required this.labels,
-    required this.index,
-    required this.onChanged,
-  });
-
-  final List<String> labels;
-  final int index;
-  final ValueChanged<int> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: AppRadius.allPill,
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          for (var i = 0; i < labels.length; i++)
-            Expanded(
-              child: GestureDetector(
-                onTap: () => onChanged(i),
-                behavior: HitTestBehavior.opaque,
-                child: AnimatedContainer(
-                  duration: AppMotion.fast,
-                  curve: AppMotion.curve,
-                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm + 2),
-                  decoration: BoxDecoration(
-                    color: i == index ? AppColors.surfaceHigh : Colors.transparent,
-                    borderRadius: AppRadius.allPill,
-                  ),
-                  child: Text(
-                    labels[i],
-                    textAlign: TextAlign.center,
-                    style: AppText.label.copyWith(
-                      color: i == index
-                          ? AppColors.textPrimary
-                          : AppColors.textTertiary,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
+  static Widget _page(int index) => switch (index) {
+        0 => const SongsScreen(embedded: true),
+        1 => const AlbumsScreen(embedded: true),
+        _ => const ArtistsScreen(embedded: true),
+      };
 }

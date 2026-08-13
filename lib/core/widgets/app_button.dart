@@ -106,11 +106,14 @@ class _AppButtonState extends State<AppButton> {
       padding: _padding,
       decoration: BoxDecoration(
         color: _background,
-        borderRadius: AppRadius.allPill,
+        // The same 6pt the design system's `FilledButton` uses. This was a full
+        // pill, so a button drew a different shape depending on which of the two
+        // systems the screen happened to be built against.
+        borderRadius: AppRadius.allXs,
         border: _border,
-        boxShadow: widget.variant == AppButtonVariant.primary && _enabled && _hovered
-            ? AppShadows.accentGlow
-            : AppShadows.none,
+        // No hover glow. `_background` already steps a shade lighter on hover,
+        // which is quieter, costs nothing to render, and is the whole of the
+        // feedback this control needs.
       ),
       child: Row(
         mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
@@ -216,9 +219,6 @@ class _AppIconButtonState extends State<AppIconButton> {
             color: widget.filled
                 ? (enabled ? AppColors.accent : AppColors.surfaceHigh)
                 : (_hovered ? AppColors.surfaceHover : Colors.transparent),
-            boxShadow: widget.filled && enabled && _hovered
-                ? AppShadows.accentGlow
-                : AppShadows.none,
           ),
           child: Icon(
             widget.icon,

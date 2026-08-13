@@ -5,8 +5,6 @@
 /// a spinner looks like, how a confirmation is phrased on screen.
 library;
 
-import 'dart:ui' as ui;
-
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -15,7 +13,6 @@ import '../../app/theme/platform.dart';
 import '../../app/theme/tokens.dart';
 import '../utils/haptics.dart';
 import 'common.dart';
-import 'liquid_glass.dart';
 
 /// One choice in an adaptive menu.
 class AdaptiveAction {
@@ -332,142 +329,6 @@ class AdaptiveSwitchRow extends StatelessWidget {
   }
 }
 
-/// Chrome behind tab bars, toolbars and floating bars.
-///
-/// Three materials, picked by what the device actually runs:
-///
-/// * **iOS 26+** — Liquid Glass: saturated, lit along its edge, squircle
-///   corners.
-/// * **iOS 18 and earlier** — the flat translucent blur of that era.
-/// * **Everything else** — opaque, because a blurred bar on Windows reads as
-///   an iOS import rather than a native surface.
-///
-/// Shipping glass to an older iOS looks gaudy and shipping flat blur to iOS 26
-/// looks unmaintained, so this is decided at runtime rather than at build time.
-class AdaptiveChrome extends StatelessWidget {
-  const AdaptiveChrome({
-    required this.child,
-    this.opaqueColor = AppColors.chrome,
-    this.border,
-    this.borderRadius,
-    this.floating = false,
-    super.key,
-  });
-
-  final Widget child;
-  final Color opaqueColor;
-  final Border? border;
-
-  /// Corner shape, for chrome that floats rather than spanning an edge. Square
-  /// when null.
-  final BorderRadius? borderRadius;
-
-  /// True for chrome with air around it — the mini player. False for a bar
-  /// welded to the edge of the screen, like the tab bar.
-  ///
-  /// It decides two things that only look right one way round: whether the rim
-  /// is lit, and how far you can see through the surface. A floating bar can
-  /// afford to be sheer because there is background either side of it to read
-  /// it against. A tab bar spanning the display has a list sliding directly
-  /// underneath, and at the same sheerness the labels compete with whatever
-  /// happens to be behind them.
-  final bool floating;
-
-  @override
-  Widget build(BuildContext context) {
-    switch (AppPlatform.material) {
-      case AppleMaterial.liquidGlass:
-        return LiquidGlass(
-          borderRadius: borderRadius ?? BorderRadius.zero,
-          tint: opaqueColor,
-          tintOpacity: floating ? 0.55 : 0.86,
-          edgeHighlight: floating,
-          border: border,
-          child: child,
-        );
-
-      case AppleMaterial.frostedBlur:
-        if (!AppPlatform.isCupertino) {
-          // Windows 11 layers Acrylic over its chrome; Windows 10's design
-          // language is solid, so it gets a solid surface rather than a
-          // material it never had.
-          if (AppPlatform.usesFluentMaterials) {
-            return ClipRRect(
-              borderRadius: borderRadius ?? BorderRadius.zero,
-              child: BackdropFilter(
-                // Acrylic is a tighter blur than Apple's, and tinted more
-                // heavily — it obscures rather than reveals.
-                filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: opaqueColor.withValues(alpha: 0.85),
-                    border: border,
-                    borderRadius: borderRadius,
-                  ),
-                  child: child,
-                ),
-              ),
-            );
-          }
-
-          return Container(
-            clipBehavior:
-                borderRadius == null ? Clip.none : Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: opaqueColor,
-              border: border,
-              borderRadius: borderRadius,
-            ),
-            child: child,
-          );
-        }
-        return ClipRRect(
-          borderRadius: borderRadius ?? BorderRadius.zero,
-          child: BackdropFilter(
-            filter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                // Translucent so the blur is visible; album art scrolling
-                // beneath a tab bar is most of what makes iOS chrome feel
-                // alive — but a bar spanning the screen has to stay readable
-                // over whatever slides under it.
-                color: opaqueColor.withValues(alpha: floating ? 0.72 : 0.88),
-                border: border,
-                borderRadius: borderRadius,
-              ),
-              child: child,
-            ),
-          ),
-        );
-    }
-  }
-}
-
-/// Rubber-band overscroll on Apple, glow elsewhere.
-///
-/// This is the single most-felt difference in an app that is otherwise
-/// identical: a list that stops dead at its end feels wrong on iOS in a way
-/// people notice immediately without being able to name.
-class AppScrollBehavior extends MaterialScrollBehavior {
-  const AppScrollBehavior();
-
-  @override
-  ScrollPhysics getScrollPhysics(BuildContext context) {
-    return AppPlatform.isCupertino
-        ? const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics())
-        : const ClampingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
-  }
-
-  @override
-  Widget buildOverscrollIndicator(
-    BuildContext context,
-    Widget child,
-    ScrollableDetails details,
-  ) {
-    if (AppPlatform.isCupertino) return child;
-    return super.buildOverscrollIndicator(context, child, details);
-  }
-}
 
 /// Icons that differ enough between the platforms to be worth swapping.
 ///

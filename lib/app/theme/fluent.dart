@@ -23,14 +23,18 @@ import 'tokens.dart';
 /// Fluent asks for a range so it can tint hovers, pressed states and disabled
 /// text from one colour. Supplying only the base would leave those states to
 /// the default blue, which is exactly the mismatch this file exists to avoid.
+/// The stops are Signal Blue walked through lightness rather than seven
+/// unrelated colours. The previous ramp was orange — a leftover from an earlier
+/// palette — which meant every WinUI hover, pressed state and selection on
+/// Windows was drawn in a colour that appeared nowhere else in the product.
 final fluent.AccentColor appAccentColor = fluent.AccentColor.swatch({
-  'darkest': const Color(0xFF7A2418),
-  'darker': const Color(0xFF9E2E1F),
+  'darkest': const Color(0xFF1E2E8C),
+  'darker': const Color(0xFF2A3FB8),
   'dark': AppColors.accentPressed,
   'normal': AppColors.accent,
-  'light': const Color(0xFFF47059),
-  'lighter': const Color(0xFFF89079),
-  'lightest': const Color(0xFFFBB09E),
+  'light': const Color(0xFF6B84FF),
+  'lighter': const Color(0xFF8E9FFF),
+  'lightest': const Color(0xFFB4C0FF),
 });
 
 /// The dark WinUI theme this app uses on Windows.

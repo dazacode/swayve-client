@@ -10,8 +10,16 @@ class NavDestination {
   });
 
   final String label;
+
+  /// The everyday glyph. The desktop sidebar uses only this one: selection is
+  /// carried there by an accent indicator and a tinted icon, and swapping the
+  /// glyph as well reads as two things happening at once.
   final IconData icon;
+
+  /// The filled variant, used by the phone's tab bar where there is no
+  /// indicator bar to carry the selected state.
   final IconData selectedIcon;
+
   final int badgeCount;
 
   NavDestination withBadge(int count) => NavDestination(
@@ -26,17 +34,49 @@ class NavDestination {
 ///
 /// Grouping is what stops a sidebar reading as one undifferentiated list once
 /// it passes about five entries: the eye lands on a heading, not on the sixth
-/// row of identical text. A null [header] means the group opens the pane with
-/// no label above it, which is where the everyday destinations belong.
+/// row of identical text. A null [header] means the group opens with no label
+/// above it, which is where the everyday destinations belong.
 class NavGroup {
-  const NavGroup({required this.destinations, this.header});
+  const NavGroup({
+    required this.destinations,
+    this.header,
+    this.pinned = false,
+  });
 
+  /// Passed to `UtilityLabel`, which does the uppercasing — so this is written
+  /// in ordinary sentence case rather than as a SHOUTED literal.
   final String? header;
+
   final List<NavDestination> destinations;
+
+  /// Pushed to the foot of the sidebar rather than following the group above
+  /// it. Sync and Settings are things you go to occasionally and on purpose;
+  /// putting them at the bottom keeps the top of the sidebar entirely about
+  /// music, which is what you are here for.
+  final bool pinned;
 }
 
-/// Desktop navigation: the computer is a library manager, so the sync surface
-/// is a first-class destination.
+/// Desktop navigation.
+///
+/// ```text
+/// Home
+/// Search
+///
+/// YOUR MUSIC
+/// Songs
+/// Albums
+/// Artists
+///
+/// …
+/// Sync
+/// Settings
+/// ```
+///
+/// Search sits at the top beside Home rather than under the library heading:
+/// it is a way *into* the music, not one of the shelves. Sound settings are
+/// deliberately absent — they are one card inside Settings, and a sidebar that
+/// lists every settings sub-page is what makes an application read as an admin
+/// console.
 const desktopGroups = <NavGroup>[
   NavGroup(
     destinations: [
@@ -45,6 +85,16 @@ const desktopGroups = <NavGroup>[
         icon: Icons.home_outlined,
         selectedIcon: Icons.home_rounded,
       ),
+      NavDestination(
+        label: 'Search',
+        icon: Icons.search_outlined,
+        selectedIcon: Icons.search_rounded,
+      ),
+    ],
+  ),
+  NavGroup(
+    header: 'Your music',
+    destinations: [
       NavDestination(
         label: 'Songs',
         icon: Icons.music_note_outlined,
@@ -60,30 +110,15 @@ const desktopGroups = <NavGroup>[
         icon: Icons.person_outline_rounded,
         selectedIcon: Icons.person_rounded,
       ),
-      NavDestination(
-        label: 'Search',
-        icon: Icons.search_outlined,
-        selectedIcon: Icons.search_rounded,
-      ),
     ],
   ),
   NavGroup(
-    header: 'SYNC',
+    pinned: true,
     destinations: [
       NavDestination(
         label: 'Sync',
         icon: Icons.sync_outlined,
         selectedIcon: Icons.sync_rounded,
-      ),
-    ],
-  ),
-  NavGroup(
-    header: 'SETTINGS',
-    destinations: [
-      NavDestination(
-        label: 'Sound',
-        icon: Icons.graphic_eq_outlined,
-        selectedIcon: Icons.graphic_eq_rounded,
       ),
       NavDestination(
         label: 'Settings',
@@ -94,8 +129,8 @@ const desktopGroups = <NavGroup>[
   ),
 ];
 
-/// Every desktop destination in the order the pane presents them, which is the
-/// order the content pane's pages must be in.
+/// Every desktop destination in the order the sidebar presents them, which is
+/// the order the content region's pages must be in.
 final desktopDestinations = <NavDestination>[
   for (final group in desktopGroups) ...group.destinations,
 ];

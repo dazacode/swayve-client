@@ -1,16 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../design/design.dart';
 import '../../features/home/home_screen.dart';
 import '../../features/library/library_screen.dart';
 import '../../features/player/mini_player.dart';
 import '../../features/search/search_screen.dart';
-import '../../core/services/player_controller.dart';
-import '../../core/widgets/adaptive.dart';
 import '../../mobile/mobile_controller.dart';
 import '../router.dart';
-import '../theme/platform.dart';
-import '../theme/tokens.dart';
 import 'nav_destination.dart';
 
 /// Phone layout: three tabs, a mini player above the tab bar, and sync tucked
@@ -100,57 +97,40 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final frosted = AppPlatform.isCupertino;
-
-    // The mini player comes and goes with the queue, and while it is there it
-    // covers the bottom of every list behind it. Only the one field, so
-    // starting a song doesn't rebuild the shell on every position tick.
-    final playerShowing = context.select<PlayerController, bool>(
-      (player) => player.current != null,
-    );
-
-    // What the chrome hides. On iOS the pages run full height under a frosted
-    // bar, so they have to be told; elsewhere the Scaffold has already taken
-    // the room out of the body and adding it again would leave a gap.
-    final chromeInset = frosted
-        ? AppSizes.bottomNavHeight +
-            (playerShowing ? AppSizes.miniPlayerHeight + AppSpacing.xs * 2 : 0)
-        : 0.0;
-
+    // No `extendBody`, and no inset threaded into the body's MediaQuery.
+    //
+    // Both existed to serve a translucent bar: the pages ran full height
+    // underneath it and had to be told how much of themselves was behind glass.
+    // The chrome is opaque now, so the Scaffold takes the room out of the body
+    // for us and adding it back would only leave a gap above the tab bar.
     return Scaffold(
       backgroundColor: AppColors.canvas,
-      extendBody: frosted,
-      body: MediaQuery(
-        data: MediaQuery.of(context).copyWith(
-          padding: MediaQuery.paddingOf(context).copyWith(
-            bottom: MediaQuery.paddingOf(context).bottom + chromeInset,
-          ),
-        ),
-        child: IndexedStack(
-          index: _index,
-          children: [
-            for (var i = 0; i < _pages.length; i++)
-              // Android's back gesture reaches the root navigator, which only
-              // knows about the shell — so without this, back would close the
-              // app while an album was open inside a tab. `enabled` is what
-              // stops the two tabs nobody is looking at from answering.
-              NavigatorPopHandler(
-                enabled: i == _index,
-                onPopWithResult: (_) =>
-                    _navigatorKeys[i].currentState?.maybePop(),
-                child: Navigator(
-                  key: _navigatorKeys[i],
-                  onGenerateRoute: (settings) => PageRouteBuilder<void>(
-                    settings: settings,
-                    transitionDuration: Duration.zero,
-                    reverseTransitionDuration: Duration.zero,
-                    pageBuilder: (_, _, _) => _pages[i],
-                  ),
+      body: IndexedStack(
+        index: _index,
+        children: [
+          for (var i = 0; i < _pages.length; i++)
+            // Android's back gesture reaches the root navigator, which only
+            // knows about the shell — so without this, back would close the
+            // app while an album was open inside a tab. `enabled` is what
+            // stops the two tabs nobody is looking at from answering.
+            NavigatorPopHandler(
+              enabled: i == _index,
+              onPopWithResult: (_) => _navigatorKeys[i].currentState?.maybePop(),
+              child: Navigator(
+                key: _navigatorKeys[i],
+                onGenerateRoute: (settings) => PageRouteBuilder<void>(
+                  settings: settings,
+                  transitionDuration: Duration.zero,
+                  reverseTransitionDuration: Duration.zero,
+                  pageBuilder: (_, _, _) => _pages[i],
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
+      // The mini player sits directly above the tabs, inside the same slot, so
+      // the Scaffold treats the whole block as one piece of chrome and the
+      // pages never run underneath either half of it.
       bottomNavigationBar: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -162,6 +142,16 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
   }
 }
 
+/// Icon size in the tab bar. A step above the theme's 20: at the bottom of a
+/// phone the glyph is doing most of the work and the label is confirming it.
+const double _tabIconSize = 23;
+
+/// The tab bar.
+///
+/// A solid surface and one hairline. There is no blur here and there is not
+/// meant to be: a translucent bar over a scrolling list of album artwork means
+/// the labels sit on whatever colour happens to be passing underneath, and the
+/// design separates chrome from content with surface value instead.
 class _TabBar extends StatelessWidget {
   const _TabBar({required this.index, required this.onSelect});
 
@@ -173,19 +163,23 @@ class _TabBar extends StatelessWidget {
     final pending = context.select<MobileController, int>(
       (controller) => controller.pendingCount,
     );
+    final music = context.music;
 
-    return AdaptiveChrome(
-      border: const Border(top: BorderSide(color: AppColors.border)),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: music.playerSurface,
+        border: Border(top: BorderSide(color: music.playerBorder)),
+      ),
       child: SafeArea(
         top: false,
         child: SizedBox(
-          height: AppSizes.bottomNavHeight,
+          height: AppSizes.tabBarHeight,
           child: Row(
             children: [
               for (var i = 0; i < mobileDestinations.length; i++)
                 Expanded(
                   child: _Tab(
-                    destination: i == 1
+                    destination: i == ShellNavigation.libraryTab
                         ? mobileDestinations[i].withBadge(pending)
                         : mobileDestinations[i],
                     selected: i == index,
@@ -213,57 +207,81 @@ class _Tab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppColors.accent : AppColors.textTertiary;
+    final color = selected ? AppColors.accent : AppColors.textSecondary;
 
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      selected: selected,
+      // The badge is a number floating beside a glyph; read aloud on its own it
+      // is meaningless, so it is spoken as part of the tab instead.
+      label: destination.badgeCount > 0
+          ? '${destination.label}, ${destination.badgeCount} to download'
+          : destination.label,
+      // Excluding the children collapses the icon, the badge and the label into
+      // one tab — but it also drops the gesture detector's own action, so the
+      // tap has to be restated here or the tab cannot be activated by
+      // TalkBack or VoiceOver.
       onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Icon(
-                selected ? destination.selectedIcon : destination.icon,
-                size: 23,
-                color: color,
-              ),
-              if (destination.badgeCount > 0)
-                Positioned(
-                  right: -6,
-                  top: -3,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                    constraints: const BoxConstraints(minWidth: 15),
-                    decoration: const BoxDecoration(
-                      borderRadius: AppRadius.allPill,
-                    ).copyWith(color: AppColors.accent),
-                    child: Text(
-                      destination.badgeCount > 99
-                          ? '99+'
-                          : '${destination.badgeCount}',
-                      textAlign: TextAlign.center,
-                      style: AppText.caption.copyWith(
-                        color: Colors.white,
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(
+                  selected ? destination.selectedIcon : destination.icon,
+                  size: _tabIconSize,
+                  color: color,
                 ),
-            ],
-          ),
-          const SizedBox(height: 3),
-          Text(
-            destination.label,
-            style: AppText.caption.copyWith(
-              color: color,
-              fontSize: 10.5,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                if (destination.badgeCount > 0)
+                  Positioned(
+                    right: -6,
+                    top: -3,
+                    child: _Badge(count: destination.badgeCount),
+                  ),
+              ],
             ),
-          ),
-        ],
+            const SizedBox(height: AppSpace.xxs),
+            Text(
+              destination.label,
+              style: AppType.caption.copyWith(
+                color: color,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// How many songs are still on their way, on the Library tab.
+class _Badge extends StatelessWidget {
+  const _Badge({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.xxs),
+      constraints: const BoxConstraints(minWidth: AppSpace.md),
+      decoration: const BoxDecoration(
+        color: AppColors.accent,
+        borderRadius: AppRadii.allPill,
+      ),
+      child: Text(
+        count > 99 ? '99+' : '$count',
+        textAlign: TextAlign.center,
+        style: AppType.caption.copyWith(
+          color: AppColors.textOnAccent,
+          fontWeight: FontWeight.w700,
+        ),
       ),
     );
   }

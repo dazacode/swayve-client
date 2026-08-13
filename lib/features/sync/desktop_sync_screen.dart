@@ -2,17 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
-import '../../app/theme/tokens.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
-import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
-import '../../core/widgets/app_surface.dart';
-import '../../core/widgets/common.dart';
+import '../../design/design.dart';
 import '../../desktop/desktop_controller.dart';
 
 /// The computer's sync surface: how to pair a phone, and which phones are
 /// already paired.
+///
+/// Written as a product screen rather than a server console. What it says out
+/// loud is whether your music is reachable, how much of it there is and which
+/// phones have it; the address it is reachable *at*, the port, the library
+/// version and the folder path are all real and all still here, one tap down
+/// in Advanced.
 class DesktopSyncScreen extends StatelessWidget {
   const DesktopSyncScreen({super.key});
 
@@ -23,27 +26,30 @@ class DesktopSyncScreen extends StatelessWidget {
 
     return AppPage(
       title: 'Sync',
-      subtitle: 'Share this library with your phone over Wi‑Fi',
+      subtitle: 'Your music, on your phone, over Wi‑Fi',
       body: ListView(
-        padding: const EdgeInsets.only(bottom: AppSpacing.xxl),
+        padding: const EdgeInsets.only(bottom: AppSpace.xxl),
         children: [
-          _ServerCard(desktop: desktop, trackCount: library.trackCount),
-          const SizedBox(height: AppSpacing.lg),
+          _ThisComputer(desktop: desktop, trackCount: library.trackCount),
           if (desktop.pairingSession != null) ...[
-            _PairingCard(desktop: desktop),
-            const SizedBox(height: AppSpacing.lg),
+            const SizedBox(height: AppSpace.xl),
+            _PairingSection(desktop: desktop),
           ],
-          _PairedDevicesCard(desktop: desktop),
-          const SizedBox(height: AppSpacing.lg),
-          _LibraryStatusCard(desktop: desktop, library: library),
+          const SizedBox(height: AppSpace.xl),
+          _PairedPhones(desktop: desktop),
+          const SizedBox(height: AppSpace.xl),
+          _LibrarySection(desktop: desktop, library: library),
+          const SizedBox(height: AppSpace.xl),
+          _AdvancedSection(desktop: desktop),
         ],
       ),
     );
   }
 }
 
-class _ServerCard extends StatelessWidget {
-  const _ServerCard({required this.desktop, required this.trackCount});
+/// Whether the music on this computer can be reached, and by what.
+class _ThisComputer extends StatelessWidget {
+  const _ThisComputer({required this.desktop, required this.trackCount});
 
   final DesktopController desktop;
   final int trackCount;
@@ -51,97 +57,71 @@ class _ServerCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final running = desktop.isServerRunning;
+    final width = MediaQuery.sizeOf(context).width;
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: running
-                      ? AppColors.success.withValues(alpha: 0.14)
-                      : AppColors.danger.withValues(alpha: 0.14),
-                  borderRadius: AppRadius.allMd,
-                ),
-                child: Icon(
-                  running ? Icons.wifi_tethering_rounded : Icons.wifi_off_rounded,
-                  color: running ? AppColors.success : AppColors.danger,
-                  size: 22,
-                ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const UtilityLabel('This computer'),
+        const SizedBox(height: AppSpace.xs),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: Text(
+                desktop.identity.name,
+                style: AppType.displayFor(width),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-              const SizedBox(width: AppSpacing.lg),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(desktop.identity.name, style: AppText.titleLg),
-                    const SizedBox(height: 2),
-                    Text(
-                      running
-                          ? 'Ready to sync · ${pluralize(trackCount, 'song')}'
-                          : 'Not sharing',
-                      style: AppText.bodySm,
-                    ),
-                  ],
+            ),
+            const SizedBox(width: AppSpace.md),
+            if (running)
+              FilledButton(
+                onPressed: desktop.beginPairing,
+                child: Text(
+                  desktop.pairingSession == null ? 'Pair phone' : 'New code',
                 ),
+              )
+            else
+              FilledButton(
+                onPressed: desktop.startServer,
+                child: const Text('Try again'),
               ),
-              if (running)
-                AppButton(
-                  label: desktop.pairingSession == null
-                      ? 'Pair phone'
-                      : 'New code',
-                  icon: Icons.qr_code_rounded,
-                  onPressed: desktop.beginPairing,
-                )
-              else
-                AppButton(
-                  label: 'Retry',
-                  icon: Icons.refresh_rounded,
-                  onPressed: desktop.startServer,
-                ),
-            ],
+          ],
+        ),
+        const SizedBox(height: AppSpace.sm),
+        Row(
+          children: [
+            StatusLabel(
+              running ? 'Ready to sync' : 'Not sharing',
+              tone: running ? StatusTone.positive : StatusTone.negative,
+            ),
+            const SizedBox(width: AppSpace.md),
+            UtilityLabel('Songs', trailing: '$trackCount'),
+          ],
+        ),
+        if (!running) ...[
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            desktop.serverError == null
+                ? 'Your phone cannot reach this library at the moment.'
+                : 'Your phone cannot reach this library at the moment. The '
+                    'reason is under Advanced, below.',
+            style: AppType.metadata.copyWith(color: AppColors.textSecondary),
           ),
-          if (desktop.serverError != null) ...[
-            const SizedBox(height: AppSpacing.lg),
-            _Banner(
-              tone: EmptyStateTone.error,
-              message: desktop.serverError!,
-            ),
-          ],
-          if (running) ...[
-            const SizedBox(height: AppSpacing.lg),
-            const Divider(),
-            const SizedBox(height: AppSpacing.sm),
-            InfoRow(
-              label: 'Address',
-              value: desktop.primaryAddress == null
-                  ? 'Unavailable'
-                  : '${desktop.primaryAddress}:${desktop.serverPort}',
-            ),
-            InfoRow(
-              label: 'Library version',
-              value: '${desktop.libraryVersion}',
-            ),
-            if (desktop.addresses.length > 1)
-              InfoRow(
-                label: 'Other addresses',
-                value: desktop.addresses.skip(1).join(', '),
-              ),
-          ],
         ],
-      ),
+        // `DesktopController.warning` is deliberately not shown here: nothing
+        // in the app surfaces it today, and a warning with no way to dismiss
+        // it would sit on this screen for ever. See the note in the report.
+      ],
     );
   }
 }
 
-class _PairingCard extends StatelessWidget {
-  const _PairingCard({required this.desktop});
+/// The code a phone is pointed at.
+class _PairingSection extends StatelessWidget {
+  const _PairingSection({required this.desktop});
 
   final DesktopController desktop;
 
@@ -152,119 +132,88 @@ class _PairingCard extends StatelessWidget {
 
     if (session == null) return const SizedBox.shrink();
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SectionHeader(
-            title: 'Pair your phone',
-            subtitle: 'Open Music Sync on your phone and scan this code',
-          ),
-          const SizedBox(height: AppSpacing.xl),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (payload != null)
-                Container(
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: AppRadius.allMd,
-                  ),
-                  child: QrImageView(
-                    data: payload.encode(),
-                    size: 190,
-                    backgroundColor: Colors.white,
-                    padding: EdgeInsets.zero,
-                    errorCorrectionLevel: QrErrorCorrectLevel.M,
-                  ),
-                )
-              else
-                Container(
-                  width: 214,
-                  height: 214,
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceHigh,
-                    borderRadius: AppRadius.allMd,
-                  ),
-                  alignment: Alignment.center,
-                  child: const Padding(
-                    padding: EdgeInsets.all(AppSpacing.lg),
-                    child: Text(
-                      'No network address available.\nConnect this computer to '
-                      'your Wi‑Fi to pair.',
-                      textAlign: TextAlign.center,
-                      style: AppText.bodySm,
-                    ),
-                  ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionHeader(title: 'Pair your phone', expressive: false),
+        const SizedBox(height: AppSpace.sm),
+        Text(
+          'Open Music Sync on your phone and point it at this code.',
+          style: AppType.body.copyWith(color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: AppSpace.lg),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (payload != null)
+              // White, because a QR code has to be. Everything else on this
+              // screen is flat and dark; this one rectangle is a machine-
+              // readable object rather than a piece of the interface.
+              Container(
+                padding: const EdgeInsets.all(AppSpace.sm),
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: AppRadii.allSmall,
                 ),
-              const SizedBox(width: AppSpacing.xl),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Or type it in manually', style: AppText.titleSm),
-                    const SizedBox(height: AppSpacing.md),
-                    InfoRow(
-                      label: 'Address',
-                      value: payload == null
-                          ? '—'
-                          : '${payload.host}:${payload.port}',
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    const Text('Pairing code', style: AppText.caption),
-                    const SizedBox(height: AppSpacing.sm),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.lg,
-                        vertical: AppSpacing.md,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceHigh,
-                        borderRadius: AppRadius.allMd,
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Text(
-                        session.code.split('').join(' '),
-                        style: AppText.titleLg.copyWith(
-                          letterSpacing: 3,
-                          fontFeatures: const [],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                    Row(
-                      children: [
-                        const Icon(Icons.timer_outlined,
-                            size: 15, color: AppColors.textTertiary),
-                        const SizedBox(width: AppSpacing.sm),
-                        Text(
-                          'Expires in ${formatDuration(session.remaining)}',
-                          style: AppText.caption,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                    AppButton(
-                      label: 'Cancel',
-                      variant: AppButtonVariant.ghost,
-                      size: AppButtonSize.small,
-                      onPressed: desktop.cancelPairing,
-                    ),
-                  ],
+                child: QrImageView(
+                  data: payload.encode(),
+                  size: 190,
+                  backgroundColor: Colors.white,
+                  padding: EdgeInsets.zero,
+                  errorCorrectionLevel: QrErrorCorrectLevel.M,
+                ),
+              )
+            else
+              Container(
+                width: 214,
+                height: 214,
+                decoration: const BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: AppRadii.allSmall,
+                ),
+                alignment: Alignment.center,
+                padding: const EdgeInsets.all(AppSpace.md),
+                child: Text(
+                  'This computer is not on a network yet. Join your Wi‑Fi and '
+                  'the code appears here.',
+                  textAlign: TextAlign.center,
+                  style:
+                      AppType.metadata.copyWith(color: AppColors.textSecondary),
                 ),
               ),
-            ],
-          ),
-        ],
-      ),
+            const SizedBox(width: AppSpace.xl),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const UtilityLabel('Or type this code'),
+                  const SizedBox(height: AppSpace.xs),
+                  SelectableText(
+                    session.code.split('').join(' '),
+                    style: AppType.heading.copyWith(letterSpacing: 4),
+                  ),
+                  const SizedBox(height: AppSpace.md),
+                  Text(
+                    'Expires in ${formatDuration(session.remaining)}',
+                    style: AppType.caption,
+                  ),
+                  const SizedBox(height: AppSpace.md),
+                  TextButton(
+                    onPressed: desktop.cancelPairing,
+                    child: const Text('Cancel'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
 
-class _PairedDevicesCard extends StatelessWidget {
-  const _PairedDevicesCard({required this.desktop});
+class _PairedPhones extends StatelessWidget {
+  const _PairedPhones({required this.desktop});
 
   final DesktopController desktop;
 
@@ -272,142 +221,297 @@ class _PairedDevicesCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final devices = desktop.pairedDevices;
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SectionHeader(title: 'Paired devices'),
-          const SizedBox(height: AppSpacing.lg),
-          if (devices.isEmpty)
-            Text(
-              'No phones paired yet. Choose "Pair phone" above to add one.',
-              style: AppText.bodySm,
-            )
-          else
-            for (final device in devices)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-                child: Row(
-                  children: [
-                    const Icon(Icons.smartphone_rounded,
-                        size: 20, color: AppColors.textSecondary),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(device.name, style: AppText.titleSm),
-                          Text(
-                            device.lastSeen == null
-                                ? 'Paired ${formatRelativeTime(device.pairedAt)}'
-                                : 'Last seen ${formatRelativeTime(device.lastSeen!)}',
-                            style: AppText.caption,
-                          ),
-                        ],
-                      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SectionHeader(
+          title: 'Phones',
+          count: devices.isEmpty ? null : devices.length,
+          expressive: false,
+        ),
+        const SizedBox(height: AppSpace.sm),
+        if (devices.isEmpty)
+          Text(
+            'No phones yet. Choose "Pair phone" above and scan the code.',
+            style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+          )
+        else
+          for (final device in devices)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
+              child: Row(
+                children: [
+                  const Icon(Icons.smartphone_rounded,
+                      size: 20, color: AppColors.textSecondary),
+                  const SizedBox(width: AppSpace.sm),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(device.name, style: AppType.title),
+                        const SizedBox(height: AppSpace.xxs),
+                        Text(
+                          device.lastSeen == null
+                              ? 'Paired ${formatRelativeTime(device.pairedAt)}'
+                              : 'Last seen '
+                                  '${formatRelativeTime(device.lastSeen!)}',
+                          style: AppType.caption,
+                        ),
+                      ],
                     ),
-                    AppButton(
-                      label: 'Forget',
-                      variant: AppButtonVariant.danger,
-                      size: AppButtonSize.small,
-                      onPressed: () => desktop.forgetDevice(device.id),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.negative,
                     ),
-                  ],
-                ),
+                    onPressed: () => desktop.forgetDevice(device.id),
+                    child: const Text('Forget'),
+                  ),
+                ],
               ),
-        ],
-      ),
+            ),
+      ],
     );
   }
 }
 
-class _LibraryStatusCard extends StatelessWidget {
-  const _LibraryStatusCard({required this.desktop, required this.library});
+class _LibrarySection extends StatelessWidget {
+  const _LibrarySection({required this.desktop, required this.library});
 
   final DesktopController desktop;
   final LibraryStore library;
 
+  /// The folder as somebody thinks of it — its name, not its route through the
+  /// disk. The whole path is in Advanced.
+  static String _folderName(String? path) {
+    if (path == null || path.isEmpty) return 'Not chosen yet';
+    final parts = path.split(RegExp(r'[\\/]')).where((p) => p.isNotEmpty);
+    return parts.isEmpty ? path : parts.last;
+  }
+
   @override
   Widget build(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SectionHeader(
-            title: 'Library',
-            actionLabel: desktop.isScanning ? null : 'Rescan',
-            onAction: desktop.isScanning ? null : desktop.rescan,
+    final scan = desktop.scanProgress;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SectionHeader(
+          title: 'Library',
+          count: library.trackCount,
+          actionLabel: desktop.isScanning ? null : 'Rescan',
+          onAction: desktop.isScanning ? null : desktop.rescan,
+          expressive: false,
+        ),
+        const SizedBox(height: AppSpace.sm),
+        Text(
+          _folderName(desktop.musicFolder),
+          style: AppType.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: AppSpace.xxs),
+        Text(
+          desktop.isWatching
+              ? 'New music added to this folder appears on your phone on its '
+                  'own.'
+              : 'This folder is not being watched, so new music arrives on the '
+                  'next rescan.',
+          style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+        ),
+        if (desktop.lastScanAt != null && !desktop.isScanning) ...[
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            'Last checked ${formatRelativeTime(desktop.lastScanAt!)}',
+            style: AppType.caption,
           ),
-          const SizedBox(height: AppSpacing.lg),
-          InfoRow(
-            label: 'Folder',
-            value: desktop.musicFolder ?? 'Not selected',
-          ),
-          InfoRow(label: 'Songs', value: '${library.trackCount}'),
-          InfoRow(
-            label: 'Watching for changes',
-            value: desktop.isWatching ? 'Yes' : 'No',
-          ),
-          if (desktop.lastScanAt != null)
-            InfoRow(
-              label: 'Last scan',
-              value: formatRelativeTime(desktop.lastScanAt!),
-            ),
-          if (desktop.isScanning) ...[
-            const SizedBox(height: AppSpacing.lg),
-            AppProgressBar(value: desktop.scanProgress?.fraction),
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              desktop.scanProgress == null
-                  ? 'Scanning…'
-                  : 'Scanned ${desktop.scanProgress!.processed} of '
-                      '${desktop.scanProgress!.total}',
-              style: AppText.caption,
-            ),
-          ],
-          if (desktop.issues.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.lg),
-            _Banner(
-              tone: EmptyStateTone.warning,
-              message: '${pluralize(desktop.issues.length, 'file')} could not '
-                  'be imported. ${desktop.issues.first.reason}',
-            ),
-          ],
         ],
-      ),
+        if (desktop.isScanning) ...[
+          const SizedBox(height: AppSpace.md),
+          ProgressLine(value: scan?.fraction),
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            scan == null
+                ? 'Looking through your music…'
+                : '${scan.processed} of ${scan.total}',
+            style: AppType.caption,
+          ),
+        ],
+        if (desktop.issues.isNotEmpty) ...[
+          const SizedBox(height: AppSpace.md),
+          _Notice(
+            headline: 'Some files were skipped',
+            tone: StatusTone.caution,
+            message: '${pluralize(desktop.issues.length, 'file')} could not be '
+                'imported. ${desktop.issues.first.reason}',
+          ),
+        ],
+      ],
     );
   }
 }
 
-class _Banner extends StatelessWidget {
-  const _Banner({required this.tone, required this.message});
+/// Everything a person only wants when something is wrong.
+class _AdvancedSection extends StatelessWidget {
+  const _AdvancedSection({required this.desktop});
 
-  final EmptyStateTone tone;
-  final String message;
+  final DesktopController desktop;
 
   @override
   Widget build(BuildContext context) {
-    final color = switch (tone) {
-      EmptyStateTone.error => AppColors.danger,
-      EmptyStateTone.warning => AppColors.warning,
-      EmptyStateTone.neutral => AppColors.textSecondary,
-    };
+    final address = desktop.primaryAddress;
+    final others = desktop.addresses.skip(1).toList();
 
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: AppRadius.allMd,
-      ),
+    return _Advanced(
+      children: [
+        _DetailRow(
+          label: 'Address',
+          value: address == null
+              ? 'None'
+              : '$address:${desktop.serverPort ?? '—'}',
+        ),
+        if (others.isNotEmpty)
+          _DetailRow(label: 'Other addresses', value: others.join(', ')),
+        _DetailRow(label: 'Library version', value: '${desktop.libraryVersion}'),
+        _DetailRow(
+          label: 'Music folder',
+          value: desktop.musicFolder ?? 'Not selected',
+        ),
+        if (desktop.serverError != null)
+          _DetailRow(label: 'Sharing error', value: desktop.serverError!),
+      ],
+    );
+  }
+}
+
+/// A warning or a failure, said in words rather than drawn as a coloured card.
+class _Notice extends StatelessWidget {
+  const _Notice({
+    required this.headline,
+    required this.message,
+    required this.tone,
+  });
+
+  final String headline;
+  final String message;
+  final StatusTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        StatusLabel(headline, tone: tone),
+        const SizedBox(height: AppSpace.xxs),
+        Text(
+          message,
+          style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+        ),
+      ],
+    );
+  }
+}
+
+/// The collapsed technical drawer.
+///
+/// §46: addresses, ports, versions and paths are never deleted — somebody
+/// troubleshooting a network needs every one of them — but nothing about a
+/// working music library should open by showing them.
+class _Advanced extends StatefulWidget {
+  const _Advanced({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  State<_Advanced> createState() => _AdvancedState();
+}
+
+class _AdvancedState extends State<_Advanced> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          button: true,
+          expanded: _open,
+          label: 'Advanced',
+          excludeSemantics: true,
+          child: InkWell(
+            onTap: () => setState(() => _open = !_open),
+            borderRadius: AppRadii.allSmall,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const UtilityLabel('Advanced'),
+                  const SizedBox(width: AppSpace.xxs),
+                  AnimatedRotation(
+                    turns: _open ? 0.25 : 0,
+                    duration: AppMotion.of(context, AppMotion.fast),
+                    curve: AppMotion.curve,
+                    child: const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 16,
+                      color: AppColors.textDisabled,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        AnimatedCrossFade(
+          firstChild: const SizedBox(width: double.infinity),
+          secondChild: Padding(
+            padding: const EdgeInsets.only(top: AppSpace.xs),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: widget.children,
+            ),
+          ),
+          crossFadeState:
+              _open ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+          duration: AppMotion.of(context, AppMotion.fast),
+          sizeCurve: AppMotion.curve,
+        ),
+      ],
+    );
+  }
+}
+
+/// One line of technical detail: what it is, and what it says.
+class _DetailRow extends StatelessWidget {
+  const _DetailRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpace.xxs),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.info_outline_rounded, size: 17, color: color),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(child: Text(message, style: AppText.bodySm)),
+          Expanded(
+            child: Text(
+              label,
+              style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+            ),
+          ),
+          const SizedBox(width: AppSpace.md),
+          Flexible(
+            child: SelectableText(
+              value,
+              style: AppType.monoSmall,
+              textAlign: TextAlign.right,
+            ),
+          ),
         ],
       ),
     );

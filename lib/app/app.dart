@@ -12,18 +12,19 @@ import '../core/services/app_role.dart';
 import '../core/services/library_store.dart';
 import '../core/services/player_controller.dart';
 import '../core/services/sound_controller.dart';
-import '../core/widgets/adaptive.dart';
-import '../core/widgets/common.dart';
+// The old `EmptyState` is on its way out — the design system's version is
+// typographic rather than icon-led. Hidden rather than removed because the
+// screens that still use it haven't been migrated yet.
+import '../core/widgets/common.dart' hide EmptyState;
+import '../design/design.dart';
 import '../desktop/desktop_controller.dart';
 import '../desktop/metadata/artist_service.dart';
 import '../desktop/metadata/metadata_service.dart';
 import '../mobile/mobile_controller.dart';
 import 'shell/desktop_shell.dart';
 import 'shell/mobile_shell.dart';
-import 'theme/app_theme.dart';
 import 'theme/fluent.dart';
 import 'theme/platform.dart';
-import 'theme/tokens.dart';
 
 /// Root widget. Wires the object graph and picks the shell for this device.
 class MusicSyncApp extends StatelessWidget {
@@ -248,10 +249,9 @@ class StartupErrorApp extends StatelessWidget {
       home: Scaffold(
         backgroundColor: AppColors.canvas,
         body: EmptyState(
-          icon: Icons.warning_amber_rounded,
-          tone: EmptyStateTone.error,
-          title: "Music Sync couldn't start",
+          headline: "Couldn't\nstart.",
           message: message,
+          tone: EmptyTone.error,
         ),
       ),
     );

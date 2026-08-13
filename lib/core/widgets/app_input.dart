@@ -126,7 +126,10 @@ class AppSearchField extends StatelessWidget {
       height: 44,
       decoration: BoxDecoration(
         color: AppColors.surfaceHigh,
-        borderRadius: AppRadius.allPill,
+        // Matches the design system's `InputDecorationTheme`, which is 6pt. A
+        // fully rounded search field is the 2021 default rather than a decision,
+        // and it disagreed with every other input in the app.
+        borderRadius: AppRadius.allXs,
         border: Border.all(color: AppColors.border),
       ),
       child: Row(

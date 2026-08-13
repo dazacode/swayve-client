@@ -1,99 +1,74 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
-import '../../app/theme/tokens.dart';
 import '../../core/models/sync_status.dart';
-import '../../core/widgets/adaptive.dart';
+import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
 
 /// The phone's one piece of persistent sync UI.
 ///
 /// Sync should stay out of the way of listening, so the whole subsystem is
-/// represented by this chip in the header. Tapping it opens the details.
+/// represented by a word in the header. Tapping it opens the details.
+///
+/// It is a [StatusLabel] rather than the filled capsule it used to be. A pill
+/// in the corner of every screen is a permanent badge for a subsystem that is
+/// supposed to be invisible when it works — a dot and a word says the same
+/// thing without claiming the same amount of the header.
 class SyncStatusChip extends StatelessWidget {
   const SyncStatusChip({super.key});
 
   @override
   Widget build(BuildContext context) {
     final mobile = context.watch<MobileController>();
-    final (label, icon, color, spinning) = _describe(mobile);
+    final (label, tone) = _describe(mobile);
 
-    return GestureDetector(
-      onTap: () => AppNavigator.openSync(context),
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.sm,
-        ),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          borderRadius: AppRadius.allPill,
-          border: Border.all(color: color.withValues(alpha: 0.25)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (spinning)
-              AdaptiveSpinner(size: 13, color: color)
-            else
-              Icon(icon, size: 14, color: color),
-            const SizedBox(width: AppSpacing.sm),
-            Text(
-              label,
-              style: AppText.caption.copyWith(
-                color: color,
-                fontWeight: FontWeight.w600,
-              ),
+    return Semantics(
+      button: true,
+      label: 'Sync — $label',
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: () => AppNavigator.openSync(context),
+        behavior: HitTestBehavior.opaque,
+        child: ConstrainedBox(
+          constraints:
+              const BoxConstraints(minHeight: AppSizes.minTouchTarget),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
+            child: Center(
+              widthFactor: 1,
+              child: StatusLabel(label, tone: tone),
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  (String, IconData, Color, bool) _describe(MobileController mobile) {
-    if (!mobile.isPaired) {
-      return ('Connect', Icons.add_link_rounded, AppColors.accent, false);
-    }
+  /// The state of the whole subsystem, in two or three words.
+  ///
+  /// Deliberately never a number of bytes, an address or a phase name. The
+  /// counts that do appear — "8 of 12", "12 new" — are songs, which is the
+  /// only unit anybody using this has asked for.
+  (String, StatusTone) _describe(MobileController mobile) {
+    if (!mobile.isPaired) return ('Connect', StatusTone.active);
 
     final sync = mobile.syncStatus;
     if (sync.phase == SyncPhase.downloading) {
-      return (
-        '${sync.completed}/${sync.total}',
-        Icons.sync_rounded,
-        AppColors.accent,
-        true,
-      );
+      return ('${sync.completed} of ${sync.total}', StatusTone.active);
     }
     if (sync.phase == SyncPhase.checking) {
-      return ('Checking', Icons.sync_rounded, AppColors.accent, true);
+      return ('Checking', StatusTone.active);
     }
 
-    switch (mobile.link) {
-      case LinkState.searching:
-        return ('Looking…', Icons.wifi_find_rounded, AppColors.textSecondary, true);
-      case LinkState.offline:
-        return ('Offline', Icons.cloud_off_rounded, AppColors.textTertiary, false);
-      case LinkState.unpaired:
-        return ('Connect', Icons.add_link_rounded, AppColors.accent, false);
-      case LinkState.incompatible:
-        return (
-          'Update needed',
-          Icons.system_update_alt_rounded,
-          AppColors.warning,
-          false,
-        );
-      case LinkState.connected:
-        if (mobile.pendingCount > 0) {
-          return (
-            '${mobile.pendingCount} new',
-            Icons.arrow_circle_down_rounded,
-            AppColors.accent,
-            false,
-          );
-        }
-        return ('Synced', Icons.check_rounded, AppColors.success, false);
-    }
+    return switch (mobile.link) {
+      LinkState.searching => ('Looking', StatusTone.neutral),
+      LinkState.offline => (Availability.offline, StatusTone.neutral),
+      LinkState.unpaired => ('Connect', StatusTone.active),
+      LinkState.incompatible => ('Update needed', StatusTone.caution),
+      LinkState.connected => mobile.pendingCount > 0
+          ? ('${mobile.pendingCount} new', StatusTone.active)
+          : ('Up to date', StatusTone.positive),
+    };
   }
 }

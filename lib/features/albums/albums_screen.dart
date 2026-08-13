@@ -1,68 +1,208 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
-import '../../app/theme/responsive.dart';
-import '../../app/theme/tokens.dart';
+import '../../core/models/collections.dart';
 import '../../core/services/library_store.dart';
-import '../../core/utils/formatting.dart';
 import '../../core/widgets/app_page.dart';
-import '../../core/widgets/common.dart';
-import '../../core/widgets/media_cards.dart';
+import '../../design/design.dart';
 import '../player/play_actions.dart';
 
-/// Album grid. Column count follows the available width rather than a fixed
-/// phone/desktop split, so a resized window reflows sensibly.
+/// Every album, laid out as a spread rather than as a grid.
+///
+/// This page shows hundreds of records, so no single one of them gets to
+/// colour it — the poster register here is carried by scale and composition on
+/// the dark canvas instead: a masthead set far above the page's own type ramp,
+/// and covers at several sizes that offset one another down the page.
 class AlbumsScreen extends StatelessWidget {
   const AlbumsScreen({super.key, this.embedded = false});
 
+  /// True when hosted inside the phone's Library tab, which supplies its own
+  /// page heading.
   final bool embedded;
 
   @override
   Widget build(BuildContext context) {
-    final library = context.watch<LibraryStore>();
-    final albums = library.albums;
+    // Only the derived list. It is replaced wholesale when the library
+    // reloads and left alone when a song is played, so playback no longer
+    // rebuilds a grid of several hundred covers.
+    final albums = context.select<LibraryStore, List<Album>>((s) => s.albums);
+    final gutter = Layout.gutter(Layout.of(context));
 
     if (albums.isEmpty) {
       const empty = EmptyState(
-        icon: Icons.album_rounded,
-        title: 'No albums yet',
-        message: 'Albums are grouped automatically from your songs\' tags.',
+        headline: 'NO ALBUMS\nYET.',
+        message: "Albums are grouped automatically from your songs' tags.",
       );
-      return embedded ? empty : const AppPage(title: 'Albums', body: empty);
+      return embedded ? empty : const SafeArea(child: empty);
     }
 
-    final grid = LayoutBuilder(
-      builder: (context, constraints) {
-        final columns = Responsive.gridColumns(constraints.maxWidth);
-        return GridView.builder(
-          padding: listBottomPadding(context, extra: AppSizes.miniPlayerHeight),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            crossAxisSpacing: AppSpacing.lg,
-            mainAxisSpacing: AppSpacing.xl,
-            childAspectRatio: 0.76,
+    final view = CustomScrollView(
+      slivers: [
+        if (!embedded)
+          SliverToBoxAdapter(
+            child: EditorialMasthead(title: 'Albums', count: albums.length),
           ),
-          itemCount: albums.length,
-          itemBuilder: (context, index) {
-            final album = albums[index];
-            return AlbumCard(
-              album: album,
-              onTap: () => AppNavigator.openAlbum(context, album),
-              onPlay: () =>
-                  playAndShow(context, album.tracks, queueTitle: album.name),
-            );
-          },
-        );
-      },
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            gutter,
+            0,
+            gutter,
+            listBottomPadding(context, extra: AppSizes.miniPlayerHeight).bottom,
+          ),
+          sliver: EditorialGrid(
+            itemCount: albums.length,
+            itemBuilder: (context, index, width) {
+              final album = albums[index];
+              return AlbumTile(
+                album: album,
+                width: width,
+                onTap: () => AppNavigator.openAlbum(context, album),
+                onPlay: () =>
+                    playAndShow(context, album.tracks, queueTitle: album.name),
+              );
+            },
+          ),
+        ),
+      ],
     );
 
-    if (embedded) return grid;
+    return embedded ? view : SafeArea(bottom: false, child: view);
+  }
+}
 
-    return AppPage(
-      title: 'Albums',
-      subtitle: pluralize(albums.length, 'album'),
-      body: grid,
+/// The word at the top of a listing, set as large as the page will bear.
+///
+/// The size deliberately overshoots the page's own hero ramp: [AppType.heroFor]
+/// answers the size a heading should be for a column of that width, and a
+/// masthead is not a heading — it is the largest thing on the page and it is
+/// meant to feel one size too big. Passing the ramp a wider notional column is
+/// how that is asked for in the type system's own vocabulary rather than by
+/// writing a font size into a screen.
+///
+/// [BleedHeadline] rather than [Text] so a long word crops at the edge instead
+/// of shrinking; the whole string stays in semantics either way.
+class EditorialMasthead extends StatelessWidget {
+  const EditorialMasthead({
+    required this.title,
+    required this.count,
+    super.key,
+  });
+
+  final String title;
+
+  /// How many records are below. Set as a small superscript beside the word,
+  /// which is the magazine form of a count and costs no second line.
+  final int count;
+
+  /// One step up the ramp, near enough.
+  static const _oversize = 1.8;
+
+  @override
+  Widget build(BuildContext context) {
+    final gutter = Layout.gutter(Layout.of(context));
+    final width = MediaQuery.sizeOf(context).width;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gutter, AppSpace.xl, gutter, AppSpace.lg),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Flexible(
+            child: BleedHeadline(
+              title,
+              maxLines: 1,
+              style: AppType.heroFor(width * _oversize).copyWith(
+                color: PosterSurface.inkOf(context),
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpace.xs),
+          Padding(
+            // Raised to sit against the cap line of the masthead, which is what
+            // makes it read as a superscript rather than as a second word.
+            padding: const EdgeInsets.only(top: AppSpace.xs),
+            child: Semantics(
+              label: '$count ${title.toLowerCase()}',
+              excludeSemantics: true,
+              child: UtilityLabel('$count'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A lazy, deliberately uneven grid of artwork.
+///
+/// Equal tiles in equal rows is the dashboard reflex, and it is what a library
+/// of a thousand covers looks like when nobody has decided which of them
+/// matters. This keeps every column the same width — the page still has a
+/// structure — and varies how much of that column each cover fills, on a short
+/// repeating rhythm. A masonry sliver then packs each tile into whichever
+/// column is currently shortest, so a large cover ends up beside two small ones
+/// and the rows stop lining up, which is the whole effect.
+///
+/// The rhythm has five steps and the page has two to six columns: five shares
+/// no factor with any of them, so the pattern never falls into step with the
+/// column count and draws a stripe of identical sizes down the page.
+///
+/// Lazy, like every other list in the product (§11) — the masonry sliver builds
+/// only the tiles the viewport can see.
+class EditorialGrid extends StatelessWidget {
+  const EditorialGrid({
+    required this.itemCount,
+    required this.itemBuilder,
+    this.alignment = Alignment.topLeft,
+    super.key,
+  });
+
+  final int itemCount;
+
+  /// Handed the width its artwork should be drawn at, which is a fraction of
+  /// the column rather than the whole of it.
+  final Widget Function(BuildContext context, int index, double width)
+      itemBuilder;
+
+  /// Where a tile narrower than its column sits in it. Albums hang from the
+  /// left like a shelf of records; circles are centred.
+  final AlignmentGeometry alignment;
+
+  static const _rhythm = <double>[1.0, 0.58, 0.72, 0.62, 0.86];
+
+  @override
+  Widget build(BuildContext context) {
+    // A sliver builder rather than [MediaQuery]: on the desktop this grid sits
+    // inside a sidebar and a max-width clamp, and the window's width is not the
+    // width the covers have.
+    return SliverLayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.crossAxisExtent;
+        const spacing = AppSpace.md;
+
+        // One column fewer than a uniform grid of the same width would take.
+        // The tiles here are not all full width, so matching the uniform count
+        // would leave the small ones too small to read a cover from.
+        final columns = (Layout.gridColumns(width) - 1).clamp(2, 6);
+        final column = (width - spacing * (columns - 1)) / columns;
+
+        return SliverMasonryGrid.count(
+          crossAxisCount: columns,
+          crossAxisSpacing: spacing,
+          mainAxisSpacing: AppSpace.xl,
+          childCount: itemCount,
+          itemBuilder: (context, index) => Align(
+            alignment: alignment,
+            child: itemBuilder(
+              context,
+              index,
+              column * _rhythm[index % _rhythm.length],
+            ),
+          ),
+        );
+      },
     );
   }
 }

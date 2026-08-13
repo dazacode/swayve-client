@@ -5,88 +5,159 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
-import '../../app/theme/responsive.dart';
-import '../../app/theme/tokens.dart';
 import '../../core/models/track.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/utils/haptics.dart';
 import '../../core/widgets/adaptive.dart';
-import '../../core/widgets/ambient_backdrop.dart';
-import '../../core/widgets/app_button.dart';
-import '../../core/widgets/artwork.dart';
-import '../../core/widgets/common.dart';
+import '../../design/design.dart';
 import 'queue_sheet.dart';
-import 'seek_bar.dart';
 import 'sleep_timer_sheet.dart';
 
-/// Full-screen player. Artwork dominates; controls sit under it.
+/// The full-screen player, set as a poster.
+///
+/// The whole screen is a [PosterField] — one flat field in the record's own
+/// colour, edge to edge and behind the status bar, with every mark on it drawn
+/// in that field's ink. There is no wash, no blur, no scrim and no card: the
+/// hierarchy is scale and space, the way it is on a printed page.
+///
+/// The dominant idea is **the record as an object**. A black disc with the
+/// cover as its label, large enough to run off the right edge of the page, sits
+/// over an oversized title. Everything else — artist, times, transport, the
+/// queue and sleep marginalia — is set small and left-anchored to the same
+/// column, so the disc and the title are the only two things the eye is asked
+/// to look at.
+///
+/// Composition: **left-anchored throughout**, one column, one gutter. The disc,
+/// the artist line, the title, the progress line, the transport and the footer
+/// all start on the same vertical rule; the disc and the title are the two
+/// elements allowed to leave the page on the right.
 class NowPlayingScreen extends StatelessWidget {
   const NowPlayingScreen({super.key});
 
+  /// The widest the poster column is allowed to grow.
+  ///
+  /// A poster is a page, not a wall. Past this the record and the title stop
+  /// being one composition and become two things at opposite ends of a desk.
+  static const double _column = 640;
+
+  /// Everything under the record — artist, title, the line, the two times, the
+  /// transport, the footer and the fixed gaps between them.
+  ///
+  /// A measured constant rather than a fraction of the screen, because it is
+  /// type and touch targets and neither of those scales with the display. It is
+  /// what lets the record size itself against the *page* instead of against the
+  /// device, which is the difference between a composition and a coincidence.
+  ///
+  /// Measured, not guessed: 360 is what the block below actually occupies on a
+  /// phone, and reserving less simply ate the negative space the layout is for.
+  static const double _belowTheRecord = 360;
+
+  /// Kept empty between the record and the title on every page, however short.
+  /// This gap is most of what makes the layout read as a poster.
+  static const double _air = 72;
+
   @override
   Widget build(BuildContext context) {
-    final player = context.watch<PlayerController>();
-    final track = player.current;
+    // The controller instance never changes; only what it reports does. Reading
+    // it keeps this build out of the notify path, and each piece below listens
+    // for exactly the part of the state it draws.
+    final player = context.read<PlayerController>();
+    final track = context.select<PlayerController, Track?>((p) => p.current);
 
     if (track == null) {
       return const Scaffold(
         backgroundColor: AppColors.canvas,
-        body: EmptyState(
-          icon: Icons.music_note_rounded,
-          title: 'Nothing playing',
-          message: 'Pick a song from your library to start listening.',
+        body: SafeArea(
+          child: EmptyState(
+            headline: 'NOTHING\nPLAYING.',
+            message: 'Pick a song from your library to start listening.',
+          ),
         ),
       );
     }
 
-    final size = Responsive.of(context);
+    final media = MediaQuery.sizeOf(context);
+    final gutter = Layout.gutter(Layout.fromWidth(media.width));
+    final column = math.min(media.width, _column);
+
+    // Allowed to be wider than the column, and on a tall screen it is. A record
+    // that fits neatly inside the margins is a thumbnail with ambition; one
+    // that runs off the right edge reads as an object photographed on a page,
+    // and the crop is what makes the page a poster rather than a form.
+    final discCap = math.min(column * 1.18, 560.0);
+    final discFloor = math.min(200.0, discCap);
 
     return Scaffold(
+      // Never seen — the field paints over all of it — but it keeps the frame
+      // dark for the one frame between the route opening and the field
+      // resolving, rather than flashing white.
       backgroundColor: AppColors.canvas,
-      body: AmbientBackdrop(
+      body: PosterField(
         artworkPath: track.artworkPath,
         seed: track.albumKey,
+        // The field is the background: it sits outside the SafeArea so it runs
+        // under the status bar and the home indicator.
         child: SafeArea(
-          child: Column(
-            children: [
-              _TopBar(
-                queueTitle: player.queueTitle,
-                onClose: () => Navigator.of(context).maybePop(),
-                onMore: () => _showTrackMenu(context, player, track),
-              ),
-              Expanded(
-                child: SingleChildScrollView(
-                  // Non-null only inside an iOS sheet, where it makes the
-                  // drag-to-dismiss gesture defer to the content's scroll.
-                  controller: SheetScrollController.maybeOf(context),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: Responsive.pagePadding(size),
+          child: Center(
+            child: SizedBox(
+              width: column,
+              height: double.infinity,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _Masthead(
+                    gutter: gutter,
+                    onClose: () => Navigator.of(context).maybePop(),
+                    onMore: () => _showTrackMenu(context, player, track),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const SizedBox(height: AppSpacing.xl),
-                      _SwipeableArtwork(player: player, track: track),
-                      const SizedBox(height: AppSpacing.xxl),
-                      _TrackHeadline(track: track),
-                      const SizedBox(height: AppSpacing.xl),
-                      SeekBar(player: player),
-                      const SizedBox(height: AppSpacing.sm),
-                      _Transport(player: player),
-                      const SizedBox(height: AppSpacing.lg),
-                      _BottomBar(player: player),
-                      if (player.lastError != null) ...[
-                        const SizedBox(height: AppSpacing.lg),
-                        _PlaybackError(message: player.lastError!),
-                      ],
-                      const SizedBox(height: AppSpacing.xl),
-                    ],
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        // Sized here rather than from the screen, because this
+                        // is the only place that knows how much page is left
+                        // once the status bar, the running head and the home
+                        // indicator have taken their share.
+                        final disc = math.max(
+                          math.min(
+                            constraints.maxHeight - _belowTheRecord - _air,
+                            discCap,
+                          ),
+                          discFloor,
+                        );
+
+                        return SingleChildScrollView(
+                          // Non-null only inside an iOS sheet, where it makes
+                          // the drag-to-dismiss gesture defer to the content's
+                          // scroll.
+                          controller: SheetScrollController.maybeOf(context),
+                          child: ConstrainedBox(
+                            // The page is at least as tall as the viewport, so
+                            // the transport sits low and the gap above the
+                            // title is real negative space rather than a fixed
+                            // number.
+                            constraints: BoxConstraints(
+                              minHeight: constraints.maxHeight,
+                            ),
+                            child: IntrinsicHeight(
+                              child: _Poster(
+                                player: player,
+                                track: track,
+                                gutter: gutter,
+                                column: column,
+                                disc: disc,
+                                width: media.width,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -135,50 +206,122 @@ class NowPlayingScreen extends StatelessWidget {
   }
 }
 
-class _TopBar extends StatelessWidget {
-  const _TopBar({
-    required this.onClose,
-    required this.onMore,
-    this.queueTitle,
+/// The page itself: record, title, progress, transport, marginalia.
+///
+/// Split out so the flexible space between the blocks lives in one place. The
+/// two [Spacer]s are the composition — they are what pushes the transport to
+/// the bottom of the page and leaves the middle empty.
+class _Poster extends StatelessWidget {
+  const _Poster({
+    required this.player,
+    required this.track,
+    required this.gutter,
+    required this.column,
+    required this.disc,
+    required this.width,
   });
 
-  final VoidCallback onClose;
-  final VoidCallback onMore;
-  final String? queueTitle;
+  final PlayerController player;
+  final Track track;
+  final double gutter;
+  final double column;
+  final double disc;
+
+  /// The screen width, which is what the type ramp is tuned against — not the
+  /// column, or a phone in a tablet-sized window would get tablet type.
+  final double width;
 
   @override
   Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: AppSpace.md),
+        Padding(
+          padding: EdgeInsets.only(left: gutter),
+          child: _Record(player: player, track: track, size: disc),
+        ),
+        const Spacer(flex: 4),
+        Padding(
+          // No right gutter: the title is allowed to reach the edge of the
+          // page and be cropped by it.
+          padding: EdgeInsets.only(left: gutter),
+          child: _Headline(track: track, width: width),
+        ),
+        const Spacer(flex: 3),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: gutter),
+          child: _SeekLine(player: player, width: column - gutter * 2),
+        ),
+        const SizedBox(height: AppSpace.xl),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: gutter),
+          child: const _Transport(),
+        ),
+        const SizedBox(height: AppSpace.sm),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: gutter),
+          child: _Marginalia(player: player),
+        ),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: gutter),
+          child: const _PlaybackError(),
+        ),
+        const SizedBox(height: AppSpace.md),
+      ],
+    );
+  }
+}
+
+/// Close, where the queue came from, and the overflow menu.
+///
+/// A running head rather than a toolbar: one line of small uppercase type with
+/// a glyph at either end, set in the same ink as everything else on the field.
+class _Masthead extends StatelessWidget {
+  const _Masthead({
+    required this.gutter,
+    required this.onClose,
+    required this.onMore,
+  });
+
+  final double gutter;
+  final VoidCallback onClose;
+  final VoidCallback onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    final queueTitle =
+        context.select<PlayerController, String?>((p) => p.queueTitle);
+
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
+      padding: EdgeInsets.symmetric(horizontal: gutter - AppSpace.sm),
       child: Row(
         children: [
-          AppIconButton(
+          _Glyph(
             icon: Icons.keyboard_arrow_down_rounded,
+            semanticLabel: 'Close',
             iconSize: 28,
+            quiet: true,
             onPressed: onClose,
-            tooltip: 'Close',
           ),
           Expanded(
-            child: Column(
-              children: [
-                Text('PLAYING FROM', style: AppText.eyebrow),
-                const SizedBox(height: 2),
-                Text(
-                  queueTitle ?? 'Your library',
-                  style: AppText.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
+              child: Text(
+                'PLAYING FROM / ${(queueTitle ?? 'Your library').toUpperCase()}',
+                style: AppType.utility
+                    .copyWith(color: PosterSurface.inkSoftOf(context)),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ),
-          AppIconButton(
-            icon: Icons.more_horiz_rounded,
+          _Glyph(
+            icon: AppIcons.more,
+            semanticLabel: 'More actions',
+            iconSize: 22,
+            quiet: true,
             onPressed: onMore,
-            tooltip: 'More',
           ),
         ],
       ),
@@ -186,23 +329,46 @@ class _TopBar extends StatelessWidget {
   }
 }
 
-/// The cover, sized to the screen, shrinking while paused and responding to a
-/// horizontal flick the way a record player's stack of singles would.
-class _SwipeableArtwork extends StatelessWidget {
-  const _SwipeableArtwork({required this.player, required this.track});
+/// The artwork as physical media.
+///
+/// A disc in the field's ink with the square cover clipped into a circular
+/// label at its centre, a spindle hole punched through in the field colour, and
+/// two hairline grooves. Plain widgets throughout — a stack of circles is
+/// exactly what a record is, and a painter would only make the same shapes
+/// harder to read.
+///
+/// The [Hero] stays on the square cover inside the label, not on the disc: the
+/// mini player's artwork is a square, so a square is what has to fly. The
+/// circular crop is applied by an ancestor of the hero, which means the flight
+/// itself is still cover-to-cover.
+///
+/// A horizontal flick is the gesture people use one-handed, and it is the
+/// reason this is a gesture target at all rather than a picture.
+class _Record extends StatelessWidget {
+  const _Record({
+    required this.player,
+    required this.track,
+    required this.size,
+  });
 
   final PlayerController player;
   final Track track;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
-    final media = MediaQuery.sizeOf(context);
-    final artSize = math.min(
-      media.width - AppSpacing.xxl * 2,
-      math.min(media.height * 0.44, 420.0),
-    );
+    final palette = PosterSurface.maybeOf(context);
+    final ink = palette?.ink ?? AppColors.textPrimary;
+    final field = palette?.field ?? AppColors.canvas;
+
+    final label = size * 0.42;
+    final hole = math.max(size * 0.032, 7.0);
+    // The groove is the field showing through the ink, so it is the field's own
+    // colour held back — never a third hue invented for the purpose.
+    final groove = field.withValues(alpha: 0.14);
 
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onHorizontalDragEnd: (details) {
         final velocity = details.primaryVelocity ?? 0;
         if (velocity.abs() < 200) return;
@@ -216,27 +382,52 @@ class _SwipeableArtwork extends StatelessWidget {
           player.previous();
         }
       },
-      child: Center(
-        child: AnimatedScale(
-          // Paused artwork sits back; playing artwork comes forward. It is the
-          // same signal a record player gives from across the room.
-          scale: player.isPlaying ? 1.0 : 0.88,
-          duration: AppMotion.slow,
-          curve: AppMotion.emphasized,
-          child: AnimatedContainer(
-            duration: AppMotion.slow,
-            curve: AppMotion.emphasized,
-            decoration: BoxDecoration(
-              borderRadius: AppRadius.allXl,
-              boxShadow:
-                  player.isPlaying ? AppShadows.raised : AppShadows.card,
-            ),
-            child: Artwork(
-              size: artSize,
-              path: track.artworkPath,
-              seed: track.albumKey,
-              radius: AppRadius.allXl,
-              heroTag: 'now-playing-artwork',
+      child: SizedBox(
+        height: size,
+        // The disc is wider than the column it sits in on a phone, so it is
+        // laid out at its own size and anchored left; the page edge crops the
+        // rest.
+        child: OverflowBox(
+          alignment: Alignment.centerLeft,
+          maxWidth: double.infinity,
+          child: Semantics(
+            image: true,
+            label: 'Artwork, ${track.album}',
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: ink,
+                    ),
+                    child: const SizedBox.expand(),
+                  ),
+                  _Groove(diameter: size * 0.93, color: groove),
+                  _Groove(diameter: size * 0.78, color: groove),
+                  _Groove(diameter: size * 0.60, color: groove),
+                  ClipOval(
+                    child: MusicArtwork(
+                      size: label,
+                      shape: ArtworkShape.album,
+                      path: track.artworkPath,
+                      label: track.album,
+                      heroTag: 'now-playing-artwork',
+                    ),
+                  ),
+                  Container(
+                    width: hole,
+                    height: hole,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: field,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -245,52 +436,73 @@ class _SwipeableArtwork extends StatelessWidget {
   }
 }
 
-class _TrackHeadline extends StatelessWidget {
-  const _TrackHeadline({required this.track});
+/// One hairline ring on the disc.
+class _Groove extends StatelessWidget {
+  const _Groove({required this.diameter, required this.color});
 
-  final Track track;
+  final double diameter;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return Container(
+      width: diameter,
+      height: diameter,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: color),
+      ),
+    );
+  }
+}
+
+/// Artist small, title oversized, and where the audio is coming from when that
+/// isn't obvious.
+///
+/// The title is set at hero scale and clipped rather than ellipsised. A word
+/// cut off by the edge of the page reads as print; three dots read as a table
+/// cell that ran out of room.
+class _Headline extends StatelessWidget {
+  const _Headline({required this.track, required this.width});
+
+  final Track track;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = PosterSurface.inkOf(context);
+
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                track.title,
-                style: AppText.headline,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                track.artist,
-                style: AppText.titleMd.copyWith(
-                  color: AppColors.textSecondary,
-                  fontWeight: FontWeight.w500,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
+        Text(
+          track.artist.toUpperCase(),
+          style: AppType.utility.copyWith(color: ink),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: AppSpace.xs),
+        Semantics(
+          header: true,
+          label: track.title,
+          excludeSemantics: true,
+          child: Text(
+            track.title,
+            style: AppType.heroFor(width).copyWith(color: ink),
+            maxLines: 2,
+            overflow: TextOverflow.clip,
           ),
         ),
         // The one thing a streaming app never has to say: where this audio is
         // coming from. Silent when the file is on the device, because that is
         // the normal case.
         if (!track.isPlayableOffline) ...[
-          const SizedBox(width: AppSpacing.md),
-          const Padding(
-            padding: EdgeInsets.only(top: AppSpacing.xs),
-            child: StatusPill(
-              label: 'From your PC',
-              icon: Icons.cast_connected_rounded,
-              color: AppColors.warning,
-            ),
+          const SizedBox(height: AppSpace.sm),
+          Text(
+            Availability.onPc.toUpperCase(),
+            style: AppType.utility
+                .copyWith(color: PosterSurface.inkSoftOf(context)),
           ),
         ],
       ],
@@ -298,33 +510,224 @@ class _TrackHeadline extends StatelessWidget {
   }
 }
 
-class _Transport extends StatelessWidget {
-  const _Transport({required this.player});
+/// The progress line: two pixels of ink, and the two times under it.
+///
+/// Drawn rather than themed, because every stock slider brings a track colour,
+/// an overlay and a shadow with it, and all three are the wrong language on a
+/// flat field. Position arrives only from [PlayerController.positionStream],
+/// and the [StreamBuilder] is the innermost thing that rebuilds — ten updates a
+/// second cost one line and two labels rather than the screen.
+class _SeekLine extends StatefulWidget {
+  const _SeekLine({required this.player, required this.width});
 
   final PlayerController player;
 
+  /// Passed in rather than measured. A `LayoutBuilder` cannot answer an
+  /// intrinsic-height question, and the page is measured for one.
+  final double width;
+
+  @override
+  State<_SeekLine> createState() => _SeekLineState();
+}
+
+class _SeekLineState extends State<_SeekLine> {
+  /// Non-null while a drag is in flight. The line follows the finger instead of
+  /// the stream for as long as it is set, so it never fights the gesture it is
+  /// being given.
+  double? _dragFraction;
+
+  double _fractionAt(double dx) =>
+      widget.width <= 0 ? 0 : (dx / widget.width).clamp(0.0, 1.0);
+
+  void _seekTo(double fraction, Duration duration) {
+    final target = Duration(
+      milliseconds: (duration.inMilliseconds * fraction).round(),
+    );
+    widget.player.seek(target);
+  }
+
+  void _nudge(Duration by, Duration position, Duration duration) {
+    var target = position + by;
+    if (target < Duration.zero) target = Duration.zero;
+    if (target > duration) target = duration;
+    widget.player.seek(target);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final ink = PosterSurface.inkOf(context);
+
+    return StreamBuilder<Duration>(
+      stream: widget.player.positionStream,
+      builder: (context, snapshot) {
+        // Read fresh on every tick: a track's real duration arrives from the
+        // engine after the source loads, and the tagged value stands in
+        // meanwhile.
+        final duration = widget.player.duration;
+        final totalMs = duration.inMilliseconds;
+        final streamed = snapshot.data ?? Duration.zero;
+
+        final fraction = _dragFraction ??
+            (totalMs <= 0
+                ? 0.0
+                : (streamed.inMilliseconds / totalMs).clamp(0.0, 1.0));
+        final position = _dragFraction == null
+            ? streamed
+            : Duration(milliseconds: (totalMs * fraction).round());
+        final remaining = duration - position;
+
+        final elapsed = formatDuration(position);
+        final left = remaining.isNegative
+            ? formatDuration(duration)
+            : '-${formatDuration(remaining)}';
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              slider: true,
+              label: 'Playback position',
+              value: '$elapsed of ${formatDuration(duration)}',
+              excludeSemantics: true,
+              onIncrease: totalMs <= 0
+                  ? null
+                  : () => _nudge(
+                        const Duration(seconds: 10),
+                        position,
+                        duration,
+                      ),
+              onDecrease: totalMs <= 0
+                  ? null
+                  : () => _nudge(
+                        const Duration(seconds: -10),
+                        position,
+                        duration,
+                      ),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: totalMs <= 0
+                    ? null
+                    : (details) => _seekTo(
+                          _fractionAt(details.localPosition.dx),
+                          duration,
+                        ),
+                onHorizontalDragStart: totalMs <= 0
+                    ? null
+                    : (details) => setState(
+                          () =>
+                              _dragFraction = _fractionAt(details.localPosition.dx),
+                        ),
+                onHorizontalDragUpdate: totalMs <= 0
+                    ? null
+                    : (details) => setState(
+                          () =>
+                              _dragFraction = _fractionAt(details.localPosition.dx),
+                        ),
+                onHorizontalDragEnd: totalMs <= 0
+                    ? null
+                    : (_) {
+                        _seekTo(_dragFraction ?? fraction, duration);
+                        setState(() => _dragFraction = null);
+                      },
+                child: SizedBox(
+                  // The line is two pixels; the target is a thumb.
+                  height: AppSizes.minTouchTarget,
+                  child: Center(
+                    child: SizedBox(
+                      height: 2,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          ColoredBox(color: ink.withValues(alpha: 0.24)),
+                          FractionallySizedBox(
+                            alignment: Alignment.centerLeft,
+                            widthFactor: fraction,
+                            child: ColoredBox(color: ink),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpace.xs),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(elapsed, style: AppType.monoSmall.copyWith(color: ink)),
+                Text(left, style: AppType.monoSmall.copyWith(color: ink)),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Shuffle · previous · play · next · repeat, as flat ink glyphs.
+///
+/// No filled circle. The accent circle is the right answer on the dark canvas
+/// and the wrong one here: Signal Blue dropped onto a saturated field is either
+/// invisible against a blue record or a second, competing hue against a red
+/// one, and either way it turns the one confident colour on the page into two
+/// arguing ones. Scale carries the play button instead — it is roughly three
+/// times the glyph beside it, which is a larger difference than fill ever gave
+/// it, and it stays part of the poster rather than sitting on its own little
+/// surface.
+///
+/// Shuffle and repeat still say "on" twice: full ink instead of the stepped-back
+/// ink, and the dot underneath.
+class _Transport extends StatelessWidget {
+  const _Transport();
+
+  @override
+  Widget build(BuildContext context) {
+    // The whole row genuinely depends on player state — playing, buffering,
+    // both modes and whether there is a next song — so it watches, and it is
+    // the only part of the screen that does.
+    final player = context.watch<PlayerController>();
+
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        _ShuffleButton(player: player),
-        AppIconButton(
+        _Glyph(
+          icon: Icons.shuffle_rounded,
+          semanticLabel: player.shuffle ? 'Shuffle on' : 'Shuffle off',
+          iconSize: 24,
+          quiet: true,
+          active: player.shuffle,
+          badge: true,
+          onPressed: () {
+            Haptics.toggle();
+            player.toggleShuffle();
+          },
+        ),
+        _Glyph(
           icon: Icons.skip_previous_rounded,
-          size: 52,
-          iconSize: 34,
-          color: AppColors.textPrimary,
+          semanticLabel: 'Previous',
+          iconSize: 44,
           onPressed: () {
             Haptics.tap();
             player.previous();
           },
         ),
-        _PlayButton(player: player),
-        AppIconButton(
+        _Glyph(
+          icon: player.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+          semanticLabel: player.isPlaying ? 'Pause' : 'Play',
+          iconSize: 76,
+          loading: player.isBuffering,
+          onPressed: () {
+            Haptics.tap();
+            player.togglePlayPause();
+          },
+        ),
+        _Glyph(
           icon: Icons.skip_next_rounded,
-          size: 52,
-          iconSize: 34,
-          color: AppColors.textPrimary,
+          semanticLabel: 'Next',
+          iconSize: 44,
           onPressed: player.hasNext
               ? () {
                   Haptics.tap();
@@ -332,172 +735,195 @@ class _Transport extends StatelessWidget {
                 }
               : null,
         ),
-        _RepeatButton(player: player),
+        _Glyph(
+          icon: player.repeat == PlayerRepeat.one
+              ? Icons.repeat_one_rounded
+              : Icons.repeat_rounded,
+          semanticLabel: switch (player.repeat) {
+            PlayerRepeat.off => 'Repeat off',
+            PlayerRepeat.all => 'Repeating queue',
+            PlayerRepeat.one => 'Repeating song',
+          },
+          iconSize: 24,
+          quiet: true,
+          active: player.repeat != PlayerRepeat.off,
+          badge: true,
+          onPressed: () {
+            Haptics.toggle();
+            player.cycleRepeat();
+          },
+        ),
       ],
     );
   }
 }
 
-class _ShuffleButton extends StatelessWidget {
-  const _ShuffleButton({required this.player});
-
-  final PlayerController player;
-
-  @override
-  Widget build(BuildContext context) {
-    return _ModeButton(
-      icon: Icons.shuffle_rounded,
-      active: player.shuffle,
-      tooltip: player.shuffle ? 'Shuffle on' : 'Shuffle off',
-      onPressed: () {
-        Haptics.toggle();
-        player.toggleShuffle();
-      },
-    );
-  }
-}
-
-class _RepeatButton extends StatelessWidget {
-  const _RepeatButton({required this.player});
-
-  final PlayerController player;
-
-  @override
-  Widget build(BuildContext context) {
-    return _ModeButton(
-      icon: player.repeat == PlayerRepeat.one
-          ? Icons.repeat_one_rounded
-          : Icons.repeat_rounded,
-      active: player.repeat != PlayerRepeat.off,
-      tooltip: switch (player.repeat) {
-        PlayerRepeat.off => 'Repeat off',
-        PlayerRepeat.all => 'Repeating queue',
-        PlayerRepeat.one => 'Repeating song',
-      },
-      onPressed: () {
-        Haptics.toggle();
-        player.cycleRepeat();
-      },
-    );
-  }
-}
-
-/// A transport toggle that shows its "on" state as accent colour plus a dot,
-/// so the state survives a glance and doesn't rely on colour alone.
-class _ModeButton extends StatelessWidget {
-  const _ModeButton({
+/// A control on the field: a flat glyph in the ink, and nothing else.
+///
+/// The design system's [TransportButton] draws itself from [AppColors], which
+/// is correct on the dark canvas and unreadable on a saturated field — a grey
+/// glyph on a yellow poster is a smudge. This is the same control with its
+/// colour taken from the ink instead. See the note in the handover: the shared
+/// component wants a colour parameter, and then this can go.
+class _Glyph extends StatefulWidget {
+  const _Glyph({
     required this.icon,
-    required this.active,
-    required this.tooltip,
     required this.onPressed,
+    required this.semanticLabel,
+    required this.iconSize,
+    this.quiet = false,
+    this.active = false,
+    this.badge = false,
+    this.loading = false,
   });
 
   final IconData icon;
+  final VoidCallback? onPressed;
+
+  /// Required rather than optional: a transport row is nothing but icons, so an
+  /// unlabelled one is invisible to a screen reader.
+  final String semanticLabel;
+
+  final double iconSize;
+
+  /// Marginalia and mode switches, set in the stepped-back ink until they are
+  /// on. The primary transport is never quiet.
+  final bool quiet;
+
+  /// True when the mode this button controls is switched on.
   final bool active;
-  final String tooltip;
-  final VoidCallback onPressed;
+
+  /// Draws a dot under the glyph. This is what stops "on" being communicated by
+  /// colour alone, which matters for repeat and shuffle specifically: they are
+  /// the same icon in both states.
+  final bool badge;
+
+  /// Shows a ring in place of the glyph while the engine buffers, so the button
+  /// doesn't claim to be playing before any sound arrives.
+  final bool loading;
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        AppIconButton(
-          icon: icon,
-          iconSize: 22,
-          size: 44,
-          color: active ? AppColors.accent : AppColors.textTertiary,
-          onPressed: onPressed,
-          tooltip: tooltip,
-          toggled: active,
-        ),
-        // The dot repeats the on/off state without relying on colour alone.
-        ExcludeSemantics(
-          child: AnimatedContainer(
-            duration: AppMotion.fast,
-            width: 4,
-            height: 4,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: active ? AppColors.accent : Colors.transparent,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
+  State<_Glyph> createState() => _GlyphState();
 }
 
-class _PlayButton extends StatelessWidget {
-  const _PlayButton({required this.player});
-
-  final PlayerController player;
+class _GlyphState extends State<_Glyph> {
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
+    final enabled = widget.onPressed != null;
+    final ink = PosterSurface.inkOf(context);
+    final color = !enabled
+        ? ink.withValues(alpha: 0.26)
+        : widget.quiet && !widget.active
+            ? PosterSurface.inkSoftOf(context)
+            : ink;
+
+    final target = math.max(widget.iconSize, AppSizes.minTouchTarget);
+
     return Semantics(
       button: true,
-      label: player.isPlaying ? 'Pause' : 'Play',
+      enabled: enabled,
+      toggled: widget.badge ? widget.active : null,
+      label: widget.semanticLabel,
+      excludeSemantics: true,
       child: GestureDetector(
-        onTap: () {
-          Haptics.tap();
-          player.togglePlayPause();
-        },
-        child: Container(
-          width: 72,
-          height: 72,
-          decoration: BoxDecoration(
-            color: AppColors.accent,
-            shape: BoxShape.circle,
-            boxShadow: AppShadows.accentGlow,
+        onTap: widget.onPressed,
+        onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
+        onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
+        onTapCancel: enabled ? () => setState(() => _pressed = false) : null,
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedScale(
+          // A small, quick compression on press. This is the single most
+          // important piece of feedback in the product — it is what makes
+          // playback feel like it responds to the finger rather than to the
+          // audio engine, which may take a moment longer.
+          scale: _pressed ? 0.9 : 1.0,
+          duration: AppMotion.of(context, AppMotion.instant),
+          curve: AppMotion.curve,
+          child: SizedBox(
+            width: target,
+            height: target,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                if (widget.loading)
+                  SizedBox(
+                    width: widget.iconSize * 0.6,
+                    height: widget.iconSize * 0.6,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      valueColor: AlwaysStoppedAnimation(color),
+                    ),
+                  )
+                else
+                  AnimatedSwitcher(
+                    duration: AppMotion.of(context, AppMotion.fast),
+                    child: Icon(
+                      widget.icon,
+                      // Keyed so the switcher actually cross-fades rather than
+                      // treating the two glyphs as one unchanged icon.
+                      key: ValueKey(widget.icon),
+                      size: widget.iconSize,
+                      color: color,
+                    ),
+                  ),
+                if (widget.active && widget.badge)
+                  Positioned(
+                    bottom: 2,
+                    child: Container(
+                      width: 3,
+                      height: 3,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: ink,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
-          child: player.isBuffering
-              ? const Padding(
-                  padding: EdgeInsets.all(22),
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.5,
-                    valueColor: AlwaysStoppedAnimation(Colors.white),
-                  ),
-                )
-              : AnimatedSwitcher(
-                  duration: AppMotion.fast,
-                  child: Icon(
-                    player.isPlaying
-                        ? Icons.pause_rounded
-                        : Icons.play_arrow_rounded,
-                    key: ValueKey(player.isPlaying),
-                    color: Colors.white,
-                    size: 38,
-                  ),
-                ),
         ),
       ),
     );
   }
 }
 
-/// The row under the transport: an active sleep timer on the left, the queue
-/// on the right.
-class _BottomBar extends StatelessWidget {
-  const _BottomBar({required this.player});
+/// The footer: the queue on the left, the sleep timer on the right — and, once
+/// one is running, how long is left on it.
+///
+/// Set at the foot of the page as marginalia, small enough that the transport
+/// above it is unambiguously the thing you reach for.
+class _Marginalia extends StatelessWidget {
+  const _Marginalia({required this.player});
 
   final PlayerController player;
 
   @override
   Widget build(BuildContext context) {
+    final sleeping =
+        context.select<PlayerController, bool>((p) => p.sleepAt != null);
+
     return Row(
       children: [
-        if (player.sleepAt != null)
+        _Glyph(
+          icon: Icons.queue_music_rounded,
+          semanticLabel: 'Up next',
+          iconSize: 22,
+          quiet: true,
+          onPressed: () => showQueueSheet(context, player),
+        ),
+        const Spacer(),
+        if (sleeping)
           _SleepCountdown(player: player)
         else
-          const SizedBox.shrink(),
-        const Spacer(),
-        AppIconButton(
-          icon: Icons.queue_music_rounded,
-          iconSize: 22,
-          onPressed: () => showQueueSheet(context, player),
-          tooltip: 'Up next',
-        ),
+          _Glyph(
+            icon: Icons.bedtime_rounded,
+            semanticLabel: 'Sleep timer',
+            iconSize: 22,
+            quiet: true,
+            onPressed: () => showSleepTimerSheet(context, player),
+          ),
       ],
     );
   }
@@ -505,11 +931,11 @@ class _BottomBar extends StatelessWidget {
 
 /// Counts a running sleep timer down.
 ///
-/// Coarse while there is a while to go — "Sleeps in 44 min", refreshed once a
-/// minute — and second-by-second only in the last minute, when the number is
-/// actually worth watching. A per-second tick for three quarters of an hour
-/// would rebuild this subtree, and republish it to assistive technology, sixty
-/// times more often than anyone needs.
+/// Coarse while there is a while to go — "Sleeps in 44 min", refreshed every
+/// twenty seconds — and second-by-second only in the last minute, when the
+/// number is actually worth watching. A per-second tick for three quarters of
+/// an hour would rebuild this subtree, and republish it to assistive
+/// technology, far more often than anyone needs.
 class _SleepCountdown extends StatefulWidget {
   const _SleepCountdown({required this.player});
 
@@ -540,7 +966,9 @@ class _SleepCountdownState extends State<_SleepCountdown> {
     if (remaining == null) return;
 
     _ticker = Timer(
-      remaining.inMinutes >= 1 ? const Duration(seconds: 20) : const Duration(seconds: 1),
+      remaining.inMinutes >= 1
+          ? const Duration(seconds: 20)
+          : const Duration(seconds: 1),
       () {
         if (!mounted) return;
         setState(_schedule);
@@ -553,40 +981,75 @@ class _SleepCountdownState extends State<_SleepCountdown> {
     final remaining = widget.player.sleepRemaining;
     if (remaining == null) return const SizedBox.shrink();
 
+    final ink = PosterSurface.inkOf(context);
     final label = remaining.inMinutes >= 1
         ? formatDurationLong(remaining)
         : formatDuration(remaining);
 
-    return GestureDetector(
-      onTap: () => showSleepTimerSheet(context, widget.player),
-      child: StatusPill(
-        label: 'Sleeps in $label',
-        icon: Icons.bedtime_rounded,
-        color: AppColors.accent,
+    return Semantics(
+      button: true,
+      label: 'Sleep timer, stops in $label',
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => showSleepTimerSheet(context, widget.player),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpace.xs,
+            vertical: AppSpace.sm,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.bedtime_rounded, size: 18, color: ink),
+              const SizedBox(width: AppSpace.xs),
+              Text(
+                'SLEEPS IN ${label.toUpperCase()}',
+                style: AppType.utility.copyWith(color: ink),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 }
 
+/// Whatever the audio engine last refused to do, in words.
+///
+/// A rule and two lines of type rather than a panel: a card here would be a
+/// surface floating on a poster, which is the one thing the register does not
+/// allow.
 class _PlaybackError extends StatelessWidget {
-  const _PlaybackError({required this.message});
-
-  final String message;
+  const _PlaybackError();
 
   @override
   Widget build(BuildContext context) {
+    final message =
+        context.select<PlayerController, String?>((p) => p.lastError);
+    if (message == null) return const SizedBox.shrink();
+
+    final ink = PosterSurface.inkOf(context);
+
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
+      margin: const EdgeInsets.only(top: AppSpace.lg),
+      padding: const EdgeInsets.only(top: AppSpace.sm),
       decoration: BoxDecoration(
-        color: AppColors.danger.withValues(alpha: 0.12),
-        borderRadius: AppRadius.allMd,
+        border: Border(top: BorderSide(color: ink.withValues(alpha: 0.4))),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.error_outline_rounded,
-              size: 18, color: AppColors.danger),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(child: Text(message, style: AppText.bodySm)),
+          Text(
+            'PLAYBACK FAILED',
+            style: AppType.utility.copyWith(color: ink),
+          ),
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            message,
+            style: AppType.metadata.copyWith(color: ink),
+          ),
         ],
       ),
     );

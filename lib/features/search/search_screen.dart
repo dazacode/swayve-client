@@ -1,18 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
-import '../../app/theme/tokens.dart';
 import '../../core/database/app_database.dart';
+import '../../core/models/track.dart';
 import '../../core/services/library_store.dart';
-import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/app_input.dart';
 import '../../core/widgets/app_page.dart';
-import '../../core/widgets/artwork.dart';
-import '../../core/widgets/common.dart';
-import '../../core/widgets/track_tile.dart';
-import '../player/play_actions.dart';
+import '../../design/design.dart';
+import '../library/track_list_view.dart';
 
 /// Which kind of result the user wants to see.
 enum _Filter {
@@ -29,6 +28,11 @@ enum _Filter {
 ///
 /// Everything it searches is already on the device, so results appear as you
 /// type with no network involved.
+///
+/// Utility register throughout: graphic section labels over runs of rows, and
+/// nothing wrapped in a card. A search result is a way through to something
+/// else, and dressing each one up as an object slows down the only thing this
+/// screen is for.
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
 
@@ -39,10 +43,27 @@ class SearchScreen extends StatefulWidget {
 class _SearchScreenState extends State<SearchScreen> {
   static const _maxRecents = 8;
 
+  /// Long enough to skip the intermediate queries of an ordinary typing burst,
+  /// short enough that the results still feel like they are keeping up.
+  static const _settle = Duration(milliseconds: 160);
+
   final _controller = TextEditingController();
+
+  Timer? _pending;
   String _query = '';
   _Filter _filter = _Filter.all;
   List<String> _recents = const [];
+
+  // The last search and what produced it.
+  //
+  // `search` walks every track, album and artist in the library, and it was
+  // being re-run on every build — which on this screen means on every
+  // keystroke, every filter tap, and every notification from anything the page
+  // happens to listen to. It now runs when the query changes or the library is
+  // reloaded, and at no other time.
+  SearchResults? _results;
+  String? _resultsFor;
+  List<Track>? _resultsFrom;
 
   @override
   void initState() {
@@ -52,6 +73,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   void dispose() {
+    _pending?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -83,7 +105,25 @@ class _SearchScreenState extends State<SearchScreen> {
     _db.deleteSetting(SettingKeys.recentSearches);
   }
 
+  /// Typing. Held for a moment before it becomes a query.
+  ///
+  /// Clearing the field is not held: emptying a search box is a request to see
+  /// the screen you started on, and waiting for it feels like a stall.
+  void _onChanged(String value) {
+    _pending?.cancel();
+    if (value.trim().isEmpty) {
+      setState(() => _query = value);
+      return;
+    }
+    _pending = Timer(_settle, () {
+      if (!mounted || _query == value) return;
+      setState(() => _query = value);
+    });
+  }
+
+  /// A term chosen from the recents list — deliberate, so it runs immediately.
   void _runSearch(String term) {
+    _pending?.cancel();
     _controller.text = term;
     _controller.selection =
         TextSelection.collapsed(offset: _controller.text.length);
@@ -91,30 +131,71 @@ class _SearchScreenState extends State<SearchScreen> {
     _remember(term);
   }
 
+  void _submit(String value) {
+    _pending?.cancel();
+    setState(() => _query = value);
+    _remember(value);
+  }
+
+  SearchResults _search(List<Track> source) {
+    final cached = _results;
+    if (cached != null &&
+        _resultsFor == _query &&
+        identical(_resultsFrom, source)) {
+      return cached;
+    }
+
+    final computed = context.read<LibraryStore>().search(_query);
+    _results = computed;
+    _resultsFor = _query;
+    _resultsFrom = source;
+    return computed;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final library = context.watch<LibraryStore>();
-    final results = library.search(_query);
+    // The track list is the cheapest honest signal that the library changed.
+    // `registerPlay` leaves it identical, so playing a result does not re-run
+    // the search that found it.
+    final source = context.select<LibraryStore, List<Track>>((s) => s.tracks);
+    final results = _search(source);
     final hasQuery = _query.trim().isNotEmpty;
+    final gutter = Layout.gutter(Layout.of(context));
 
-    return AppPage(
-      title: 'Search',
-      body: Column(
+    return SafeArea(
+      bottom: false,
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AppSearchField(
-            controller: _controller,
-            onChanged: (value) => setState(() => _query = value),
-            onSubmitted: _remember,
-          ),
-          if (hasQuery && !results.isEmpty) ...[
-            const SizedBox(height: AppSpacing.md),
-            _FilterBar(
-              selected: _filter,
-              onSelect: (next) => setState(() => _filter = next),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              gutter,
+              AppSpace.lg,
+              gutter,
+              AppSpace.md,
             ),
-          ],
-          const SizedBox(height: AppSpacing.lg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Search', style: AppType.heading),
+                const SizedBox(height: AppSpace.md),
+                AppSearchField(
+                  controller: _controller,
+                  onChanged: _onChanged,
+                  onSubmitted: _submit,
+                ),
+              ],
+            ),
+          ),
+          if (hasQuery && !results.isEmpty)
+            Padding(
+              padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.md),
+              child: _FilterBar(
+                selected: _filter,
+                onSelect: (next) => setState(() => _filter = next),
+              ),
+            ),
           Expanded(
             child: !hasQuery
                 ? _RecentSearches(
@@ -124,9 +205,9 @@ class _SearchScreenState extends State<SearchScreen> {
                   )
                 : results.isEmpty
                     ? EmptyState(
-                        icon: Icons.search_off_rounded,
-                        title: 'No matches',
-                        message: 'Nothing in your library matches "$_query".',
+                        headline: 'NO\nMATCHES.',
+                        message:
+                            'Nothing in your library matches "${_query.trim()}".',
                       )
                     : _Results(results: results, filter: _filter),
           ),
@@ -136,7 +217,11 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 }
 
-/// Segmented filter over the result types, the way music apps narrow a search.
+/// Narrows the result types, the way music apps narrow a search.
+///
+/// Selection is a raised surface and brighter type rather than the accent: the
+/// accent means "this is the live thing", and a filter is neither live nor a
+/// thing (§8).
 class _FilterBar extends StatelessWidget {
   const _FilterBar({required this.selected, required this.onSelect});
 
@@ -146,34 +231,49 @@ class _FilterBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 34,
+      height: 32,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: _Filter.values.length,
-        separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.sm),
+        separatorBuilder: (_, _) => const SizedBox(width: AppSpace.xs),
         itemBuilder: (context, index) {
           final filter = _Filter.values[index];
           final active = filter == selected;
 
-          return GestureDetector(
-            onTap: () => onSelect(filter),
-            child: AnimatedContainer(
-              duration: AppMotion.fast,
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-              decoration: BoxDecoration(
-                color: active ? AppColors.accentWash : AppColors.surfaceHigh,
-                borderRadius: AppRadius.allPill,
-                border: Border.all(
-                  color: active ? AppColors.accent : AppColors.border,
-                ),
-              ),
-              child: Text(
-                filter.label,
-                style: AppText.caption.copyWith(
-                  color:
-                      active ? AppColors.accent : AppColors.textSecondary,
-                  fontWeight: FontWeight.w600,
+          return Semantics(
+            button: true,
+            selected: active,
+            label: filter.label,
+            excludeSemantics: true,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: () => onSelect(filter),
+                behavior: HitTestBehavior.opaque,
+                child: AnimatedContainer(
+                  duration: AppMotion.of(context, AppMotion.fast),
+                  alignment: Alignment.center,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: AppSpace.md),
+                  decoration: BoxDecoration(
+                    color: active
+                        ? AppColors.surfaceRaised
+                        : const Color(0x00000000),
+                    borderRadius: AppRadii.allPill,
+                    border: Border.all(
+                      color: active
+                          ? AppColors.dividerStrong
+                          : AppColors.divider,
+                    ),
+                  ),
+                  child: Text(
+                    filter.label,
+                    style: AppType.control.copyWith(
+                      color: active
+                          ? AppColors.textPrimary
+                          : AppColors.textSecondary,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -190,73 +290,103 @@ class _Results extends StatelessWidget {
   final SearchResults results;
   final _Filter filter;
 
-  bool _shows(_Filter section) =>
-      filter == _Filter.all || filter == section;
+  bool _shows(_Filter section) => filter == _Filter.all || filter == section;
 
   @override
   Widget build(BuildContext context) {
-    final player = context.watch<PlayerController>();
-
     final showArtists = _shows(_Filter.artists) && results.artists.isNotEmpty;
     final showAlbums = _shows(_Filter.albums) && results.albums.isNotEmpty;
     final showTracks = _shows(_Filter.songs) && results.tracks.isNotEmpty;
 
     if (!showArtists && !showAlbums && !showTracks) {
       return const EmptyState(
-        icon: Icons.filter_list_off_rounded,
-        title: 'Nothing of that kind',
+        headline: 'NOT IN\nTHIS FILTER.',
         message: 'There are matches, but not in this category. Try "All".',
       );
     }
 
-    return ListView(
-      padding: listBottomPadding(context, extra: AppSizes.miniPlayerHeight),
-      children: [
+    final gutter = Layout.gutter(Layout.of(context));
+    final headerPadding = EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.xs);
+    final rowPadding = EdgeInsets.symmetric(horizontal: gutter - AppSpace.xs);
+
+    return CustomScrollView(
+      slivers: [
         if (showArtists) ...[
-          const SectionHeader(title: 'Artists'),
-          const SizedBox(height: AppSpacing.sm),
-          for (final artist in results.artists)
-            _ResultRow(
-              title: artist.name,
-              subtitle: pluralize(artist.tracks.length, 'song'),
-              artworkPath: artist.artworkPath,
-              seed: artist.key,
-              circular: true,
-              onTap: () => AppNavigator.openArtist(context, artist),
+          _label('Artists', results.artists.length, headerPadding),
+          SliverPadding(
+            padding: rowPadding,
+            sliver: SliverList.builder(
+              itemCount: results.artists.length,
+              itemBuilder: (context, index) {
+                final artist = results.artists[index];
+                return _ResultRow(
+                  key: ValueKey('artist:${artist.key}'),
+                  title: artist.name,
+                  subtitle: pluralize(artist.tracks.length, 'song'),
+                  artworkPath: artist.artworkPath,
+                  shape: ArtworkShape.artist,
+                  onTap: () => AppNavigator.openArtist(context, artist),
+                );
+              },
             ),
-          const SizedBox(height: AppSpacing.xl),
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xl)),
         ],
         if (showAlbums) ...[
-          const SectionHeader(title: 'Albums'),
-          const SizedBox(height: AppSpacing.sm),
-          for (final album in results.albums)
-            _ResultRow(
-              title: album.name,
-              subtitle: album.artist,
-              artworkPath: album.artworkPath,
-              seed: album.key,
-              onTap: () => AppNavigator.openAlbum(context, album),
+          _label('Albums', results.albums.length, headerPadding),
+          SliverPadding(
+            padding: rowPadding,
+            sliver: SliverList.builder(
+              itemCount: results.albums.length,
+              itemBuilder: (context, index) {
+                final album = results.albums[index];
+                return _ResultRow(
+                  key: ValueKey('album:${album.key}'),
+                  title: album.name,
+                  subtitle: album.artist,
+                  artworkPath: album.artworkPath,
+                  shape: ArtworkShape.album,
+                  onTap: () => AppNavigator.openAlbum(context, album),
+                );
+              },
             ),
-          const SizedBox(height: AppSpacing.xl),
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xl)),
         ],
         if (showTracks) ...[
-          const SectionHeader(title: 'Songs'),
-          const SizedBox(height: AppSpacing.sm),
-          for (var i = 0; i < results.tracks.length; i++)
-            TrackTile(
-              track: results.tracks[i],
-              isActive: player.current?.id == results.tracks[i].id,
-              isPlaying: player.current?.id == results.tracks[i].id &&
-                  player.isPlaying,
-              onTap: () => playAndShow(
-                context,
-                results.tracks,
-                startIndex: i,
-                queueTitle: 'Search results',
-              ),
+          _label('Songs', results.tracks.length, headerPadding),
+          SliverPadding(
+            padding: rowPadding,
+            sliver: TrackListSliver(
+              tracks: results.tracks,
+              queueTitle: 'Search results',
             ),
+          ),
         ],
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: listBottomPadding(
+              context,
+              extra: AppSizes.miniPlayerHeight,
+            ).bottom,
+          ),
+        ),
       ],
+    );
+  }
+
+  /// `SONGS / 8`. The label alone, with no title above it: in a dense listing a
+  /// section is a divider between two runs of rows, not a place you arrived at.
+  static Widget _label(String title, int count, EdgeInsets padding) {
+    return SliverPadding(
+      padding: padding,
+      sliver: SliverToBoxAdapter(
+        child: SectionHeader(
+          title: title,
+          count: count,
+          expressive: false,
+        ),
+      ),
     );
   }
 }
@@ -277,110 +407,172 @@ class _RecentSearches extends StatelessWidget {
   Widget build(BuildContext context) {
     if (recents.isEmpty) {
       return const EmptyState(
-        icon: Icons.search_rounded,
-        title: 'Find anything',
+        headline: 'FIND\nANYTHING.',
         message: 'Search your songs, albums and artists. Works without an '
             'internet connection.',
       );
     }
 
-    return ListView(
-      padding: listBottomPadding(context, extra: AppSizes.miniPlayerHeight),
-      children: [
-        SectionHeader(
-          title: 'Recent searches',
-          actionLabel: 'Clear',
-          onAction: onClear,
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        for (final term in recents)
-          InkWell(
-            onTap: () => onSelect(term),
-            borderRadius: AppRadius.allMd,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.md,
-                vertical: AppSpacing.md,
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.history_rounded,
-                      size: 19, color: AppColors.textTertiary),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(child: Text(term, style: AppText.body)),
-                  const Icon(Icons.north_west_rounded,
-                      size: 16, color: AppColors.textTertiary),
-                ],
-              ),
+    final gutter = Layout.gutter(Layout.of(context));
+
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.xs),
+          sliver: SliverToBoxAdapter(
+            child: SectionHeader(
+              title: 'Recent searches',
+              count: recents.length,
+              actionLabel: 'Clear',
+              onAction: onClear,
+              expressive: false,
             ),
           ),
+        ),
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            gutter,
+            0,
+            gutter,
+            listBottomPadding(context, extra: AppSizes.miniPlayerHeight).bottom,
+          ),
+          sliver: SliverList.builder(
+            itemCount: recents.length,
+            itemBuilder: (context, index) {
+              final term = recents[index];
+              return Semantics(
+                button: true,
+                label: 'Search for $term',
+                excludeSemantics: true,
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    onTap: () => onSelect(term),
+                    behavior: HitTestBehavior.opaque,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minHeight: AppSizes.minTouchTarget,
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.history_rounded,
+                            size: 18,
+                            color: AppColors.textDisabled,
+                          ),
+                          const SizedBox(width: AppSpace.sm),
+                          Expanded(
+                            child: Text(
+                              term,
+                              style: AppType.body,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const Icon(
+                            Icons.north_west_rounded,
+                            size: 16,
+                            color: AppColors.textDisabled,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
       ],
     );
   }
 }
 
-class _ResultRow extends StatelessWidget {
+/// An album or an artist, in a run of results.
+///
+/// The shape of the image is what says which one it is, so there is no type
+/// label on the row (§5).
+class _ResultRow extends StatefulWidget {
   const _ResultRow({
     required this.title,
     required this.subtitle,
-    required this.seed,
+    required this.shape,
     required this.onTap,
     this.artworkPath,
-    this.circular = false,
+    super.key,
   });
 
   final String title;
   final String subtitle;
-  final String seed;
+  final ArtworkShape shape;
   final String? artworkPath;
-  final bool circular;
   final VoidCallback onTap;
 
   @override
+  State<_ResultRow> createState() => _ResultRowState();
+}
+
+class _ResultRowState extends State<_ResultRow> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: AppRadius.allMd,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.sm,
-        ),
-        child: Row(
-          children: [
-            Artwork(
-              size: AppSizes.listArtwork,
-              path: artworkPath,
-              seed: seed,
-              radius: circular
-                  ? BorderRadius.circular(AppSizes.listArtwork)
-                  : null,
+    return Semantics(
+      button: true,
+      label: '${widget.title}, ${widget.subtitle}',
+      excludeSemantics: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          behavior: HitTestBehavior.opaque,
+          child: AnimatedContainer(
+            duration: AppMotion.of(context, AppMotion.instant),
+            decoration: BoxDecoration(
+              color:
+                  _hovered ? context.music.rowHover : const Color(0x00000000),
+              borderRadius: AppRadii.allSmall,
             ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    title,
-                    style: AppText.titleSm,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+            padding: const EdgeInsets.all(AppSpace.xs),
+            child: Row(
+              children: [
+                MusicArtwork(
+                  size: AppSizes.rowArtwork,
+                  shape: widget.shape,
+                  path: widget.artworkPath,
+                  label: widget.title,
+                ),
+                const SizedBox(width: AppSpace.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        widget.title,
+                        style: AppType.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        widget.subtitle,
+                        style: AppType.metadata,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: AppText.bodySm,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: AppColors.textDisabled,
+                ),
+              ],
             ),
-            const Icon(Icons.chevron_right_rounded,
-                size: 20, color: AppColors.textTertiary),
-          ],
+          ),
         ),
       ),
     );

@@ -2,22 +2,31 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
-import '../../app/theme/responsive.dart';
-import '../../app/theme/tokens.dart';
 import '../../core/models/collections.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
-import '../../core/widgets/ambient_backdrop.dart';
 import '../../core/widgets/adaptive.dart';
-import '../../core/widgets/app_button.dart';
-import '../../core/widgets/artwork.dart';
-import '../../core/widgets/common.dart';
+import '../../core/widgets/app_page.dart';
+import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
+import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
 import '../library/track_list_view.dart';
 import '../player/play_actions.dart';
 
-/// One album: artwork, the numbers that matter, and its songs in order.
+/// One album, as a poster.
+///
+/// The record art-directs the page. [PosterField] takes the sleeve's own colour
+/// as the entire background — not a hero band with the songs on a dark page
+/// below it, one field from the status bar to the last row — and hands down the
+/// ink that actually reads on it.
+///
+/// The composition is the cover. It is set large enough to *be* the page rather
+/// than to introduce it, the title runs at display scale beneath it, and the
+/// controls are flat ink shapes on the field. Nothing here is a card, and
+/// nothing here chooses a colour: every value comes from
+/// [PosterSurface.inkOf], because a yellow sleeve makes a yellow screen and the
+/// app's own text tokens vanish on one.
 class AlbumDetailScreen extends StatelessWidget {
   const AlbumDetailScreen({required this.albumKey, super.key});
 
@@ -25,37 +34,70 @@ class AlbumDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final album = context.watch<LibraryStore>().albumByKey(albumKey);
+    // Selected rather than watched: the album object is rebuilt only when the
+    // library reloads, so playing one of its songs no longer rebuilds the page
+    // that started it.
+    final album =
+        context.select<LibraryStore, Album?>((s) => s.albumByKey(albumKey));
 
     if (album == null) {
-      return Scaffold(
+      return const Scaffold(
         backgroundColor: AppColors.canvas,
-        appBar: _backBar(context),
-        body: const EmptyState(
-          icon: Icons.album_outlined,
-          title: 'Album unavailable',
-          message: 'It was removed from your library.',
+        body: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PosterBackButton(),
+              Expanded(
+                child: EmptyState(
+                  headline: 'ALBUM\nGONE.',
+                  message: 'It was removed from your library.',
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }
 
+    final gutter = Layout.gutter(Layout.of(context));
+
     return Scaffold(
+      // Behind the field rather than instead of it: the poster paints edge to
+      // edge, and this is only what shows during the route transition.
       backgroundColor: AppColors.canvas,
-      body: AmbientBackdrop(
+      body: PosterField(
         artworkPath: album.artworkPath,
         seed: album.key,
-        intensity: 0.5,
-        stop: 0.45,
         child: SafeArea(
-          child: Column(
-            children: [
-              _DetailTopBar(title: album.name),
-              Expanded(
-                child: TrackListView(
+          bottom: false,
+          child: CustomScrollView(
+            slivers: [
+              const SliverToBoxAdapter(child: PosterBackButton()),
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  gutter,
+                  AppSpace.md,
+                  gutter,
+                  AppSpace.xl,
+                ),
+                sliver: SliverToBoxAdapter(child: _AlbumPoster(album: album)),
+              ),
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  gutter - AppSpace.xs,
+                  0,
+                  gutter - AppSpace.xs,
+                  listBottomPadding(context, extra: AppSizes.miniPlayerHeight)
+                      .bottom,
+                ),
+                // Inside one album every row would carry the same cover, so the
+                // artwork goes and the track number takes its place (§4).
+                sliver: TrackListSliver(
                   tracks: album.tracks,
                   queueTitle: album.name,
-                  showTrackNumbers: true,
-                  header: _AlbumHeader(album: album),
+                  showArtwork: false,
+                  numbered: true,
                 ),
               ),
             ],
@@ -64,197 +106,463 @@ class AlbumDetailScreen extends StatelessWidget {
       ),
     );
   }
-
-  static PreferredSizeWidget _backBar(BuildContext context) => AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: const BackButton(color: AppColors.textPrimary),
-      );
 }
 
-class _DetailTopBar extends StatelessWidget {
-  const _DetailTopBar({required this.title});
+/// The cover, the title and the controls.
+///
+/// The cover is deliberately not centred and not full-width: it stops short of
+/// the right gutter, which leaves the column of white space that makes the
+/// block read as a printed page rather than a header image.
+class _AlbumPoster extends StatelessWidget {
+  const _AlbumPoster({required this.album});
 
-  final String title;
+  final Album album;
+
+  /// The cover never grows past this, however much room there is. Past about
+  /// this size it stops being a record sleeve and starts being a wall.
+  static const _maxCover = 420.0;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.sm,
-        vertical: AppSpacing.sm,
-      ),
-      child: Row(
-        children: [
-          AppIconButton(
-            icon: AppIcons.back,
-            onPressed: () => Navigator.of(context).maybePop(),
-            tooltip: 'Back',
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              title,
-              style: AppText.titleSm,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
-      ),
+    final wide = Layout.of(context).isAtLeastExpanded;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Measured, not taken from the window: on the desktop this column sits
+        // inside a sidebar and a max-width clamp, and the window's width is not
+        // the width the cover has.
+        final available = constraints.maxWidth;
+        final cover = wide
+            ? (available * 0.42).clamp(240.0, _maxCover)
+            : (available * 0.9).clamp(200.0, _maxCover);
+
+        final art = MusicArtwork(
+          size: cover,
+          shape: ArtworkShape.album,
+          path: album.artworkPath,
+          label: album.name,
+        );
+
+        final info = _AlbumInfo(album: album);
+
+        if (wide) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              art,
+              const SizedBox(width: AppSpace.xl),
+              Expanded(child: info),
+            ],
+          );
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            art,
+            const SizedBox(height: AppSpace.lg),
+            info,
+          ],
+        );
+      },
     );
   }
 }
 
-class _AlbumHeader extends StatelessWidget {
-  const _AlbumHeader({required this.album});
+class _AlbumInfo extends StatelessWidget {
+  const _AlbumInfo({required this.album});
 
   final Album album;
 
   @override
   Widget build(BuildContext context) {
-    final size = Responsive.of(context);
-    final wide = size.isAtLeastExpanded;
-    final artSize = wide ? 208.0 : 168.0;
+    final width = MediaQuery.sizeOf(context).width;
+    final ink = PosterSurface.inkOf(context);
+    final inkSoft = PosterSurface.inkSoftOf(context);
 
-    final info = Column(
-      crossAxisAlignment:
-          wide ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
           album.name,
-          style: wide ? AppText.display : AppText.headline,
-          textAlign: wide ? TextAlign.left : TextAlign.center,
-          maxLines: 2,
+          style: AppType.displayFor(width).copyWith(color: ink),
+          maxLines: 3,
           overflow: TextOverflow.ellipsis,
         ),
-        const SizedBox(height: AppSpacing.sm),
+        const SizedBox(height: AppSpace.xs),
         Text(
           album.artist,
-          style: AppText.titleMd.copyWith(color: AppColors.textSecondary),
-          textAlign: wide ? TextAlign.left : TextAlign.center,
+          style: AppType.section.copyWith(color: inkSoft),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        const SizedBox(height: AppSpacing.xs),
-        Text(
-          '${pluralize(album.tracks.length, 'song')} · '
-          '${formatDurationLong(album.duration)}',
-          style: AppText.caption,
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        _AlbumActions(album: album, centered: !wide),
-      ],
-    );
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.md,
-        AppSpacing.sm,
-        AppSpacing.md,
-        AppSpacing.xl,
-      ),
-      child: wide
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Artwork(
-                  size: artSize,
-                  path: album.artworkPath,
-                  seed: album.key,
-                  radius: AppRadius.allLg,
-                ),
-                const SizedBox(width: AppSpacing.xl),
-                Expanded(child: info),
-              ],
-            )
-          : Column(
-              children: [
-                Artwork(
-                  size: artSize,
-                  path: album.artworkPath,
-                  seed: album.key,
-                  radius: AppRadius.allLg,
-                ),
-                const SizedBox(height: AppSpacing.xl),
-                info,
-              ],
+        const SizedBox(height: AppSpace.md),
+        Wrap(
+          spacing: AppSpace.lg,
+          runSpacing: AppSpace.xs,
+          children: [
+            UtilityLabel(
+              'Tracks',
+              trailing: '${album.tracks.length}',
+              color: ink,
             ),
+            UtilityLabel(
+              'Duration',
+              trailing: formatDurationLong(album.duration),
+              color: ink,
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpace.lg),
+        _AlbumActions(album: album),
+      ],
     );
   }
 }
 
 class _AlbumActions extends StatelessWidget {
-  const _AlbumActions({required this.album, required this.centered});
+  const _AlbumActions({required this.album});
 
   final Album album;
-  final bool centered;
 
   @override
   Widget build(BuildContext context) {
     final isMobile = context.read<AppRole>().isMobile;
     final mobile = isMobile ? context.watch<MobileController>() : null;
-
     final pending = album.tracks.length - album.downloadedCount;
+    final ink = PosterSurface.inkOf(context);
 
-    return Wrap(
-      alignment: centered ? WrapAlignment.center : WrapAlignment.start,
-      spacing: AppSpacing.md,
-      runSpacing: AppSpacing.sm,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        AppButton(
-          label: 'Play',
-          icon: Icons.play_arrow_rounded,
-          onPressed: () => playAndShow(
-            context,
-            album.tracks,
-            queueTitle: album.name,
-            shuffle: false,
-          ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PosterPlayDisc(
+              label: 'Play this album',
+              onPressed: () => playAndShow(
+                context,
+                album.tracks,
+                queueTitle: album.name,
+                shuffle: false,
+              ),
+            ),
+            const SizedBox(width: AppSpace.sm),
+            PosterGlyphButton(
+              icon: Icons.shuffle_rounded,
+              label: 'Shuffle this album',
+              onPressed: () => playAndShow(
+                context,
+                album.tracks,
+                queueTitle: album.name,
+                shuffle: true,
+              ),
+            ),
+          ],
         ),
-        AppButton(
-          label: 'Shuffle',
-          icon: Icons.shuffle_rounded,
-          variant: AppButtonVariant.secondary,
-          onPressed: () => playAndShow(
-            context,
-            album.tracks,
-            queueTitle: album.name,
-            shuffle: true,
+        if (mobile != null && pending > 0) ...[
+          const SizedBox(height: AppSpace.sm),
+          PosterTextAction(
+            icon: Icons.download_rounded,
+            label: 'Download album (${pluralize(pending, 'song')})',
+            busy: mobile.isBusy,
+            onPressed: mobile.isBusy
+                ? null
+                : () {
+                    mobile.downloadTracks(mobile.undownloaded(album.tracks));
+                    showAppMessage(
+                      context,
+                      'Downloading ${pluralize(pending, 'song')} from '
+                      '"${album.name}"…',
+                    );
+                  },
           ),
-        ),
+        ],
+        if (mobile != null && pending == 0) ...[
+          const SizedBox(height: AppSpace.md),
+          // A [StatusLabel] here would state the good news in the sync green,
+          // which is a third hue on a field that already has two and is not
+          // guaranteed to be readable on it. The word is what carries the
+          // state (§9); on a poster it is set in the ink.
+          UtilityLabel(Availability.onDevice, color: ink),
+        ],
         // The computer owns the library, so it is the only side that can
         // correct it. A phone showing this button would be offering to edit
         // something it only has a copy of.
-        if (!isMobile)
-          AppButton(
+        if (!isMobile) ...[
+          const SizedBox(height: AppSpace.sm),
+          PosterTextAction(
+            icon: Icons.edit_outlined,
             label: 'Edit details',
-            icon: Icons.edit_rounded,
-            variant: AppButtonVariant.secondary,
             onPressed: () => AppNavigator.openAlbumEditor(context, album),
           ),
-        if (mobile != null && pending > 0)
-          AppButton(
-            label: 'Download album',
-            icon: Icons.download_rounded,
-            variant: AppButtonVariant.secondary,
-            busy: mobile.isBusy,
-            onPressed: () {
-              mobile.downloadTracks(mobile.undownloaded(album.tracks));
-              showAppMessage(
-                context,
-                'Downloading ${pluralize(pending, 'song')} from "${album.name}"…',
-              );
-            },
-          ),
-        if (mobile != null && pending == 0)
-          const StatusPill(
-            label: 'Downloaded',
-            icon: Icons.check_circle_rounded,
-            color: AppColors.success,
-          ),
+        ],
       ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------- poster controls
+//
+// The transport components in the design system are built for the dark canvas
+// and take their colours from [AppColors] — Signal Blue on near-black, grey
+// glyphs that brighten to white. All three of those disappear on a saturated
+// field. These are the same controls with one difference: every colour is read
+// from the poster's ink, so they are black on a yellow record and white on a
+// deep blue one. They live here because the album is the fuller of the two
+// posters; the artist page imports them.
+
+/// The way back off a poster.
+class PosterBackButton extends StatelessWidget {
+  const PosterBackButton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final gutter = Layout.gutter(Layout.of(context));
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gutter - AppSpace.xs, AppSpace.xs, 0, 0),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: PosterGlyphButton(
+          icon: AppIcons.back,
+          label: 'Back',
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+      ),
+    );
+  }
+}
+
+/// A flat glyph in the poster's ink — back, shuffle, and anything else that is
+/// an icon rather than the main action.
+///
+/// Never filled and never circled, exactly as [TransportButton] is not: on this
+/// page the filled circle is spoken for by [PosterPlayDisc]. Hover is a wash of
+/// the ink rather than a brighter glyph, because the ink is already black or
+/// white and has nowhere brighter to go.
+class PosterGlyphButton extends StatefulWidget {
+  const PosterGlyphButton({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.size = AppSizes.minTouchTarget,
+    super.key,
+  });
+
+  final IconData icon;
+
+  /// Required rather than optional: a glyph with no label is invisible to a
+  /// screen reader.
+  final String label;
+
+  final VoidCallback? onPressed;
+  final double size;
+
+  @override
+  State<PosterGlyphButton> createState() => _PosterGlyphButtonState();
+}
+
+class _PosterGlyphButtonState extends State<PosterGlyphButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onPressed != null;
+    final ink = PosterSurface.inkOf(context);
+    final inkSoft = PosterSurface.inkSoftOf(context);
+
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: widget.label,
+      excludeSemantics: true,
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onTap: widget.onPressed,
+          behavior: HitTestBehavior.opaque,
+          child: AnimatedContainer(
+            duration: AppMotion.of(context, AppMotion.instant),
+            curve: AppMotion.curve,
+            width: widget.size,
+            height: widget.size,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: _hovered && enabled
+                  ? ink.withValues(alpha: 0.12)
+                  : const Color(0x00000000),
+            ),
+            alignment: Alignment.center,
+            child: Icon(
+              widget.icon,
+              size: widget.size * 0.52,
+              // Full ink, not the soft step: a control has to clear the
+              // contrast line on its own, and the soft ink is a text colour.
+              color: enabled ? ink : inkSoft,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Play, on a poster.
+///
+/// Still the only filled circle in the product (§1) — but filled with the ink
+/// rather than with Signal Blue, and the glyph inside it is cut out in the
+/// field's own colour. Accent blue on a yellow field is the one combination
+/// this design must never produce, and a disc of flat black with the yellow
+/// showing through the triangle is the same object said in the poster's voice.
+class PosterPlayDisc extends StatefulWidget {
+  const PosterPlayDisc({
+    required this.onPressed,
+    required this.label,
+    this.size = PlayButton.large,
+    super.key,
+  });
+
+  final VoidCallback? onPressed;
+  final String label;
+  final double size;
+
+  @override
+  State<PosterPlayDisc> createState() => _PosterPlayDiscState();
+}
+
+class _PosterPlayDiscState extends State<PosterPlayDisc> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onPressed != null;
+    final palette = PosterSurface.maybeOf(context);
+    final ink = palette?.ink ?? AppColors.textPrimary;
+    // The glyph is a hole in the disc. Off a poster there is no field to show
+    // through, so it falls back to the canvas — which is what a hole in a black
+    // shape on the dark page would look like anyway.
+    final field = palette?.field ?? AppColors.canvas;
+
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: widget.label,
+      excludeSemantics: true,
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        child: GestureDetector(
+          onTap: widget.onPressed,
+          onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
+          onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
+          onTapCancel: enabled ? () => setState(() => _pressed = false) : null,
+          behavior: HitTestBehavior.opaque,
+          child: AnimatedScale(
+            // The one piece of feedback that makes playback feel like it
+            // answers the finger rather than the audio engine.
+            scale: _pressed ? 0.92 : 1.0,
+            duration: AppMotion.of(context, AppMotion.instant),
+            curve: AppMotion.curve,
+            child: Container(
+              width: widget.size,
+              height: widget.size,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: ink),
+              alignment: Alignment.center,
+              child: Icon(
+                Icons.play_arrow_rounded,
+                size: widget.size * 0.5,
+                color: field,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A secondary action on a poster: an icon, a word, and no container.
+///
+/// [TextButton] would take its foreground from the Material theme, which is
+/// Signal Blue — invisible on half the fields this page can produce.
+class PosterTextAction extends StatefulWidget {
+  const PosterTextAction({
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.busy = false,
+    super.key,
+  });
+
+  /// Optional: a disclosure like "Read more" is a word and nothing else.
+  final IconData? icon;
+
+  final String label;
+  final VoidCallback? onPressed;
+
+  /// Swaps the icon for a spinner. Used while a download is being handed to the
+  /// computer, where nothing else on screen has changed yet.
+  final bool busy;
+
+  @override
+  State<PosterTextAction> createState() => _PosterTextActionState();
+}
+
+class _PosterTextActionState extends State<PosterTextAction> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onPressed != null;
+    final ink = PosterSurface.inkOf(context);
+    final inkSoft = PosterSurface.inkSoftOf(context);
+    final color = enabled ? ink : inkSoft;
+
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: widget.label,
+      excludeSemantics: true,
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onTap: widget.onPressed,
+          behavior: HitTestBehavior.opaque,
+          child: Padding(
+            // Vertical only: the label starts on the same left edge as the type
+            // above it, which is what keeps the block reading as one column.
+            padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.busy) ...[
+                  AdaptiveSpinner(size: 16, color: color),
+                  const SizedBox(width: AppSpace.xs),
+                ] else if (widget.icon != null) ...[
+                  Icon(widget.icon, size: 18, color: color),
+                  const SizedBox(width: AppSpace.xs),
+                ],
+                Text(
+                  widget.label,
+                  style: AppType.control.copyWith(
+                    color: color,
+                    decoration:
+                        _hovered ? TextDecoration.underline : TextDecoration.none,
+                    decorationColor: color,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

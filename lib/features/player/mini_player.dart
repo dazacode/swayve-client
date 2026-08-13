@@ -2,15 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
-import '../../app/theme/platform.dart';
-import '../../app/theme/tokens.dart';
+import '../../core/models/track.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/haptics.dart';
-import '../../core/widgets/adaptive.dart';
-import '../../core/widgets/app_button.dart';
-import '../../core/widgets/artwork.dart';
+import '../../design/design.dart';
 
 /// The persistent bar above the phone's tab bar.
+///
+/// A solid strip in [MusicTheme.playerSurface] with a hairline above it —
+/// deliberately not a floating card and deliberately not blurred. The player is
+/// the one piece of chrome that never goes away, and separating it with a
+/// surface value costs nothing where a backdrop pass costs a frame's worth of
+/// GPU on every scroll behind it.
 ///
 /// It only exists while something is loaded. Tapping or swiping up opens the
 /// full Now Playing screen; swiping sideways changes track without opening
@@ -20,11 +23,16 @@ class MiniPlayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final player = context.watch<PlayerController>();
-    final track = player.current;
+    final music = context.music;
+    final player = context.read<PlayerController>();
+
+    // Only the identity of the song rebuilds this bar. Play state, buffering
+    // and position each belong to a leaf below, so a play/pause does not
+    // re-decode the artwork.
+    final track = context.select<PlayerController, Track?>((p) => p.current);
 
     return AnimatedSize(
-      duration: AppMotion.normal,
+      duration: AppMotion.of(context, AppMotion.standard),
       curve: AppMotion.curve,
       alignment: Alignment.bottomCenter,
       child: track == null
@@ -49,87 +57,56 @@ class MiniPlayer extends StatelessWidget {
                   player.previous();
                 }
               },
-              child: Container(
-                height: AppSizes.miniPlayerHeight,
-                margin: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.xs,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: music.playerSurface,
+                  border: Border(
+                    top: BorderSide(color: music.playerBorder),
+                  ),
                 ),
-                decoration: const BoxDecoration(
-                  borderRadius: AppRadius.allMd,
-                  boxShadow: AppShadows.card,
-                ),
-                child: AdaptiveChrome(
-                  opaqueColor: AppColors.surfaceHigh,
-                  borderRadius: AppRadius.allMd,
-                  floating: true,
-                  // On Liquid Glass the lit rim is the edge; a grey hairline
-                  // on top of it would only muddy the highlight.
-                  border: AppPlatform.usesLiquidGlass
-                      ? null
-                      : Border.all(color: AppColors.border),
+                child: SizedBox(
+                  height: AppSizes.miniPlayerHeight,
                   child: Column(
                     children: [
                       Expanded(
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.sm,
+                            horizontal: AppSpace.sm,
                           ),
                           child: Row(
                             children: [
-                              Artwork(
-                                size: 44,
+                              MusicArtwork(
+                                size: AppSizes.rowArtwork,
+                                shape: ArtworkShape.album,
                                 path: track.artworkPath,
-                                seed: track.albumKey,
+                                label: track.album,
                                 heroTag: 'now-playing-artwork',
                               ),
-                              const SizedBox(width: AppSpacing.md),
+                              const SizedBox(width: AppSpace.sm),
                               Expanded(
                                 child: Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
                                   children: [
                                     Text(
                                       track.title,
-                                      style: AppText.titleSm,
+                                      style: AppType.title,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
-                                    const SizedBox(height: 2),
                                     Text(
                                       track.artist,
-                                      style: AppText.caption,
+                                      style: AppType.metadata,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ],
                                 ),
                               ),
-                              AppIconButton(
-                                icon: player.isPlaying
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
-                                iconSize: 26,
-                                size: 44,
-                                color: AppColors.textPrimary,
-                                tooltip: player.isPlaying ? 'Pause' : 'Play',
-                                onPressed: () {
-                                  Haptics.tap();
-                                  player.togglePlayPause();
-                                },
-                              ),
-                              AppIconButton(
-                                icon: Icons.skip_next_rounded,
-                                iconSize: 24,
-                                size: 44,
-                                tooltip: 'Next',
-                                onPressed: player.hasNext
-                                    ? () {
-                                        Haptics.tap();
-                                        player.next();
-                                      }
-                                    : null,
-                              ),
+                              const SizedBox(width: AppSpace.xs),
+                              const _PlayPause(),
+                              const _NextButton(),
                             ],
                           ),
                         ),
@@ -144,10 +121,64 @@ class MiniPlayer extends StatelessWidget {
   }
 }
 
-/// A hairline of progress along the bottom of the bar.
+/// The one filled accent circle on the bar.
+class _PlayPause extends StatelessWidget {
+  const _PlayPause();
+
+  @override
+  Widget build(BuildContext context) {
+    final player = context.read<PlayerController>();
+    final isPlaying =
+        context.select<PlayerController, bool>((p) => p.isPlaying);
+    final buffering =
+        context.select<PlayerController, bool>((p) => p.isBuffering);
+
+    return SizedBox(
+      width: AppSizes.minTouchTarget,
+      height: AppSizes.minTouchTarget,
+      child: Center(
+        child: PlayButton(
+          isPlaying: isPlaying,
+          loading: buffering,
+          size: PlayButton.small,
+          onPressed: () {
+            Haptics.tap();
+            player.togglePlayPause();
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _NextButton extends StatelessWidget {
+  const _NextButton();
+
+  @override
+  Widget build(BuildContext context) {
+    final player = context.read<PlayerController>();
+    final hasNext = context.select<PlayerController, bool>((p) => p.hasNext);
+
+    return TransportButton(
+      icon: Icons.skip_next_rounded,
+      semanticLabel: 'Next',
+      size: AppSizes.minTouchTarget,
+      iconSize: 24,
+      onPressed: hasNext
+          ? () {
+              Haptics.tap();
+              player.next();
+            }
+          : null,
+    );
+  }
+}
+
+/// Two pixels of progress along the bottom edge.
 ///
 /// It answers "how far into this song am I?" without opening anything, and
-/// costs one thin rectangle — the reason every music app has one.
+/// costs one thin rectangle — the reason every music app has one. The
+/// [StreamBuilder] is the whole of what rebuilds ten times a second.
 class _MiniProgress extends StatelessWidget {
   const _MiniProgress({required this.player});
 
@@ -164,23 +195,7 @@ class _MiniProgress extends StatelessWidget {
             ? 0.0
             : (position / total).clamp(0.0, 1.0).toDouble();
 
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.sm,
-            0,
-            AppSpacing.sm,
-            AppSpacing.sm,
-          ),
-          child: ClipRRect(
-            borderRadius: AppRadius.allPill,
-            child: LinearProgressIndicator(
-              value: fraction,
-              minHeight: 2,
-              backgroundColor: AppColors.border,
-              valueColor: AlwaysStoppedAnimation(AppColors.accent),
-            ),
-          ),
-        );
+        return ProgressLine(value: fraction, height: 2);
       },
     );
   }

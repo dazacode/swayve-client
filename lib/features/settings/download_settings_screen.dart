@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../app/theme/tokens.dart';
 import '../../core/audio/sync_profile.dart';
 import '../../core/models/track.dart';
 import '../../core/services/library_store.dart';
@@ -9,10 +8,11 @@ import '../../core/utils/formatting.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
-import '../../core/widgets/app_surface.dart';
-import '../../core/widgets/common.dart';
+import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
+import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
 import '../../mobile/storage/storage_manager.dart';
+import 'settings_screen.dart';
 
 /// How much of the library comes to this phone, and how much room it may take.
 ///
@@ -34,14 +34,11 @@ class DownloadSettingsScreen extends StatelessWidget {
           icon: AppIcons.back,
           onPressed: () => Navigator.of(context).maybePop(),
         ),
-        body: ListView(
-          padding: const EdgeInsets.only(bottom: AppSpacing.xxl),
-          children: const [
-            _QualityCard(),
-            SizedBox(height: AppSpacing.lg),
-            _StorageCard(),
-            SizedBox(height: AppSpacing.lg),
-            _RequoteCard(),
+        body: const SettingsList(
+          children: [
+            _QualitySection(),
+            _StorageSection(),
+            _RequoteSection(),
           ],
         ),
       ),
@@ -49,8 +46,8 @@ class DownloadSettingsScreen extends StatelessWidget {
   }
 }
 
-class _QualityCard extends StatelessWidget {
-  const _QualityCard();
+class _QualitySection extends StatelessWidget {
+  const _QualitySection();
 
   @override
   Widget build(BuildContext context) {
@@ -58,34 +55,31 @@ class _QualityCard extends StatelessWidget {
     final library = context.watch<LibraryStore>();
     final current = mobile.downloadProfile;
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SectionHeader(
-            title: 'Download quality',
-            subtitle: 'What arrives on this phone. Your computer keeps the '
-                'originals either way.',
+    return SettingsSection(
+      title: 'Download quality',
+      header: const SettingsNote(
+        'What arrives on this phone. Your computer keeps the originals either '
+        'way.',
+      ),
+      rows: [
+        for (final profile in SyncProfile.values)
+          SettingsOptionRow(
+            title: profile.label,
+            selected: profile.id == current.id,
+            value: '≈ ${formatBytes(_projectedBytes(library.tracks, profile))}',
+            summary: profile.summary,
+            note: profile.mayCompressTwice
+                ? 'Songs that were already MP3 or AAC go through a second '
+                    'encoder at this setting. Most people cannot hear it; this '
+                    'app will still tell you it happened.'
+                : null,
+            onTap: () => mobile.setDownloadProfile(profile),
           ),
-          const SizedBox(height: AppSpacing.md),
-          for (final profile in SyncProfile.values) ...[
-            _ProfileOption(
-              profile: profile,
-              selected: profile.id == current.id,
-              projected: _projectedBytes(library.tracks, profile),
-              onSelected: () => mobile.setDownloadProfile(profile),
-            ),
-            if (profile != SyncProfile.values.last)
-              const Divider(height: 1, color: AppColors.border),
-          ],
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            'Sizes are estimates for the whole library, worked out song by '
-            'song rather than from an average.',
-            style: AppText.caption,
-          ),
-        ],
+      ],
+      footer: const SettingsNote(
+        'Sizes are estimates for the whole library, worked out song by song '
+        'rather than from an average.',
+        quiet: true,
       ),
     );
   }
@@ -105,85 +99,8 @@ class _QualityCard extends StatelessWidget {
   }
 }
 
-class _ProfileOption extends StatelessWidget {
-  const _ProfileOption({
-    required this.profile,
-    required this.selected,
-    required this.projected,
-    required this.onSelected,
-  });
-
-  final SyncProfile profile;
-  final bool selected;
-  final int projected;
-  final VoidCallback onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onSelected,
-      borderRadius: AppRadius.allMd,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Icon(
-                selected
-                    ? Icons.radio_button_checked_rounded
-                    : Icons.radio_button_off_rounded,
-                size: 20,
-                color: selected ? AppColors.accent : AppColors.textTertiary,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(profile.label, style: AppText.titleSm),
-                      ),
-                      const SizedBox(width: AppSpacing.md),
-                      Text(
-                        '≈ ${formatBytes(projected)}',
-                        style: AppText.label.copyWith(
-                          color: selected
-                              ? AppColors.accent
-                              : AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.xxs),
-                  Text(profile.summary, style: AppText.caption),
-                  if (profile.mayCompressTwice) ...[
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      'Songs that were already MP3 or AAC go through a second '
-                      'encoder at this setting. Most people cannot hear it; '
-                      'this app will still tell you it happened.',
-                      style: AppText.caption.copyWith(
-                        color: AppColors.textTertiary,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _StorageCard extends StatelessWidget {
-  const _StorageCard();
+class _StorageSection extends StatelessWidget {
+  const _StorageSection();
 
   @override
   Widget build(BuildContext context) {
@@ -193,100 +110,103 @@ class _StorageCard extends StatelessWidget {
     final budget = storage.budget;
     final used = library.storageUsedBytes;
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return SettingsSection(
+      title: 'Storage limit',
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SectionHeader(
-            title: 'Storage limit',
-            subtitle: 'How much of this phone the music may use.',
-          ),
-          const SizedBox(height: AppSpacing.lg),
+          const SettingsNote('How much of this phone the music may use.'),
           if (budget != null) ...[
-            AppProgressBar(
+            const SizedBox(height: AppSpace.md),
+            ProgressLine(
               value: storage.fractionUsed,
-              height: 6,
-              color: storage.isOverBudget ? AppColors.danger : AppColors.accent,
+              height: 4,
+              color: storage.isOverBudget
+                  ? AppColors.negative
+                  : AppColors.accent,
             ),
-            const SizedBox(height: AppSpacing.sm),
-            Text(
+            const SizedBox(height: AppSpace.xs),
+            SettingsNote(
               '${formatBytes(used)} of ${formatBytes(budget)} used'
               '${storage.isOverBudget ? ' — over the limit' : ''}',
-              style: AppText.caption,
+              quiet: true,
+              color: storage.isOverBudget ? AppColors.negative : null,
             ),
-            const SizedBox(height: AppSpacing.lg),
-          ] else ...[
-            InfoRow(label: 'Music on this phone', value: formatBytes(used)),
-            const SizedBox(height: AppSpacing.sm),
           ],
+          const SizedBox(height: AppSpace.md),
           Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
+            spacing: AppSpace.xs,
+            runSpacing: AppSpace.xs,
             children: [
-              _BudgetChip(
+              SettingsChip(
                 label: 'No limit',
                 selected: budget == null,
                 onTap: () => mobile.setStorageBudget(null),
               ),
               for (final choice in StorageManager.budgetChoices)
-                _BudgetChip(
+                SettingsChip(
                   label: formatBytes(choice),
                   selected: budget == choice,
+                  mono: true,
                   onTap: () => mobile.setStorageBudget(choice),
                 ),
             ],
           ),
-          if (budget != null) ...[
-            const Divider(height: AppSpacing.xl, color: AppColors.border),
-            AdaptiveSwitchRow(
-              title: 'Make room automatically',
-              subtitle: 'When a sync would go over the limit, remove the songs '
-                  'played longest ago until it fits. Off means a sync that '
-                  'would not fit stops and says so instead.',
-              value: storage.autoFree,
-              onChanged: mobile.setAutoFreeSpace,
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            _FreeUpRow(),
-          ],
         ],
       ),
+      rows: [
+        if (budget == null)
+          SettingsRow(
+            label: 'Music on this phone',
+            value: formatBytes(used),
+            mono: true,
+          )
+        else
+          SettingsSwitchRow(
+            title: 'Make room automatically',
+            subtitle: 'When a sync would go over the limit, remove the songs '
+                'played longest ago until it fits. Off means a sync that would '
+                'not fit stops and says so instead.',
+            value: storage.autoFree,
+            onChanged: mobile.setAutoFreeSpace,
+          ),
+      ],
+      footer: budget == null ? null : const _FreeUpBlock(),
     );
   }
 }
 
 /// Shows what a clean-up would remove, before removing it.
-class _FreeUpRow extends StatelessWidget {
+class _FreeUpBlock extends StatelessWidget {
+  const _FreeUpBlock();
+
   @override
   Widget build(BuildContext context) {
     final mobile = context.watch<MobileController>();
     final plan = mobile.storage.planEviction();
 
     if (plan.isEmpty) {
-      return Text(
+      return const SettingsNote(
         'Nothing needs removing — the downloads fit inside the limit.',
-        style: AppText.caption,
+        quiet: true,
       );
     }
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
+        SettingsNote(
           '${pluralize(plan.tracks.length, 'song')} would be removed to get '
           'back under the limit, freeing ${formatBytes(plan.bytes)}. They stay '
           'in your library and can be downloaded again.',
-          style: AppText.caption,
         ),
-        const SizedBox(height: AppSpacing.md),
-        AppButton(
-          label: 'Free up ${formatBytes(plan.bytes)}',
-          icon: Icons.cleaning_services_rounded,
-          variant: AppButtonVariant.secondary,
-          size: AppButtonSize.small,
-          onPressed: () => _confirm(context, mobile, plan.tracks.length),
-        ),
+        const SizedBox(height: AppSpace.md),
+        SettingsActions([
+          SettingsAction(
+            label: 'Free up ${formatBytes(plan.bytes)}',
+            onPressed: () => _confirm(context, mobile, plan.tracks.length),
+          ),
+        ]),
       ],
     );
   }
@@ -317,8 +237,8 @@ class _FreeUpRow extends StatelessWidget {
 ///
 /// Only ever an offer. Changing a setting must not start an hour of transfers
 /// on its own, and the copies already on the phone play perfectly well.
-class _RequoteCard extends StatelessWidget {
-  const _RequoteCard();
+class _RequoteSection extends StatelessWidget {
+  const _RequoteSection();
 
   @override
   Widget build(BuildContext context) {
@@ -341,75 +261,36 @@ class _RequoteCard extends StatelessWidget {
     );
     final difference = currentBytes - projected;
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return SettingsSection(
+      title: 'Downloaded at another quality',
+      rows: [
+        SettingsRow(
+          label: 'Came over at a different setting',
+          value: pluralize(stale.length, 'song'),
+        ),
+        SettingsRow(
+          label: difference > 0 ? 'Fetching again would free' : 'Fetching again would use',
+          value: formatBytes(difference.abs()),
+          mono: true,
+        ),
+      ],
+      footer: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SectionHeader(
-            title: 'Downloaded at another quality',
-            subtitle: '${pluralize(stale.length, 'song')} on this phone came '
-                'over at a different setting.',
+          SettingsNote(
+            'Roughly, and at ${profile.label}. Nothing moves until you ask.',
           ),
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            difference > 0
-                ? 'Fetching them again at ${profile.label} would free about '
-                    '${formatBytes(difference)}.'
-                : 'Fetching them again at ${profile.label} would use about '
-                    '${formatBytes(-difference)} more.',
-            style: AppText.bodySm,
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          AppButton(
-            label: 'Download again at ${profile.label}',
-            icon: Icons.refresh_rounded,
-            variant: AppButtonVariant.secondary,
-            size: AppButtonSize.small,
-            busy: mobile.isBusy,
-            onPressed: mobile.isBusy
-                ? null
-                : () => mobile.redownloadAtCurrentQuality(),
-          ),
+          const SizedBox(height: AppSpace.md),
+          SettingsActions([
+            SettingsAction(
+              label: 'Download again at ${profile.label}',
+              busy: mobile.isBusy,
+              onPressed: mobile.isBusy
+                  ? null
+                  : () => mobile.redownloadAtCurrentQuality(),
+            ),
+          ]),
         ],
-      ),
-    );
-  }
-}
-
-class _BudgetChip extends StatelessWidget {
-  const _BudgetChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.sm,
-        ),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.accentWash : AppColors.surfaceHigh,
-          borderRadius: AppRadius.allPill,
-          border: Border.all(
-            color: selected ? AppColors.accent : AppColors.border,
-          ),
-        ),
-        child: Text(
-          label,
-          style: AppText.label.copyWith(
-            color: selected ? AppColors.accent : AppColors.textSecondary,
-          ),
-        ),
       ),
     );
   }

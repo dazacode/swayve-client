@@ -15,88 +15,57 @@ abstract final class AppColors {
   /// The neutrals carry a slight blue-violet cast rather than being pure grey.
   /// Next to the accent that reads as one considered palette; a neutral grey
   /// beside a violet accent reads as two unrelated decisions.
-  static const canvas = Color(0xFF08080D);
+  static const canvas = Color(0xFF090909);
 
   /// Slightly lifted background used by the desktop sidebar / mobile nav bars.
-  static const chrome = Color(0xFF0C0C13);
+  static const chrome = Color(0xFF121212);
 
   /// Default card / surface colour.
-  static const surface = Color(0xFF14141C);
+  static const surface = Color(0xFF121212);
 
   /// Surface for elements sitting on top of another surface (inputs, chips).
-  static const surfaceHigh = Color(0xFF1C1C26);
+  static const surfaceHigh = Color(0xFF1B1B1B);
 
   /// Hover / pressed wash for interactive rows.
-  static const surfaceHover = Color(0x12FFFFFF);
+  static const surfaceHover = Color(0x0DFFFFFF);
 
   /// Hairline separators and card outlines.
-  static const border = Color(0xFF22222D);
-  static const borderStrong = Color(0xFF31313E);
+  static const border = Color(0xFF242424);
+  static const borderStrong = Color(0xFF323232);
 
-  static const textPrimary = Color(0xFFF4F4F8);
-  static const textSecondary = Color(0xFFA3A3B2);
-  static const textTertiary = Color(0xFF6E6E80);
+  static const textPrimary = Color(0xFFF7F7F5);
+  static const textSecondary = Color(0xFF929292);
+  static const textTertiary = Color(0xFF5F5F5F);
 
-  /// Brand accent — violet. Play buttons, active nav, progress fills.
+  /// Signal Blue. Play buttons, active nav, progress fills.
   ///
-  /// The one part of the palette that is not a compile-time constant, because
-  /// Android 12 and later hand out an accent derived from the wallpaper and
-  /// this app takes it. See [adoptSystemPalette].
-  ///
-  /// Everything around it stays fixed. Material You is a hue, not a licence to
-  /// repaint the surfaces: the near-black canvas is what lets album artwork
-  /// carry the colour of the interface, and a wallpaper-tinted background would
-  /// be competing with the very thing it exists to show.
+  /// Held as a `Color` rather than a `const` only because [adoptSystemPalette]
+  /// used to rewrite it; the values themselves no longer change at runtime.
   static Color accent = brandAccent;
-  static Color accentPressed = const Color(0xFF5A4BD6);
+  static Color accentPressed = const Color(0xFF3A56E8);
 
-  /// The lighter end of the accent, for gradients on the brand mark and on the
-  /// filled controls that carry it.
-  static Color accentLight = const Color(0xFF8B7BF0);
+  /// The lighter end of the accent, for a hovered filled control.
+  static Color accentLight = const Color(0xFF6B84FF);
 
-  /// 12% accent wash for selected backgrounds.
-  static Color accentWash = const Color(0x1F6C5CE7);
+  /// 14% accent wash for selected backgrounds.
+  static Color accentWash = const Color(0x244D6BFF);
 
-  /// The violet this app is, when nothing else is offered.
+  /// The blue this app is.
   ///
   /// Kept separately from [accent] so the brand identity is still a constant
   /// that can be named — the iOS Live Activity and the Android notification
   /// both hard-code it, because neither is drawn by Flutter and neither can
   /// read a palette chosen at startup.
-  static const brandAccent = Color(0xFF6C5CE7);
+  static const brandAccent = Color(0xFF4D6BFF);
 
-  /// Takes the system's accent, on the platforms that have one.
-  ///
-  /// Called once, before the first frame, rather than through a builder
-  /// widget: the palette does not change while the app is open, and 366 uses
-  /// of these tokens read them as plain statics. Threading an inherited theme
-  /// through all of them to express something decided once at launch would be
-  /// a great deal of ceremony for no behaviour.
-  ///
-  /// [seed] is the system's primary colour, or null to go back to the brand.
-  static void adoptSystemPalette(Color? seed) {
-    if (seed == null) {
-      accent = brandAccent;
-      accentPressed = const Color(0xFF5A4BD6);
-      accentLight = const Color(0xFF8B7BF0);
-      accentWash = const Color(0x1F6C5CE7);
-      return;
-    }
-
-    // The wallpaper's colour arrives at whatever lightness it happens to have,
-    // and this palette is read on a near-black background by white text. A
-    // pastel would vanish into the canvas and a dark one would swallow the
-    // label on top of it, so the hue is kept and the rest is made to behave.
-    final hsl = HSLColor.fromColor(seed);
-    final usable = hsl
-        .withSaturation(hsl.saturation.clamp(0.45, 0.85))
-        .withLightness(hsl.lightness.clamp(0.55, 0.72));
-
-    accent = usable.toColor();
-    accentPressed = usable.withLightness(usable.lightness - 0.08).toColor();
-    accentLight = usable.withLightness(usable.lightness + 0.10).toColor();
-    accentWash = accent.withValues(alpha: 0.12);
-  }
+  // There was an `adoptSystemPalette` here that took Android's wallpaper
+  // accent. It is gone, along with the `dynamic_color` dependency and the
+  // startup call that read it. Material You is an interaction and platform
+  // foundation, not this product's identity: Signal Blue is what makes a
+  // screenshot of the Android build recognisably the same application as the
+  // Windows one, and a wallpaper-derived accent would have meant the brand
+  // colour was different on every phone. Android still gets its dynamic colour
+  // where the *system* draws — the media notification and lock-screen controls.
 
   static const success = Color(0xFF3ECF7E);
   static const warning = Color(0xFFE7B23C);
@@ -158,17 +127,22 @@ abstract final class AppRadius {
 abstract final class AppShadows {
   static const List<BoxShadow> none = <BoxShadow>[];
 
+  /// Kept only for the two surfaces that genuinely float above content — a
+  /// sheet and the mini player. Everything else separates by surface value.
   static const List<BoxShadow> card = [
-    BoxShadow(color: Color(0x40000000), blurRadius: 16, offset: Offset(0, 6)),
+    BoxShadow(color: Color(0x33000000), blurRadius: 10, offset: Offset(0, 3)),
   ];
 
   static const List<BoxShadow> raised = [
-    BoxShadow(color: Color(0x59000000), blurRadius: 28, offset: Offset(0, 12)),
+    BoxShadow(color: Color(0x40000000), blurRadius: 16, offset: Offset(0, 6)),
   ];
 
-  static const List<BoxShadow> accentGlow = [
-    BoxShadow(color: Color(0x4DF0503A), blurRadius: 24, offset: Offset(0, 8)),
-  ];
+  // There was an `accentGlow` here — a soft halo drawn under every hovered
+  // accent button, in `0x4DF0503A`, orange, left over from a palette two brands
+  // ago while the accent itself was violet. It is gone rather than re-tinted: a
+  // filled control that lights up when the pointer approaches is decoration
+  // standing in for elevation, and hover is already carried by the fill going
+  // one step lighter. That is quieter and costs nothing to render.
 
   const AppShadows._();
 }

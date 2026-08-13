@@ -13,8 +13,8 @@ import '../features/player/now_playing_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/settings/sound_settings_screen.dart';
 import '../features/sync/mobile_sync_screen.dart';
+import '../design/design.dart';
 import 'theme/platform.dart';
-import 'theme/tokens.dart';
 
 /// Navigation helpers.
 ///
@@ -202,7 +202,7 @@ Route<void> _slideRoute(WidgetBuilder builder) {
 
 PageRouteBuilder<void> _fadeSlideRoute(WidgetBuilder builder) {
   return PageRouteBuilder<void>(
-    transitionDuration: AppMotion.normal,
+    transitionDuration: AppMotion.standard,
     reverseTransitionDuration: AppMotion.fast,
     pageBuilder: (context, animation, _) => builder(context),
     transitionsBuilder: (context, animation, _, child) {
@@ -265,13 +265,16 @@ class SheetScrollController extends InheritedWidget {
 
 PageRouteBuilder<T> _slideUpRoute<T>(WidgetBuilder builder) {
   return PageRouteBuilder<T>(
-    transitionDuration: AppMotion.slow,
-    reverseTransitionDuration: AppMotion.normal,
+    // The mini player opening into Now Playing is the one place in the product
+    // that earns the long duration — it is a shared-element move, and the
+    // artwork has to be readable as the same object throughout.
+    transitionDuration: AppMotion.expressive,
+    reverseTransitionDuration: AppMotion.standard,
     opaque: false,
     pageBuilder: (context, animation, _) => builder(context),
     transitionsBuilder: (context, animation, _, child) {
       final curved =
-          CurvedAnimation(parent: animation, curve: AppMotion.emphasized);
+          CurvedAnimation(parent: animation, curve: AppMotion.entrance);
       return SlideTransition(
         position: Tween(
           begin: const Offset(0, 1),

@@ -2,9 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../../app/theme/tokens.dart';
 import '../../core/audio/equalizer.dart';
 import '../../core/utils/haptics.dart';
+import '../../design/design.dart';
 
 /// The equaliser: the response curve on top, the bands that make it below.
 ///
@@ -52,7 +52,7 @@ class _EqualizerPanelState extends State<EqualizerPanel> {
             sampleRate: widget.sampleRate,
             highlighted: _active,
           ),
-          const SizedBox(height: AppSpacing.lg),
+          const SizedBox(height: AppSpace.lg),
           SizedBox(
             // Every piece of a band column is a fixed height, so this total is
             // arithmetic rather than a guess: readout + track + gap + label.
@@ -113,7 +113,7 @@ class _Band extends StatelessWidget {
 
   /// What the row must reserve for one column.
   static const double columnHeight =
-      _labelHeight + _trackHeight + AppSpacing.xs + _labelHeight;
+      _labelHeight + _trackHeight + AppSpace.xs + _labelHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -143,11 +143,13 @@ class _Band extends StatelessWidget {
           SizedBox(
             height: _labelHeight,
             child: Center(
+              // A gain is a measurement, so it is set in the technical voice
+              // rather than in the interface's own.
               child: Text(
                 gainDb == 0 ? '' : _formatGain(gainDb),
-                style: AppText.caption.copyWith(
-                  color: isActive ? AppColors.accent : AppColors.textTertiary,
-                  fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                style: AppType.monoSmall.copyWith(
+                  color: isActive ? AppColors.accent : AppColors.textDisabled,
+                  fontWeight: isActive ? FontWeight.w700 : FontWeight.w400,
                 ),
               ),
             ),
@@ -159,11 +161,14 @@ class _Band extends StatelessWidget {
               size: const Size.fromHeight(_trackHeight),
             ),
           ),
-          const SizedBox(height: AppSpacing.xs),
+          const SizedBox(height: AppSpace.xs),
           SizedBox(
             height: _labelHeight,
             child: Center(
-              child: Text(_frequencyLabel(index), style: AppText.caption),
+              child: Text(
+                _frequencyLabel(index),
+                style: AppType.monoSmall,
+              ),
             ),
           ),
         ],
@@ -215,7 +220,7 @@ class _BandPainter extends CustomPainter {
     const trackWidth = 3.0;
 
     final track = Paint()
-      ..color = AppColors.surfaceHigh
+      ..color = AppColors.surfaceRaised
       ..strokeWidth = trackWidth
       ..strokeCap = StrokeCap.round;
 
@@ -226,7 +231,7 @@ class _BandPainter extends CustomPainter {
       Offset(centreX - 5, middleY),
       Offset(centreX + 5, middleY),
       Paint()
-        ..color = AppColors.borderStrong
+        ..color = AppColors.dividerStrong
         ..strokeWidth = 1,
     );
 
@@ -256,7 +261,8 @@ class _BandPainter extends CustomPainter {
       ..drawCircle(
         Offset(centreX, thumbY),
         thumbRadius,
-        Paint()..color = gainDb == 0 ? AppColors.surfaceHigh : AppColors.accent,
+        Paint()
+          ..color = gainDb == 0 ? AppColors.surfaceRaised : AppColors.accent,
       )
       ..drawCircle(
         Offset(centreX, thumbY),
@@ -264,7 +270,7 @@ class _BandPainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.5
-          ..color = gainDb == 0 ? AppColors.borderStrong : AppColors.accent,
+          ..color = gainDb == 0 ? AppColors.dividerStrong : AppColors.accent,
       );
   }
 
@@ -290,13 +296,16 @@ class _ResponseCurve extends StatelessWidget {
     return Container(
       height: 116,
       width: double.infinity,
+      // A plot well rather than a card: one surface value up from the canvas,
+      // a hairline, and nothing else. It is holding a measurement, not
+      // grouping a section.
       decoration: BoxDecoration(
-        color: AppColors.canvas,
-        borderRadius: AppRadius.allMd,
-        border: Border.all(color: AppColors.border),
+        color: AppColors.surface,
+        borderRadius: AppRadii.allSmall,
+        border: Border.all(color: AppColors.divider),
       ),
       child: ClipRRect(
-        borderRadius: AppRadius.allMd,
+        borderRadius: AppRadii.allSmall,
         child: CustomPaint(
           painter: _ResponsePainter(
             curve: curve,
@@ -333,7 +342,7 @@ class _ResponsePainter extends CustomPainter {
 
     // Horizontal guides at 0 and ±6 dB.
     final guide = Paint()
-      ..color = AppColors.border
+      ..color = AppColors.divider
       ..strokeWidth = 1;
     for (final db in const [-6.0, 6.0]) {
       final y = middleY - (db / _range) * middleY;
@@ -343,7 +352,7 @@ class _ResponsePainter extends CustomPainter {
       Offset(0, middleY),
       Offset(size.width, middleY),
       Paint()
-        ..color = AppColors.borderStrong
+        ..color = AppColors.dividerStrong
         ..strokeWidth = 1,
     );
 
@@ -377,10 +386,16 @@ class _ResponsePainter extends CustomPainter {
     canvas.drawPath(
       fill,
       Paint()
-        ..shader = const LinearGradient(
+        ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0x33F0503A), Color(0x08F0503A)],
+          // Signal Blue, fading out downward, and kept faint: the line is the
+          // measurement and the wash is only there to say which side of zero
+          // the curve is on.
+          colors: [
+            AppColors.accent.withValues(alpha: 0.20),
+            AppColors.accent.withValues(alpha: 0.03),
+          ],
         ).createShader(Offset.zero & size),
     );
 

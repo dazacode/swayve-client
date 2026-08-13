@@ -2,16 +2,15 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../app/theme/tokens.dart';
 import '../../core/audio/equalizer.dart';
 import '../../core/audio/output_route.dart';
 import '../../core/services/sound_controller.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
-import '../../core/widgets/app_surface.dart';
-import '../../core/widgets/common.dart';
+import '../../design/design.dart';
 import 'equalizer_panel.dart';
+import 'settings_screen.dart';
 
 /// Sound: what you're listening through, what the file really is, and the
 /// equaliser that sits between them.
@@ -36,16 +35,12 @@ class SoundSettingsScreen extends StatelessWidget {
               icon: AppIcons.back,
               onPressed: () => Navigator.of(context).maybePop(),
             ),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: AppSpacing.xxl),
-        children: const [
-          _OutputCard(),
-          SizedBox(height: AppSpacing.lg),
-          _QualityCard(),
-          SizedBox(height: AppSpacing.lg),
-          _EqualizerCard(),
-          SizedBox(height: AppSpacing.lg),
-          _SignalPathCard(),
+      body: const SettingsList(
+        children: [
+          _OutputSection(),
+          _QualitySection(),
+          _EqualizerSection(),
+          _SignalPathSection(),
         ],
       ),
     );
@@ -56,165 +51,110 @@ class SoundSettingsScreen extends StatelessWidget {
 }
 
 /// What's connected, and what that connection can carry.
-class _OutputCard extends StatelessWidget {
-  const _OutputCard();
+class _OutputSection extends StatelessWidget {
+  const _OutputSection();
 
   @override
   Widget build(BuildContext context) {
     final sound = context.watch<SoundController>();
     final route = sound.route;
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: AppColors.accentWash,
-                  borderRadius: AppRadius.allMd,
+    return SettingsSection(
+      title: 'Output',
+      rows: [
+        SettingsRow(
+          label: route.name,
+          subtitle: route.kind.label,
+          // Nothing is claimed about an output that hasn't been identified:
+          // calling an unknown device "re-encoded" would be a guess dressed up
+          // as a measurement.
+          trailing: route.kind == OutputKind.unknown
+              ? null
+              : StatusLabel(
+                  route.kind.canBeBitPerfect ? 'Clean path' : 'Re-encoded',
+                  tone: route.kind.canBeBitPerfect
+                      ? StatusTone.positive
+                      : StatusTone.caution,
                 ),
-                child: Icon(
-                  _iconFor(route.kind),
-                  size: 22,
-                  color: AppColors.accent,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      route.name,
-                      style: AppText.titleMd,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: AppSpacing.xxs),
-                    Text(route.kind.label, style: AppText.caption),
-                  ],
-                ),
-              ),
-              // Nothing is claimed about an output that hasn't been identified:
-              // calling an unknown device "re-encoded" would be a guess dressed
-              // up as a measurement.
-              if (route.kind != OutputKind.unknown)
-                StatusPill(
-                  label: route.kind.canBeBitPerfect ? 'Clean path' : 'Re-encoded',
-                  color: route.kind.canBeBitPerfect
-                      ? AppColors.success
-                      : AppColors.warning,
-                ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Text(route.kind.linkDescription, style: AppText.bodySm),
-        ],
-      ),
+        ),
+      ],
+      footer: SettingsNote(route.kind.linkDescription),
     );
   }
-
-  IconData _iconFor(OutputKind kind) => switch (kind) {
-        OutputKind.airPods => Icons.earbuds_rounded,
-        OutputKind.bluetooth => Icons.bluetooth_audio_rounded,
-        OutputKind.wired => Icons.headphones_rounded,
-        OutputKind.usbDac => Icons.usb_rounded,
-        OutputKind.wireless => Icons.cast_rounded,
-        OutputKind.car => Icons.directions_car_rounded,
-        OutputKind.speaker => Icons.speaker_rounded,
-        OutputKind.unknown => Icons.volume_up_rounded,
-      };
 }
 
 /// What the file playing right now actually is.
-class _QualityCard extends StatelessWidget {
-  const _QualityCard();
+class _QualitySection extends StatelessWidget {
+  const _QualitySection();
 
   @override
   Widget build(BuildContext context) {
     final sound = context.watch<SoundController>();
     final spec = sound.nowPlayingSpec;
+    final playing = spec != null && !spec.isEmpty;
+    final hardwareRate = sound.engine.hardwareSampleRate;
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SectionHeader(
-            title: 'Quality',
-            subtitle: 'Read from the file itself, not from its extension',
+    return SettingsSection(
+      title: 'Quality',
+      rows: [
+        if (playing)
+          SettingsRow(
+            label: 'Playing',
+            value: spec.detailLine,
+            mono: true,
+            // The real component, rather than a pill with the tier's short
+            // label stuffed into it: this is what a measured AudioSpec looks
+            // like everywhere else in the product.
+            trailing: QualityBadge(spec),
           ),
-          const SizedBox(height: AppSpacing.lg),
-          if (spec == null || spec.isEmpty) ...[
-            Text(
+        SettingsSwitchRow(
+          title: 'Match output to the recording',
+          subtitle: "Runs the hardware at the file's own sample rate, so a CD "
+              'rip is not quietly converted to 48 kHz on the way out.',
+          value: sound.matchSampleRate,
+          onChanged: sound.setMatchSampleRate,
+        ),
+        SettingsRow(
+          label: 'Output running at',
+          value: hardwareRate == null
+              ? 'Not reported'
+              : '${(hardwareRate / 1000).toStringAsFixed(1)} kHz',
+          mono: hardwareRate != null,
+          trailing: sound.isRateMatched
+              ? const StatusLabel('Matched', tone: StatusTone.positive)
+              : null,
+        ),
+      ],
+      footer: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!playing)
+            const SettingsNote(
               'Play something to see what it is. Files indexed before this '
               'update fill in their details on the next scan.',
-              style: AppText.bodySm,
-            ),
-            const SizedBox(height: AppSpacing.lg),
-          ] else ...[
-            Row(
-              children: [
-                StatusPill(
-                  label: spec.tier.shortLabel,
-                  color: spec.tier.isLossless
-                      ? AppColors.success
-                      : AppColors.textSecondary,
-                ),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Text(
-                    spec.detailLine,
-                    style: AppText.titleSm,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
+            )
+          else ...[
+            const SettingsNote(
+              'Read from the file itself, not from its extension.',
             ),
             // Both facts, side by side. A phone showing "AAC 192" over a song
             // whose master is a 24-bit FLAC is telling the truth about itself
             // and only half the truth about the music, and the missing half is
             // the reassuring one.
             if (sound.nowPlayingSource case final source?) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Text(
+              const SizedBox(height: AppSpace.xs),
+              SettingsNote(
                 'Converted to fit this device. Your computer still has '
                 '${source.detailLine}.',
-                style: AppText.caption,
+                quiet: true,
               ),
             ],
-            const SizedBox(height: AppSpacing.lg),
           ],
-          AdaptiveSwitchRow(
-            title: 'Match output to the recording',
-            subtitle: 'Runs the hardware at the file\'s own sample rate, so a '
-                'CD rip is not quietly converted to 48 kHz on the way out.',
-            value: sound.matchSampleRate,
-            onChanged: sound.setMatchSampleRate,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          InfoRow(
-            label: 'Output running at',
-            value: sound.engine.hardwareSampleRate == null
-                ? 'Not reported'
-                : '${(sound.engine.hardwareSampleRate! / 1000).toStringAsFixed(1)} kHz',
-            trailing: sound.isRateMatched
-                ? const StatusPill(
-                    label: 'Matched',
-                    color: AppColors.success,
-                  )
-                : null,
-          ),
-          Text(
-            'A wireless device is free to refuse, so this is what really '
-            'happened rather than what was asked for.',
-            style: AppText.caption,
+          const SizedBox(height: AppSpace.xs),
+          const SettingsNote(
+            'A wireless device is free to refuse, so the rate above is what '
+            'really happened rather than what was asked for.',
+            quiet: true,
           ),
         ],
       ),
@@ -223,104 +163,107 @@ class _QualityCard extends StatelessWidget {
 }
 
 /// The equaliser.
-class _EqualizerCard extends StatelessWidget {
-  const _EqualizerCard();
+class _EqualizerSection extends StatelessWidget {
+  const _EqualizerSection();
 
   @override
   Widget build(BuildContext context) {
     final sound = context.watch<SoundController>();
     final preset = sound.matchedPreset;
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return SettingsSection(
+      title: 'Equaliser',
+      rows: [
+        SettingsSwitchRow(
+          title: 'Equaliser',
+          subtitle: sound.hasEngine
+              ? 'Ten bands, applied by ${sound.engine.name}.'
+              : null,
+          value: sound.enabled && sound.hasEngine,
+          onChanged: sound.hasEngine ? sound.setEnabled : (_) {},
+        ),
+      ],
+      footer: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AdaptiveSwitchRow(
-            title: 'Equaliser',
-            subtitle: sound.hasEngine
-                ? 'Ten bands, applied by ${sound.engine.name}.'
-                : null,
-            value: sound.enabled && sound.hasEngine,
-            onChanged: sound.hasEngine ? sound.setEnabled : (_) {},
-          ),
           if (!sound.hasEngine) ...[
-            const SizedBox(height: AppSpacing.md),
-            _Notice(
-              icon: Icons.info_outline_rounded,
-              message: 'This build has no audio effect for ${_platformName()}, '
-                  'so the equaliser would move nothing. The controls stay off '
-                  'rather than pretending otherwise.',
+            SettingsNote(
+              'This build has no audio effect for ${_platformName()}, so the '
+              'equaliser would move nothing. The controls stay off rather than '
+              'pretending otherwise.',
             ),
+            const SizedBox(height: AppSpace.md),
           ],
-          const SizedBox(height: AppSpacing.lg),
           SizedBox(
-            height: 34,
+            height: AppSizes.minTouchTarget,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: kEqPresets.length,
-              separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.sm),
+              separatorBuilder: (_, _) => const SizedBox(width: AppSpace.xs),
               itemBuilder: (context, index) {
                 final option = kEqPresets[index];
-                return _PresetChip(
-                  label: option.name,
-                  selected: preset?.id == option.id,
-                  enabled: sound.isProcessing,
-                  onTap: () => sound.selectPreset(option.id),
+                return Center(
+                  child: SettingsChip(
+                    label: option.name,
+                    selected: preset?.id == option.id,
+                    enabled: sound.isProcessing,
+                    onTap: () => sound.selectPreset(option.id),
+                  ),
                 );
               },
             ),
           ),
-          const SizedBox(height: AppSpacing.sm),
+          const SizedBox(height: AppSpace.xs),
           SizedBox(
-            height: 32,
-            child: Text(
+            // Fixed, so switching between a preset's sentence and the
+            // hand-adjusted one doesn't move the bands underneath.
+            height: AppSpace.xl,
+            child: SettingsNote(
               preset?.description ??
                   'Adjusted by hand. Double-tap a band to zero it.',
-              style: AppText.caption,
+              quiet: true,
             ),
           ),
-          const SizedBox(height: AppSpacing.sm),
+          const SizedBox(height: AppSpace.xs),
           EqualizerPanel(
             curve: sound.curve,
             sampleRate: sound.outputSampleRate,
             enabled: sound.isProcessing,
             onChanged: sound.setBandGain,
           ),
-          const SizedBox(height: AppSpacing.lg),
-          InfoRow(
+          const SizedBox(height: AppSpace.md),
+          const Divider(),
+          SettingsRow(
             label: 'Headroom',
             value: sound.curve.preampDb == 0
                 ? 'None needed'
                 : '${sound.curve.preampDb.toStringAsFixed(1)} dB',
+            mono: sound.curve.preampDb != 0,
           ),
-          Text(
+          const SettingsNote(
             'Boosting a band makes peaks louder, so the level in front of the '
             'filters is lowered to match. Without it the loudest moments would '
             'clip, which is a far worse sound than the boost is a better one.',
-            style: AppText.caption,
+            quiet: true,
           ),
-          const SizedBox(height: AppSpacing.lg),
-          AdaptiveSwitchRow(
+          const Divider(),
+          SettingsSwitchRow(
             title: 'A setting per output',
             subtitle: 'Keeps a separate curve for headphones, AirPods, the car '
                 'and the speaker, and switches as you do.',
             value: sound.adaptive,
             onChanged: sound.setAdaptive,
           ),
-          const SizedBox(height: AppSpacing.lg),
+          const SizedBox(height: AppSpace.md),
           Row(
             children: [
-              AppButton(
+              SettingsAction(
                 label: 'Reset',
-                icon: Icons.restart_alt_rounded,
-                variant: AppButtonVariant.secondary,
-                size: AppButtonSize.small,
                 onPressed: sound.isProcessing ? sound.resetCurve : null,
               ),
-              const SizedBox(width: AppSpacing.md),
+              const SizedBox(width: AppSpace.md),
               Expanded(
-                child: Text(
+                child: SettingsNote(
                   switch ((sound.adaptive, sound.activeSlot)) {
                     (false, _) => 'One curve, used everywhere.',
                     (true, OutputKind.unknown) =>
@@ -328,7 +271,7 @@ class _EqualizerCard extends StatelessWidget {
                     (true, final slot) =>
                       'Editing the ${slot.label.toLowerCase()} curve.',
                   },
-                  style: AppText.caption,
+                  quiet: true,
                 ),
               ),
             ],
@@ -343,52 +286,49 @@ class _EqualizerCard extends StatelessWidget {
 }
 
 /// The argument, laid out where it can be checked.
-class _SignalPathCard extends StatelessWidget {
-  const _SignalPathCard();
+class _SignalPathSection extends StatelessWidget {
+  const _SignalPathSection();
 
   @override
   Widget build(BuildContext context) {
     final sound = context.watch<SoundController>();
     final path = sound.signalPath;
     final spec = sound.nowPlayingSpec;
+    final playing = spec != null && !spec.isEmpty;
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SectionHeader(title: 'The path to your ears'),
-          const SizedBox(height: AppSpacing.md),
-          if (spec == null || spec.isEmpty)
-            Text(
+    return SettingsSection(
+      title: 'The path to your ears',
+      header: playing
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _PathRow(
+                  label: 'Here',
+                  stages: path.generations,
+                  highlight: true,
+                ),
+                const SizedBox(height: AppSpace.xs),
+                _PathRow(
+                  label: 'A streaming app, same headphones',
+                  stages: path.streamingGenerations,
+                  highlight: false,
+                ),
+                const SizedBox(height: AppSpace.md),
+                SettingsNote(path.summary),
+              ],
+            )
+          : const SettingsNote(
               'Nothing playing. This is where the number of times your music '
               'gets compressed on the way out is shown.',
-              style: AppText.bodySm,
-            )
-          else ...[
-            _PathRow(
-              label: 'Here',
-              stages: path.generations,
-              highlight: true,
             ),
-            const SizedBox(height: AppSpacing.sm),
-            _PathRow(
-              label: 'A streaming app, same headphones',
-              stages: path.streamingGenerations,
-              highlight: false,
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            Text(path.summary, style: AppText.bodySm),
-          ],
-          const SizedBox(height: AppSpacing.lg),
-          AdaptiveSwitchRow(
-            title: 'Pause when headphones disconnect',
-            subtitle: 'Stops the album continuing out of the speaker.',
-            value: sound.pauseOnUnplug,
-            onChanged: sound.setPauseOnUnplug,
-          ),
-        ],
-      ),
+      rows: [
+        SettingsSwitchRow(
+          title: 'Pause when headphones disconnect',
+          subtitle: 'Stops the album continuing out of the speaker.',
+          value: sound.pauseOnUnplug,
+          onChanged: sound.setPauseOnUnplug,
+        ),
+      ],
     );
   }
 }
@@ -412,10 +352,12 @@ class _PathRow extends StatelessWidget {
         Expanded(
           child: Text(
             label,
-            style: highlight ? AppText.titleSm : AppText.bodySm,
+            style: highlight
+                ? AppType.body
+                : AppType.body.copyWith(color: AppColors.textSecondary),
           ),
         ),
-        const SizedBox(width: AppSpacing.md),
+        const SizedBox(width: AppSpace.md),
         Row(
           children: [
             // Three, not two: a phone can hold a file that was compressed when
@@ -423,21 +365,23 @@ class _PathRow extends StatelessWidget {
             // by a wireless link. Rare, and the row has to be able to say it.
             for (var i = 0; i < 3; i++)
               Padding(
-                padding: const EdgeInsets.only(left: AppSpacing.xs),
+                padding: const EdgeInsets.only(left: AppSpace.xs),
                 child: Container(
                   width: 8,
                   height: 8,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: i < stages
-                        ? (highlight ? AppColors.warning : AppColors.textTertiary)
-                        : AppColors.surfaceHigh,
+                        ? (highlight
+                            ? AppColors.caution
+                            : AppColors.textDisabled)
+                        : AppColors.surfaceRaised,
                   ),
                 ),
               ),
           ],
         ),
-        const SizedBox(width: AppSpacing.md),
+        const SizedBox(width: AppSpace.md),
         SizedBox(
           width: 92,
           child: Text(
@@ -446,82 +390,13 @@ class _PathRow extends StatelessWidget {
               1 => '1 compression',
               _ => '$stages compressions',
             },
-            style: AppText.caption.copyWith(
-              color: stages == 0 ? AppColors.success : AppColors.textTertiary,
+            style: AppType.caption.copyWith(
+              color: stages == 0 ? AppColors.positive : AppColors.textDisabled,
             ),
             textAlign: TextAlign.end,
           ),
         ),
       ],
-    );
-  }
-}
-
-class _PresetChip extends StatelessWidget {
-  const _PresetChip({
-    required this.label,
-    required this.selected,
-    required this.enabled,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final bool enabled;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Opacity(
-      opacity: enabled ? 1 : 0.4,
-      child: GestureDetector(
-        onTap: enabled ? onTap : null,
-        child: Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.lg,
-            vertical: AppSpacing.sm,
-          ),
-          decoration: BoxDecoration(
-            color: selected ? AppColors.accentWash : AppColors.surfaceHigh,
-            borderRadius: AppRadius.allPill,
-            border: Border.all(
-              color: selected ? AppColors.accent : AppColors.border,
-            ),
-          ),
-          child: Text(
-            label,
-            style: AppText.label.copyWith(
-              color: selected ? AppColors.accent : AppColors.textSecondary,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Notice extends StatelessWidget {
-  const _Notice({required this.icon, required this.message});
-
-  final IconData icon;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceHigh,
-        borderRadius: AppRadius.allMd,
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 16, color: AppColors.textTertiary),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(child: Text(message, style: AppText.caption)),
-        ],
-      ),
     );
   }
 }

@@ -12,10 +12,8 @@ library;
 
 import 'package:flutter/material.dart';
 
-import '../../app/theme/tokens.dart';
 import '../../core/database/app_database.dart';
-import '../../core/widgets/app_button.dart';
-import '../../core/widgets/app_surface.dart';
+import '../../design/design.dart';
 
 /// Whether this phone still owes someone the explanation, and the two moments
 /// that answer changes.
@@ -50,7 +48,11 @@ abstract final class ManualDownloadIntro {
   const ManualDownloadIntro._();
 }
 
-/// The card itself, shown at the top of the library.
+/// The explanation itself, shown at the top of the library.
+///
+/// A run of type on the canvas rather than a panel. It is one thing said once,
+/// above a list — giving it a filled card would make the library look like it
+/// opens on an advertisement.
 class ManualDownloadIntroCard extends StatelessWidget {
   const ManualDownloadIntroCard({required this.onDismiss, super.key});
 
@@ -58,52 +60,43 @@ class ManualDownloadIntroCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      color: AppColors.surfaceHigh,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('Bringing music over yourself', style: AppText.titleLg),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            "Everything in your computer's library is listed here, including "
-            'the songs that are not on this phone yet. Two controls bring them '
-            'over.',
-            style: AppText.bodySm,
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          // The real glyph, at the size it is drawn in a row, rather than a
-          // description of it. Naming a control is the slower way to be found
-          // again; recognising it is instant.
-          const _Affordance(
-            icon: Icons.arrow_circle_down_rounded,
-            text: 'Beside every song. Tap it and that one song downloads.',
-          ),
-          const SizedBox(height: AppSpacing.md),
-          const _Affordance(
-            icon: Icons.download_rounded,
-            text: 'On an album, "Download album" brings the whole record at '
-                'once.',
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Text(
-            'Nothing else downloads on its own, so this phone holds only what '
-            'you asked for.',
-            style: AppText.caption,
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Align(
-            alignment: Alignment.centerRight,
-            child: AppButton(
-              label: 'Got it',
-              size: AppButtonSize.small,
-              variant: AppButtonVariant.secondary,
-              onPressed: onDismiss,
-            ),
-          ),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const UtilityLabel('Bringing music over yourself'),
+        const SizedBox(height: AppSpace.xs),
+        Text(
+          "Every song on your PC is listed here, including the ones that are "
+          'not on this phone yet. Two controls bring them over.',
+          style: AppType.body.copyWith(color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: AppSpace.md),
+        // The real glyph, at the size it is drawn in a row, rather than a
+        // description of it. Naming a control is the slower way to be found
+        // again; recognising it is instant.
+        const _Affordance(
+          icon: Icons.arrow_circle_down_rounded,
+          text: 'Beside every song. Tap it and that one song downloads.',
+        ),
+        const SizedBox(height: AppSpace.xs),
+        const _Affordance(
+          icon: Icons.download_rounded,
+          text: 'On an album, "Download album" brings the whole record at '
+              'once.',
+        ),
+        const SizedBox(height: AppSpace.sm),
+        Text(
+          'Nothing else downloads on its own, so this phone holds only what '
+          'you asked for.',
+          style: AppType.caption,
+        ),
+        const SizedBox(height: AppSpace.xs),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(onPressed: onDismiss, child: const Text('Got it')),
+        ),
+        const Divider(),
+      ],
     );
   }
 }
@@ -116,13 +109,21 @@ class _Affordance extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, size: 20, color: AppColors.accent),
-        const SizedBox(width: AppSpacing.md),
-        Expanded(child: Text(text, style: AppText.bodySm)),
-      ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpace.xxs),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 20, color: AppColors.accent),
+          const SizedBox(width: AppSpace.sm),
+          Expanded(
+            child: Text(
+              text,
+              style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
