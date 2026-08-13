@@ -56,15 +56,21 @@ struct SyncProgressActivity: Widget {
           .frame(maxWidth: .infinity, alignment: .leading)
         }
       } compactLeading: {
+        // Sized explicitly. Left to itself a symbol in the compact pill takes
+        // the body size it inherits, which is larger than the space beside the
+        // camera and gets clipped rather than scaled.
         Image(systemName: copy.symbol)
+          .font(.system(size: 14, weight: .semibold))
           .foregroundColor(copy.tint)
       } compactTrailing: {
         Text(copy.compact)
           .font(.system(size: 13, weight: .medium))
           .monospacedDigit()
+          .lineLimit(1)
           .foregroundColor(copy.tint)
       } minimal: {
         Image(systemName: copy.symbol)
+          .font(.system(size: 14, weight: .semibold))
           .foregroundColor(copy.tint)
       }
     }
@@ -145,21 +151,21 @@ private struct SyncCopy {
       detail = state.failures == 0
         ? "\(state.completed) \(songs) arrived."
         : "\(state.completed) \(songs) arrived, \(state.failures) could not be transferred."
-      counter = ""
-      compact = ""
+      counter = "\(state.completed)"
+      compact = "\(state.completed)"
       symbol = "checkmark.circle.fill"
       tint = SyncPalette.done
       showsProgress = false
       return
     }
 
-    counter = state.total > 0 ? "\(state.completed) of \(state.total)" : ""
+    counter = state.total > 0 ? "\(state.completed) of \(state.total)" : "Music Sync"
     showsProgress = state.total > 0
 
     if running {
       headline = "Syncing music"
       detail = state.song.isEmpty ? "Transferring from your computer." : state.song
-      compact = state.total > 0 ? "\(Int(state.fraction * 100))%" : ""
+      compact = state.total > 0 ? "\(Int(state.fraction * 100))%" : "Syncing"
       symbol = "arrow.down.circle.fill"
       tint = SyncPalette.accent
       return
@@ -170,7 +176,16 @@ private struct SyncCopy {
     detail = state.remaining > 0
       ? "\(state.remaining) \(songs) left — open Music Sync to continue."
       : "Open Music Sync to continue."
-    compact = ""
+    // Never empty, and this is not a detail. The compact pill beside the camera
+    // is two views wide: a symbol on the left and this on the right. A paused
+    // sync used to put an empty string there, so the Dynamic Island appeared —
+    // correctly, and on cue — showing a tiny icon and a blank space, which
+    // reads as a broken widget rather than as a paused one. Whatever the state,
+    // there is now something to read.
+    // A bare number, because the pill is about forty points wide and a word
+    // would be truncated into one. Beside a pause symbol, "682" reads as what
+    // is left; with nothing left it falls back to what arrived.
+    compact = state.remaining > 0 ? "\(state.remaining)" : "\(state.completed)"
     symbol = "pause.circle.fill"
     tint = SyncPalette.paused
   }

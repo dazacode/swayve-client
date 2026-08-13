@@ -1,5 +1,6 @@
 import Flutter
 import Foundation
+import UIKit
 
 #if canImport(ActivityKit)
 import ActivityKit
@@ -33,6 +34,12 @@ final class SyncActivityBridge: NSObject {
   /// Every read casts it back from behind an availability check.
   private var current: Any?
 
+  /// Kept so the expiry of borrowed background time can be reported back.
+  private var channel: FlutterMethodChannel?
+
+  /// The background task iOS grants while the app is off screen, if it has one.
+  private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+
   /// Wires the channel up, if there is a registrar to wire it to.
   ///
   /// Deliberately not a `FlutterPlugin`: this is one app's own bridge rather
@@ -48,6 +55,7 @@ final class SyncActivityBridge: NSObject {
     channel.setMethodCallHandler { [weak bridge] call, result in
       bridge?.handle(call, result: result)
     }
+    bridge.channel = channel
     bridge.adoptAbandonedActivity()
     attached = bridge
   }
@@ -82,9 +90,53 @@ final class SyncActivityBridge: NSObject {
       end(arguments, result: result)
     case "support":
       result(Self.support())
+    case "holdBackgroundTime":
+      result(holdBackgroundTime())
+    case "releaseBackgroundTime":
+      releaseBackgroundTime()
+      result(nil)
     default:
       result(FlutterMethodNotImplemented)
     }
+  }
+
+  // MARK: - Borrowed time
+
+  /// Asks iOS to keep the app running for a little while after it leaves the
+  /// screen, and says whether it agreed.
+  ///
+  /// Without this a sync stops the instant the app is backgrounded, and the
+  /// Live Activity that was put there to be watched says "paused" a second
+  /// after anybody looks away from it — which makes a working feature read as a
+  /// broken one. `beginBackgroundTask` buys around half a minute: a few more
+  /// songs, and a progress bar that visibly moves for as long as somebody is
+  /// likely to be watching it.
+  ///
+  /// It is borrowed, not owned. iOS calls the expiry handler shortly before it
+  /// suspends the app anyway, and Dart is told so it can stop the transfer
+  /// cleanly and say so on the Lock Screen — the same tidy pause it would have
+  /// done immediately, only later and with more songs behind it. Nothing here
+  /// pretends the app can keep downloading indefinitely, because it cannot.
+  private func holdBackgroundTime() -> Bool {
+    guard backgroundTask == .invalid else { return true }
+
+    backgroundTask = UIApplication.shared.beginBackgroundTask(
+      withName: "MusicSyncTransfer"
+    ) { [weak self] in
+      guard let self else { return }
+      // Reported before the task is ended, so Dart is stopping the transfer
+      // while the app is still allowed to run rather than after it is frozen.
+      self.channel?.invokeMethod("backgroundTimeExpiring", arguments: nil)
+      self.releaseBackgroundTime()
+    }
+
+    return backgroundTask != .invalid
+  }
+
+  private func releaseBackgroundTime() {
+    guard backgroundTask != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(backgroundTask)
+    backgroundTask = .invalid
   }
 
   /// The three separate reasons an activity may never appear.

@@ -461,6 +461,23 @@ class _LockScreenCardState extends State<_LockScreenCard> {
     if (mounted) setState(() => _support = support);
   }
 
+  Future<void> _showSample(BuildContext context) async {
+    final shown = await _activity.showSample();
+    if (!context.mounted) return;
+    showAppMessage(
+      context,
+      shown
+          ? 'Showing a sample for 30 seconds. Lock the phone, or swipe up, and '
+              'look at the Lock Screen or the Dynamic Island.'
+          : 'iPhone would not show it. The reason is above.',
+      isError: !shown,
+    );
+    // Whether it appeared is the most direct answer this screen has, so the
+    // state above is re-read rather than left saying something the attempt has
+    // just contradicted.
+    await _check();
+  }
+
   @override
   Widget build(BuildContext context) {
     final support = _support;
@@ -542,6 +559,24 @@ class _LockScreenCardState extends State<_LockScreenCard> {
                 // turned it on would be the last thing they read.
                 await _check();
               },
+            ),
+          ],
+          if (support.isReady) ...[
+            const SizedBox(height: AppSpacing.lg),
+            Text(
+              'On iPhone 14 Pro and later this appears in the Dynamic Island '
+              'as well. Every other iPhone shows it on the Lock Screen and in '
+              'Notification Centre, and never at the top of the screen while '
+              'you are using something else.',
+              style: AppText.caption,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            AppButton(
+              label: 'Show a test card',
+              icon: Icons.play_circle_outline_rounded,
+              variant: AppButtonVariant.secondary,
+              size: AppButtonSize.small,
+              onPressed: () => _showSample(context),
             ),
           ],
         ],

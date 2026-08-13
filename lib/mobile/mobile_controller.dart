@@ -12,6 +12,7 @@ import '../core/networking/discovery.dart';
 import '../core/networking/protocol.dart';
 import '../core/networking/subnet_scanner.dart';
 import '../core/services/app_paths.dart';
+import '../core/services/background_time.dart';
 import '../core/services/device_identity.dart';
 import '../core/services/library_store.dart';
 import '../core/services/sync_activity.dart';
@@ -64,6 +65,11 @@ class MobileController extends ChangeNotifier {
   /// and on iPhones where the widget extension did not survive sideloading —
   /// so nothing here is conditional and nothing here can fail a sync.
   final SyncActivity _activity = SyncActivity();
+
+  /// Holds the app awake for the few seconds after it is backgrounded, and
+  /// tells us when iOS wants them back.
+  late final BackgroundTime _backgroundTime =
+      BackgroundTime(onExpiring: _pauseForBackground);
 
   PairedDevice? _server;
   LinkState _link = LinkState.unpaired;
@@ -242,31 +248,53 @@ class MobileController extends ChangeNotifier {
 
   /// Called when the app leaves the foreground.
   ///
-  /// iOS suspends a backgrounded app within seconds unless it is playing audio.
   /// A transfer that is suspended mid-socket comes back as a broken connection,
-  /// which the sync would otherwise report as a failure and then start over. So
-  /// a sync that is running is stopped deliberately instead: the partial file
-  /// stays, the queue is written down, and reopening continues it.
+  /// which the sync would otherwise report as a failure and then start over —
+  /// so a sync must always be stopped deliberately rather than frozen. The
+  /// question is only *when*.
   ///
-  /// While music is playing the app keeps running under the audio background
-  /// mode, so the sync is left alone — it genuinely does carry on.
+  /// Not immediately. iOS does not suspend an app the moment it is backgrounded;
+  /// it suspends it once the app stops asking not to be, and asking is worth
+  /// about half a minute. Stopping at the first opportunity threw that away and
+  /// made the Lock Screen say "paused" a second after anyone looked away from
+  /// it, which reads as a feature that does not work. So the time is borrowed,
+  /// the sync carries on inside it, and it stops when iOS says the time is up.
+  ///
+  /// While music is playing none of this applies: the app keeps running under
+  /// the audio background mode and the sync genuinely continues.
   void handleBackgrounded({required bool keepRunning}) {
     if (!_sync.isRunning || keepRunning) return;
     _pausedByBackground = true;
-    _engine.cancel();
 
-    // Said here rather than left to the engine's own status callback. The
-    // cancellation only lands once the transfer in flight has been torn down,
-    // and iOS starts suspending the app the moment it leaves the screen —
-    // between those two facts is a window in which the Lock Screen would
-    // otherwise be left claiming a sync was running, with nobody around to
-    // correct it. The truth is known now, so it is sent now.
+    unawaited(_backgroundTime.hold().then((held) {
+      if (held) return;
+      // Nothing was lent — an older iPhone, or a platform with no such idea.
+      // Then this is the old behaviour, which was always the safe one.
+      _pauseForBackground();
+    }));
+
+    notifyListeners();
+  }
+
+  /// Stops the run and says so on the Lock Screen, in that order.
+  ///
+  /// The activity is told directly rather than through the engine's own status
+  /// callback, because the cancellation only lands once the transfer in flight
+  /// has been torn down and the app may be frozen before that happens. The
+  /// truth is known now, so it is sent now.
+  void _pauseForBackground() {
+    if (!_sync.isRunning) return;
+    _engine.cancel();
     _activity.showPaused(completed: _sync.completed, total: _sync.total);
     notifyListeners();
   }
 
   /// Called when the app comes back to the foreground.
   Future<void> handleForegrounded() async {
+    // Given back whether or not it was used. An app that holds background time
+    // it no longer needs is given less of it the next time it asks.
+    await _backgroundTime.release();
+
     if (!_pausedByBackground) return;
     _pausedByBackground = false;
     if (!autoSync || pausedRun == null) return;
