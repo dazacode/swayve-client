@@ -15,6 +15,7 @@ import '../core/services/app_paths.dart';
 import '../core/services/background_time.dart';
 import '../core/services/device_identity.dart';
 import '../core/services/library_store.dart';
+import '../core/services/secret_store.dart';
 import '../core/services/sync_activity.dart';
 import '../core/utils/formatting.dart';
 import 'connection/library_client.dart';
@@ -65,6 +66,10 @@ class MobileController extends ChangeNotifier {
   /// and on iPhones where the widget extension did not survive sideloading —
   /// so nothing here is conditional and nothing here can fail a sync.
   final SyncActivity _activity = SyncActivity();
+
+  /// Keeps the pairing token out of the database on the platforms that offer
+  /// somewhere better. A no-op everywhere else.
+  final SecretStore _secrets = SecretStore();
 
   /// Holds the app awake for the few seconds after it is backgrounded, and
   /// tells us when iOS wants them back.
@@ -200,7 +205,10 @@ class MobileController extends ChangeNotifier {
 
   Future<void> init() async {
     _library.reload();
-    _server = _db.devices().firstOrNull;
+    // The row's token may be empty, with the real one in the key store — and
+    // on a pairing made by an older build it is the other way round, which
+    // `reveal` also fixes on its way past.
+    _server = await _secrets.reveal(_db.devices().firstOrNull);
     _link = _server == null ? LinkState.unpaired : LinkState.offline;
 
     // Surfaced before anything touches the network, so a phone reopened mid-way
@@ -264,7 +272,6 @@ class MobileController extends ChangeNotifier {
   /// the audio background mode and the sync genuinely continues.
   void handleBackgrounded({required bool keepRunning}) {
     if (!_sync.isRunning || keepRunning) return;
-    _pausedByBackground = true;
 
     unawaited(_backgroundTime.hold().then((held) {
       if (held) return;
@@ -284,6 +291,13 @@ class MobileController extends ChangeNotifier {
   /// truth is known now, so it is sent now.
   void _pauseForBackground() {
     if (!_sync.isRunning) return;
+    // Set here rather than on the way out, because this is the moment the run
+    // actually stops — and on Android it never arrives. Marking the intention
+    // earlier meant a phone that had gone on syncing the whole time was asked
+    // to "resume" on the way back in, which started a second run alongside the
+    // first. iOS could reach that too, by returning inside the borrowed half
+    // minute; Android would have reached it every time.
+    _pausedByBackground = true;
     _engine.cancel();
     _activity.showPaused(completed: _sync.completed, total: _sync.total);
     notifyListeners();
@@ -308,6 +322,11 @@ class MobileController extends ChangeNotifier {
   /// attempted — but the run keeps its original total, so the progress bar
   /// stays the same length it was before the interruption.
   Future<void> resumeSync() async {
+    // A run in flight is already doing this. The queue on disk is rewritten
+    // after every song, so it looks exactly like an interrupted run to anyone
+    // who only reads it — which is why this asks the engine instead.
+    if (_sync.isRunning) return;
+
     _reloadPausedRun();
     final run = _pausedRun;
     final device = _server;
@@ -383,7 +402,7 @@ class MobileController extends ChangeNotifier {
         port: found.port,
         name: found.status.deviceName,
       );
-      _db.upsertDevice(updated);
+      await _remember(updated);
       _server = updated;
       if (await _probe(updated)) return;
     }
@@ -392,6 +411,15 @@ class MobileController extends ChangeNotifier {
     _lastCheckedAt = DateTime.now();
     notifyListeners();
   }
+
+  /// Writes the paired computer down, with its token kept wherever this
+  /// platform keeps secrets.
+  ///
+  /// Always via this rather than `upsertDevice` directly: the row that reaches
+  /// SQLite carries an empty token on Android, and a single call site that
+  /// forgot would put the real one back.
+  Future<void> _remember(PairedDevice device) async =>
+      _db.upsertDevice(await _secrets.protect(device));
 
   Future<bool> _probe(PairedDevice device) async {
     final client = _clientFor(device);
@@ -411,7 +439,7 @@ class MobileController extends ChangeNotifier {
           lastSeen: DateTime.now(),
           name: status.deviceName,
         );
-        _db.upsertDevice(_server!);
+        await _remember(_server!);
         _serverVersion = status.appVersion;
         _updateNeeded = verdict;
         _error = _incompatibilityMessage(verdict, status);
@@ -426,7 +454,7 @@ class MobileController extends ChangeNotifier {
       // actually matters before syncing.
       await client.libraryVersion();
       _server = device.copyWith(lastSeen: DateTime.now());
-      _db.upsertDevice(_server!);
+      await _remember(_server!);
       _updateNeeded = Compatibility.ok;
       _serverVersion = status.appVersion;
       _link = LinkState.connected;
@@ -522,7 +550,7 @@ class MobileController extends ChangeNotifier {
       for (final existing in _db.devices()) {
         _db.deleteDevice(existing.id);
       }
-      _db.upsertDevice(device);
+      await _remember(device);
       _db.setSetting(SettingKeys.pairedServerId, device.id);
 
       _server = device;
@@ -558,7 +586,10 @@ class MobileController extends ChangeNotifier {
 
   Future<void> unpair() async {
     final device = _server;
-    if (device != null) _db.deleteDevice(device.id);
+    if (device != null) {
+      _db.deleteDevice(device.id);
+      await _secrets.forget(device.id);
+    }
     _db.deleteSetting(SettingKeys.pairedServerId);
     _server = null;
     _plan = null;

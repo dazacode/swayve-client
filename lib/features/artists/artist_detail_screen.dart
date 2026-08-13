@@ -363,7 +363,9 @@ class _Credit extends StatelessWidget {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
-        onTap: () => openExternalUrl(target),
+        // With a context, so Android reads the biography and its licence
+        // inside the app rather than handing the reader to Chrome.
+        onTap: () => openExternalUrl(target, context: context),
         child: Text(label, style: style),
       ),
     );

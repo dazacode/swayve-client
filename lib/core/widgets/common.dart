@@ -196,7 +196,7 @@ class AppProgressBar extends StatelessWidget {
   const AppProgressBar({
     required this.value,
     this.height = 4,
-    this.color = AppColors.accent,
+    this.color,
     this.trackColor = AppColors.surfaceHigh,
     super.key,
   });
@@ -204,7 +204,10 @@ class AppProgressBar extends StatelessWidget {
   /// 0..1, or null for indeterminate.
   final double? value;
   final double height;
-  final Color color;
+
+  /// Defaults to the accent, which is not a constant on Android and so cannot
+  /// be written as one here.
+  final Color? color;
   final Color trackColor;
 
   @override
@@ -217,7 +220,7 @@ class AppProgressBar extends StatelessWidget {
           value: value,
           minHeight: height,
           backgroundColor: trackColor,
-          valueColor: AlwaysStoppedAnimation(color),
+          valueColor: AlwaysStoppedAnimation(color ?? AppColors.accent),
         ),
       ),
     );

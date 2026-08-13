@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:android_id/android_id.dart';
+import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../database/app_database.dart';
@@ -14,12 +16,25 @@ class DeviceIdentity {
   final String id;
   final String name;
 
+  /// Whether this id came from the operating system rather than being made up
+  /// here. Shown on the diagnostics card, because the two behave differently
+  /// when the app is reinstalled.
+  static bool get isSystemAssigned => _systemAssigned;
+  static bool _systemAssigned = false;
+
   static Future<DeviceIdentity> load(AppDatabase db) async {
+    // Asked for on every load, not only when there is nothing stored. The
+    // answer is also what decides whether the id already on disk *is* the
+    // system's — reading that off "did we just generate one" would be true
+    // once, on the first run, and false every time afterwards.
+    final system = await _systemId();
+
     var id = db.getSetting(SettingKeys.deviceId);
     if (id == null || id.isEmpty) {
-      id = const Uuid().v4();
+      id = system ?? const Uuid().v4();
       db.setSetting(SettingKeys.deviceId, id);
     }
+    _systemAssigned = system != null && system == id;
 
     var name = db.getSetting(SettingKeys.deviceName);
     if (name == null || name.isEmpty) {
@@ -34,6 +49,29 @@ class DeviceIdentity {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return;
     db.setSetting(SettingKeys.deviceName, trimmed);
+  }
+
+  /// An id the operating system already keeps, where there is one.
+  ///
+  /// Only Android offers something usable. Its SSAID is scoped to this app and
+  /// this user and survives the app being uninstalled and put back, so a phone
+  /// that is reset up rejoins the pairing the computer already has for it
+  /// instead of arriving as a second, identical-looking device. Apple's
+  /// `identifierForVendor` deliberately does *not* survive that, so iOS keeps
+  /// the generated UUID and nothing is gained by asking.
+  ///
+  /// Falls back to null on anything unexpected — a null here simply means a
+  /// v4 UUID, which is what every build did before this existed.
+  static Future<String?> _systemId() async {
+    if (!Platform.isAndroid) return null;
+    try {
+      final ssaid = await const AndroidId().getId();
+      if (ssaid == null || ssaid.isEmpty) return null;
+      return ssaid;
+    } catch (error) {
+      debugPrint('Identity: no Android id available ($error)');
+      return null;
+    }
   }
 
   /// A sensible default name for this device.

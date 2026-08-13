@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -7,6 +9,7 @@ import '../../core/app_info.dart';
 import '../../core/database/app_database.dart';
 import '../../core/networking/protocol.dart';
 import '../../core/services/app_role.dart';
+import '../../core/services/device_identity.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/sound_controller.dart';
 import '../../core/services/sync_activity.dart';
@@ -516,10 +519,13 @@ class _LockScreenCardState extends State<_LockScreenCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SectionHeader(
+          SectionHeader(
             title: 'Lock Screen progress',
-            subtitle: 'A sync in progress, on the Lock Screen and in the '
-                'Dynamic Island.',
+            subtitle: Platform.isAndroid
+                ? 'A sync in progress, in the notification shade and on the '
+                    'Lock Screen.'
+                : 'A sync in progress, on the Lock Screen and in the '
+                    'Dynamic Island.',
           ),
           const SizedBox(height: AppSpacing.md),
           Row(
@@ -532,13 +538,23 @@ class _LockScreenCardState extends State<_LockScreenCard> {
           const SizedBox(height: AppSpacing.sm),
           Text(
             switch (support) {
-              LiveActivitySupport.ready =>
-                'The next sync will show its progress without the app being '
-                    'open. Downloads still stop when iPhone suspends the app, '
-                    'and the card says so when they do.',
-              LiveActivitySupport.turnedOff =>
-                'Live Activities are switched off for this app. Settings → '
-                    'Music Sync → Live Activities turns them back on.',
+              // The two platforms are not describing the same behaviour here,
+              // and saying so is the point. iOS suspends a backgrounded app
+              // within seconds, so the sync stops and the card admits it;
+              // Android runs a foreground service and the count really does
+              // keep climbing. A shared sentence would have to be false for
+              // one of them.
+              LiveActivitySupport.ready => Platform.isAndroid
+                  ? 'The next sync will show its progress without the app '
+                      'being open, and will keep downloading while it does.'
+                  : 'The next sync will show its progress without the app '
+                      'being open. Downloads still stop when iPhone suspends '
+                      'the app, and the card says so when they do.',
+              LiveActivitySupport.turnedOff => Platform.isAndroid
+                  ? 'Notifications are switched off for this app, so there is '
+                      'nowhere to show it. Syncing itself is unaffected.'
+                  : 'Live Activities are switched off for this app. Settings → '
+                      'Music Sync → Live Activities turns them back on.',
               LiveActivitySupport.missingExtension =>
                 'This copy of the app was installed without the part that '
                     'draws it. Sideloading tools offer to strip app '
@@ -577,7 +593,7 @@ class _LockScreenCardState extends State<_LockScreenCard> {
               variant: AppButtonVariant.secondary,
               size: AppButtonSize.small,
               onPressed: () async {
-                await openAppSettings();
+                await SyncActivity().openSettings();
                 // Coming back is the moment the answer may have changed, and
                 // a card still saying "turned off" after someone has just
                 // turned it on would be the last thing they read.
@@ -588,10 +604,14 @@ class _LockScreenCardState extends State<_LockScreenCard> {
           if (support.isReady) ...[
             const SizedBox(height: AppSpacing.lg),
             Text(
-              'On iPhone 14 Pro and later this appears in the Dynamic Island '
-              'as well. Every other iPhone shows it on the Lock Screen and in '
-              'Notification Centre, and never at the top of the screen while '
-              'you are using something else.',
+              Platform.isAndroid
+                  ? 'It sits quietly in the shade rather than buzzing: the '
+                      'channel is set to silent, so a sync that takes an hour '
+                      'never interrupts anything.'
+                  : 'On iPhone 14 Pro and later this appears in the Dynamic '
+                      'Island as well. Every other iPhone shows it on the Lock '
+                      'Screen and in Notification Centre, and never at the top '
+                      'of the screen while you are using something else.',
               style: AppText.caption,
             ),
             const SizedBox(height: AppSpacing.md),
@@ -930,6 +950,18 @@ class _AboutCardState extends State<_AboutCard> {
           const SizedBox(height: AppSpacing.lg),
           InfoRow(label: 'Version', value: kAppVersion),
           InfoRow(label: 'Sync protocol', value: '$kProtocolVersion'),
+          // Worth showing because the two kinds of id behave differently when
+          // the app is reinstalled: one the system assigns comes back the
+          // same and rejoins the pairing the computer already has, one this
+          // app generated does not and arrives as a new device.
+          if (DeviceIdentity.isSystemAssigned)
+            const InfoRow(
+              label: 'Device ID',
+              // Short enough to fit the row. "Assigned by Android" is the part
+              // that matters: it is what makes reinstalling the app rejoin the
+              // pairing rather than arrive as a second phone.
+              value: 'Assigned by Android',
+            ),
           const Divider(height: AppSpacing.xl),
           AdaptiveSwitchRow(
             title: 'Check GitHub for updates',
@@ -998,6 +1030,8 @@ class _AboutCardState extends State<_AboutCard> {
   }
 
   Future<void> _open(Uri url) async {
+    // No context on purpose: this is the releases page, which ends in a
+    // download. See _openReleases in mobile_sync_screen.dart.
     final opened = await openExternalUrl(url);
     if (opened || !mounted) return;
     showAppMessage(context, 'Open $url in a browser to download it.');

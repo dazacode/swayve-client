@@ -1,4 +1,4 @@
-/// The few seconds iOS lends an app after it leaves the screen.
+/// Permission to keep working after the app leaves the screen.
 ///
 /// A sync used to stop the moment the app was backgrounded. That is the right
 /// *end* — a suspended app cannot hold a socket open, and a transfer frozen
@@ -13,6 +13,12 @@
 /// what [onExpiring] is for. There is no way to keep it, and nothing here
 /// pretends otherwise: when the call comes, the sync stops cleanly and the Lock
 /// Screen says so.
+///
+/// **Android is not a loan.** There it starts a `dataSync` foreground service,
+/// which has no clock on it, so [hold] answers yes and [onExpiring] is never
+/// called — the transfer simply carries on and the notification keeps counting.
+/// The two are behind one method because the caller's question is the same
+/// either way ("may I keep going?"); only the answer's durability differs.
 library;
 
 import 'dart:io';
@@ -23,10 +29,13 @@ import 'package:flutter/services.dart';
 /// Borrowed background execution time, or a no-op everywhere it doesn't exist.
 class BackgroundTime {
   BackgroundTime({VoidCallback? onExpiring}) : _onExpiring = onExpiring {
-    if (Platform.isIOS) {
+    if (_hasNativeSide) {
       _channel.setMethodCallHandler(_handle);
     }
   }
+
+  /// The platforms with a bridge answering on the other end.
+  static bool get _hasNativeSide => Platform.isIOS || Platform.isAndroid;
 
   /// Shares the Live Activity's channel. The two belong to the same moment —
   /// the app going off screen with work still running — and a second channel
@@ -46,10 +55,10 @@ class BackgroundTime {
     _onExpiring?.call();
   }
 
-  /// Asks for the time. Returns false when there is none to be had — every
-  /// platform but iOS, and an iOS that declined.
+  /// Asks to keep running. Returns false when the answer is no — Windows, an
+  /// iOS that declined, and an Android that would not start the service.
   Future<bool> hold() async {
-    if (!Platform.isIOS || _held) return _held;
+    if (!_hasNativeSide || _held) return _held;
     try {
       _held = await _channel.invokeMethod<bool>('holdBackgroundTime') ?? false;
     } on MissingPluginException {
@@ -64,7 +73,7 @@ class BackgroundTime {
   /// Gives it back, which is required rather than polite: an app that keeps
   /// asking for background time it is not using gets less of it next time.
   Future<void> release() async {
-    if (!Platform.isIOS || !_held) return;
+    if (!_hasNativeSide || !_held) return;
     _held = false;
     try {
       await _channel.invokeMethod<void>('releaseBackgroundTime');

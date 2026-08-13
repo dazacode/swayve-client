@@ -1,0 +1,136 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Release builds don't inherit INTERNET the way debug builds do, and the
+         whole app is a LAN client, so it has to be asked for out loud. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+
+    <!-- Finding the computer. The UDP beacon in core/networking/discovery.dart
+         is a broadcast, and Android hands broadcast and multicast traffic to an
+         app only while it holds a MulticastLock — which needs these two. This
+         is the counterpart of NSBonjourServices/NSLocalNetworkUsageDescription
+         on iOS, except Android asks the manifest rather than the user. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
+
+    <!-- Pairing scans a QR code off the computer's screen, once. -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+
+    <!-- Playback and transfers both outlive the foreground. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+
+    <!-- Android 13+ asks before anything may post. The sync's progress
+         notification is this platform's answer to the iOS Live Activity, so a
+         refusal degrades it exactly the way a disabled Live Activity does. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+
+    <!-- The camera is how pairing is meant to go, but a phone without one can
+         still type the address in by hand — so it must not filter the app out
+         of the store or block installation. -->
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
+
+    <application
+        android:label="Music Sync"
+        android:name="${applicationName}"
+        android:icon="@mipmap/ic_launcher"
+        android:enableOnBackInvokedCallback="true"
+        android:banner="@mipmap/ic_launcher"
+        tools:targetApi="33"
+        android:usesCleartextTraffic="true">
+        <!-- usesCleartextTraffic is the equivalent of NSAllowsLocalNetworking:
+             the computer serves plain HTTP on whatever private address the
+             router gave it. It cannot be narrowed to the LAN, because Android's
+             network security config matches domains and has no notion of an IP
+             range - so there is no way to say "private addresses only" here. -->
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/LaunchTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+            <!-- Specifies an Android theme to apply to this Activity as soon as
+                 the Android process has started. This theme is visible to the user
+                 while the Flutter UI initializes. After that, this theme continues
+                 to determine the Window background behind the Flutter UI. -->
+            <meta-data
+              android:name="io.flutter.embedding.android.NormalTheme"
+              android:resource="@style/NormalTheme"
+              />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+
+        <!-- Background playback and the lock-screen controls, via
+             just_audio_background. This is what UIBackgroundModes: audio buys
+             on iOS, and it has to be declared rather than inherited. -->
+        <service
+            android:name="com.ryanheise.audioservice.AudioService"
+            android:foregroundServiceType="mediaPlayback"
+            android:exported="true"
+            tools:ignore="Instantiatable">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService"/>
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name="com.ryanheise.audioservice.MediaButtonReceiver"
+            android:exported="true"
+            tools:ignore="Instantiatable">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON"/>
+            </intent-filter>
+        </receiver>
+
+        <!-- The sync's own service. iOS can only borrow about thirty seconds
+             with beginBackgroundTask, which is why leaving the app stops a
+             transfer there; Android will keep a dataSync service running, so
+             here the download genuinely continues and the notification says so
+             rather than claiming a pause. -->
+        <service
+            android:name=".SyncForegroundService"
+            android:foregroundServiceType="dataSync"
+            android:exported="false"/>
+
+        <!-- Don't delete the meta-data below.
+             This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
+        <meta-data
+            android:name="flutterEmbedding"
+            android:value="2" />
+    </application>
+
+    <queries>
+        <!-- Required to query activities that can process text, see:
+             https://developer.android.com/training/package-visibility and
+             https://developer.android.com/reference/android/content/Intent#ACTION_PROCESS_TEXT.
+
+             In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT"/>
+            <data android:mimeType="text/plain"/>
+        </intent>
+
+        <!-- url_launcher cannot see a browser on Android 11+ without this, and
+             would report every link as unlaunchable. Most links now open in the
+             app's own WebView, but the update page deliberately still leaves. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="http"/>
+        </intent>
+    </queries>
+</manifest>

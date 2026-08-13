@@ -237,9 +237,8 @@ class _Tab extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                     constraints: const BoxConstraints(minWidth: 15),
                     decoration: const BoxDecoration(
-                      color: AppColors.accent,
                       borderRadius: AppRadius.allPill,
-                    ),
+                    ).copyWith(color: AppColors.accent),
                     child: Text(
                       destination.badgeCount > 99
                           ? '99+'

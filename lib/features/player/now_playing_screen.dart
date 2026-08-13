@@ -446,7 +446,7 @@ class _PlayButton extends StatelessWidget {
         child: Container(
           width: 72,
           height: 72,
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: AppColors.accent,
             shape: BoxShape.circle,
             boxShadow: AppShadows.accentGlow,

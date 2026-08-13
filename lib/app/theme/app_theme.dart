@@ -9,7 +9,7 @@ import 'tokens.dart';
 /// inherit the same look as the hand-built components.
 abstract final class AppTheme {
   static ThemeData dark() {
-    const scheme = ColorScheme.dark(
+    final scheme = ColorScheme.dark(
       primary: AppColors.accent,
       onPrimary: Colors.white,
       secondary: AppColors.accent,
@@ -74,7 +74,7 @@ abstract final class AppTheme {
         behavior: SnackBarBehavior.floating,
         shape: const RoundedRectangleBorder(borderRadius: AppRadius.allMd),
       ),
-      progressIndicatorTheme: const ProgressIndicatorThemeData(
+      progressIndicatorTheme: ProgressIndicatorThemeData(
         color: AppColors.accent,
         linearTrackColor: AppColors.surfaceHigh,
         circularTrackColor: AppColors.surfaceHigh,

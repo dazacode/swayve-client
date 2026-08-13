@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Session-scoped audio effects do not strictly require this, but several
+         manufacturers' AudioFlinger builds refuse to attach one without it. It
+         is a normal permission, granted at install time with nothing to ask. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+</manifest>

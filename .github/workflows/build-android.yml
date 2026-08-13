@@ -1,0 +1,84 @@
+name: Build Android APK
+
+# Produces installable APKs. Unlike the iOS half this needs no borrowed macOS
+# runner and no signing service — a release APK signed with the debug key
+# installs on any phone with "install unknown apps" enabled, and stays
+# installed. It exists here anyway so an Android-side break is caught by the
+# same push that would catch a Windows or iOS one.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up the JDK
+        # The Android Gradle Plugin needs 17 or newer, and the app compiles
+        # against 17 (see android/app/build.gradle.kts). Pinning it here keeps
+        # CI on the same one the local build uses rather than whichever the
+        # runner image happens to default to this month.
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.6'
+          channel: stable
+          cache: true
+
+      - name: Report toolchain
+        run: |
+          flutter --version
+          flutter doctor -v
+
+      - name: Fetch packages
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Test
+        # The end-to-end suite needs generated audio fixtures that aren't
+        # committed; it skips itself here and runs locally instead.
+        run: flutter test
+
+      - name: Build the APKs
+        # One APK per architecture rather than one fat binary: arm64-v8a covers
+        # essentially every phone made in the last decade, and the split saves
+        # the person installing it from carrying three copies of the engine.
+        run: flutter build apk --release --split-per-abi
+
+      - name: Show what was produced
+        run: ls -lh build/app/outputs/flutter-apk/
+
+      - name: Upload the APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: MusicSync-android-apk
+          path: build/app/outputs/flutter-apk/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-build-diagnostics
+          path: |
+            android/local.properties
+            build/app/outputs/logs/
+          if-no-files-found: ignore
+          retention-days: 7

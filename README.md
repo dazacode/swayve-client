@@ -6,11 +6,15 @@ out of range.
 
 One Flutter codebase, two roles:
 
-| | Windows | iPhone |
+| | Windows | iPhone and Android |
 |---|---|---|
 | **Role** | Source of the library | Portable copy + player |
 | **Owns** | The music folder, the index, a small LAN server | Downloaded audio, playback |
 | **Needs the other?** | No | Only to receive new music |
+
+Two roles, three platforms. The phones share a codebase and differ only where
+the operating systems genuinely differ — most visibly in what happens when you
+put the phone in your pocket mid-sync.
 
 No cloud, no accounts, no streaming service. Nothing leaves the local network.
 
@@ -41,6 +45,10 @@ No cloud, no accounts, no streaming service. Nothing leaves the local network.
   iOS 26+ and the flat blur on older releases
 - Windows: dark title bar, and rounded corners plus a Mica backdrop requested
   on Windows 11 (Windows 7/8 can't run Flutter at all)
+- Android conventions on Android: Material 3 throughout, the wallpaper's own
+  accent on Android 12+, drawing behind the system bars, predictive back, and
+  an ongoing notification carrying the sync — which, unlike the iPhone, keeps
+  counting while the app is away
 - Metadata editing on the computer, with corrections stored beside the scanned
   data rather than written into the audio files, so a fix reaches every paired
   phone without moving a byte of music. Verified end to end against a real
@@ -69,19 +77,27 @@ No cloud, no accounts, no streaming service. Nothing leaves the local network.
   and an MP4 box walk that tells ALAC from AAC, so "Lossless" means the bits
   say so rather than the extension implying it
 - Windows reports the real output device and its mix rate through Core Audio,
-  and follows it when you plug something else in
+  and Android does the same through `AudioManager` — both follow it when you
+  plug something else in
 - A ten-band equaliser designed in Dart and run natively, per output device
 
 **Partly verified**: the sound engine. On Windows it is confirmed working
 against real hardware — playback, queue advancement, device detection and a
-ten-band equaliser measured at +6.000 dB where it should be. **The iOS audio tap
-has never run on a device**; it builds in CI and nothing more. See
-[Sound](#sound).
+ten-band equaliser measured at +6.000 dB where it should be. **Neither phone's
+equaliser has run on a device**: the iOS audio tap and Android's
+`DynamicsProcessing` both build and start, and nothing more has been checked.
+See [Sound](#sound).
 
 **Runs on a real iPhone**: the IPA has now been installed and used. Pairing,
 discovery and a full 700-song transfer over the LAN all worked. That first run
 is also what prompted the quality profiles above — the whole library arrived at
 full size, which is more of a phone than a music library should ask for.
+
+**Android has only run on an emulator.** The APK builds in CI, installs, and
+draws itself correctly; the sync notification and its foreground service were
+watched doing their job, and the output device and sample rate come back right.
+What no emulator can tell you is whether a real transfer over real Wi-Fi behaves
+— so pairing and a full library run are still unproven there.
 
 Automated coverage: `flutter test` runs 232 tests, including a full
 scan → serve → pair → transfer → verify → restart → play-offline pass over
@@ -101,8 +117,8 @@ losing nothing.
 Producing installable builds — `.exe`, `.ipa`, `.apk` — is covered separately in
 **[BUILDING.md](BUILDING.md)**. The short version: the Windows build is a single
 command, the IPA is built on a GitHub Actions macOS runner because Apple's
-toolchain can't run on Windows, and Android needs its platform folder adding
-first.
+toolchain can't run on Windows, and the APK is one command with nothing to sign
+and nothing that expires.
 
 ### Windows
 
@@ -127,6 +143,21 @@ flutter run -d <your-iphone>
 2. Sync starts automatically; after that, new music arrives whenever you open
    the app near your computer.
 
+### Android
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+flutter run -d <your-android>
+```
+
+The `JAVA_HOME` line is not optional if the system Java is 8 — the Android
+Gradle Plugin needs 17 or newer, and Android Studio ships one. `flutter doctor`
+will complain about missing command-line tools; Gradle does not need them.
+
+Then as above: **Connect**, scan the QR code. Android asks once for permission
+to post notifications — that is the sync's progress display, and refusing it
+costs nothing but the display.
+
 ---
 
 ## Architecture
@@ -139,16 +170,20 @@ lib/
 │   ├── router.dart              Push helpers and page transitions
 │   ├── shell/                   DesktopShell (sidebar) / MobileShell (tabs)
 │   └── theme/                   tokens.dart, app_theme.dart, responsive.dart,
-│                                platform.dart (iOS vs Material conventions)
+│                                platform.dart (Cupertino / Fluent / Material)
 ├── core/                        Shared by both roles
 │   ├── models/                  Track, Album/Artist grouping, devices, sync status
 │   ├── database/                SQLite schema + typed accessors
 │   ├── networking/              Wire protocol, discovery, subnet scan, interfaces
 │   ├── services/                Role, paths, identity, LibraryStore, PlayerController,
-│   │                            queue ordering, artwork palette
-│   ├── utils/                   Hashing, formatting, haptics
+│   │                            queue ordering, artwork palette, sound + Live
+│   │                            Activity / notification bridges, borrowed
+│   │                            background time, secret_store.dart (Keystore)
+│   ├── utils/                   Hashing, formatting, haptics, external_url.dart
+│   │                            (hand over to a browser, or stay in the app)
 │   └── widgets/                 The component library (buttons, cards, tiles, artwork,
-│                                ambient backdrop, adaptive, liquid glass)
+│                                ambient backdrop, adaptive, liquid glass,
+│                                in_app_browser.dart)
 ├── desktop/                     Windows only
 │   ├── scanner/                 Isolate scan + metadata extraction
 │   ├── watcher/                 Debounced folder watching
@@ -156,7 +191,7 @@ lib/
 │   ├── metadata/                Corrections + MusicBrainz / Cover Art Archive
 │   ├── transcode/               ffmpeg lookup, encoding, cache
 │   └── desktop_controller.dart
-├── mobile/                      iPhone only
+├── mobile/                      Phones only (iOS + Android)
 │   ├── connection/              HTTP client with typed failures
 │   ├── sync/                    Diff by hash, download, verify
 │   ├── storage/                 Size ceiling + least-recently-played eviction
@@ -165,8 +200,25 @@ lib/
                                  player, metadata, sync, pairing, settings
 ```
 
-Adding macOS, Linux or Android is `flutter create --platforms=...` plus nothing:
-the role split is behavioural (`AppRole`), not structural.
+Adding macOS or Linux is `flutter create --platforms=...` plus nothing: the role
+split is behavioural (`AppRole`), not structural. Android proved half of that.
+`AppRole` resolved it to the mobile experience with no argument, and not one
+screen, model or wire format changed — but the tree above did move, and the
+honest summary is that **the shared code was ready and the platform edges were
+not**:
+
+* `core/services/secret_store.dart` and `core/widgets/in_app_browser.dart` are
+  new, and `device_identity.dart`, `external_url.dart`, `sound_bridge.dart`,
+  `sound_controller.dart`, `background_time.dart`, `sync_activity.dart`,
+  `tokens.dart` and `main.dart` all grew an Android branch.
+* The native half is four Kotlin files in `android/` — a `dataSync` foreground
+  service and a progress notification where iOS has borrowed background time
+  and a Live Activity, an Android Keystore for the pairing token, and a
+  `MainActivity` that has to extend `AudioServiceActivity` — plus
+  `DynamicsProcessing` in `packages/sound_engine/android/` where iOS has an
+  audio tap.
+
+See [BUILDING.md](BUILDING.md#what-android-does-differently).
 
 ### The rule that makes it work offline
 
@@ -195,31 +247,53 @@ it makes the ordering rules plain Dart, which is also why they can be tested
 ## Platform conventions
 
 The palette, type scale and spacing are the same everywhere — the app should
-look like itself on both halves. What changes is *behaviour*, because that is
+look like itself on all three. What changes is *behaviour*, because that is
 what makes software feel imported from another platform when it's wrong.
 
 `lib/app/theme/platform.dart` decides, and there are three answers, not two:
-Cupertino on Apple, **Fluent on Windows**, Material for anything else.
+Cupertino on Apple, **Fluent on Windows**, Material for anything else — which
+in practice means Android.
 
-| | iOS | Windows |
-|---|---|---|
-| Navigation | tab bar | WinUI `NavigationView` |
-| Push | `CupertinoPageRoute` + edge back-swipe | fade & slide |
-| Present | `CupertinoSheetRoute`, drag to dismiss | slide up |
-| Menus | action sheet with its own Cancel | bottom sheet |
-| Confirm | `CupertinoAlertDialog` | `ContentDialog` |
-| Switches | `CupertinoSwitch` | `ToggleSwitch` |
-| Messages | snackbar | `InfoBar` |
-| Overscroll | rubber band | clamp + glow |
-| Spinner | spokes | `ProgressRing` |
-| Titles | large, collapsing on scroll | static |
-| Chrome | translucent, content passes under | opaque |
-| Back | chevron | arrow |
+| | iOS | Android | Windows |
+|---|---|---|---|
+| Navigation | tab bar | tab bar | WinUI `NavigationView` |
+| Push | `CupertinoPageRoute` + edge back-swipe | fade & slide, predictive back | fade & slide |
+| Present | `CupertinoSheetRoute`, drag to dismiss | bottom sheet | slide up |
+| Menus | action sheet with its own Cancel | bottom sheet | bottom sheet |
+| Confirm | `CupertinoAlertDialog` | `AlertDialog` | `ContentDialog` |
+| Switches | `CupertinoSwitch` | `Switch` | `ToggleSwitch` |
+| Messages | snackbar | snackbar | `InfoBar` |
+| Overscroll | rubber band | clamp + glow | clamp + glow |
+| Spinner | spokes | `CircularProgressIndicator` | `ProgressRing` |
+| Titles | large, collapsing on scroll | static | static |
+| Chrome | translucent, content passes under | edge to edge, behind the system bars | opaque |
+| Back | chevron | arrow | arrow |
+| Accent | brand violet | the wallpaper's, on 12+ | brand violet |
 
-Icons stay Material's *rounded* set on both. It sits close enough to SF
+Icons stay Material's *rounded* set on all three. It sits close enough to SF
 Symbols to pass, and a half-converted mix of two icon families would look worse
 than either one; only the back affordance is swapped, because iOS never uses a
 left-pointing arrow for it.
+
+### Material You, and where it stops
+
+Android 12 and later hand out a palette derived from the wallpaper, and
+`AppColors.adoptSystemPalette` takes the accent from it before the first frame
+— clamped into a saturation and lightness band, because a pastel would vanish
+into this app's near-black canvas and a dark one would swallow the label on top
+of it.
+
+It takes the accent and nothing else. The surfaces stay the same near-black
+they are everywhere, because they are what lets album artwork carry the colour
+of the interface; a wallpaper-tinted background would compete with the one
+thing the screen exists to show. `AppColors.brandAccent` (#6C5CE7) is the
+fallback on Android 11 and earlier, and the fixed value on both other
+platforms.
+
+The cost is worth knowing before editing `tokens.dart`: `accent`,
+`accentPressed`, `accentLight` and `accentWash` are **no longer `const`** —
+they are statics reassigned once at startup. Everything else in that file still
+is.
 
 ### The chrome never moves
 
@@ -333,8 +407,9 @@ What is native is the window itself: frame, corners, backdrop.
 
 ### Looking at any of it from one machine
 
-Both Apple materials and both Windows generations can be forced, which is the
-only way this gets checked before someone sideloads an IPA:
+Both Apple materials and both Windows generations can be forced, which for the
+Apple half is the only way it gets checked before someone sideloads an IPA —
+Android needs none of this, since running the real thing is one command:
 
 ```powershell
 # iOS 26, Liquid Glass
@@ -347,10 +422,17 @@ flutter run -d windows --dart-define=MUSICSYNC_ROLE=mobile `
 
 # Pretend to be Windows 10
 flutter run -d windows --dart-define=MUSICSYNC_WINBUILD=19045
+
+# The Material layout Android really uses
+flutter run -d windows --dart-define=MUSICSYNC_ROLE=mobile `
+  --dart-define=MUSICSYNC_UI=material
 ```
 
 The Windows *build* override only affects what the Dart side draws. The window
-frame is set by the native runner from the real OS and cannot be faked.
+frame is set by the native runner from the real OS and cannot be faked. Nor is
+`MUSICSYNC_UI=material` the same as running on Android: it gets you the layout
+and the conventions, but not the wallpaper accent, the system bars, the
+notification or the equaliser, all of which need the real platform.
 
 ---
 
@@ -574,8 +656,8 @@ it — separately from what the computer has:
 ### Stopping and resuming
 
 A 700-song library is tens of minutes of transferring, and in tens of minutes a
-phone gets locked, put in a pocket, or has the app killed outright by iOS to
-reclaim memory. Two things follow from that, and both were wrong.
+phone gets locked, put in a pocket, or has the app killed outright to reclaim
+memory. Two things follow from that, and both were wrong.
 
 **Stop has to reach the transfer.** A flag checked between songs cannot
 interrupt the song — and the song is the part that takes the time. Worse, at a
@@ -592,21 +674,47 @@ same count rather than working out what is missing from scratch and starting at
 one. The partial file is resumed by byte range, so continuing costs the rest of
 one song instead of the whole of it.
 
-Leaving the foreground stops the sync deliberately, which is the opposite of
-what it looks like. iOS suspends a backgrounded app within seconds unless it is
-playing audio; a transfer suspended mid-socket comes back as a broken
-connection, and the app would report the computer as unreachable and then start
-again. Stopping on the way out keeps everything. While music *is* playing the
-app stays alive under the audio background mode, so the sync is left alone and
-genuinely carries on.
+**Leaving the foreground is where the two phones stop agreeing**, and the app
+does not pretend otherwise. The Dart side asks one question — *may I keep
+going?* — and believes the answer.
 
-On an iPhone this is also visible without opening anything: a Live Activity puts
-the count, the current song and a progress bar on the Lock Screen and in the
-Dynamic Island. It reports one of three true things — songs are arriving, the
-run is paused and waiting to be opened again, or it finished. It cannot claim
-more than that, because a suspended app cannot download and cannot refresh; the
-activity carries a stale date so that even a force quit leaves it saying
-"paused" rather than a frozen progress bar implying work that is not happening.
+On **iOS** the answer is "for about thirty seconds". `beginBackgroundTask`
+borrows that much and no more; the sync carries on inside it and stops cleanly
+when iOS calls the loan in. Stopping is deliberate, and it is the opposite of
+what it looks like: iOS suspends a backgrounded app within seconds, a transfer
+suspended mid-socket comes back as a broken connection, and the app would
+report the computer as unreachable and then start again. Stopping on the way
+out keeps everything. (While music *is* playing none of this applies — the app
+stays alive under the audio background mode and the sync is left alone.)
+
+On **Android** the answer is simply yes. A `dataSync` foreground service has no
+clock on it, so the transfer genuinely continues and the count keeps climbing
+while the phone is in a pocket. Nothing is ever paused for backgrounding, and
+`backgroundTimeExpiring` is never sent, because there is no time to expire.
+
+That difference is not cosmetic, and getting it wrong cost a bug: the app used
+to mark the run "paused by backgrounding" on the way *out*, before it knew
+whether it had actually paused. On Android — where it never pauses — coming
+back therefore asked it to resume a run that had never stopped, and started a
+second one alongside the first. iOS could reach the same fault by returning
+inside the borrowed half-minute. The flag now moves at the moment the run
+really stops, which on Android is never.
+
+Both phones show it without the app being open, and each says only what its
+platform can honestly claim:
+
+* **iPhone** — a Live Activity puts the count, the current song and a progress
+  bar on the Lock Screen and in the Dynamic Island. It reports one of three
+  true things: songs are arriving, the run is paused and waiting to be opened
+  again, or it finished. It cannot claim more, because a suspended app cannot
+  download and cannot refresh; the activity carries a stale date so that even a
+  force quit leaves it saying "paused" rather than a frozen bar implying work
+  that is not happening.
+* **Android** — an ongoing notification carrying the same seven fields, on the
+  same channel, from a bridge that answers the same methods. It has no "paused
+  by backgrounding" state to fall back to, because the work really is still
+  happening. The channel is silent by design: a sync that runs for an hour
+  should never interrupt anything.
 
 ---
 
@@ -615,10 +723,12 @@ activity carries a stale date so that even a force quit leaves it saying
 One brain in Dart, one small dumb effect per platform.
 
 `lib/core/audio/equalizer.dart` designs the filters — ten bands, shelves at the
-ends, peaking bells between, coefficients from the Audio EQ Cookbook. The native
-side receives five numbers per band and runs a direct-form II transposed loop
-over them. It designs nothing and decides nothing, which is what stops the
-iPhone and the PC from slowly growing two different opinions about how the app
+ends, peaking bells between, coefficients from the Audio EQ Cookbook. Each
+curve goes over the wire twice: as five coefficients per band, which iOS and
+Windows run through a direct-form II transposed loop, and parametrically as
+frequencies and gains, which is what Android's own multiband equaliser wants.
+The native side designs nothing and decides nothing, which is what stops three
+platforms from slowly growing three different opinions about how the app
 should sound, and what lets the maths be tested on a machine with no audio
 hardware at all: the curve drawn in settings is the frequency response of the
 filters themselves, evaluated on the unit circle, not a spline through the
@@ -639,14 +749,14 @@ prints it rather than asserting it.
 
 **What each platform really does:**
 
-| | iOS | Windows |
-|---|---|---|
-| Which device, by name | ✅ `AVAudioSession` | ✅ Core Audio endpoint |
-| Output sample rate | ✅ | ✅ (shared mix format) |
-| Match rate to the file | ✅ `setPreferredSampleRate` | ❌ shared mixer owns it |
-| Equaliser | ⚠️ audio tap, untested on device | ✅ measured working |
+| | iOS | Android | Windows |
+|---|---|---|---|
+| Which device, by name | ✅ `AVAudioSession` | ✅ `AudioManager` devices | ✅ Core Audio endpoint |
+| Output sample rate | ✅ | ✅ `PROPERTY_OUTPUT_SAMPLE_RATE` | ✅ (shared mix format) |
+| Match rate to the file | ✅ `setPreferredSampleRate` | ❌ no public API | ❌ shared mixer owns it |
+| Equaliser | ⚠️ audio tap, untested on device | ⚠️ `DynamicsProcessing`, untested on device | ✅ measured working |
 
-The two platforms get there very differently, because the audio has to be
+The three platforms get there very differently, because the audio has to be
 reached in whatever way each one allows.
 
 **iOS** keeps `just_audio` and its AVQueuePlayer. The player object is private
@@ -655,6 +765,20 @@ being played is announced on a notification, and an `AVAudioMix` carrying an
 `MTAudioProcessingTap` can be attached to it. All public API, nothing forked.
 The cost is that discovery is opportunistic, so the tap is re-attached whenever
 Dart touches the engine.
+
+**Android** needs none of that indirection, because the framework already has a
+multiband equaliser: `DynamicsProcessing` attaches to an audio session and does
+the filtering itself. So Android is the one platform that ignores the
+coefficients entirely and reads the *parametric* half of the payload instead —
+the frequencies and gains — which is why `setCurve` sends both forms. Designing
+once in Dart is what stops those two descriptions from disagreeing.
+
+Its one difficulty is finding the session. The decoded audio belongs to
+just_audio's ExoPlayer, and nothing native can see across two plugins — but
+Dart can see both, so `SoundController` follows the player's
+`androidAudioSessionIdStream` and passes the id over. That is the sixth method,
+`attachSession`, and it is the only thing on this channel that isn't the same
+everywhere.
 
 **Windows** could not do the same. `just_audio_windows` wraps the WinRT
 `MediaPlayer`, which has no effect slot at all; Microsoft's own answer is to
@@ -679,12 +803,17 @@ Dart predicts +6.00000000000001 dB at 1 kHz and +0.03299 dB at 100 Hz for a
 one-band boost; the C++ measures +6.000 and +0.033 on a real signal. That
 agreement is the point of designing the filters once.
 
-**Adding a platform** means implementing five method calls —
+**Adding a platform** means implementing the same five method calls —
 `probe`, `setEnabled`, `setCurve`, `matchSampleRate`, `currentRoute` — in
 `packages/sound_engine/`, and adding one line to its `pubspec.yaml`. Nothing in
 the app changes: it probes at startup and believes what it is told. Answering
 `available: false` is a perfectly good answer, and a platform that only reports
 its output route still improves the app while the equaliser stays honestly off.
+
+Android answers a sixth, `attachSession`, and it is the exception that shows
+the rule: reach for one only when the audio genuinely cannot be found any other
+way. iOS and Windows leave it unimplemented, which the app already treats as an
+answer rather than an error.
 
 ---
 
@@ -692,7 +821,11 @@ its output route still improves the app while the equaliser stays honestly off.
 
 `lib/app/theme/tokens.dart` is the only place a colour, spacing value, radius,
 shadow, font size, breakpoint or duration is defined — the Tailwind idea
-expressed as Dart constants rather than as classes in markup.
+expressed as Dart constants rather than as classes in markup. With one
+exception, added for Material You: the four accent tokens are plain statics
+rather than constants, because on Android they are replaced once at startup
+with a colour taken from the wallpaper. See
+[Material You, and where it stops](#material-you-and-where-it-stops).
 
 ```dart
 Container(
@@ -779,9 +912,9 @@ fields negotiate, old copies keep working. Raise it only when an old peer
 genuinely cannot function, because everyone on the old build has to go and
 install a new one before they can sync again.
 
-Nothing can silently push code onto a sideloaded iPhone or an installed `.exe`.
-What this buys is the other half of the problem: a mismatch fails *loudly and
-correctly*, instead of looking like a network fault.
+Nothing can silently push code onto a sideloaded iPhone, an installed APK or an
+installed `.exe`. What this buys is the other half of the problem: a mismatch
+fails *loudly and correctly*, instead of looking like a network fault.
 
 ### Releases
 
@@ -791,9 +924,14 @@ correctly*, instead of looking like a network fault.
 git tag v1.1.0 && git push origin v1.1.0
 ```
 
-It builds both halves, injects the tag as `MUSICSYNC_VERSION` so the app and
-the release can't disagree about what version it is, and attaches the IPA and
-the Windows zip to a GitHub Release.
+It builds all three, injects the tag as `MUSICSYNC_VERSION` so the app and the
+release can't disagree about what version it is, and attaches the IPA, the
+three APKs (one per CPU architecture — `arm64-v8a` covers essentially every
+phone still in use) and the Windows zip to a GitHub Release.
+
+`build-android.yml`, `build-ios.yml` and `build-windows.yml` build the same
+things on every push, which is how a break on the platform you are *not*
+looking at gets caught.
 
 Settings can check that release feed. It is **off by default** and sends no
 identifiers — an anonymous GET for a public repository's latest release, the
@@ -813,7 +951,7 @@ everywhere.
 ## Testing
 
 ```powershell
-flutter test                    # 78 tests
+flutter test                    # 232 tests
 flutter analyze                 # clean
 ```
 
@@ -856,7 +994,11 @@ capture the real windows during development.
 - `NSAppTransportSecurity → NSAllowsLocalNetworking` — the PC serves plain HTTP
   on a private address; this permits that without weakening ATS generally
 - `NSLocalNetworkUsageDescription` — required to talk to the computer at all
+- `NSBonjourServices: _musicsync._tcp` — the service type discovery advertises
 - `NSCameraUsageDescription` — scanning the pairing QR
+- `NSSupportsLiveActivities` — which, with the widget extension, is the whole
+  of what a Live Activity needs; there is no entitlement to add, and this
+  project carries no `.entitlements` file at all
 
 One thing to know before shipping to a device:
 
@@ -870,6 +1012,40 @@ One thing to know before shipping to a device:
 
 ---
 
+## Android setup
+
+`android/app/src/main/AndroidManifest.xml` is the counterpart, and every entry
+in it answers something the `Info.plist` above also answers — except the last
+two, which have no iOS equivalent at all. The full table, with the reasoning,
+is in [BUILDING.md](BUILDING.md#the-permissions-and-why); the short version:
+
+- `usesCleartextTraffic="true"` stands in for `NSAllowsLocalNetworking`. It
+  cannot be narrowed to the LAN — Android's network security config matches
+  domains and has no notion of an IP range — which is the one place Apple's
+  key is the better instrument.
+- `CHANGE_WIFI_MULTICAST_STATE` + `ACCESS_WIFI_STATE` are what the discovery
+  beacon needs. Android asks the manifest rather than the user, and grants no
+  entitlement application is required — the opposite of the iOS story above.
+- `FOREGROUND_SERVICE_MEDIA_PLAYBACK` stands in for `UIBackgroundModes: audio`.
+- `FOREGROUND_SERVICE_DATA_SYNC` has no iOS counterpart. It is what lets a
+  transfer genuinely continue in the background.
+- `POST_NOTIFICATIONS` likewise: a Live Activity needs no permission, an
+  Android notification does. Refusing it costs the progress display and
+  nothing else — the sync is unaffected, and settings says which it is.
+
+The native half lives in `android/app/src/main/kotlin/dev/seanmusic/music_sync/`
+— `MainActivity.kt` (which must extend `AudioServiceActivity`, or the
+lock-screen controls quietly stop working), `SyncActivityBridge.kt`,
+`SyncForegroundService.kt` and `SecretsBridge.kt` — plus the equaliser in
+`packages/sound_engine/android/`.
+
+Two things degrade rather than fail: the equaliser needs API 28 for
+`DynamicsProcessing` and reports itself unavailable below that, and a pairing
+made by an older build has its token migrated into the Keystore the first time
+it is read, so nothing needs re-pairing.
+
+---
+
 ## Error handling
 
 Failure modes are surfaced as sentences, not stack traces:
@@ -877,7 +1053,7 @@ Failure modes are surfaced as sentences, not stack traces:
 | Situation | Behaviour |
 |---|---|
 | PC asleep / off / different Wi-Fi | Chip reads "Offline". Downloaded music plays normally. |
-| Connection drops mid-sync | Run stops, partial file discarded, progress kept, retry offered. |
+| Connection drops mid-sync | Run stops, progress kept, retry offered. The partial file is kept and resumed by byte range. |
 | Transferred bytes don't match the hash | File rejected, track marked failed, never played. |
 | Source file deleted on the PC | 410 from the server; that track is skipped, the rest continue. |
 | Phone storage full | Detected and reported as such. |
@@ -886,6 +1062,8 @@ Failure modes are surfaced as sentences, not stack traces:
 | Port already in use | The server walks the next 14 ports. |
 | Pairing code expired | Rejected with a "get a fresh code" message. |
 | One app too old for the other | Sync stops with 426; the phone names which device is behind and links to the download. Playback is unaffected. |
+| Notifications refused (Android 13+) | The sync runs exactly as before; only its progress display is missing. Settings says so, and offers the way to turn it back on. |
+| Equaliser unavailable (Android below API 28) | Reported as unavailable rather than shown as sliders that move nothing. The output device and sample rate still work. |
 
 ---
 
@@ -896,3 +1074,25 @@ recommendations, streaming-service integrations, public servers, multi-user
 support, DRM, ads.
 
 This is a library you already own, on the devices you already have.
+
+### Dependencies that were taken out again
+
+Twice now, the obvious package has been the wrong answer, and in both cases the
+symptom was a platform that had nothing to do with the feature:
+
+* **`device_info_plus`** was removed rather than version-chased. 13.2.0 calls
+  `NSProcessInfo.isiOSAppOnVision` and would not compile for iOS; the one
+  integer it was wanted for is parsed out of `Platform.operatingSystemVersion`
+  instead.
+* **`flutter_secure_storage`** was never adopted, though it does exactly what
+  the pairing token needs. Its Windows implementation `#include`s `<atlstr.h>`,
+  and ATL is not part of the "Desktop development with C++" workload this
+  project asks for — so taking it on broke `flutter build windows` on a machine
+  that had been building it fine, in order to serve a platform that never calls
+  any of it. The fifty lines of Kotlin it was replaced by are in
+  `SecretsBridge.kt`, beside the two other bridges this app already keeps for
+  the same reason.
+
+The rule both of them landed on: a dependency that only one platform uses must
+not be able to break the other two. `packages/sound_engine` exists for exactly
+that reason, and it is usually cheaper than it looks.

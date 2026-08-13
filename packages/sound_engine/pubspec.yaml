@@ -1,8 +1,9 @@
 name: sound_engine
 description: >-
-  Native audio processing for Music Sync. Runs equaliser coefficients designed
-  in Dart, reports which output device is connected, and asks the hardware to
-  match the recording's sample rate.
+  Native audio processing for Music Sync. Runs the equaliser designed in Dart —
+  as raw coefficients on iOS and Windows, as frequencies and gains on Android,
+  which has a multiband equaliser of its own — reports which output device is
+  connected, and asks the hardware to match the recording's sample rate.
 version: 1.0.0
 publish_to: 'none'
 
@@ -19,10 +20,19 @@ dev_dependencies:
 
 # Adding a platform is adding a folder and an entry here — that's the whole
 # ceremony. The Dart side already speaks to every platform through one channel,
-# so a new implementation only has to answer the same four methods.
+# so a new implementation only has to answer the same five methods.
+#
+# Android answers a sixth, `attachSession`. It is the one thing the other two
+# don't need: iOS reaches the audio by watching for AVPlayerItems and Windows
+# owns its graph outright, but on Android the decoded audio belongs to
+# just_audio's ExoPlayer and the only handle on it is the session id that
+# player reports. Dart forwards it, because Dart is what can see both plugins.
 flutter:
   plugin:
     platforms:
+      android:
+        package: dev.seanmusic.sound_engine
+        pluginClass: SoundEnginePlugin
       ios:
         pluginClass: SoundEnginePlugin
       windows:

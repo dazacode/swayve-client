@@ -40,6 +40,7 @@ class SoundController extends ChangeNotifier {
 
   StreamSubscription<Set<AudioDevice>>? _deviceSubscription;
   StreamSubscription<OutputRoute>? _routeSubscription;
+  StreamSubscription<int?>? _sessionSubscription;
 
   SoundEngineInfo _engine = SoundEngineInfo.none;
   OutputRoute _route = OutputRoute.unknown;
@@ -127,11 +128,38 @@ class SoundController extends ChangeNotifier {
   Future<void> init() async {
     _engine = await _bridge.probe();
 
+    _followAudioSession();
     await _listenForRouteChanges();
     await _refreshRoute();
     await _apply();
 
     notifyListeners();
+  }
+
+  /// Keeps Android's equaliser attached to whatever session is playing.
+  ///
+  /// ExoPlayer's session id is not stable: it changes when the player is
+  /// rebuilt, and it is null before anything has been loaded. An effect
+  /// attached to a session that has gone is silently doing nothing, so the id
+  /// is followed rather than read once — and the curve is re-applied each time,
+  /// because a fresh effect starts flat.
+  ///
+  /// Nothing here is guarded by a platform check. On iOS and Windows the call
+  /// lands on a method neither implements, which the bridge already treats as
+  /// an answer, and their session id stream never emits anything but null.
+  void _followAudioSession() {
+    final player = _player;
+    if (player == null) return;
+
+    _sessionSubscription =
+        player.raw.androidAudioSessionIdStream.distinct().listen(
+      (id) async {
+        await _bridge.attachSession(id);
+        await _apply();
+      },
+      onError: (Object error) =>
+          debugPrint('Sound: audio session stream failed ($error)'),
+    );
   }
 
   /// Subscribes to whichever route source this platform offers.
@@ -358,6 +386,7 @@ class SoundController extends ChangeNotifier {
     _player?.removeListener(_onPlayerChanged);
     unawaited(_deviceSubscription?.cancel());
     unawaited(_routeSubscription?.cancel());
+    unawaited(_sessionSubscription?.cancel());
     super.dispose();
   }
 }

@@ -51,9 +51,27 @@
       the whole library has downloaded
     - one sheet after it asks how this phone should sync — quality, storage
       limit, auto-sync — with the real library's sizes in front of you
-      
+
 - update to Flutter 3.47 https://flutter.dev/blog/whats-new-in-flutter-3-47 
 
-- test: material UI3 on Android with apk and apk on github action 
+- [x] test: material UI3 on Android with apk and apk on github action
+    - `android/` created and building; Material 3 was already switched on and
+      had simply never been rendered — Android now takes the wallpaper accent
+      on 12+, draws edge to edge, and keeps the near-black surfaces so artwork
+      still carries the colour
+    - the native half, matched to what iOS already had: a foreground service
+      and a progress notification where iOS has borrowed background time and a
+      Live Activity, and `DynamicsProcessing` where iOS has an audio tap
+    - a sync genuinely continues in the background here, which iOS cannot do —
+      and finding that out uncovered a real bug: coming back to the foreground
+      started a second run alongside the first. Reachable on iOS too, inside
+      the borrowed half minute
+    - pairing token moved into the Keystore, device identity from the SSAID so
+      a reinstall rejoins its pairing, artist biographies and their licences
+      read in-app rather than in Chrome
+    - `build-android.yml` builds the APKs on every push; the release carries
+      all three ABIs beside the IPA
+    - verified on an emulator only — not yet on real hardware, and the
+      equaliser has never been listened to on either phone
 
 - soon: branding and name

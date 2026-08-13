@@ -139,10 +139,32 @@ class SoundBridge {
         fallback: null,
       );
 
+  /// Tells Android which audio session to hang the equaliser off.
+  ///
+  /// The one thing that is not the same on every platform. iOS finds the audio
+  /// by watching for `AVPlayerItem`s and Windows owns the graph outright, but
+  /// on Android the decoded audio belongs to just_audio's ExoPlayer, and the
+  /// only handle on it is the session id that player reports. Nothing native
+  /// can see across two plugins; Dart can, so Dart carries it over.
+  ///
+  /// iOS and Windows answer "not implemented", which arrives here as a missing
+  /// plugin and is discarded — the same shape as every other call they don't
+  /// have. Returns true when an effect is attached and running.
+  Future<bool> attachSession(int? sessionId) => _guard(
+        () async =>
+            await _channel.invokeMethod<bool>(
+              'attachSession',
+              {'sessionId': sessionId ?? 0},
+            ) ??
+            false,
+        fallback: false,
+      );
+
   /// The current output, for platforms that report it natively.
   ///
-  /// iOS is served by `audio_session` in Dart instead; this exists for Windows,
-  /// where nothing in the plugin ecosystem will tell us what's plugged in.
+  /// iOS is served by `audio_session` in Dart instead; this exists for Windows
+  /// and Android, where the native side also knows the sample rate — which
+  /// `audio_session` does not, and which the filters have to be designed for.
   Future<OutputRoute?> currentRoute() => _guard(
         () async => _routeFrom(
           await _channel.invokeMapMethod<Object?, Object?>('currentRoute'),

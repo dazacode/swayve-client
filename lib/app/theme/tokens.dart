@@ -38,15 +38,65 @@ abstract final class AppColors {
   static const textTertiary = Color(0xFF6E6E80);
 
   /// Brand accent — violet. Play buttons, active nav, progress fills.
-  static const accent = Color(0xFF6C5CE7);
-  static const accentPressed = Color(0xFF5A4BD6);
+  ///
+  /// The one part of the palette that is not a compile-time constant, because
+  /// Android 12 and later hand out an accent derived from the wallpaper and
+  /// this app takes it. See [adoptSystemPalette].
+  ///
+  /// Everything around it stays fixed. Material You is a hue, not a licence to
+  /// repaint the surfaces: the near-black canvas is what lets album artwork
+  /// carry the colour of the interface, and a wallpaper-tinted background would
+  /// be competing with the very thing it exists to show.
+  static Color accent = brandAccent;
+  static Color accentPressed = const Color(0xFF5A4BD6);
 
   /// The lighter end of the accent, for gradients on the brand mark and on the
   /// filled controls that carry it.
-  static const accentLight = Color(0xFF8B7BF0);
+  static Color accentLight = const Color(0xFF8B7BF0);
 
   /// 12% accent wash for selected backgrounds.
-  static const accentWash = Color(0x1F6C5CE7);
+  static Color accentWash = const Color(0x1F6C5CE7);
+
+  /// The violet this app is, when nothing else is offered.
+  ///
+  /// Kept separately from [accent] so the brand identity is still a constant
+  /// that can be named — the iOS Live Activity and the Android notification
+  /// both hard-code it, because neither is drawn by Flutter and neither can
+  /// read a palette chosen at startup.
+  static const brandAccent = Color(0xFF6C5CE7);
+
+  /// Takes the system's accent, on the platforms that have one.
+  ///
+  /// Called once, before the first frame, rather than through a builder
+  /// widget: the palette does not change while the app is open, and 366 uses
+  /// of these tokens read them as plain statics. Threading an inherited theme
+  /// through all of them to express something decided once at launch would be
+  /// a great deal of ceremony for no behaviour.
+  ///
+  /// [seed] is the system's primary colour, or null to go back to the brand.
+  static void adoptSystemPalette(Color? seed) {
+    if (seed == null) {
+      accent = brandAccent;
+      accentPressed = const Color(0xFF5A4BD6);
+      accentLight = const Color(0xFF8B7BF0);
+      accentWash = const Color(0x1F6C5CE7);
+      return;
+    }
+
+    // The wallpaper's colour arrives at whatever lightness it happens to have,
+    // and this palette is read on a near-black background by white text. A
+    // pastel would vanish into the canvas and a dark one would swallow the
+    // label on top of it, so the hue is kept and the rest is made to behave.
+    final hsl = HSLColor.fromColor(seed);
+    final usable = hsl
+        .withSaturation(hsl.saturation.clamp(0.45, 0.85))
+        .withLightness(hsl.lightness.clamp(0.55, 0.72));
+
+    accent = usable.toColor();
+    accentPressed = usable.withLightness(usable.lightness - 0.08).toColor();
+    accentLight = usable.withLightness(usable.lightness + 0.10).toColor();
+    accentWash = accent.withValues(alpha: 0.12);
+  }
 
   static const success = Color(0xFF3ECF7E);
   static const warning = Color(0xFFE7B23C);

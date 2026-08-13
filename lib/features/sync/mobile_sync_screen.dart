@@ -288,6 +288,9 @@ class _UpdateRequiredCard extends StatelessWidget {
 
   Future<void> _openReleases(BuildContext context) async {
     final url = releasesPage();
+    // Deliberately without a context, so this one still leaves the app even on
+    // Android. The page exists to hand over a file, and the in-app WebView has
+    // nowhere to put a download — the system browser does.
     final opened = await openExternalUrl(url);
     if (opened || !context.mounted) return;
     // No browser, or the platform refused. The address is short enough to
@@ -598,7 +601,7 @@ class _PausedRun extends StatelessWidget {
       children: [
         Row(
           children: [
-            const Icon(Icons.pause_circle_outline_rounded,
+            Icon(Icons.pause_circle_outline_rounded,
                 size: 20, color: AppColors.accent),
             const SizedBox(width: AppSpacing.md),
             Expanded(

@@ -177,7 +177,7 @@ class _PlayFab extends StatelessWidget {
       child: Container(
         width: 44,
         height: 44,
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: AppColors.accent,
           shape: BoxShape.circle,
           boxShadow: AppShadows.raised,

@@ -8,7 +8,7 @@ enum AppRole {
   /// Windows (and later macOS/Linux): library source + LAN server.
   desktop,
 
-  /// iOS (and later Android): synced library + player.
+  /// iOS and Android: synced library + player.
   mobile,
 }
 

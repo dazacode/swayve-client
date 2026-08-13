@@ -1,11 +1,14 @@
 import 'dart:io';
 
+import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'app/app.dart';
 import 'app/theme/platform.dart';
+import 'app/theme/tokens.dart';
 import 'core/database/app_database.dart';
 import 'core/services/app_paths.dart';
 import 'core/services/app_role.dart';
@@ -33,6 +36,11 @@ Future<void> main() async {
         androidNotificationOngoing: true,
         preloadArtwork: true,
       );
+    }
+
+    if (Platform.isAndroid) {
+      await _adoptSystemAccent();
+      _drawBehindTheSystemBars();
     }
 
     // Compiling the glass shaders costs a beat, and paying it here avoids a
@@ -96,4 +104,42 @@ Future<void> main() async {
     debugPrint('Fatal startup error: $error\n$stackTrace');
     runApp(StartupErrorApp(message: '$error'));
   }
+}
+
+/// Takes Android's wallpaper accent, before the first frame is built.
+///
+/// Read once rather than through `DynamicColorBuilder`, because the palette
+/// does not change while the app is open and the design tokens are plain
+/// statics that 366 call sites read directly. Doing it here means no widget
+/// has to know this happened.
+///
+/// Android 11 and earlier have no core palette and throw or answer null; that
+/// is not a failure, it is the brand violet staying where it is.
+Future<void> _adoptSystemAccent() async {
+  try {
+    final palette = await DynamicColorPlugin.getCorePalette();
+    final primary = palette?.primary.get(60);
+    AppColors.adoptSystemPalette(primary == null ? null : Color(primary));
+  } catch (error) {
+    debugPrint('Theme: no system palette to read ($error)');
+  }
+}
+
+/// Puts the app behind the status and navigation bars.
+///
+/// Android 15 enforces this for anything targeting SDK 35 — the insets are
+/// drawn over regardless — so the choice is between doing it deliberately and
+/// having it done badly. The bars themselves are made transparent with light
+/// icons, because this app has exactly one background and it is nearly black.
+void _drawBehindTheSystemBars() {
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.light,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarIconBrightness: Brightness.light,
+      systemNavigationBarContrastEnforced: false,
+    ),
+  );
 }

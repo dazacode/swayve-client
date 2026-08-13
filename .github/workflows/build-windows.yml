@@ -2,7 +2,10 @@ name: Build Windows
 
 # Produces the desktop half as a zipped, ready-to-run folder. Building this
 # locally is just as easy, so it exists mainly to catch a Windows-side break
-# when the iOS workflow is the one you're watching.
+# when one of the phone workflows is the one you're watching. That is not
+# hypothetical: adding a dependency for Android's Keystore once broke this
+# build, because the package's Windows half needed a Visual Studio component
+# the project does not ask for.
 on:
   push:
     branches: [main]

@@ -177,7 +177,7 @@ class _MiniProgress extends StatelessWidget {
               value: fraction,
               minHeight: 2,
               backgroundColor: AppColors.border,
-              valueColor: const AlwaysStoppedAnimation(AppColors.accent),
+              valueColor: AlwaysStoppedAnimation(AppColors.accent),
             ),
           ),
         );

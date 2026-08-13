@@ -62,9 +62,39 @@ dependencies:
   # content dialogs and info bars, rather than Material approximations of them.
   fluent_ui: ^4.16.1
 
-  # Only ever used to send someone to the releases page when their build is
-  # too old to sync. Nothing else in the app opens an external link.
+  # Leaving the app. On iOS and Windows this is every external link; on Android
+  # only the ones that should genuinely hand over to a browser — the update
+  # page, because that ends in a download. Everything else stays in the
+  # WebView below. Also the iOS `app-settings:` deep link, which no other
+  # platform has an equivalent of.
   url_launcher: ^6.3.1
+
+  # Reading the web without leaving the app, on Android only.
+  #
+  # An artist's biography comes from Wikipedia and has to carry its CC BY-SA
+  # attribution with it, and the photographer's terms sit behind another link
+  # again. Throwing someone into Chrome to read a licence and then expecting
+  # them to find their way back is the wrong shape for what is really a detail
+  # view. iOS has SFSafariViewController conventions this doesn't fit, so it
+  # keeps launching outward there.
+  webview_flutter: ^4.14.1
+
+  # Material You. Android 12 and later hand out a palette derived from the
+  # wallpaper, and this is the only supported way to read it.
+  dynamic_color: ^1.9.0
+
+  # A device identity that survives being reinstalled, so a phone rejoins the
+  # pairing it already had instead of arriving at the computer as a stranger.
+  android_id: ^0.5.2+1
+
+  # No flutter_secure_storage. The pairing token does live in the Android
+  # Keystore — see lib/core/services/secret_store.dart — but that plugin's
+  # Windows half is a native target that #includes <atlstr.h>, and ATL is not
+  # part of the "Desktop development with C++" workload this project asks for.
+  # Adding it broke `flutter build windows` on a machine that had built it
+  # fine, to serve a platform that does not use the feature. The fifty lines of
+  # Kotlin it replaces are in SecretsBridge.kt, next to the two other bridges
+  # this app already keeps for the same reason.
 
   # Native audio: the equaliser's per-platform half, the only thing that can say
   # which device the music is coming out of, and — on Windows — playback itself,

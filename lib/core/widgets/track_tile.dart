@@ -239,7 +239,7 @@ class _SyncIndicator extends StatelessWidget {
         return _button(
           tooltip: 'Download to this device',
           semanticLabel: 'Download to this device',
-          child: const Icon(
+          child: Icon(
             Icons.arrow_circle_down_rounded,
             size: 20,
             color: AppColors.accent,
@@ -360,7 +360,7 @@ class _EqualizerBarsState extends State<_EqualizerBars>
                 width: 3,
                 height: height,
                 margin: const EdgeInsets.symmetric(horizontal: 1.5),
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   color: AppColors.accent,
                   borderRadius: AppRadius.allPill,
                 ),

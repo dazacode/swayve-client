@@ -6,7 +6,7 @@ Three targets, three levels of effort.
 |---|---|---|
 | `.exe` (Windows) | Windows | Verified — built and run |
 | `.ipa` (iOS) | **macOS only** — use the GitHub Actions runner | Verified — built by CI, installed and run on a device |
-| `.apk` (Android) | Windows / macOS / Linux | Needs the Android platform added first |
+| `.apk` (Android) | Windows / macOS / Linux | Built and run on an emulator; not yet on real hardware |
 
 The IPA has been installed on a real iPhone and used: pairing, discovery and a
 full 700-song transfer over the LAN all worked.
@@ -175,11 +175,16 @@ checking:
 
 And the honest limit, which no amount of signing changes: **a suspended app
 cannot download and cannot refresh its activity.** iOS suspends a backgrounded
-app within seconds unless it is playing audio. The sync is stopped deliberately
-on the way out so nothing is lost, and the activity carries a stale date so it
-falls back to "paused" rather than freezing mid-bar. Making transfers genuinely
-continue in the background would mean moving them to a native background
-`URLSession`, which is a different piece of work altogether.
+app within seconds unless it is playing audio. `beginBackgroundTask` borrows
+about thirty seconds of that back — the sync carries on inside the loan and
+stops cleanly when iOS calls it in — and the activity carries a stale date so
+it falls back to "paused" rather than freezing mid-bar. Making transfers
+genuinely continue would mean moving them to a native background `URLSession`,
+which is a different piece of work altogether.
+
+This is the one place Android is simply better, rather than merely different:
+a `dataSync` foreground service has no clock on it, so there the transfer does
+continue. See [What Android does differently](#what-android-does-differently).
 
 ### If you want a *signed* IPA instead
 
@@ -204,6 +209,16 @@ test suite on macOS, then failed in Xcode. Two things worth recording:
   already had a fallback), so **the dependency was removed** rather than
   version-chased. `Platform.localHostname` covers it with no plugin at all.
 
+Adding Android later produced the same lesson from the other direction:
+**`flutter_secure_storage` was rejected**, though it does exactly what the
+pairing token needs. Its Windows target `#include`s `<atlstr.h>`, and ATL is an
+optional Visual Studio component that the "Desktop development with C++"
+workload above does not install — so a package taken on for Android's Keystore
+broke `flutter build windows` on a machine that had been building it fine. It
+was replaced with fifty lines of Kotlin (`SecretsBridge.kt`). The rule all
+three landed on: **a dependency only one platform uses must not be able to
+break the other two.**
+
 After those two fixes the build went green. The resulting IPA contains
 `Payload/Runner.app` with an ARM64 `Runner` binary, `Assets.car`, and four
 bundled frameworks — `Flutter`, `App`, `objective_c` and **`sqlite3`**, which
@@ -212,96 +227,15 @@ app. `Info.plist` carries `UIBackgroundModes: audio`,
 `NSLocalNetworkUsageDescription`, `NSCameraUsageDescription` and
 `NSAllowsLocalNetworking`.
 
-What remains unverified is **runtime behaviour on a real iPhone**. Install it
-and the first things worth checking are the local-network permission prompt on
-first sync, and lock-screen controls during playback.
+That has since been confirmed on a real iPhone: pairing, discovery and a full
+700-song transfer over the LAN. What is still unverified there is the audio
+tap — the equaliser builds and starts and has never actually been listened to.
 
 ---
 
 ## Android — `.apk`
 
-Android was deliberately left out of the MVP (the brief asked for Windows +
-iPhone), so **`android/` doesn't exist yet**. The app code is already
-platform-agnostic — `AppRole` resolves Android to the same mobile experience as
-iOS — but the platform folder and its manifest need creating.
-
-> These steps have not been run. Treat them as a starting point.
-
-### 1. Add the platform
-
-```powershell
-cd C:\dev\personalmusicsync
-flutter create --platforms=android .
-```
-
-### 2. Finish the Android toolchain
-
-`flutter doctor` currently reports two gaps:
-
-```powershell
-# Install "Android SDK Command-line Tools" via Android Studio's SDK Manager, then:
-flutter doctor --android-licenses
-```
-
-### 3. Edit `android/app/src/main/AndroidManifest.xml`
-
-Four things the app needs that the template doesn't provide:
-
-```xml
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-          xmlns:tools="http://schemas.android.com/tools">
-
-    <!-- Release builds don't get INTERNET automatically; only debug does. -->
-    <uses-permission android:name="android.permission.INTERNET"/>
-    <uses-permission android:name="android.permission.CAMERA"/>
-    <uses-permission android:name="android.permission.WAKE_LOCK"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
-
-    <application
-        android:label="Music Sync"
-        android:icon="@mipmap/ic_launcher"
-        <!-- The PC serves plain HTTP on a private address. -->
-        android:usesCleartextTraffic="true">
-
-        <!-- ... the template's <activity> stays as-is ... -->
-
-        <!-- Background playback + lock-screen controls (just_audio_background). -->
-        <service
-            android:name="com.ryanheise.audioservice.AudioService"
-            android:foregroundServiceType="mediaPlayback"
-            android:exported="true"
-            tools:ignore="Instantiatable">
-            <intent-filter>
-                <action android:name="android.media.browse.MediaBrowserService"/>
-            </intent-filter>
-        </service>
-
-        <receiver
-            android:name="com.ryanheise.audioservice.MediaButtonReceiver"
-            android:exported="true"
-            tools:ignore="Instantiatable">
-            <intent-filter>
-                <action android:name="android.intent.action.MEDIA_BUTTON"/>
-            </intent-filter>
-        </receiver>
-    </application>
-</manifest>
-```
-
-### 4. Make `MainActivity` an `AudioServiceActivity`
-
-In `android/app/src/main/kotlin/.../MainActivity.kt`:
-
-```kotlin
-package dev.seanmusic.music_sync
-
-import com.ryanheise.audioservice.AudioServiceActivity
-
-class MainActivity : AudioServiceActivity()
-```
-
-### 5. Build
+One command, no account, no Mac, nothing that expires:
 
 ```powershell
 flutter build apk --release --split-per-abi
@@ -313,7 +247,147 @@ every modern phone. Drop it on the device and install it (you'll need "install
 unknown apps" enabled).
 
 Unlike iOS, **no signing service, developer account or expiry** is involved — a
-debug-signed release APK installs and stays installed.
+debug-signed release APK installs and stays installed. `.github/workflows/
+build-android.yml` builds the same thing on every push, and the release
+workflow attaches all three ABIs to the GitHub Release.
+
+### Where the native code lives
+
+```
+android/app/src/main/kotlin/dev/seanmusic/music_sync/
+├── MainActivity.kt            must extend AudioServiceActivity, or the
+│                              lock-screen controls quietly stop working
+├── SyncActivityBridge.kt      the progress notification
+├── SyncForegroundService.kt   the dataSync service carrying a transfer
+└── SecretsBridge.kt           Keystore AES-GCM for the pairing token
+
+packages/sound_engine/android/  the equaliser, output device and sample rate
+```
+
+`minSdk` follows `flutter.minSdkVersion`, but `DynamicsProcessing` needs API
+28 — below that the equaliser reports itself unavailable and everything else
+carries on, which is a state the settings screen already knows how to explain.
+
+### Toolchain
+
+`flutter doctor` reports two gaps that do **not** stop a build: the
+command-line tools component, and the licence check that needs it. Gradle reads
+`$env:LOCALAPPDATA\Android\Sdk\licenses` directly and will install missing SDK
+platforms itself. What it does need is a JDK 17 or newer — Android Studio ships
+one at `C:\Program Files\Android\Android Studio\jbr`, and pointing `JAVA_HOME`
+at it is enough:
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+flutter build apk --release --split-per-abi
+```
+
+The system Java 8 will not do — the Android Gradle Plugin refuses it.
+
+`android/build.gradle.kts` pins every plugin's `compileSdk` to 36. That is not
+tidiness: the SDK manager now publishes platforms under a minor-versioned name
+(`android-37.0`), and a plugin asking for the old spelling stops the build with
+"Failed to find target with hash string 'android-37'". The override has to be
+registered *before* the `evaluationDependsOn(":app")` block below it, or Gradle
+refuses the hook for projects it has already evaluated.
+
+### What Android does differently
+
+The Dart code is one codebase and `AppRole` resolves Android to the same mobile
+experience as iOS, but seven things genuinely differ, and each is a deliberate
+choice rather than a gap:
+
+* **A sync keeps running in the background.** iOS can only borrow about thirty
+  seconds with `beginBackgroundTask`, so it stops the transfer on the way out
+  and the Live Activity says "paused". Android runs a `dataSync` foreground
+  service (`SyncForegroundService.kt`) and the count really does keep climbing.
+  `SyncActivityBridge.kt` answers the same channel and the same five methods as
+  the iOS bridge, so the seven fields describing a run reach both without the
+  caller knowing which is listening. (It adds a sixth of its own,
+  `openNotificationSettings`, because the page that silences it is a different
+  page from the one iOS opens.)
+
+  This difference is not cosmetic, and it caught a bug: the app used to mark a
+  run "paused by backgrounding" before it knew whether it had paused, so on
+  Android — where it never does — returning to the foreground started a second
+  run alongside the first.
+* **The Live Activity is an ongoing notification.** Same seven fields, same
+  wording, drawn in the notification shade instead of the Dynamic Island. The
+  copy is duplicated by hand in `SyncActivityBridge.kt` — a notification is
+  drawn by the system and cannot read Dart's theme, exactly as with the iOS
+  widget. If one changes, change the other.
+* **The equaliser uses the platform's own.** iOS runs the biquad coefficients
+  itself through an `MTAudioProcessingTap`; Android hands the *parametric* half
+  of the same payload to `DynamicsProcessing` (API 28+). That is why
+  `setCurve` sends both forms. It needs the ExoPlayer audio session id, which
+  only Dart can see across two plugins — hence the one extra method,
+  `attachSession`, that the other platforms don't implement.
+* **Material You.** `AppColors.adoptSystemPalette` takes the wallpaper accent
+  through `dynamic_color`'s `DynamicColorPlugin.getCorePalette()`, before the
+  first frame on Android 12+, clamped into a saturation and lightness band that
+  stays legible on the near-black canvas. Everything except the accent family
+  stays fixed; the surfaces are what let artwork carry the colour of the
+  interface.
+
+  The price is worth knowing before editing `tokens.dart`: `accent`,
+  `accentPressed`, `accentLight` and `accentWash` had to stop being `const`.
+  `AppColors.brandAccent` is the new constant fallback, and it is what the
+  notification and the iOS widget hard-code, since neither is drawn by Flutter.
+* **The pairing token lives in the Keystore**, not a database column — see
+  [The pairing token](#the-pairing-token) below.
+* **The device identity is the system's.** Android's SSAID (via `android_id`)
+  is preferred over a generated v4 UUID, so reinstalling the app rejoins the
+  pairing the computer already has instead of arriving as a second phone. iOS
+  keeps the UUID: `identifierForVendor` deliberately does not survive a
+  reinstall, so there is nothing to gain by asking.
+* **Links to read stay in the app.** An artist's biography and the CC BY-SA
+  licence it carries open in a `webview_flutter` page rather than handing the
+  reader to Chrome. The GitHub releases page deliberately still leaves, because
+  it ends in a download and a WebView has nowhere to put one.
+
+Also, quietly: the app draws edge to edge behind the system bars (Android 15
+enforces this for anything targeting SDK 35, so the choice is between doing it
+deliberately and having it done badly), and `enableOnBackInvokedCallback` turns
+on predictive back.
+
+### The permissions, and why
+
+`android/app/src/main/AndroidManifest.xml` is the counterpart of the iOS
+`Info.plist` keys:
+
+| Android | iOS | For |
+|---|---|---|
+| `INTERNET`, `ACCESS_NETWORK_STATE` | implicit | talking to the computer |
+| `usesCleartextTraffic="true"` | `NSAllowsLocalNetworking` | the computer serves plain HTTP on a private address |
+| `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` | `NSBonjourServices` + `NSLocalNetworkUsageDescription` | the UDP discovery beacon |
+| `CAMERA` | `NSCameraUsageDescription` | scanning the pairing code |
+| `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `WAKE_LOCK` | `UIBackgroundModes: audio` | playback and lock-screen controls |
+| `FOREGROUND_SERVICE_DATA_SYNC` | — | keeping a transfer alive; iOS has no equivalent |
+| `POST_NOTIFICATIONS` | — | the sync notification; iOS needs nothing for a Live Activity |
+| `<queries>` for `VIEW` on http/https | — | without it `url_launcher` reports every link unlaunchable on Android 11+ |
+| `<uses-feature camera … required="false">` | — | a phone with no camera can still type the address in, so this must not filter the app out |
+
+`usesCleartextTraffic` cannot be narrowed to the LAN. Android's network
+security config matches domains and has no notion of an IP range, so there is
+no way to write "private addresses only" — which is the one place iOS's
+`NSAllowsLocalNetworking` is the better instrument.
+
+The two `<queries>` entries are easy to forget and fail silently: the releases
+page is the one link that still hands over to a real browser, and without them
+it would look broken rather than absent.
+
+### The pairing token
+
+On Android it lives in the Keystore rather than a database column
+(`lib/core/services/secret_store.dart` in Dart, `SecretsBridge.kt` natively —
+an AES-GCM key generated inside the Keystore, with only the ciphertext stored).
+A pairing made by an older build is migrated the first time it is read, so
+nothing needs re-pairing. iOS deliberately does **not** do this: Keychain
+access would be the first
+entitlement in a project that carries none, and carrying none is what lets it
+sign with a free Apple ID. The desktop keeps its copies in SQLite because the
+server has to look tokens *up* by value to authenticate the phones talking to
+it.
 
 ---
 
@@ -323,3 +397,19 @@ If the goal is "get this on my phone with the least friction", **Android is
 dramatically easier** — one `flutter build apk`, no Mac, no account, no 7-day
 expiry. The iOS path costs a CI round-trip plus a sideloading tool plus weekly
 re-installs unless you pay Apple.
+
+Two things to know before leaning on it:
+
+- **Take `arm64-v8a`.** It covers essentially every phone still in use.
+  `armeabi-v7a` is for genuinely old hardware and `x86_64` is for emulators.
+- **The release APK is signed with the debug key.** That is what makes it
+  install with no account and never expire, and the cost is that a build signed
+  with a *different* key cannot upgrade it in place — you would have to
+  uninstall first, which takes the downloaded music with it. Keep using the
+  same machine's debug keystore, or generate a real one and put it in
+  `key.properties` (already git-ignored) before you have a library worth
+  losing. Nothing here can go to Play as-is.
+
+The iPhone remains the more thoroughly proven of the two: it has done a full
+700-song transfer on real hardware, and Android has so far only run on an
+emulator.

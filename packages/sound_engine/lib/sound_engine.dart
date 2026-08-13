@@ -27,6 +27,11 @@
 /// Event channel `dev.seanmusic.music_sync/sound_route` pushes the same route
 /// map whenever the output changes, on platforms that can tell.
 ///
+/// One method is not part of the contract because only one platform needs it:
+/// `attachSession({sessionId: int})` → `bool`, answered by Android alone. The
+/// others return "not implemented", which the app already treats as an answer.
+/// See below for why it exists.
+///
 /// ## Windows also plays the audio
 ///
 /// On Windows this package answers a second contract it did not invent:
@@ -37,9 +42,24 @@
 /// frame input node takes it back filtered.
 ///
 /// It speaks the protocol just_audio's Dart side already expects, on the same
-/// channel names, so nothing above it knows the engine changed. iOS needs none
-/// of this: it keeps just_audio and attaches an audio tap to the item being
-/// played.
+/// channel names, so nothing above it knows the engine changed. Neither phone
+/// needs any of this: iOS keeps just_audio and attaches an audio tap to the
+/// item being played, and Android keeps it too — see below.
+///
+/// ## Android ignores the coefficients
+///
+/// It is the one platform with a real multiband equaliser of its own.
+/// `DynamicsProcessing` (API 28+) takes frequencies and gains and builds the
+/// filters itself, so the Android implementation reads the `bands` half of
+/// `setCurve` and never looks at `coefficients`. That is why both descriptions
+/// of the same curve go over the wire: designing once in Dart is what stops
+/// them from disagreeing.
+///
+/// Its difficulty is finding the audio. `DynamicsProcessing` attaches to an
+/// audio session, the decoded audio belongs to just_audio's ExoPlayer, and no
+/// native code can see across two plugins. Dart can see both, so
+/// `SoundController` follows the player's `androidAudioSessionIdStream` and
+/// hands the id over — which is the whole reason `attachSession` exists.
 ///
 /// ## Adding a platform
 ///
@@ -48,4 +68,7 @@
 /// whatever it's told. A platform that only answers `currentRoute` and reports
 /// `available: false` still improves the app — the output card starts working
 /// while the equaliser honestly stays off.
+///
+/// Android's sixth method is the exception that shows the rule: reach for one
+/// only when the audio cannot be found any other way.
 library;
