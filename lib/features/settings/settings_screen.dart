@@ -448,7 +448,7 @@ class _LockScreenCard extends StatefulWidget {
 
 class _LockScreenCardState extends State<_LockScreenCard> {
   final _activity = SyncActivity();
-  LiveActivitySupport? _support;
+  LiveActivityReport? _report;
 
   @override
   void initState() {
@@ -457,8 +457,8 @@ class _LockScreenCardState extends State<_LockScreenCard> {
   }
 
   Future<void> _check() async {
-    final support = await _activity.support();
-    if (mounted) setState(() => _support = support);
+    final report = await _activity.support();
+    if (mounted) setState(() => _report = report);
   }
 
   Future<void> _showSample(BuildContext context) async {
@@ -480,19 +480,26 @@ class _LockScreenCardState extends State<_LockScreenCard> {
 
   @override
   Widget build(BuildContext context) {
-    final support = _support;
+    final report = _report;
     // Nothing is claimed until the platform has answered, and platforms where
     // the idea does not exist say nothing at all rather than explaining an
     // absence nobody noticed.
-    if (support == null || support == LiveActivitySupport.notThisPlatform) {
+    if (report == null ||
+        report.support == LiveActivitySupport.notThisPlatform) {
       return const SizedBox.shrink();
     }
+    final support = report.support;
 
     final (tint, glyph, title) = switch (support) {
       LiveActivitySupport.ready =>
         (AppColors.success, Icons.check_circle_outline_rounded, 'On'),
       LiveActivitySupport.turnedOff =>
         (AppColors.warning, Icons.toggle_off_outlined, 'Turned off'),
+      LiveActivitySupport.renamedApart => (
+          AppColors.warning,
+          Icons.link_off_rounded,
+          'Installed under another name'
+        ),
       LiveActivitySupport.missingExtension =>
         (AppColors.textTertiary, Icons.extension_off_outlined, 'Not installed'),
       LiveActivitySupport.systemTooOld => (
@@ -538,6 +545,15 @@ class _LockScreenCardState extends State<_LockScreenCard> {
                     'extensions — with a free Apple ID each one uses up an App '
                     'ID, so the option exists for a reason and is easy to '
                     'leave on. Reinstall with extensions kept to get it back.',
+              LiveActivitySupport.renamedApart =>
+                'The part that draws it was installed under a name that no '
+                    'longer sits beneath this app, so iPhone will not run it — '
+                    'which is what an empty black card in the Dynamic Island '
+                    'means. Sideloading tools give an app a unique name when '
+                    'signing with a free Apple ID; this one renamed the app '
+                    'without renaming its extension to match. Delete the app, '
+                    'clear the tool\'s cache, and install again without '
+                    'changing the bundle identifier.',
               LiveActivitySupport.systemTooOld =>
                 'Live Activities need iOS 16.2 or newer. Everything else in '
                     'the app works exactly as it does elsewhere.',
@@ -545,6 +561,14 @@ class _LockScreenCardState extends State<_LockScreenCard> {
             },
             style: AppText.bodySm,
           ),
+          // The evidence, when there is a disagreement to see. Two identifiers
+          // side by side settle in one glance an argument that otherwise takes
+          // a rebuild and a reinstall to have.
+          if (support == LiveActivitySupport.renamedApart) ...[
+            const SizedBox(height: AppSpacing.md),
+            InfoRow(label: 'App', value: report.appId),
+            InfoRow(label: 'Extension', value: report.extensionId),
+          ],
           if (support == LiveActivitySupport.turnedOff) ...[
             const SizedBox(height: AppSpacing.lg),
             AppButton(

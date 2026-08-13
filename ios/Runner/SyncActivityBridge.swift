@@ -155,25 +155,47 @@ final class SyncActivityBridge: NSObject {
   /// went.
   private static func support() -> [String: Any] {
     var hasExtension = false
+    var extensionId = ""
+
     if let plugIns = Bundle.main.builtInPlugInsURL,
        let contents = try? FileManager.default.contentsOfDirectory(
         at: plugIns,
         includingPropertiesForKeys: nil
        ) {
-      hasExtension = contents.contains { $0.pathExtension == "appex" }
+      for url in contents where url.pathExtension == "appex" {
+        hasExtension = true
+        // The identifier as *installed*, which is not necessarily the one that
+        // was built. A sideloading tool signing with a free Apple ID has to
+        // give the app an identifier nobody else has claimed, and if it renames
+        // the app without renaming the extension underneath it, the extension
+        // stops being part of this app as far as iOS is concerned. It installs,
+        // it is never run, and the Live Activity it was supposed to draw comes
+        // out as an empty black capsule — with nothing anywhere saying why.
+        if let bundle = Bundle(url: url), let id = bundle.bundleIdentifier {
+          extensionId = id
+          break
+        }
+      }
     }
+
+    let identity: [String: Any] = [
+      "hasExtension": hasExtension,
+      "appId": Bundle.main.bundleIdentifier ?? "",
+      "extensionId": extensionId,
+    ]
 
     #if canImport(ActivityKit)
     if #available(iOS 16.2, *) {
-      return [
+      return identity.merging([
         "systemTooOld": false,
-        "hasExtension": hasExtension,
         "enabled": ActivityAuthorizationInfo().areActivitiesEnabled,
-      ]
+      ]) { current, _ in current }
     }
     #endif
 
-    return ["systemTooOld": true, "hasExtension": hasExtension, "enabled": false]
+    return identity.merging(["systemTooOld": true, "enabled": false]) {
+      current, _ in current
+    }
   }
 
   #if canImport(ActivityKit)
