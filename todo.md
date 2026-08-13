@@ -24,14 +24,38 @@
       nothing — the audio files are never rewritten
     - not done: writing the corrections back into the audio files themselves,
       so other players still see the old tags
-- [x] add settings on mobile
-    - it existed but nothing opened it; a gear on Home now does
-    - This phone (rename, and the name now travels on every request so the
-      computer's paired-devices list actually follows it)
-    - Storage, Downloads, Sync (auto-sync, computer, last sync)
-    - Remove: all downloads, or disconnect the computer
+- [x] artists and songs get their own details, not just albums
+    - Edit details on one song, from its own menu; MusicBrainz recording
+      lookup takes the title, performer, release and year, and deliberately
+      not the track number
+    - artists get a profile table of their own (name, biography, photograph)
+      keyed the same way artists are grouped
+    - Wikipedia for the text, Wikimedia Commons for the picture, Wikidata to
+      tell two identical names apart; candidates always shown before applying
+    - attribution stored and shown on both halves — CC BY-SA on the text, the
+      photographer's own terms on the image; the phone is where it is read
+    - opt-in separately from the MusicBrainz lookup, off until asked
+- [x] a sync you can stop, and that survives closing the app
+    - Stop tears down the transfer in flight instead of waiting for the song
+    - the queue is written down after every song, so reopening continues at
+      "431 of 700" rather than starting a new run at one
+    - the half-received song resumes by byte range
+    - backgrounding pauses on purpose; playing music keeps it running
+    - Live Activity on the Lock Screen and Dynamic Island: running, paused,
+      finished, and nothing that claims downloads continue while suspended
+    - not verified: the iOS widget extension has never been compiled — the
+      Xcode target was written by hand from Windows and CI is the first thing
+      that will actually build it
+- [x] pairing tells you it worked
+    - the scanner confirms and closes instead of sitting on a spinner until
+      the whole library has downloaded
+    - one sheet after it asks how this phone should sync — quality, storage
+      limit, auto-sync — with the real library's sizes in front of you
+
+- add settigns on mobile 
 
 - update to Flutter 3.47 https://flutter.dev/blog/whats-new-in-flutter-3-47 
+
 - test: material UI3 on Android with apk and apk on github action 
 
 - soon: branding and name

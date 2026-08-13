@@ -10,7 +10,15 @@ library;
 /// sends [kProfileQueryParam] gets the original file, exactly as before, and a
 /// phone that does send it to a version 1 computer has the parameter ignored
 /// and receives the original too. Neither needs [kMinCompatibleProtocol] moved.
-const int kProtocolVersion = 2;
+///
+/// 3 added artist profiles: a biography, a picture and the attribution both of
+/// them carry. Additive again, and in the least demanding way there is — two
+/// new routes and nothing changed on any existing one. An old phone never asks
+/// for [ApiRoutes.artists] and syncs exactly as it always did; a new phone
+/// asking an old computer gets a 404, treats it as "this library has no artist
+/// details", and carries on with the music. Neither is a reason to make
+/// anybody install anything, so [kMinCompatibleProtocol] stays where it is.
+const int kProtocolVersion = 3;
 
 /// The oldest peer this build will still talk to.
 ///
@@ -120,6 +128,24 @@ abstract final class ApiRoutes {
   /// happens — which is also where the phone can say the computer is busy
   /// converting rather than appearing to have stalled.
   static String trackVariant(String id) => '/api/tracks/$id/variant';
+
+  /// Every artist the computer has details for: names, biographies, and the
+  /// attribution that has to travel with both.
+  ///
+  /// One request for all of them rather than one per artist. A library has a
+  /// few dozen artists with anything written about them and the whole payload
+  /// is smaller than a second of audio, so a phone that syncs metadata takes
+  /// the lot in one go and never asks again until the library version moves.
+  static const artists = '/api/artists';
+
+  /// The picture for one artist.
+  ///
+  /// [imageKey] is a hashed form of the artist key, not the artist's name.
+  /// Names are the one identifier here that contains anything at all — "AC/DC"
+  /// in a path is two segments, and a colon or a question mark is worse. The
+  /// listing at [artists] hands the phone the key to use, so neither side has
+  /// to agree on an escaping scheme.
+  static String artistImage(String imageKey) => '/api/artists/$imageKey/image';
 
   const ApiRoutes._();
 }

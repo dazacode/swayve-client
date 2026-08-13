@@ -9,8 +9,10 @@ import '../../core/models/sync_status.dart';
 import '../../core/models/track.dart';
 import '../../core/services/app_paths.dart';
 import '../../core/services/library_store.dart';
+import '../../core/utils/cancellation.dart';
 import '../../core/utils/file_hash.dart';
 import '../connection/library_client.dart';
+import 'sync_run.dart';
 
 /// Compares the computer's library with the phone's copy and transfers what's
 /// missing.
@@ -30,9 +32,23 @@ class SyncEngine {
   final LibraryStore _library;
   final AppPaths _paths;
 
-  bool _cancelled = false;
+  /// Shared with every request a run makes, so stopping reaches the transfer
+  /// itself rather than waiting for it to end on its own.
+  final _cancel = CancelSignal();
 
-  void cancel() => _cancelled = true;
+  bool get isCancelled => _cancel.isCancelled;
+
+  /// Stops the run as soon as the current transfer can be torn down.
+  ///
+  /// What has already arrived stays on disk. The next run picks the file up
+  /// from that byte, which is the difference between stopping a sync and
+  /// throwing away however much of a song had come over.
+  void cancel() => _cancel.cancel();
+
+  /// Arms the signal for a new run. Deliberately not done inside [download]:
+  /// a stop pressed while the library was still being checked would otherwise
+  /// be forgotten the moment the transfers began.
+  void beginRun() => _cancel.reset();
 
   /// Pulls the computer's metadata, merges it into the local database and
   /// reports what still needs transferring.
@@ -99,6 +115,7 @@ class SyncEngine {
 
     _db.setIntSetting(SettingKeys.libraryVersion, remote.version);
     await _syncArtwork(client, remote.tracks);
+    await _syncArtistProfiles(client);
     _library.reload();
 
     final missing = _db
@@ -153,7 +170,7 @@ class SyncEngine {
     }
 
     for (final entry in wanted.entries) {
-      if (_cancelled) return;
+      if (_cancel.isCancelled) return;
       final target = File(_paths.artworkFile(cacheKeyFor(entry.key)));
 
       if (!target.existsSync()) {
@@ -175,28 +192,128 @@ class SyncEngine {
     }
   }
 
+  /// Mirrors the computer's artist profiles, pictures included.
+  ///
+  /// Part of the metadata half of a sync rather than the transfer half: it is
+  /// a few kilobytes of text plus a handful of small images, it costs nothing
+  /// next to one song, and it means a phone that never downloads any audio
+  /// still knows who the artists are.
+  ///
+  /// The phone is a reader here, never an author. Whatever the computer says
+  /// is what the phone holds, including the removal of a profile that was
+  /// reverted over there — with one exception: the image path names a file on
+  /// *this* device, which the computer has no way of knowing.
+  Future<void> _syncArtistProfiles(LibraryClient client) async {
+    if (_cancel.isCancelled) return;
+
+    final List<RemoteArtistProfile> remote;
+    try {
+      remote = await client.artistProfiles();
+    } on LibraryClientException {
+      // An older computer with no such route, or one that answered badly.
+      // Neither is worth failing a sync over; the phone simply keeps the
+      // profiles it already had.
+      return;
+    }
+
+    await _paths.artistImageDir.create(recursive: true);
+    final seen = <String>{};
+
+    for (final entry in remote) {
+      if (_cancel.isCancelled) return;
+      final key = entry.profile.key;
+      if (key.isEmpty) continue;
+      seen.add(key);
+
+      // Named after the artist rather than after the bytes, unlike on the
+      // computer: the phone is mirroring one picture per artist and has no
+      // reason to keep two copies of anything, while a stable name means a
+      // re-sync overwrites in place instead of littering the directory.
+      final target = File(_paths.artistImageFile(cacheKeyFor(key)));
+      String? imagePath;
+
+      if (entry.hasImage) {
+        if (!target.existsSync()) {
+          final bytes = await client.artistImage(entry.imageKey);
+          if (bytes != null && bytes.isNotEmpty) {
+            try {
+              await target.writeAsBytes(bytes, flush: true);
+            } catch (_) {
+              // A picture is optional; never block a sync on one.
+            }
+          }
+        }
+        if (target.existsSync()) imagePath = target.path;
+      } else if (target.existsSync()) {
+        // The picture was removed on the computer. The cached copy goes too,
+        // or the phone would keep showing a photograph nobody chose any more.
+        await _safeDelete(target);
+      }
+
+      _db.saveArtistProfile(entry.profile.copyWith(
+        imagePath: imagePath,
+        clearImage: imagePath == null,
+      ));
+    }
+
+    // Profiles the computer no longer has. Unlike downloaded audio, there is
+    // nothing here worth keeping against the owner's wishes — the text came
+    // from the computer in the first place, and it has been reverted there.
+    final stale = _db
+        .allArtistProfiles()
+        .keys
+        .where((key) => !seen.contains(key))
+        .toList();
+    if (stale.isNotEmpty) _db.deleteArtistProfiles(stale);
+  }
+
   /// Transfers [tracks], verifying each file before it counts as downloaded.
   ///
   /// Reports progress through [onStatus] after every meaningful change so the
   /// UI can show "12 of 36" plus the current song.
+  ///
+  /// [completedBefore] and [runTotal] are what make a resumed sync read as one
+  /// job rather than a series of fresh starts: a run of 700 songs that stopped
+  /// at 431 comes back as "431 of 700", not as a new run of 269.
   Future<SyncStatus> download({
     required LibraryClient client,
     required List<Track> tracks,
     required void Function(SyncStatus status) onStatus,
     SyncProfile profile = SyncProfile.original,
+    int completedBefore = 0,
+    int failuresBefore = 0,
+    int? runTotal,
   }) async {
-    _cancelled = false;
+    final total = runTotal ?? (completedBefore + tracks.length);
 
     var status = SyncStatus(
       phase: SyncPhase.downloading,
-      total: tracks.length,
+      total: total,
+      completed: completedBefore,
+      failures: failuresBefore,
     );
     onStatus(status);
 
     await _paths.tempDir.create(recursive: true);
-    var failures = 0;
-    var completed = 0;
+    var failures = failuresBefore;
+    var completed = completedBefore;
     String? lastError;
+
+    /// Writes down what is left, so a launch after this moment continues the
+    /// run instead of beginning another one. Saved from [from] inclusive: the
+    /// song being transferred right now is not finished, and its partial file
+    /// is on disk waiting to be resumed.
+    void remember(int from) {
+      SyncRun(
+        pending: [for (var i = from; i < tracks.length; i++) tracks[i].id],
+        total: total,
+        completed: completed,
+        profileId: profile.id,
+        failures: failures,
+      ).save(_db);
+    }
+
+    remember(0);
 
     // Converting is far slower than transferring: several seconds of encoding
     // for a file that crosses a LAN in under one. Asking about the songs
@@ -208,16 +325,20 @@ class SyncEngine {
       client: client,
       profile: profile,
       tracks: tracks,
+      cancel: _cancel,
     );
 
     for (var index = 0; index < tracks.length; index++) {
       final track = tracks[index];
-      if (_cancelled) {
+      if (_cancel.isCancelled) {
         lookahead.stop();
+        remember(index);
         status = status.copyWith(
           phase: SyncPhase.idle,
           clearCurrent: true,
-          message: 'Sync stopped.',
+          completed: completed,
+          failures: failures,
+          message: _stoppedMessage(tracks.length - index),
         );
         onStatus(status);
         return status;
@@ -258,9 +379,10 @@ class SyncEngine {
           target: partial,
           expectedSize: expectedSize,
           profile: profile,
-          onProgress: (received, total) {
-            if (total <= 0) return;
-            final fraction = (received / total).clamp(0.0, 1.0);
+          cancel: _cancel,
+          onProgress: (received, fileTotal) {
+            if (fileTotal <= 0) return;
+            final fraction = (received / fileTotal).clamp(0.0, 1.0);
             // Throttle: only publish on ~2% moves to avoid rebuilding the UI
             // for every network chunk.
             final previous = status.currentFileProgress ?? 0;
@@ -302,6 +424,24 @@ class SyncEngine {
           size: storedSize,
         );
         completed++;
+      } on SyncCancelledException {
+        lookahead.stop();
+        // Not a failure, and not a download that has to begin again. The row
+        // goes back to "not here yet" and the partial file stays exactly where
+        // it is, so continuing later costs the rest of one song rather than the
+        // whole of it.
+        _db.updateSyncState(track.id, SyncState.remote);
+        remember(index);
+        _library.reload();
+        status = status.copyWith(
+          phase: SyncPhase.idle,
+          completed: completed,
+          failures: failures,
+          clearCurrent: true,
+          message: _stoppedMessage(tracks.length - index),
+        );
+        onStatus(status);
+        return status;
       } on LibraryClientException catch (error) {
         failures++;
         lastError = error.userMessage;
@@ -312,6 +452,10 @@ class SyncEngine {
             error.kind == ClientErrorKind.unauthorized ||
             error.kind == ClientErrorKind.storageFull) {
           lookahead.stop();
+          // The rest of the queue is kept. A computer that went to sleep
+          // half-way through is the ordinary case, and the run should carry on
+          // when it wakes rather than be worked out from scratch.
+          remember(index);
           _library.reload();
           status = status.copyWith(
             phase: SyncPhase.failed,
@@ -329,6 +473,10 @@ class SyncEngine {
         _db.updateSyncState(track.id, SyncState.failed, clearLocalPath: true);
       }
 
+      // After the song, not before it: what is written down has to match what
+      // is on disk, or a launch after a crash would skip a file it never got.
+      remember(index + 1);
+
       status = status.copyWith(
         completed: completed,
         failures: failures,
@@ -343,12 +491,13 @@ class SyncEngine {
       SettingKeys.lastSyncAt,
       '${DateTime.now().millisecondsSinceEpoch}',
     );
+    SyncRun.clear(_db);
     _library.reload();
 
     status = SyncStatus(
       phase: failures > 0 && completed == 0 ? SyncPhase.failed : SyncPhase.done,
       completed: completed,
-      total: tracks.length,
+      total: total,
       failures: failures,
       message: failures == 0
           ? null
@@ -357,6 +506,17 @@ class SyncEngine {
     );
     onStatus(status);
     return status;
+  }
+
+  /// What a stopped run says for itself.
+  ///
+  /// It names what is left rather than only that it stopped, because the next
+  /// question anyone has is whether the songs already transferred are still
+  /// there. They are, and the number left is the proof.
+  static String _stoppedMessage(int remaining) {
+    if (remaining <= 0) return 'Sync stopped.';
+    return 'Sync stopped. $remaining ${remaining == 1 ? 'song is' : 'songs are'} '
+        'still to come — it picks up where it left off.';
   }
 
   /// Deletes downloaded audio for tracks the computer no longer has.
@@ -426,13 +586,16 @@ class _VariantLookahead {
     required LibraryClient client,
     required SyncProfile profile,
     required List<Track> tracks,
+    required CancelSignal cancel,
   })  : _client = client,
         _profile = profile,
-        _tracks = tracks;
+        _tracks = tracks,
+        _cancel = cancel;
 
   final LibraryClient _client;
   final SyncProfile _profile;
   final List<Track> _tracks;
+  final CancelSignal _cancel;
 
   static const _depth = 4;
 
@@ -441,12 +604,12 @@ class _VariantLookahead {
 
   /// Makes sure the next few tracks after [index] are being prepared.
   void advance(int index) {
-    if (_stopped || !_profile.convertsAnything) return;
+    if (_stopped || _cancel.isCancelled || !_profile.convertsAnything) return;
     for (var i = index; i < index + _depth && i < _tracks.length; i++) {
       _pending.putIfAbsent(
         i,
         () => _client
-            .variant(trackId: _tracks[i].id, profile: _profile)
+            .variant(trackId: _tracks[i].id, profile: _profile, cancel: _cancel)
             // A failure here is not this request's problem to report. The
             // transfer that follows will hit the same wall and say so properly.
             .catchError((Object _) => null),
@@ -455,18 +618,22 @@ class _VariantLookahead {
   }
 
   /// The answer for [index], waiting for it if it is still in flight.
+  ///
+  /// This wait is where a stopped sync used to sit for several seconds looking
+  /// as though the button had done nothing: the computer answers only once it
+  /// has finished encoding the song, and nothing about that is interruptible
+  /// from here without the signal.
   Future<RemoteVariant?> take(int index) async {
     if (_stopped || !_profile.convertsAnything) return null;
+    if (_cancel.isCancelled) throw const SyncCancelledException();
+
     final pending = _pending.remove(index);
     if (pending != null) return pending;
-    try {
-      return await _client.variant(
-        trackId: _tracks[index].id,
-        profile: _profile,
-      );
-    } catch (_) {
-      return null;
-    }
+    return _client.variant(
+      trackId: _tracks[index].id,
+      profile: _profile,
+      cancel: _cancel,
+    );
   }
 
   void stop() {

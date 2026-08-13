@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../database/app_database.dart';
+import '../models/artist_profile.dart';
 import '../models/collections.dart';
 import '../models/track.dart';
 
@@ -18,10 +19,18 @@ class LibraryStore extends ChangeNotifier {
   List<Track> _tracks = const [];
   List<Album> _albums = const [];
   List<Artist> _artists = const [];
+  Map<String, ArtistProfile> _artistProfiles = const {};
 
   List<Track> get tracks => _tracks;
   List<Album> get albums => _albums;
   List<Artist> get artists => _artists;
+
+  /// Artist details, by the same key the groupings use. Read here rather than
+  /// per screen so a profile that changed shows up everywhere at once.
+  Map<String, ArtistProfile> get artistProfiles => _artistProfiles;
+
+  ArtistProfile? artistProfile(String key) =>
+      _artistProfiles[key.trim().toLowerCase()];
 
   bool get isEmpty => _tracks.isEmpty;
   int get trackCount => _tracks.length;
@@ -65,7 +74,8 @@ class LibraryStore extends ChangeNotifier {
   void reload() {
     _tracks = _db.allTracks()..sort(compareTracksByTitle);
     _albums = groupIntoAlbums(_tracks);
-    _artists = groupIntoArtists(_tracks);
+    _artistProfiles = _db.allArtistProfiles();
+    _artists = groupIntoArtists(_tracks, profiles: _artistProfiles);
     notifyListeners();
   }
 

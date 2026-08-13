@@ -6,9 +6,11 @@ import 'dart:typed_data';
 import '../../core/app_info.dart';
 import '../../core/audio/audio_quality.dart';
 import '../../core/audio/sync_profile.dart';
+import '../../core/models/artist_profile.dart';
 import '../../core/models/device.dart';
 import '../../core/models/track.dart';
 import '../../core/networking/protocol.dart';
+import '../../core/utils/cancellation.dart';
 
 /// Why a request failed, in terms the UI can explain to a person.
 enum ClientErrorKind {
@@ -75,6 +77,23 @@ class RemoteLibrary {
 
   final int version;
   final List<RemoteTrack> tracks;
+}
+
+/// One artist's details as advertised by the computer.
+///
+/// The profile arrives without an image path — that names a file on the
+/// computer's disk — so [imageKey] is what the phone asks for the picture with
+/// and [hasImage] says whether there is one to ask for.
+class RemoteArtistProfile {
+  const RemoteArtistProfile({
+    required this.profile,
+    required this.imageKey,
+    required this.hasImage,
+  });
+
+  final ArtistProfile profile;
+  final String imageKey;
+  final bool hasImage;
 }
 
 /// What the computer says it will send for one track at one quality.
@@ -300,6 +319,51 @@ class LibraryClient {
     );
   }
 
+  /// Every artist profile the computer holds.
+  ///
+  /// Returns an empty list rather than throwing whenever the computer has
+  /// nothing to say — including a computer old enough not to have the route at
+  /// all, which answers 404. Artist details are the last thing that should
+  /// stop a sync: the music is the point, and a phone that refused to
+  /// transfer songs because a biography was unavailable would have its
+  /// priorities exactly backwards. Only a dead pairing and a version mismatch
+  /// are passed on, because those need saying out loud.
+  Future<List<RemoteArtistProfile>> artistProfiles() async {
+    final Map<String, Object?> json;
+    try {
+      json = await _getJson(ApiRoutes.artists);
+    } on LibraryClientException catch (error) {
+      if (error.kind == ClientErrorKind.unauthorized ||
+          error.kind == ClientErrorKind.updateRequired) {
+        rethrow;
+      }
+      return const [];
+    }
+
+    final raw = json['artists'];
+    if (raw is! List) return const [];
+
+    final profiles = <RemoteArtistProfile>[];
+    for (final entry in raw) {
+      if (entry is! Map<String, Object?>) continue;
+      final key = (entry['key'] as String?)?.trim();
+      final imageKey = (entry['imageKey'] as String?)?.trim();
+      if (key == null || key.isEmpty || imageKey == null || imageKey.isEmpty) {
+        continue;
+      }
+      profiles.add(RemoteArtistProfile(
+        profile: ArtistProfile.fromWireJson(entry),
+        imageKey: imageKey,
+        hasImage: entry['hasImage'] == true,
+      ));
+    }
+    return profiles;
+  }
+
+  /// The picture for one artist, or null when there isn't one to be had.
+  Future<Uint8List?> artistImage(String imageKey) =>
+      _imageBytes(ApiRoutes.artistImage(imageKey));
+
   /// Asks what would be sent for [trackId] at [profile], and waits while the
   /// computer produces it.
   ///
@@ -311,14 +375,21 @@ class LibraryClient {
   Future<RemoteVariant?> variant({
     required String trackId,
     required SyncProfile profile,
+    CancelSignal? cancel,
   }) async {
     if (!profile.convertsAnything) return null;
     try {
       final json = await _getJson(
         ApiRoutes.trackVariant(trackId),
         query: {kProfileQueryParam: profile.id},
+        cancel: cancel,
       );
       return RemoteVariant.fromJson(json);
+    } on SyncCancelledException {
+      // Falling back to "the computer couldn't answer" here would send the
+      // original file instead, which is the one thing a stopped sync must not
+      // start doing.
+      rethrow;
     } on LibraryClientException catch (error) {
       if (error.kind == ClientErrorKind.unauthorized ||
           error.kind == ClientErrorKind.updateRequired) {
@@ -330,9 +401,17 @@ class LibraryClient {
     }
   }
 
-  Future<Uint8List?> artwork(String trackId) async {
+  Future<Uint8List?> artwork(String trackId) =>
+      _imageBytes(ApiRoutes.trackArtwork(trackId));
+
+  /// Fetches a small image into memory, or null for anything that goes wrong.
+  ///
+  /// Pictures are optional everywhere they appear, so nothing here throws: a
+  /// missing cover or a missing artist photograph is a slightly plainer
+  /// screen, never a failed sync.
+  Future<Uint8List?> _imageBytes(String path) async {
     try {
-      final request = await _client.getUrl(_uri(ApiRoutes.trackArtwork(trackId)));
+      final request = await _client.getUrl(_uri(path));
       _stampVersion(request, deviceName: deviceName);
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       final response = await request.close();
@@ -356,6 +435,13 @@ class LibraryClient {
   ///
   /// Returns the number of bytes written. The caller verifies the hash before
   /// treating the file as usable.
+  ///
+  /// [cancel] stops the transfer where it stands: the socket is torn down
+  /// rather than drained, and whatever had already arrived is flushed to
+  /// [target] so the next attempt continues from there instead of starting the
+  /// file again. Without it, "Stop" could only ever take effect between songs,
+  /// which on a phone means somewhere between one second and one minute after
+  /// it was pressed.
   Future<DownloadOutcome> downloadAudio({
     required String trackId,
     required File target,
@@ -363,7 +449,10 @@ class LibraryClient {
     SyncProfile profile = SyncProfile.original,
     void Function(int received, int total)? onProgress,
     bool allowResume = true,
+    CancelSignal? cancel,
   }) async {
+    if (cancel?.isCancelled ?? false) throw const SyncCancelledException();
+
     var existing = 0;
     if (allowResume && target.existsSync()) {
       existing = target.lengthSync();
@@ -372,6 +461,11 @@ class LibraryClient {
         return (received: existing, variantHash: null, variantProfile: null);
       }
     }
+
+    // Dropped and re-registered as the transfer moves through its stages: first
+    // it aborts the request, then it tears down the body stream. Whichever is
+    // current is the only thing a cancel has to reach.
+    void Function() stopWatching = () {};
 
     try {
       final request = await _client.getUrl(
@@ -388,7 +482,16 @@ class LibraryClient {
         request.headers.set(HttpHeaders.rangeHeader, 'bytes=$existing-');
       }
 
+      // The wait for headers is not a formality here: a computer asked for a
+      // converted copy answers only once it has encoded the song, which can be
+      // several seconds with nothing on the wire to interrupt.
+      stopWatching = cancel?.whenCancelled(request.abort) ?? stopWatching;
       final response = await request.close();
+      stopWatching();
+      if (cancel?.isCancelled ?? false) {
+        await response.drain<void>();
+        throw const SyncCancelledException();
+      }
 
       switch (response.statusCode) {
         case 200:
@@ -435,14 +538,46 @@ class LibraryClient {
         mode: existing > 0 ? FileMode.writeOnlyAppend : FileMode.writeOnly,
       );
       var received = existing;
-      try {
-        await for (final chunk in response) {
+      var stopped = false;
+
+      // Subscribed to by hand rather than with `await for`, because an
+      // interrupted transfer has to stop at the chunk boundary it is on. A
+      // for-loop can only be left between chunks it has already received, and a
+      // socket that has gone quiet never delivers another one.
+      final finished = Completer<void>();
+      final subscription = response.listen(
+        (chunk) {
+          if (stopped) return;
           sink.add(chunk);
           received += chunk.length;
           onProgress?.call(received, total);
-        }
+        },
+        onDone: () {
+          if (!finished.isCompleted) finished.complete();
+        },
+        onError: (Object error, StackTrace trace) {
+          if (!finished.isCompleted) finished.completeError(error, trace);
+        },
+        cancelOnError: true,
+      );
+
+      stopWatching = cancel?.whenCancelled(() {
+            stopped = true;
+            unawaited(subscription.cancel());
+            if (!finished.isCompleted) {
+              finished.completeError(const SyncCancelledException());
+            }
+          }) ??
+          stopWatching;
+
+      try {
+        await finished.future;
         await sink.flush();
       } finally {
+        stopWatching();
+        // Closed on every path, including a cancelled one: the bytes that did
+        // arrive are what the next attempt resumes from, and an unflushed sink
+        // would throw that away and start the file from zero.
         await sink.close();
       }
       return (
@@ -451,11 +586,16 @@ class LibraryClient {
         variantProfile: variantProfile,
       );
     } on SocketException catch (error) {
+      // An aborted request surfaces as a broken socket. It was not broken; it
+      // was stopped, and saying otherwise would put "check your Wi-Fi" on
+      // screen in answer to someone pressing Stop.
+      if (cancel?.isCancelled ?? false) throw const SyncCancelledException();
       throw LibraryClientException(
         ClientErrorKind.unreachable,
         error.osError?.message ?? error.message,
       );
     } on HttpException catch (error) {
+      if (cancel?.isCancelled ?? false) throw const SyncCancelledException();
       throw LibraryClientException(ClientErrorKind.unreachable, error.message);
     } on FileSystemException catch (error) {
       final message = error.osError?.message ?? error.message;
@@ -466,6 +606,11 @@ class LibraryClient {
         isFull ? ClientErrorKind.storageFull : ClientErrorKind.server,
         message,
       );
+    } finally {
+      // A transfer that ended before the body began still left a teardown
+      // registered against the signal. Seven hundred of those would each be
+      // holding a finished request open.
+      stopWatching();
     }
   }
 
@@ -475,15 +620,20 @@ class LibraryClient {
     String path, {
     bool authenticated = true,
     Map<String, String>? query,
+    CancelSignal? cancel,
   }) async {
+    if (cancel?.isCancelled ?? false) throw const SyncCancelledException();
+    void Function() stopWatching = () {};
     try {
       final request = await _client.getUrl(_uri(path, query: query));
       _stampVersion(request, deviceName: deviceName);
       if (authenticated) {
         request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       }
+      stopWatching = cancel?.whenCancelled(request.abort) ?? stopWatching;
       final response = await request.close();
       final body = await response.transform(utf8.decoder).join();
+      if (cancel?.isCancelled ?? false) throw const SyncCancelledException();
 
       if (response.statusCode == kUpgradeRequiredStatus) {
         throw _upgradeRequired(body);
@@ -518,14 +668,18 @@ class LibraryClient {
       }
       return decoded;
     } on SocketException catch (error) {
+      if (cancel?.isCancelled ?? false) throw const SyncCancelledException();
       throw LibraryClientException(
         ClientErrorKind.unreachable,
         error.osError?.message ?? error.message,
       );
     } on HttpException catch (error) {
+      if (cancel?.isCancelled ?? false) throw const SyncCancelledException();
       throw LibraryClientException(ClientErrorKind.unreachable, error.message);
     } on FormatException catch (error) {
       throw LibraryClientException(ClientErrorKind.server, error.message);
+    } finally {
+      stopWatching();
     }
   }
 }

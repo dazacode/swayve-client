@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../audio/audio_quality.dart';
+import '../models/artist_profile.dart';
 import '../models/device.dart';
 import '../models/track.dart';
 import '../models/track_edit.dart';
@@ -18,7 +19,7 @@ class AppDatabase {
 
   final Database _db;
 
-  static const _schemaVersion = 4;
+  static const _schemaVersion = 5;
 
   static AppDatabase open(String path) {
     final db = sqlite3.open(path);
@@ -112,6 +113,7 @@ class AppDatabase {
         )
       ''')
       ..execute(_createEditsTable)
+      ..execute(_createArtistProfilesTable)
       ..execute('PRAGMA user_version = $_schemaVersion');
   }
 
@@ -159,6 +161,14 @@ class AppDatabase {
       }
       _db.execute(_createEditsTable);
     }
+
+    if (from < 5) {
+      // A new table beside the others rather than columns on anything. There
+      // was nowhere to put a biography before, because there is no artist row
+      // to put it on — artists are worked out from the tracks every time the
+      // library is read.
+      _db.execute(_createArtistProfilesTable);
+    }
   }
 
   /// Corrections made by hand, or accepted from a metadata lookup.
@@ -186,6 +196,42 @@ class AppDatabase {
       artwork_path TEXT,
       source       TEXT NOT NULL DEFAULT 'manual',
       edited_at    INTEGER NOT NULL
+    )
+  ''';
+
+  /// Who an artist is, as opposed to which songs happen to name them.
+  ///
+  /// Kept apart from `tracks` for the same reason `track_edits` is, and rather
+  /// more urgently: there is no artist row to attach this to in the first
+  /// place. Artists are re-derived from the track list on every read, and a
+  /// scan rewrites that list wholesale from what the files say. A biography
+  /// living anywhere near it would be erased by the next rescan, and erased
+  /// without a word.
+  ///
+  /// Keyed by the normalised artist name — the same `name.trim().toLowerCase()`
+  /// the groupings use — because that is the only identity an artist has here.
+  /// It survives re-indexing, "Rebuild library", and moving the whole music
+  /// folder somewhere else, all of which discard every track id in the
+  /// database. It does not survive renaming the artist in the tags, which is
+  /// correct: after that rename it is, as far as this library is concerned, a
+  /// different artist.
+  ///
+  /// `manual_fields` lists the parts somebody typed themselves, so that a
+  /// later lookup can fill in the rest without quietly overwriting them.
+  static const _createArtistProfilesTable = '''
+    CREATE TABLE IF NOT EXISTS artist_profiles (
+      key              TEXT PRIMARY KEY,
+      name             TEXT,
+      biography        TEXT,
+      source           TEXT NOT NULL DEFAULT 'manual',
+      source_url       TEXT,
+      image_path       TEXT,
+      image_credit     TEXT,
+      image_licence    TEXT,
+      image_source_url TEXT,
+      manual_fields    TEXT,
+      fetched_at       INTEGER,
+      edited_at        INTEGER NOT NULL
     )
   ''';
 
@@ -526,6 +572,110 @@ class AppDatabase {
     }
   }
 
+  // -------------------------------------------------------- artist profiles
+
+  /// The profile stored against [key], or null when nobody has filled one in.
+  ArtistProfile? artistProfile(String key) {
+    final rows = _db.select(
+      'SELECT * FROM artist_profiles WHERE key = ?',
+      [key.trim().toLowerCase()],
+    );
+    return rows.isEmpty ? null : ArtistProfile.fromRow(rows.first);
+  }
+
+  /// Every profile, by key. Read whole because a library has tens of artists
+  /// with details, not thousands, and the groupings need all of them at once.
+  Map<String, ArtistProfile> allArtistProfiles() {
+    final result = <String, ArtistProfile>{};
+    for (final row in _db.select('SELECT * FROM artist_profiles')) {
+      final profile = ArtistProfile.fromRow(row);
+      result[profile.key] = profile;
+    }
+    return result;
+  }
+
+  int artistProfileCount() => _db
+      .select('SELECT COUNT(*) AS c FROM artist_profiles')
+      .first['c'] as int;
+
+  /// Stores [profile], replacing whatever was there.
+  ///
+  /// A profile with nothing left in it is deleted rather than written, so
+  /// clearing every box genuinely puts the artist back to being nothing but
+  /// the sum of their songs.
+  void saveArtistProfile(ArtistProfile profile) {
+    if (profile.isEmpty) {
+      deleteArtistProfile(profile.key);
+      return;
+    }
+    _db.execute(
+      'INSERT INTO artist_profiles (key, name, biography, source, source_url, '
+      'image_path, image_credit, image_licence, image_source_url, '
+      'manual_fields, fetched_at, edited_at) '
+      'VALUES (?,?,?,?,?,?,?,?,?,?,?,?) '
+      'ON CONFLICT(key) DO UPDATE SET '
+      'name = excluded.name, biography = excluded.biography, '
+      'source = excluded.source, source_url = excluded.source_url, '
+      'image_path = excluded.image_path, '
+      'image_credit = excluded.image_credit, '
+      'image_licence = excluded.image_licence, '
+      'image_source_url = excluded.image_source_url, '
+      'manual_fields = excluded.manual_fields, '
+      'fetched_at = excluded.fetched_at, edited_at = excluded.edited_at',
+      [
+        profile.key,
+        profile.name,
+        profile.biography,
+        profile.source ?? ArtistProfileSource.manual,
+        profile.sourceUrl,
+        profile.imagePath,
+        profile.imageCredit,
+        profile.imageLicence,
+        profile.imageSourceUrl,
+        profile.manualFieldsColumn,
+        profile.fetchedAt?.millisecondsSinceEpoch,
+        profile.editedAt.millisecondsSinceEpoch,
+      ],
+    );
+  }
+
+  void saveArtistProfiles(Iterable<ArtistProfile> profiles) {
+    if (profiles.isEmpty) return;
+    try {
+      _db.execute('BEGIN');
+      for (final profile in profiles) {
+        saveArtistProfile(profile);
+      }
+      _db.execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
+  }
+
+  /// Puts an artist back to being nothing but their songs.
+  void deleteArtistProfile(String key) => _db.execute(
+        'DELETE FROM artist_profiles WHERE key = ?',
+        [key.trim().toLowerCase()],
+      );
+
+  void deleteArtistProfiles(Iterable<String> keys) {
+    if (keys.isEmpty) return;
+    final statement = _db.prepare('DELETE FROM artist_profiles WHERE key = ?');
+    try {
+      _db.execute('BEGIN');
+      for (final key in keys) {
+        statement.execute([key.trim().toLowerCase()]);
+      }
+      _db.execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    } finally {
+      statement.close();
+    }
+  }
+
   void updateArtworkPath(String id, String? artworkPath) => _db.execute(
         'UPDATE tracks SET artwork_path = ? WHERE id = ?',
         [artworkPath, id],
@@ -719,6 +869,14 @@ abstract final class SettingKeys {
   static const serverPort = 'server_port';
   static const autoSync = 'auto_sync';
   static const lastSyncAt = 'last_sync_at';
+
+  /// The queue of an unfinished sync, so closing the app pauses it rather than
+  /// losing it. Absent whenever the last run finished.
+  static const pendingSyncRun = 'pending_sync_run';
+
+  /// Set once the phone has been through the "how should this sync" sheet, so
+  /// it is offered on the first pairing and never again unasked.
+  static const syncSetupDone = 'sync_setup_done';
   static const pairedServerId = 'paired_server_id';
   static const shuffle = 'player_shuffle';
   static const repeatMode = 'player_repeat';
@@ -728,6 +886,13 @@ abstract final class SettingKeys {
   /// Whether the desktop may ask MusicBrainz about an album. Off until asked
   /// for, like every other thing in here that reaches the internet.
   static const metadataLookup = 'metadata_lookup';
+
+  /// Whether the desktop may ask Wikipedia and Wikimedia Commons about an
+  /// artist. Deliberately its own switch rather than a second use of
+  /// [metadataLookup]: they are different organisations receiving different
+  /// words, and agreeing to send an album title to one is not agreeing to send
+  /// an artist's name to the other. Off until asked for.
+  static const artistLookup = 'artist_lookup';
 
   // What travels to the phone, and how much of the phone it may occupy.
   static const downloadProfile = 'download_profile';

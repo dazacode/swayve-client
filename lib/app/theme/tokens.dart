@@ -96,6 +96,11 @@ abstract final class AppRadius {
   static const BorderRadius allXl = BorderRadius.all(Radius.circular(xl));
   static const BorderRadius allPill = BorderRadius.all(Radius.circular(pill));
 
+  /// Rounded at the top only — the shape of a sheet rising from the bottom.
+  static const BorderRadius topXl = BorderRadius.vertical(
+    top: Radius.circular(xl),
+  );
+
   const AppRadius._();
 }
 

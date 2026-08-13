@@ -234,6 +234,55 @@ class MetadataService extends ChangeNotifier {
     }
   }
 
+  /// Asks MusicBrainz which recordings look like [track].
+  ///
+  /// The album goes into the query alongside the title and artist, because one
+  /// song out of context matches half the covers ever recorded. It is only a
+  /// hint, though — the client drops it when the file has no real album tag.
+  Future<List<RecordingMatch>> searchTrack(Track track) async {
+    _busy = true;
+    _error = null;
+    notifyListeners();
+    try {
+      return await _client.searchRecordings(
+        title: track.title,
+        artist: track.artist,
+        album: track.album,
+      );
+    } on MusicBrainzException catch (error) {
+      _error = error.message;
+      return const [];
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Writes [match] over one track's metadata.
+  ///
+  /// Only the four things a recording can honestly speak for: the title, the
+  /// performing artist, the release it was found on and that release's year.
+  /// Track and disc numbers are left alone on purpose — a recording appears on
+  /// a dozen releases at a different position on each, so the number here would
+  /// be a guess about someone else's pressing rather than a fact about this
+  /// file. The album artist is left alone for the same reason, and because
+  /// changing it would move one song out of the album it sits in.
+  ///
+  /// Unlike [applyRelease] this needs no further request: everything came back
+  /// with the search, and no cover is fetched, because one song is no reason to
+  /// replace the artwork of the album around it.
+  void applyRecording({required Track track, required RecordingMatch match}) {
+    final existing = _db.editFor(track.hash) ?? TrackEdit(hash: track.hash);
+    _db.saveEdit(existing.copyWith(
+      title: match.title,
+      artist: match.artist.isEmpty ? null : match.artist,
+      album: match.album,
+      year: match.year,
+      source: EditSource.musicBrainz,
+    ));
+    _refresh();
+  }
+
   /// Fetches a release's full track listing so it can be previewed before it
   /// is applied. Nothing is written by this.
   Future<ReleaseMatch?> preview(ReleaseMatch match) async {

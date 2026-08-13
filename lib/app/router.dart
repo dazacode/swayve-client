@@ -1,9 +1,12 @@
 import 'package:flutter/cupertino.dart';
 
 import '../core/models/collections.dart';
+import '../core/models/track.dart';
 import '../features/albums/album_detail_screen.dart';
 import '../features/artists/artist_detail_screen.dart';
 import '../features/metadata/album_editor_screen.dart';
+import '../features/metadata/artist_editor_screen.dart';
+import '../features/metadata/track_editor_screen.dart';
 import '../features/pairing/pairing_screen.dart';
 import '../features/settings/download_settings_screen.dart';
 import '../features/player/now_playing_screen.dart';
@@ -56,14 +59,41 @@ abstract final class AppNavigator {
     return _push(context, _slideRoute((_) => AlbumEditorScreen(albumKey: album.key)));
   }
 
+  /// The details behind one artist — their name, their photograph and what is
+  /// written about them. Desktop only, for the same reason as the others.
+  static Future<void> openArtistEditor(BuildContext context, Artist artist) {
+    return _push(
+      context,
+      _slideRoute((_) => ArtistEditorScreen(artistKey: artist.key)),
+    );
+  }
+
+  /// The same, for one song. Desktop only, for the same reason.
+  ///
+  /// Separate from the album editor rather than a section inside it: fixing one
+  /// misnamed file is the common case, and it should not mean opening a screen
+  /// that offers to rewrite the eleven songs around it.
+  static Future<void> openTrackEditor(BuildContext context, Track track) {
+    return _push(
+      context,
+      _slideRoute((_) => TrackEditorScreen(trackId: track.id)),
+    );
+  }
+
   static Future<void> openSync(BuildContext context) {
     return _push(context, _slideRoute((_) => const MobileSyncScreen()));
   }
 
-  static Future<void> openPairing(BuildContext context) {
-    return Navigator.of(context, rootNavigator: true).push(
-      _sheetRoute((_) => const PairingScreen()),
+  /// Opens the pairing screen, resolving to true if a computer was paired.
+  ///
+  /// The answer matters: pairing is the one moment where it is worth asking how
+  /// this phone should sync, and the caller cannot know whether that moment
+  /// arrived without being told.
+  static Future<bool> openPairing(BuildContext context) async {
+    final paired = await Navigator.of(context, rootNavigator: true).push<bool>(
+      _sheetRoute<bool>((_) => const PairingScreen()),
     );
+    return paired ?? false;
   }
 
   /// True while the full player is on screen.
@@ -81,7 +111,7 @@ abstract final class AppNavigator {
     _nowPlayingOpen = true;
     try {
       await Navigator.of(context, rootNavigator: true).push(
-        _sheetRoute((_) => const NowPlayingScreen()),
+        _sheetRoute<void>((_) => const NowPlayingScreen()),
       );
     } finally {
       _nowPlayingOpen = false;
@@ -168,9 +198,9 @@ PageRouteBuilder<void> _fadeSlideRoute(WidgetBuilder builder) {
 /// rounded parent and is dismissed by dragging down. `CupertinoSheetRoute`
 /// gives exactly that, including the drag, which is how anyone on an iPhone
 /// will instinctively try to close the player.
-Route<void> _sheetRoute(WidgetBuilder builder) {
+Route<T> _sheetRoute<T>(WidgetBuilder builder) {
   if (AppPlatform.isCupertino) {
-    return CupertinoSheetRoute<void>(
+    return CupertinoSheetRoute<T>(
       // The sheet hands down a controller so its drag-to-dismiss and the
       // content's own scrolling cooperate: you can only drag the sheet away
       // once the content is scrolled to the top, which is what stops a flick
@@ -181,7 +211,7 @@ Route<void> _sheetRoute(WidgetBuilder builder) {
       ),
     );
   }
-  return _slideUpRoute(builder);
+  return _slideUpRoute<T>(builder);
 }
 
 /// Carries a presenting sheet's [ScrollController] down to whatever scrolls
@@ -204,8 +234,8 @@ class SheetScrollController extends InheritedWidget {
       oldWidget.controller != controller;
 }
 
-PageRouteBuilder<void> _slideUpRoute(WidgetBuilder builder) {
-  return PageRouteBuilder<void>(
+PageRouteBuilder<T> _slideUpRoute<T>(WidgetBuilder builder) {
+  return PageRouteBuilder<T>(
     transitionDuration: AppMotion.slow,
     reverseTransitionDuration: AppMotion.normal,
     opaque: false,

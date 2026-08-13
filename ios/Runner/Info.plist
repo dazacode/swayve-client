@@ -55,6 +55,11 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<!-- Lets the app put sync progress on the Lock Screen and in the Dynamic
+	     Island. Only iOS 16.2 and newer act on it; older phones ignore the key
+	     and never see an activity, which is exactly the intended behaviour. -->
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<!-- The library server on the PC is plain HTTP on a private address.
 	     NSAllowsLocalNetworking permits that without weakening ATS for the
 	     public internet. -->

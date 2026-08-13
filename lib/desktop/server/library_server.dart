@@ -12,6 +12,7 @@ import '../../core/database/app_database.dart';
 import '../../core/models/device.dart';
 import '../../core/models/track.dart';
 import '../../core/networking/protocol.dart';
+import '../../core/utils/file_hash.dart';
 import '../transcode/transcode_service.dart';
 import 'pairing_manager.dart';
 
@@ -109,7 +110,9 @@ class LibraryServer {
       ..get('/api/tracks/<id>', _authed(_handleTrack))
       ..get('/api/tracks/<id>/variant', _authed(_handleVariant))
       ..get('/api/tracks/<id>/audio', _authed(_handleAudio))
-      ..get('/api/tracks/<id>/artwork', _authed(_handleArtwork));
+      ..get('/api/tracks/<id>/artwork', _authed(_handleArtwork))
+      ..get(ApiRoutes.artists, _authed(_handleArtists))
+      ..get('/api/artists/<key>/image', _authed(_handleArtistImage));
     return router;
   }
 
@@ -399,6 +402,67 @@ class LibraryServer {
 
     final file = File(track!.artworkPath!);
     if (!file.existsSync()) return _json({'error': 'no_artwork'}, status: 404);
+
+    final bytes = await file.readAsBytes();
+    return Response.ok(
+      bytes,
+      headers: {
+        'content-type': _sniffImageType(bytes),
+        'content-length': '${bytes.length}',
+        'cache-control': 'public, max-age=86400',
+      },
+    );
+  }
+
+  /// Every artist profile at once, with the key each picture is fetched by.
+  ///
+  /// Sent whole rather than one artist at a time because it is a few kilobytes
+  /// of text for a whole library, and because a phone deciding which artists
+  /// it needs would have to know what it is missing before it has anything to
+  /// compare against.
+  Response _handleArtists(Request request, PairedDevice device) {
+    final profiles = _db.allArtistProfiles();
+    return _json({
+      'version': _statusProvider().libraryVersion,
+      'protocol': kProtocolVersion,
+      'artists': [
+        for (final profile in profiles.values)
+          profile.toWireJson(
+            imageKey: cacheKeyFor(profile.key),
+            // Asked of the disk rather than of the row. A picture whose file
+            // has been deleted underneath us would otherwise have every phone
+            // requesting it once per sync, forever.
+            imageAvailable: profile.imagePath != null &&
+                File(profile.imagePath!).existsSync(),
+          ),
+      ],
+    });
+  }
+
+  Future<Response> _handleArtistImage(
+    Request request,
+    PairedDevice device,
+  ) async {
+    final key = request.params['key'];
+    if (key == null || key.isEmpty) {
+      return _json({'error': 'not_found'}, status: 404);
+    }
+
+    // The path carries a hash of the artist key, so the profile is found by
+    // hashing each key rather than by looking one up. A library has tens of
+    // profiles, this runs once per picture per sync, and it saves both sides
+    // agreeing on how to escape a name like "AC/DC" in a URL.
+    String? path;
+    for (final profile in _db.allArtistProfiles().values) {
+      if (cacheKeyFor(profile.key) == key) {
+        path = profile.imagePath;
+        break;
+      }
+    }
+    if (path == null) return _json({'error': 'no_image'}, status: 404);
+
+    final file = File(path);
+    if (!file.existsSync()) return _json({'error': 'no_image'}, status: 404);
 
     final bytes = await file.readAsBytes();
     return Response.ok(

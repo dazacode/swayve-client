@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../app/router.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/models/track.dart';
 import '../../core/services/app_role.dart';
@@ -121,6 +122,16 @@ class TrackListView extends StatelessWidget {
             icon: Icons.delete_outline_rounded,
             isDestructive: true,
             onPressed: () => mobile.removeDownload(track),
+          ),
+        // Only on the computer. It owns the library and the files, so it is the
+        // only place a correction can be made — and the only place the change
+        // has anywhere to travel from.
+        if (mobile == null)
+          AdaptiveAction(
+            label: 'Edit details',
+            subtitle: 'Fix the title, artist or year for this song alone.',
+            icon: Icons.edit_outlined,
+            onPressed: () => AppNavigator.openTrackEditor(context, track),
           ),
       ],
     );

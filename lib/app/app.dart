@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../core/database/app_database.dart';
 import '../core/models/sync_status.dart';
 import '../core/networking/protocol.dart';
+import '../core/services/app_paths.dart';
 import '../core/services/app_role.dart';
 import '../core/services/library_store.dart';
 import '../core/services/player_controller.dart';
@@ -14,6 +15,7 @@ import '../core/services/sound_controller.dart';
 import '../core/widgets/adaptive.dart';
 import '../core/widgets/common.dart';
 import '../desktop/desktop_controller.dart';
+import '../desktop/metadata/artist_service.dart';
 import '../desktop/metadata/metadata_service.dart';
 import '../mobile/mobile_controller.dart';
 import 'shell/desktop_shell.dart';
@@ -63,6 +65,18 @@ class MusicSyncApp extends StatelessWidget {
           ChangeNotifierProvider<MobileController>.value(value: mobile!),
         if (metadata != null)
           ChangeNotifierProvider<MetadataService>.value(value: metadata!),
+        // Built here rather than handed in like the others, because nothing
+        // outside the artist screens ever needs to reach it and startup has no
+        // use for it — there is no server to bring up and no folder to watch,
+        // only a table that is read when somebody opens an artist.
+        if (role.isDesktop)
+          ChangeNotifierProvider<ArtistProfileService>(
+            create: (_) => ArtistProfileService(
+              database: database,
+              library: library,
+              paths: AppPaths.instance,
+            ),
+          ),
       ],
       child: MaterialApp(
         title: 'Music Sync',
@@ -148,11 +162,51 @@ class _Bootstrap extends StatefulWidget {
   State<_Bootstrap> createState() => _BootstrapState();
 }
 
-class _BootstrapState extends State<_Bootstrap> {
+class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _start());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// A phone leaving the foreground is not a network failure, and must not be
+  /// reported as one.
+  ///
+  /// iOS suspends an app within seconds of it being backgrounded unless it is
+  /// playing audio. Whatever transfer was in flight then dies mid-socket, and
+  /// the app comes back believing the computer went away. Stopping deliberately
+  /// on the way out keeps the partial file, keeps the queue, and turns a failed
+  /// sync into a paused one.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!widget.role.isMobile || !mounted) return;
+    final mobile = context.read<MobileController>();
+
+    switch (state) {
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+      case AppLifecycleState.hidden:
+        // Music playing means the app stays alive under the audio background
+        // mode, and a sync that is genuinely still running should be left to
+        // run.
+        mobile.handleBackgrounded(
+          keepRunning: context.read<PlayerController>().isPlaying,
+        );
+      case AppLifecycleState.resumed:
+        unawaited(mobile.handleForegrounded());
+      case AppLifecycleState.inactive:
+        // A notification shade, a call banner, the app switcher. Nothing has
+        // been suspended yet, and stopping here would interrupt a sync every
+        // time someone glanced at a message.
+        break;
+    }
   }
 
   Future<void> _start() async {

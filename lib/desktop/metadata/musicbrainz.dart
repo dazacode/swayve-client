@@ -34,6 +34,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../../core/app_info.dart';
+import '../../core/utils/formatting.dart';
 
 /// One release as MusicBrainz describes it.
 class ReleaseMatch {
@@ -92,6 +93,56 @@ class ReleaseMatch {
         format: format,
         tracks: tracks,
       );
+}
+
+/// One recording as MusicBrainz describes it.
+///
+/// A recording is the performance itself, which is a different thing from a
+/// track: the same recording appears as a track on the original album, on a
+/// compilation and on three reissues. That is exactly the right unit for
+/// correcting one song, because someone fixing a single misnamed file cares
+/// what the song is, not which of eleven pressings their copy was ripped from.
+class RecordingMatch {
+  const RecordingMatch({
+    required this.id,
+    required this.title,
+    required this.artist,
+    this.album,
+    this.year,
+    this.lengthMs,
+  });
+
+  /// MusicBrainz recording id.
+  final String id;
+
+  final String title;
+  final String artist;
+
+  /// The release this recording was found on, when it is on one at all.
+  ///
+  /// Null happens: a recording can exist in the database without any release
+  /// attached to it yet.
+  final String? album;
+
+  final int? year;
+  final int? lengthMs;
+
+  Duration? get length =>
+      lengthMs == null ? null : Duration(milliseconds: lengthMs!);
+
+  /// A single line saying where this recording comes from and how long it runs.
+  ///
+  /// The length is the useful half. Two recordings of the same song by the same
+  /// artist are usually a studio take and a live one, and the running time is
+  /// what tells them apart at a glance.
+  String get subtitle {
+    final parts = <String>[
+      if (album != null && album!.isNotEmpty) album!,
+      if (year != null) '$year',
+      if (length != null) formatDuration(length!),
+    ];
+    return parts.join(' · ');
+  }
 }
 
 /// One track on a release.
@@ -201,6 +252,43 @@ class MusicBrainzClient {
     return [
       for (final entry in releases)
         if (entry is Map<String, Object?>) _releaseFromSearch(entry),
+    ];
+  }
+
+  /// Finds recordings matching one song.
+  ///
+  /// The album is included in the query when there is a usable one, because it
+  /// is what separates a song from the forty covers of it — but only as one
+  /// term among several, so a file whose album tag is wrong can still be found
+  /// by its title and artist. Nothing is applied here either.
+  Future<List<RecordingMatch>> searchRecordings({
+    required String title,
+    String? artist,
+    String? album,
+    int limit = 8,
+  }) async {
+    final query = StringBuffer('recording:"${_escape(title)}"');
+    if (artist != null && artist.trim().isNotEmpty && !_isUnknown(artist)) {
+      query.write(' AND artist:"${_escape(artist)}"');
+    }
+    if (album != null && album.trim().isNotEmpty && !_isUnknown(album)) {
+      query.write(' AND release:"${_escape(album)}"');
+    }
+
+    final json = await _getJson(
+      _base.resolve('recording').replace(queryParameters: {
+        'query': query.toString(),
+        'fmt': 'json',
+        'limit': '$limit',
+      }),
+    );
+
+    final recordings = json['recordings'];
+    if (recordings is! List) return const [];
+
+    return [
+      for (final entry in recordings)
+        if (entry is Map<String, Object?>) _recordingFromSearch(entry),
     ];
   }
 
@@ -366,6 +454,33 @@ class MusicBrainzClient {
     );
   }
 
+  RecordingMatch _recordingFromSearch(Map<String, Object?> json) {
+    // A recording usually lists every release it has ever appeared on. The
+    // first is the one MusicBrainz ranked highest, and both the album name and
+    // the year are read from that same entry deliberately: taking a title from
+    // one release and a date from another would describe a pressing that does
+    // not exist.
+    Map<String, Object?>? release;
+    final releases = json['releases'];
+    if (releases is List) {
+      for (final entry in releases) {
+        if (entry is Map<String, Object?>) {
+          release = entry;
+          break;
+        }
+      }
+    }
+
+    return RecordingMatch(
+      id: _string(json['id']) ?? '',
+      title: _string(json['title']) ?? 'Untitled',
+      artist: _credit(json['artist-credit']) ?? 'Unknown artist',
+      album: release == null ? null : _string(release['title']),
+      year: release == null ? null : _year(_string(release['date'])),
+      lengthMs: (json['length'] as num?)?.toInt(),
+    );
+  }
+
   /// Joins a credit list into one name, keeping the separators the database
   /// stores — so "Simon & Garfunkel" and "Jay-Z feat. Alicia Keys" both come
   /// out the way they are written on the record.
@@ -407,8 +522,17 @@ class MusicBrainzClient {
   static String _escape(String value) =>
       value.replaceAll(RegExp(r'[+\-&|!(){}\[\]^"~*?:\\/]'), ' ').trim();
 
+  /// The placeholders the scanner writes when a file has no tag worth reading.
+  ///
+  /// Searching for them narrows a query to nothing, so they are dropped rather
+  /// than sent — a song with no album tag should still be findable by its title
+  /// and artist.
   static bool _isUnknown(String value) {
     final lower = value.trim().toLowerCase();
-    return lower == 'unknown artist' || lower == 'unknown' || lower.isEmpty;
+    return lower == 'unknown artist' ||
+        lower == 'unknown album' ||
+        lower == 'unknown title' ||
+        lower == 'unknown' ||
+        lower.isEmpty;
   }
 }

@@ -33,6 +33,12 @@ class _PairingScreenState extends State<PairingScreen> {
   List<DiscoveredServer> _discovered = const [];
   bool _discovering = false;
 
+  /// Set the moment a code is accepted, so the screen can say so before it
+  /// goes away. A QR scan gives no physical feedback of its own — the camera
+  /// looks identical before and after — so without this the only evidence that
+  /// anything happened is the screen closing, which reads as a cancelled scan.
+  String? _pairedWith;
+
   bool get _cameraAvailable => Platform.isIOS || Platform.isAndroid;
 
   @override
@@ -82,21 +88,38 @@ class _PairingScreenState extends State<PairingScreen> {
       _handling = true;
       _error = null;
     });
+    // Felt the instant the code is read, before any of the network work — the
+    // camera has recognised something and the phone should say so in the hand.
     HapticFeedback.mediumImpact();
 
     final mobile = context.read<MobileController>();
     final ok = await mobile.pairWith(payload);
     if (!mounted) return;
 
-    if (ok) {
-      Navigator.of(context).pop();
-      showAppMessage(context, 'Paired with ${payload.deviceName}.');
-    } else {
+    if (!ok) {
       setState(() {
         _handling = false;
         _error = mobile.error ?? 'Pairing failed. Try a fresh code.';
       });
+      return;
     }
+
+    // Connected, and shown as connected. The camera stops first: leaving a
+    // live preview running under a success panel wastes the battery and looks
+    // like the app is still hunting for a code it has already found.
+    await _scanner?.stop();
+    if (!mounted) return;
+    HapticFeedback.heavyImpact();
+    setState(() {
+      _handling = false;
+      _pairedWith = mobile.server?.name ?? payload.deviceName;
+    });
+
+    // Long enough to be read, short enough not to be a wait. What comes next —
+    // choosing how this phone syncs — is a screen of its own.
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    if (!mounted) return;
+    Navigator.of(context).pop(true);
   }
 
   @override
@@ -125,7 +148,9 @@ class _PairingScreenState extends State<PairingScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(AppSpacing.lg),
                 children: [
-                  if (_cameraAvailable) ...[
+                  if (_pairedWith != null)
+                    _PairedNotice(name: _pairedWith!)
+                  else if (_cameraAvailable) ...[
                     _ScannerFrame(
                       controller: _scanner!,
                       onDetect: _onDetect,
@@ -133,8 +158,10 @@ class _PairingScreenState extends State<PairingScreen> {
                     ),
                     const SizedBox(height: AppSpacing.lg),
                     Text(
-                      'On your PC, open Music Sync → Sync → Pair phone, then '
-                      'point your camera at the code.',
+                      _handling
+                          ? 'Code read. Connecting…'
+                          : 'On your PC, open Music Sync → Sync → Pair phone, '
+                              'then point your camera at the code.',
                       style: AppText.bodySm,
                       textAlign: TextAlign.center,
                     ),
@@ -144,6 +171,9 @@ class _PairingScreenState extends State<PairingScreen> {
                     const SizedBox(height: AppSpacing.lg),
                     _ErrorBanner(message: _error!),
                   ],
+                  // Everything below is a way of finding a computer. Once one
+                  // is found, showing more of them is noise.
+                  if (_pairedWith == null) ...[
                   const SizedBox(height: AppSpacing.xxl),
                   _DiscoveredSection(
                     servers: _discovered,
@@ -162,6 +192,7 @@ class _PairingScreenState extends State<PairingScreen> {
                     expand: true,
                     onPressed: () => _openManualEntry(),
                   ),
+                  ],
                   const SizedBox(height: AppSpacing.xxl),
                 ],
               ),
@@ -238,6 +269,45 @@ class _ScannerFrame extends StatelessWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The moment the code was accepted, stated plainly.
+class _PairedNotice extends StatelessWidget {
+  const _PairedNotice({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxl),
+      child: Column(
+        children: [
+          Container(
+            width: 84,
+            height: 84,
+            decoration: BoxDecoration(
+              color: AppColors.success.withValues(alpha: 0.14),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.check_rounded,
+              size: 44,
+              color: AppColors.success,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          const Text('Connected', style: AppText.headline),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            'This phone is paired with $name.',
+            style: AppText.bodySm,
+            textAlign: TextAlign.center,
+          ),
+        ],
       ),
     );
   }
@@ -389,8 +459,10 @@ class _ManualEntrySheetState extends State<_ManualEntrySheet> {
     if (!mounted) return;
 
     if (ok) {
+      // The sheet, then the pairing screen under it — and the screen carries
+      // the result, so whoever opened it knows to offer the sync setup.
       Navigator.of(context).pop();
-      Navigator.of(context).maybePop();
+      Navigator.of(context).pop(true);
     } else {
       setState(() {
         _busy = false;

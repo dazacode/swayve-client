@@ -14,10 +14,12 @@ import '../core/networking/subnet_scanner.dart';
 import '../core/services/app_paths.dart';
 import '../core/services/device_identity.dart';
 import '../core/services/library_store.dart';
+import '../core/services/sync_activity.dart';
 import '../core/utils/formatting.dart';
 import 'connection/library_client.dart';
 import 'storage/storage_manager.dart';
 import 'sync/sync_engine.dart';
+import 'sync/sync_run.dart';
 
 /// Drives the phone side: staying paired, noticing new music, and pulling it
 /// down.
@@ -56,6 +58,13 @@ class MobileController extends ChangeNotifier {
   static const _discovery = DiscoveryClient();
   static const _scanner = SubnetScanner();
 
+  /// The sync's progress where it can be seen without opening the app.
+  ///
+  /// A no-op on everything except an iPhone new enough for Live Activities,
+  /// and on iPhones where the widget extension did not survive sideloading —
+  /// so nothing here is conditional and nothing here can fail a sync.
+  final SyncActivity _activity = SyncActivity();
+
   PairedDevice? _server;
   LinkState _link = LinkState.unpaired;
   SyncStatus _sync = const SyncStatus();
@@ -65,6 +74,8 @@ class MobileController extends ChangeNotifier {
   DateTime? _lastCheckedAt;
   Compatibility _updateNeeded = Compatibility.ok;
   String _serverVersion = '';
+  bool _stopping = false;
+  bool _pausedByBackground = false;
 
   // ------------------------------------------------------------------ state
 
@@ -83,7 +94,35 @@ class MobileController extends ChangeNotifier {
   /// The desktop's advertised version, when it has told us.
   String get serverVersion => _serverVersion;
 
+  /// True from the moment Stop is pressed until the transfer has actually let
+  /// go. Short — a fraction of a second — but the button has to stop looking
+  /// like it did nothing, which is the whole complaint being answered.
+  bool get isStopping => _stopping;
+
+  /// An earlier sync that did not finish, still holding its place in the queue.
+  ///
+  /// Present after the app was closed mid-transfer, after Stop, and after the
+  /// computer went to sleep. Null once a run completes.
+  ///
+  /// Cached rather than read on demand: this is asked for during a build, and
+  /// the only thing that ever writes it is a run of this engine — so the moment
+  /// it can have changed is known exactly, and re-reading the database on every
+  /// frame to find that out would be work done for nothing.
+  SyncRun? get pausedRun => _sync.isRunning ? null : _pausedRun;
+  SyncRun? _pausedRun;
+
+  void _reloadPausedRun() => _pausedRun = SyncRun.load(_db);
+
+  /// How many songs an interrupted run still has to fetch.
+  int get pausedRemaining => pausedRun?.remaining ?? 0;
+
   bool get autoSync => _db.getBoolSetting(SettingKeys.autoSync, fallback: true);
+
+  /// Whether this phone has been asked how it wants to sync.
+  bool get hasChosenSyncSetup =>
+      _db.getBoolSetting(SettingKeys.syncSetupDone);
+
+  void markSyncSetupDone() => _db.setBoolSetting(SettingKeys.syncSetupDone, true);
 
   /// How much of each song this phone asks for.
   SyncProfile get downloadProfile =>
@@ -157,14 +196,131 @@ class MobileController extends ChangeNotifier {
     _library.reload();
     _server = _db.devices().firstOrNull;
     _link = _server == null ? LinkState.unpaired : LinkState.offline;
+
+    // Surfaced before anything touches the network, so a phone reopened mid-way
+    // through a large sync says "431 of 700, paused" on its first frame rather
+    // than showing an idle screen that suddenly turns into a running one.
+    _reloadPausedRun();
+    final interrupted = _pausedRun;
+    if (interrupted != null) {
+      _sync = SyncStatus(
+        phase: SyncPhase.idle,
+        completed: interrupted.completed,
+        total: interrupted.total,
+        failures: interrupted.failures,
+        message: '${interrupted.remaining} '
+            '${interrupted.remaining == 1 ? 'song' : 'songs'} left from the '
+            'last sync.',
+      );
+    } else {
+      // No queue left, so any Lock Screen card still offering to continue one
+      // is a leftover from a run the phone killed the app in the middle of.
+      // Nothing else will ever clear it: the app that started it is gone, and
+      // only this one can end it.
+      _activity.hide();
+    }
     notifyListeners();
 
-    if (_server != null) {
-      await connect();
-      if (_link == LinkState.connected) {
-        await refresh(autoDownload: autoSync);
-      }
+    if (_server == null) return;
+
+    await connect();
+    if (_link != LinkState.connected) return;
+
+    // An unfinished run comes first and is continued as it stands. Asking the
+    // computer for the whole library again would be right eventually and wrong
+    // now: it costs a round trip over the same Wi-Fi the transfers need, and
+    // its answer cannot change what is already queued.
+    if (interrupted != null && autoSync) {
+      await resumeSync();
+      return;
     }
+
+    await refresh(autoDownload: autoSync && interrupted == null);
+  }
+
+  // ------------------------------------------------------------- app moving
+
+  /// Called when the app leaves the foreground.
+  ///
+  /// iOS suspends a backgrounded app within seconds unless it is playing audio.
+  /// A transfer that is suspended mid-socket comes back as a broken connection,
+  /// which the sync would otherwise report as a failure and then start over. So
+  /// a sync that is running is stopped deliberately instead: the partial file
+  /// stays, the queue is written down, and reopening continues it.
+  ///
+  /// While music is playing the app keeps running under the audio background
+  /// mode, so the sync is left alone — it genuinely does carry on.
+  void handleBackgrounded({required bool keepRunning}) {
+    if (!_sync.isRunning || keepRunning) return;
+    _pausedByBackground = true;
+    _engine.cancel();
+
+    // Said here rather than left to the engine's own status callback. The
+    // cancellation only lands once the transfer in flight has been torn down,
+    // and iOS starts suspending the app the moment it leaves the screen —
+    // between those two facts is a window in which the Lock Screen would
+    // otherwise be left claiming a sync was running, with nobody around to
+    // correct it. The truth is known now, so it is sent now.
+    _activity.showPaused(completed: _sync.completed, total: _sync.total);
+    notifyListeners();
+  }
+
+  /// Called when the app comes back to the foreground.
+  Future<void> handleForegrounded() async {
+    if (!_pausedByBackground) return;
+    _pausedByBackground = false;
+    if (!autoSync || pausedRun == null) return;
+    await resumeSync();
+  }
+
+  /// Continues an interrupted run from where it stopped.
+  ///
+  /// Rows the computer no longer advertises, and songs that arrived by some
+  /// other route in the meantime, are dropped from the queue rather than
+  /// attempted — but the run keeps its original total, so the progress bar
+  /// stays the same length it was before the interruption.
+  Future<void> resumeSync() async {
+    _reloadPausedRun();
+    final run = _pausedRun;
+    final device = _server;
+    if (run == null || device == null) return;
+
+    if (_link != LinkState.connected) {
+      await connect();
+      if (_link != LinkState.connected) return;
+    }
+
+    final byId = {for (final track in _library.tracks) track.id: track};
+    final queue = <Track>[
+      for (final id in run.pending)
+        if (byId[id] case final track?)
+          if (track.syncState != SyncState.downloaded) track,
+    ];
+
+    if (queue.isEmpty) {
+      // Everything the run was waiting for arrived by some other route, or was
+      // removed from the computer's library while the phone was away.
+      SyncRun.clear(_db);
+      _pausedRun = null;
+      _sync = const SyncStatus();
+      notifyListeners();
+      await refresh();
+      return;
+    }
+
+    final client = _clientFor(device);
+    if (client == null) return;
+
+    _engine.beginRun();
+    _stopping = false;
+    await _runDownload(
+      client,
+      queue,
+      closeClient: true,
+      completedBefore: run.completed,
+      failuresBefore: run.failures,
+      runTotal: run.total,
+    );
   }
 
   /// Locates the paired computer and confirms it still knows this phone.
@@ -344,9 +500,12 @@ class MobileController extends ChangeNotifier {
       _server = device;
       _link = LinkState.connected;
       _busy = false;
+      // A pairing that has been accepted is finished. It used to keep the
+      // caller waiting here for the library to be read and then for every song
+      // on it to transfer — minutes, on a camera screen with a spinner over it,
+      // during which the only way to discover it had worked was to give up and
+      // leave. Whatever happens next is the next screen's business.
       notifyListeners();
-
-      await refresh(autoDownload: autoSync);
       return true;
     } on LibraryClientException catch (error) {
       _error = error.userMessage;
@@ -393,6 +552,14 @@ class MobileController extends ChangeNotifier {
     final client = _clientFor(device);
     if (client == null) return;
 
+    // Armed here rather than when the transfers begin, and armed even for a
+    // metadata-only check. A signal left in its cancelled state would silently
+    // skip the artwork half of the next check — and a Stop pressed *during* a
+    // check still has to survive into the download that follows it, which it
+    // does, because that happens after this point.
+    _engine.beginRun();
+    _stopping = false;
+
     _busy = true;
     _sync = _sync.copyWith(phase: SyncPhase.checking, clearMessage: true);
     _error = null;
@@ -429,6 +596,13 @@ class MobileController extends ChangeNotifier {
 
   /// Downloads everything currently missing.
   Future<void> syncAll() async {
+    // A run that was interrupted is continued rather than recomputed. Both end
+    // up fetching the same songs, but only one of them keeps the count.
+    if (pausedRun != null) {
+      await resumeSync();
+      return;
+    }
+
     final missing = _plan?.missing ?? const <Track>[];
     if (missing.isEmpty) {
       await refresh(autoDownload: true);
@@ -441,6 +615,9 @@ class MobileController extends ChangeNotifier {
   Future<void> downloadTracks(List<Track> tracks) async {
     final device = _server;
     if (device == null || tracks.isEmpty) return;
+
+    _engine.beginRun();
+    _stopping = false;
 
     if (_link != LinkState.connected) {
       await connect();
@@ -465,7 +642,19 @@ class MobileController extends ChangeNotifier {
     LibraryClient client,
     List<Track> tracks, {
     required bool closeClient,
+    int completedBefore = 0,
+    int failuresBefore = 0,
+    int? runTotal,
   }) async {
+    // A stop pressed while the library was being checked is a stop. Starting
+    // the transfers anyway is exactly the behaviour that made the button feel
+    // ignored.
+    if (_engine.isCancelled) {
+      _stopping = false;
+      notifyListeners();
+      return;
+    }
+
     _busy = true;
     notifyListeners();
     try {
@@ -480,8 +669,12 @@ class MobileController extends ChangeNotifier {
         client: client,
         tracks: tracks,
         profile: downloadProfile,
+        completedBefore: completedBefore,
+        failuresBefore: failuresBefore,
+        runTotal: runTotal,
         onStatus: (status) {
           _sync = status;
+          _publishActivity(status);
           notifyListeners();
         },
       );
@@ -499,8 +692,39 @@ class MobileController extends ChangeNotifier {
       );
     } finally {
       _busy = false;
+      _stopping = false;
+      // The engine is the only thing that writes the queue, and it has just
+      // finished doing so — either clearing it because the run completed, or
+      // leaving what is still owed.
+      _reloadPausedRun();
       if (closeClient) client.close();
       notifyListeners();
+    }
+  }
+
+  /// Mirrors the sync's own status onto the Lock Screen and Dynamic Island.
+  ///
+  /// Hung off the engine's status callback rather than given a path of its own
+  /// through the sync, so that there is one description of what is happening
+  /// and the outside of the phone cannot drift from the inside of it.
+  void _publishActivity(SyncStatus status) {
+    switch (status.phase) {
+      case SyncPhase.checking:
+      case SyncPhase.downloading:
+        _activity.showProgress(status);
+      case SyncPhase.done:
+        _activity.showFinished(
+          completed: status.completed,
+          total: status.total,
+          failures: status.failures,
+        );
+      case SyncPhase.idle:
+      case SyncPhase.failed:
+        // Stopped by hand, or given up on because the computer went away.
+        // Both come to the same thing for anyone glancing at the phone: the
+        // queue is still there and opening the app continues it. A run that
+        // never put an activity on screen shows nothing here either.
+        _activity.showPaused(completed: status.completed, total: status.total);
     }
   }
 
@@ -549,8 +773,30 @@ class MobileController extends ChangeNotifier {
     return true;
   }
 
+  /// Stops the run. Takes effect inside the current transfer, not after it.
+  ///
+  /// The queue is kept, so this is a pause with a truthful name: the songs
+  /// already here stay, the half-received one keeps the bytes it has, and
+  /// "Resume" continues rather than starting the file again.
   void cancelSync() {
+    if (!_sync.isRunning) return;
+    _stopping = true;
     _engine.cancel();
+    notifyListeners();
+  }
+
+  /// Throws away an interrupted run without continuing it.
+  ///
+  /// Only the *queue* is discarded. Every song that already arrived is on the
+  /// phone and stays there; the sync screen simply works out what is missing
+  /// from scratch next time.
+  void forgetPausedRun() {
+    SyncRun.clear(_db);
+    _pausedRun = null;
+    _sync = const SyncStatus();
+    // There is no longer a run to continue, so a Lock Screen still offering to
+    // continue it would be wrong within the second.
+    _activity.hide();
     notifyListeners();
   }
 

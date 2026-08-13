@@ -46,6 +46,7 @@ class AppPaths {
     await root.create(recursive: true);
     final paths = AppPaths._(root);
     await paths.artworkDir.create(recursive: true);
+    await paths.artistImageDir.create(recursive: true);
     await paths.audioDir.create(recursive: true);
     if (makeCurrent) _instance = paths;
     return paths;
@@ -56,6 +57,14 @@ class AppPaths {
 
   /// Extracted / downloaded cover art, one file per album key.
   Directory get artworkDir => Directory(p.join(root.path, 'artwork'));
+
+  /// Pictures of artists, one file per profile.
+  ///
+  /// Separate from [artworkDir] because the two are named on different
+  /// principles and cleaned up on different occasions: covers are keyed by the
+  /// album they belong to and go when the album does, while a photograph
+  /// belongs to a person who outlives any one record in the library.
+  Directory get artistImageDir => Directory(p.join(root.path, 'artists'));
 
   /// Downloaded audio (phone side only).
   Directory get audioDir => Directory(p.join(root.path, 'audio'));
@@ -72,6 +81,11 @@ class AppPaths {
   Directory get transcodeDir => Directory(p.join(root.path, 'transcode'));
 
   String artworkFile(String key) => p.join(artworkDir.path, '$key.img');
+
+  /// [key] is expected to be a cache key rather than an artist's name — a
+  /// name can contain slashes, colons and every other character a filesystem
+  /// refuses, and "AC/DC" would otherwise be asking for a directory.
+  String artistImageFile(String key) => p.join(artistImageDir.path, '$key.img');
 
   String audioFile(String trackId, String format) =>
       p.join(audioDir.path, '$trackId.$format');

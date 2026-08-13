@@ -9,6 +9,7 @@ import 'package:music_sync/core/models/track_edit.dart';
 import 'package:music_sync/core/services/app_paths.dart';
 import 'package:music_sync/core/services/library_store.dart';
 import 'package:music_sync/desktop/metadata/metadata_service.dart';
+import 'package:music_sync/desktop/metadata/musicbrainz.dart';
 import 'package:path/path.dart' as p;
 
 /// Correcting what the library says, without touching what the files say.
@@ -355,5 +356,74 @@ void main() {
 
     expect(metadata.editFor(library.trackById('t1')!)!.source,
         EditSource.manual);
+  });
+
+  group('one song at a time', () {
+    test('a hand correction reaches a single track and no other', () {
+      db.upsertTrack(scanned('t1', hash: 'h1', title: 'Trak 1', album: 'Demoz'));
+      db.upsertTrack(scanned('t2', hash: 'h2', title: 'Trak 2', album: 'Demoz'));
+      library.reload();
+
+      metadata.editTrack(
+        library.trackById('t1')!,
+        const MetadataDraft(title: 'Track One', trackNumber: 1),
+      );
+      library.reload();
+
+      expect(library.trackById('t1')!.title, 'Track One');
+      expect(library.trackById('t1')!.trackNumber, 1);
+      // The album around it is untouched: this is the point of a per-song
+      // editor, as against opening the whole record to fix one name.
+      expect(library.trackById('t2')!.title, 'Trak 2');
+      expect(metadata.editedCount, 1);
+    });
+
+    test('an accepted recording fills in the song and leaves its place alone',
+        () {
+      db.upsertTrack(scanned(
+        't1',
+        hash: 'h1',
+        title: 'trakc 03',
+        artist: 'Teh Band',
+        album: 'Demoz',
+        trackNumber: 3,
+      ));
+      library.reload();
+
+      metadata.applyRecording(
+        track: library.trackById('t1')!,
+        match: const RecordingMatch(
+          id: 'mbid-1',
+          title: 'The Real Title',
+          artist: 'The Band',
+          album: 'The Real Album',
+          year: 1979,
+        ),
+      );
+      library.reload();
+
+      final fixed = library.trackById('t1')!;
+      expect(fixed.title, 'The Real Title');
+      expect(fixed.artist, 'The Band');
+      expect(fixed.album, 'The Real Album');
+      expect(fixed.year, 1979);
+      // A recording sits at a different position on every release that carries
+      // it, so its number here would be a fact about someone else's pressing.
+      expect(fixed.trackNumber, 3);
+      expect(metadata.editFor(fixed)!.source, EditSource.musicBrainz);
+    });
+
+    test('a correction on one song still tells the phones once', () {
+      db.upsertTrack(scanned('t1', hash: 'h1'));
+      library.reload();
+      final before = db.getIntSetting(SettingKeys.libraryVersion);
+
+      metadata.editTrack(
+        library.trackById('t1')!,
+        const MetadataDraft(title: 'Fixed'),
+      );
+
+      expect(db.getIntSetting(SettingKeys.libraryVersion), greaterThan(before));
+    });
   });
 }

@@ -1,3 +1,4 @@
+import 'artist_profile.dart';
 import 'track.dart';
 
 /// An album, derived from the track list rather than stored separately.
@@ -38,16 +39,50 @@ class Album {
       .reduce((a, b) => a.isAfter(b) ? a : b);
 }
 
-/// An artist, derived from the track list.
+/// An artist, derived from the track list, plus whatever has been written
+/// about them.
 class Artist {
-  Artist({required this.name, required this.tracks});
+  Artist({
+    required this.key,
+    required this.taggedName,
+    required this.tracks,
+    this.profile,
+  });
 
-  final String name;
+  /// Stable identity: the normalised name every song's tags agree on.
+  ///
+  /// Held rather than derived from [name], because [name] is what should
+  /// appear on screen and a profile is allowed to correct it. Deriving the key
+  /// from the corrected name would move the artist the moment they were
+  /// renamed, and the profile keyed under the old name would come unstuck from
+  /// the songs that produced it.
+  final String key;
+
+  /// What the songs' own tags call them.
+  final String taggedName;
+
   final List<Track> tracks;
 
-  String get key => name.trim().toLowerCase();
+  /// The editable details, when someone has filled them in. Null for the
+  /// overwhelming majority of a library, which is only ever songs.
+  final ArtistProfile? profile;
 
+  /// The name to put on screen: the corrected one when there is one.
+  String get name {
+    final corrected = profile?.name?.trim();
+    return corrected == null || corrected.isEmpty ? taggedName : corrected;
+  }
+
+  /// True when the picture below is genuinely of the artist rather than a
+  /// record sleeve standing in for one.
+  bool get hasPhoto => profile?.hasImage ?? false;
+
+  /// The picture to show. A real photograph wins; otherwise one of their
+  /// covers, which is better than a blank circle and is what this showed
+  /// before profiles existed.
   String? get artworkPath {
+    final photo = profile?.imagePath;
+    if (photo != null && photo.isNotEmpty) return photo;
     for (final track in tracks) {
       if (track.artworkPath != null) return track.artworkPath;
     }
@@ -86,7 +121,14 @@ List<Album> groupIntoAlbums(List<Track> tracks) {
 }
 
 /// Groups tracks by album artist, falling back to the track artist.
-List<Artist> groupIntoArtists(List<Track> tracks) {
+///
+/// [profiles] is keyed the same way the groups are, so an artist with details
+/// filled in carries them out of here without any caller having to look them
+/// up a second time.
+List<Artist> groupIntoArtists(
+  List<Track> tracks, {
+  Map<String, ArtistProfile> profiles = const {},
+}) {
   final buckets = <String, List<Track>>{};
   final names = <String, String>{};
   for (final track in tracks) {
@@ -99,7 +141,12 @@ List<Artist> groupIntoArtists(List<Track> tracks) {
   }
 
   final artists = buckets.entries
-      .map((e) => Artist(name: names[e.key]!, tracks: e.value..sort(compareTracksByTitle)))
+      .map((e) => Artist(
+            key: e.key,
+            taggedName: names[e.key]!,
+            tracks: e.value..sort(compareTracksByTitle),
+            profile: profiles[e.key],
+          ))
       .toList();
   artists.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   return artists;

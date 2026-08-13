@@ -44,7 +44,10 @@ No cloud, no accounts, no streaming service. Nothing leaves the local network.
 - Metadata editing on the computer, with corrections stored beside the scanned
   data rather than written into the audio files, so a fix reaches every paired
   phone without moving a byte of music. Verified end to end against a real
-  server. Optional MusicBrainz lookup fills in what the tags never had. See
+  server. An album, a single song, or an artist can each be corrected on their
+  own, and optional lookups fill in what the tags never had — MusicBrainz for
+  releases and recordings, Wikipedia and Wikimedia Commons for an artist's
+  biography and photograph, both off until asked for. See
   [Fixing what a library says about itself](#fixing-what-a-library-says-about-itself)
 - Download quality profiles — a phone can ask for AAC at 128 / 192 / 256 kbps
   instead of the originals, converted on the computer and cached by source
@@ -54,6 +57,14 @@ No cloud, no accounts, no streaming service. Nothing leaves the local network.
   [Fitting a library onto a phone](#fitting-a-library-onto-a-phone)
 - A storage ceiling on the phone, with least-recently-played eviction that
   shows what it will remove before removing it
+- A sync that can be stopped and picked up. Stop reaches the transfer that is
+  in flight rather than waiting for it to finish, the queue is written down
+  after every song, and closing the app pauses the run instead of losing it —
+  so reopening continues at "431 of 700" and the half-received song resumes
+  from the byte it stopped at. See [Stopping and resuming](#stopping-and-resuming)
+- Pairing that says so the moment it works, followed by one sheet asking how
+  this phone should sync — quality, a storage limit, and whether to keep itself
+  up to date — with the real size of the real library in front of you
 - Quality read from each file's own headers — FLAC `STREAMINFO`, WAV `fmt `,
   and an MP4 box walk that tells ALAC from AAC, so "Lossless" means the bits
   say so rather than the extension implying it
@@ -72,13 +83,16 @@ discovery and a full 700-song transfer over the LAN all worked. That first run
 is also what prompted the quality profiles above — the whole library arrived at
 full size, which is more of a phone than a music library should ask for.
 
-Automated coverage: `flutter test` runs 217 tests, including a full
+Automated coverage: `flutter test` runs 232 tests, including a full
 scan → serve → pair → transfer → verify → restart → play-offline pass over
 genuine tagged audio files, colour extraction checked against real generated
 covers, the equaliser's filter maths checked against its own frequency
 response, the encoder exercised against real ffmpeg over generated audio, a
 metadata correction followed from the computer to the phone over a real HTTP
-server, and the database upgrade checked for losing nothing.
+server, an artist's biography and photograph followed the same way with their
+attribution intact, a transfer interrupted mid-file against a deliberately slow
+server and then resumed by byte range, and the database upgrade checked for
+losing nothing.
 
 ---
 
@@ -404,6 +418,49 @@ nothing a web search wouldn't.
 Like the update check, the lookup is **off until you ask for it**, and the first
 time you press the button it says exactly what it is about to send.
 
+### One album, one song, one artist
+
+Three editors, because the mistakes come in three sizes. An album arrives with
+the band misspelt on every track and no year at all — that is the album editor,
+one screen for the whole record so the fix is typed once rather than twelve
+times. One file in the middle of it is called `trakc 03` — that is the song
+editor, reached from the song's own menu, so fixing it does not mean opening a
+screen offering to rewrite the eleven around it. Its lookup asks MusicBrainz for
+*recordings* rather than releases, and takes only what a recording can honestly
+speak for: the title, the performer, the release it was found on and that
+release's year. Not the track number — a recording sits at a different position
+on every record that carries it, so a number taken from there is a fact about
+somebody else's pressing.
+
+### Artists, and where their photographs come from
+
+An artist had nothing behind their name: a heading, a count, and an album cover
+standing in for a portrait. They now have a profile of their own — a name, a
+biography and a photograph — stored in its own table, because artists are worked
+out from the tracks every time the library is read and there is no artist row for
+anything to hang off.
+
+It can all be typed. It can also be filled in from **Wikipedia** for the text
+and **Wikimedia Commons** for the picture, with Wikidata underneath deciding
+which "Bush" is the band and which is the president. Candidate articles are
+always shown before anything is applied, for exactly that reason, and a field
+written by hand is left alone by any later lookup.
+
+**The licence is not optional, and it shapes the design.** Wikipedia's text is
+CC BY-SA: showing it obliges the app to say where it came from and to link the
+article, so every profile stores a source label *and* a source URL, both travel
+to the phone, and the attribution line is printed under the biography on both
+halves of the app. A Commons photograph carries its own terms, individually —
+one is CC BY-SA and needs its photographer named, the next is public domain and
+needs nothing — so the credit and licence are read from the file's own metadata
+when it is downloaded, stored beside the image, and shown wherever it is. Text
+or a picture with the credit quietly dropped is not a tidier interface; it is a
+licence breach, and the phone is where a person actually reads it.
+
+Like every other lookup here, this one is off until asked for, and it is gated
+separately from the MusicBrainz one — a different organisation receiving
+different information deserves its own answer.
+
 ---
 
 ## Fitting a library onto a phone
@@ -513,6 +570,43 @@ it — separately from what the computer has:
 - Bitrates are **measured from the finished file**, not copied from the request.
   A 192 kbps target is a ceiling the encoder is free to come in under, and it
   often does.
+
+### Stopping and resuming
+
+A 700-song library is tens of minutes of transferring, and in tens of minutes a
+phone gets locked, put in a pocket, or has the app killed outright by iOS to
+reclaim memory. Two things follow from that, and both were wrong.
+
+**Stop has to reach the transfer.** A flag checked between songs cannot
+interrupt the song — and the song is the part that takes the time. Worse, at a
+converting quality the phone spends much of its wait on a request the computer
+answers only once it has finished encoding, with nothing on the wire to
+interrupt at all. So the request is now torn down where it stands: the socket is
+aborted, whatever arrived is flushed to the partial file, and the button says
+"Stopping…" rather than looking ignored. The interrupted song goes back to *not
+here yet*, never to *failed* — nobody did anything wrong.
+
+**Closing the app pauses a run; it does not lose it.** The queue is written to
+the database after every song, so a relaunch continues the same run with the
+same count rather than working out what is missing from scratch and starting at
+one. The partial file is resumed by byte range, so continuing costs the rest of
+one song instead of the whole of it.
+
+Leaving the foreground stops the sync deliberately, which is the opposite of
+what it looks like. iOS suspends a backgrounded app within seconds unless it is
+playing audio; a transfer suspended mid-socket comes back as a broken
+connection, and the app would report the computer as unreachable and then start
+again. Stopping on the way out keeps everything. While music *is* playing the
+app stays alive under the audio background mode, so the sync is left alone and
+genuinely carries on.
+
+On an iPhone this is also visible without opening anything: a Live Activity puts
+the count, the current song and a progress bar on the Lock Screen and in the
+Dynamic Island. It reports one of three true things — songs are arriving, the
+run is paused and waiting to be opened again, or it finished. It cannot claim
+more than that, because a suspended app cannot download and cannot refresh; the
+activity carries a stale date so that even a force quit leaves it saying
+"paused" rather than a frozen progress bar implying work that is not happening.
 
 ---
 

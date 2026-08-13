@@ -17,6 +17,8 @@ import '../../core/widgets/app_surface.dart';
 import '../../core/widgets/artwork.dart';
 import '../../core/widgets/common.dart';
 import '../../mobile/mobile_controller.dart';
+import '../../mobile/sync/sync_run.dart';
+import 'sync_setup_sheet.dart';
 
 /// The phone's sync details screen, reached from the status chip.
 class MobileSyncScreen extends StatelessWidget {
@@ -84,11 +86,28 @@ class _ConnectCard extends StatelessWidget {
             label: 'Scan QR code',
             icon: Icons.qr_code_scanner_rounded,
             expand: true,
-            onPressed: () => AppNavigator.openPairing(context),
+            onPressed: () => _pair(context),
           ),
         ],
       ),
     );
+  }
+
+  /// Pairs, then asks how this phone wants to sync.
+  ///
+  /// The sheet follows the pairing rather than being part of it, so a phone
+  /// that has already answered once is not asked again — it simply starts
+  /// syncing the way it was told to.
+  static Future<void> _pair(BuildContext context) async {
+    final paired = await AppNavigator.openPairing(context);
+    if (!paired || !context.mounted) return;
+
+    final mobile = context.read<MobileController>();
+    if (mobile.hasChosenSyncSetup) {
+      await mobile.refresh(autoDownload: mobile.autoSync);
+      return;
+    }
+    await showSyncSetupSheet(context);
   }
 }
 
@@ -310,20 +329,31 @@ class _ProgressCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Expanded(child: Text('Syncing', style: AppText.titleLg)),
+              Expanded(
+                child: Text(
+                  mobile.isStopping ? 'Stopping' : 'Syncing',
+                  style: AppText.titleLg,
+                ),
+              ),
               AppButton(
-                label: 'Stop',
+                label: mobile.isStopping ? 'Stopping…' : 'Stop',
                 variant: AppButtonVariant.ghost,
                 size: AppButtonSize.small,
-                onPressed: mobile.cancelSync,
+                // Disabled rather than removed once pressed: a button that
+                // still invites a second press is a button that looks like it
+                // ignored the first.
+                onPressed: mobile.isStopping ? null : mobile.cancelSync,
               ),
             ],
           ),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            status.phase == SyncPhase.checking
-                ? 'Checking for new music…'
-                : '${status.completed} of ${pluralize(status.total, 'song')}',
+            mobile.isStopping
+                ? 'Finishing the current transfer. What has arrived stays on '
+                    'this phone.'
+                : status.phase == SyncPhase.checking
+                    ? 'Checking for new music…'
+                    : '${status.completed} of ${pluralize(status.total, 'song')}',
             style: AppText.bodySm,
           ),
           const SizedBox(height: AppSpacing.lg),
@@ -373,13 +403,16 @@ class _ActionsCard extends StatelessWidget {
     final plan = mobile.plan;
     final pending = plan?.missing ?? const [];
     final status = mobile.syncStatus;
+    final paused = mobile.pausedRun;
 
     return AppCard(
       padding: const EdgeInsets.all(AppSpacing.xl),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (pending.isEmpty) ...[
+          if (paused != null) ...[
+            _PausedRun(mobile: mobile, run: paused),
+          ] else if (pending.isEmpty) ...[
             Row(
               children: [
                 const Icon(Icons.check_circle_rounded,
@@ -411,7 +444,9 @@ class _ActionsCard extends StatelessWidget {
             const SizedBox(height: AppSpacing.lg),
             _UpcomingPreview(tracks: pending.take(3).toList()),
           ],
-          if (status.message != null) ...[
+          // A paused run states its own case above; repeating the engine's
+          // "sync stopped" line underneath would say it twice.
+          if (status.message != null && paused == null) ...[
             const SizedBox(height: AppSpacing.lg),
             Text(
               status.message!,
@@ -427,23 +462,78 @@ class _ActionsCard extends StatelessWidget {
             children: [
               Expanded(
                 child: AppButton(
-                  label: pending.isEmpty ? 'Check for new music' : 'Sync all',
-                  icon: pending.isEmpty
+                  label: switch (paused) {
+                    final run? => 'Continue — ${pluralize(run.remaining, 'song')} left',
+                    _ => pending.isEmpty ? 'Check for new music' : 'Sync all',
+                  },
+                  icon: paused == null && pending.isEmpty
                       ? Icons.refresh_rounded
                       : Icons.download_rounded,
                   expand: true,
                   busy: mobile.isBusy,
                   onPressed: mobile.isBusy
                       ? null
-                      : () => pending.isEmpty
-                          ? mobile.refresh()
-                          : mobile.syncAll(),
+                      : () => paused != null || pending.isNotEmpty
+                          ? mobile.syncAll()
+                          : mobile.refresh(),
                 ),
               ),
+              if (paused != null) ...[
+                const SizedBox(width: AppSpacing.md),
+                AppButton(
+                  label: 'Start over',
+                  variant: AppButtonVariant.ghost,
+                  size: AppButtonSize.small,
+                  onPressed: mobile.isBusy ? null : mobile.forgetPausedRun,
+                ),
+              ],
             ],
           ),
         ],
       ),
+    );
+  }
+}
+
+/// What is left of a sync that stopped part-way.
+///
+/// Worth its own panel because the fear it answers is specific: closing the app
+/// during a long transfer *looks* like it threw the work away. Naming both
+/// halves — what arrived and what is left — is what makes it obvious that
+/// nothing has to be done twice.
+class _PausedRun extends StatelessWidget {
+  const _PausedRun({required this.mobile, required this.run});
+
+  final MobileController mobile;
+  final SyncRun run;
+
+  @override
+  Widget build(BuildContext context) {
+    final done = run.completed;
+    final total = run.total;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.pause_circle_outline_rounded,
+                size: 20, color: AppColors.accent),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Text('Sync paused', style: AppText.titleLg),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Text(
+          '$done of ${pluralize(total, 'song')} arrived and stayed. The rest '
+          'picks up from where it stopped — nothing is downloaded twice.',
+          style: AppText.bodySm,
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        AppProgressBar(value: total == 0 ? null : done / total, height: 6),
+      ],
     );
   }
 }
