@@ -170,7 +170,10 @@ class LibraryClient {
   /// devices follows a rename. Cosmetic — the token is the identity.
   final String? deviceName;
 
-  final HttpClient _client;
+  HttpClient _client;
+
+  /// Set by [close], so a connection is never quietly reopened afterwards.
+  bool _closed = false;
 
   static HttpClient _defaultClient() {
     return HttpClient()
@@ -180,7 +183,28 @@ class LibraryClient {
       ..idleTimeout = const Duration(seconds: 15);
   }
 
-  void close() => _client.close(force: true);
+  void close() {
+    _closed = true;
+    _client.close(force: true);
+  }
+
+  /// Throws away every pooled connection and starts again with fresh ones.
+  ///
+  /// Called when a transfer is torn down part-way. Requests are sent down
+  /// kept-alive sockets that are handed back to a pool afterwards, and the
+  /// socket a stopped song was using is the first one the next request reaches
+  /// for — with the rest of that song's body still arriving on it. What follows
+  /// is not an error but a hang: the next response is queued behind megabytes
+  /// nobody is reading, and the phone waits for a header that will not come
+  /// until the whole abandoned file has crossed the network.
+  ///
+  /// A stopped transfer is rare and a discarded connection costs one handshake,
+  /// so this is the cheap side of the trade by a wide margin.
+  void _dropPooledConnections() {
+    if (_closed) return;
+    _client.close(force: true);
+    _client = _defaultClient();
+  }
 
   Uri _uri(String path, {Map<String, String>? query}) => baseUri.replace(
         path: path,
@@ -461,6 +485,9 @@ class LibraryClient {
         allowResume: allowResume,
         cancel: cancel,
       );
+    } on SyncCancelledException {
+      _dropPooledConnections();
+      rethrow;
     } on LibraryClientException catch (error) {
       if (!_isStaleConnection(error)) rethrow;
       if (cancel?.isCancelled ?? false) rethrow;
@@ -682,6 +709,29 @@ class LibraryClient {
     bool authenticated = true,
     Map<String, String>? query,
     CancelSignal? cancel,
+  }) async {
+    try {
+      return await _getJsonOnce(
+        path,
+        authenticated: authenticated,
+        query: query,
+        cancel: cancel,
+      );
+    } on SyncCancelledException {
+      // Same reasoning as a stopped transfer: this request was aborted, so the
+      // connection it was using cannot be assumed to be empty. Wrapped out here
+      // because several of the paths below raise cancellation from inside a
+      // catch clause, where a sibling clause would never see it.
+      _dropPooledConnections();
+      rethrow;
+    }
+  }
+
+  Future<Map<String, Object?>> _getJsonOnce(
+    String path, {
+    required bool authenticated,
+    required Map<String, String>? query,
+    required CancelSignal? cancel,
   }) async {
     if (cancel?.isCancelled ?? false) throw const SyncCancelledException();
     void Function() stopWatching = () {};
