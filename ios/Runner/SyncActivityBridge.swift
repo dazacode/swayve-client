@@ -213,7 +213,13 @@ final class SyncActivityBridge: NSObject {
 
     let content = Self.content(from: arguments)
 
-    if let existing = live {
+    // `.update()` on an activity the system has already ended or the person
+    // has dismissed from the Lock Screen is not an error — it is a no-op that
+    // still returns normally. Without the state check below that no-op would
+    // report success, Dart would keep believing an activity was on screen,
+    // and a sync could run to completion with nothing there to show it and
+    // nothing left to notice.
+    if let existing = live, existing.activityState == .active {
       Task { @MainActor in
         await existing.update(content)
         result(true)
