@@ -13,6 +13,7 @@ import '../../features/search/search_screen.dart';
 import '../../features/settings/settings_screen.dart';
 import '../../features/settings/sound_settings_screen.dart';
 import '../../features/sync/desktop_sync_screen.dart';
+import '../theme/platform.dart';
 import '../theme/responsive.dart';
 import '../theme/tokens.dart';
 import 'nav_destination.dart';
@@ -217,6 +218,18 @@ class _OpenSearchIntent extends Intent {
   const _OpenSearchIntent();
 }
 
+/// `fluent.Tooltip`, except its hover popup is skipped on real Windows.
+///
+/// That popup is what corrupts the Windows accessibility tree until the
+/// process crashes — see [AppPlatform.isWindowsDevice]. Narrator still gets
+/// the words, carried on the semantics node's own tooltip property.
+Widget _windowsSafeTooltip({required String message, required Widget child}) {
+  if (AppPlatform.isWindowsDevice) {
+    return Semantics(tooltip: message, child: child);
+  }
+  return fluent.Tooltip(message: message, child: child);
+}
+
 /// The pane header.
 ///
 /// Only ever drawn by the expanded pane — WinUI hides the header entirely when
@@ -234,7 +247,7 @@ class _Brand extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return fluent.Tooltip(
+    return _windowsSafeTooltip(
       // The device name is what phones see when they pair. It doesn't earn a
       // permanent line in one-line-tall chrome, but it's worth a hover — and
       // Settings states it in full.
@@ -303,7 +316,7 @@ class _SyncStatusCard extends StatelessWidget {
     if (compact) {
       return Padding(
         padding: const EdgeInsets.all(AppSpacing.lg),
-        child: fluent.Tooltip(
+        child: _windowsSafeTooltip(
           message: running ? 'Sharing on port $port' : 'Library not shared',
           child: Center(child: dot),
         ),

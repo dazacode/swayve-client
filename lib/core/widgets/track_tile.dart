@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app/theme/platform.dart';
 import '../../app/theme/tokens.dart';
 import '../models/track.dart';
 import '../utils/formatting.dart';
@@ -258,35 +259,41 @@ class _SyncIndicator extends StatelessWidget {
     required String semanticLabel,
     required Widget child,
   }) {
+    final gesture = GestureDetector(
+      onTap: onDownload == null
+          ? null
+          : () {
+              // Nothing visible happens for a moment — the request goes to
+              // the computer before the row can change — so the phone
+              // answers in the hand straight away.
+              Haptics.tap();
+              onDownload!();
+            },
+      // The whole square, not just the glyph inside it.
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        width: _target,
+        height: _target,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: hovered ? AppColors.surfaceHover : Colors.transparent,
+          shape: BoxShape.circle,
+        ),
+        child: child,
+      ),
+    );
+
+    // Real Windows skips the hover popup: this button lives in a scrolling
+    // list of many, exactly the Tooltip-in-a-ListView combination that
+    // corrupts the accessibility tree until the process crashes — see
+    // AppPlatform.isWindowsDevice. Narrator still gets the words, carried on
+    // the semantics node's own tooltip property instead.
+    final onWindows = AppPlatform.isWindowsDevice;
     return Semantics(
       button: true,
       label: semanticLabel,
-      child: Tooltip(
-        message: tooltip,
-        child: GestureDetector(
-          onTap: onDownload == null
-              ? null
-              : () {
-                  // Nothing visible happens for a moment — the request goes to
-                  // the computer before the row can change — so the phone
-                  // answers in the hand straight away.
-                  Haptics.tap();
-                  onDownload!();
-                },
-          // The whole square, not just the glyph inside it.
-          behavior: HitTestBehavior.opaque,
-          child: Container(
-            width: _target,
-            height: _target,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: hovered ? AppColors.surfaceHover : Colors.transparent,
-              shape: BoxShape.circle,
-            ),
-            child: child,
-          ),
-        ),
-      ),
+      tooltip: onWindows ? tooltip : null,
+      child: onWindows ? gesture : Tooltip(message: tooltip, child: gesture),
     );
   }
 }

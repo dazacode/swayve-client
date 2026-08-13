@@ -153,6 +153,16 @@ abstract final class AppPlatform {
   static bool get isAppleDevice =>
       !kIsWeb && (Platform.isIOS || Platform.isMacOS);
 
+  /// True when this is really Windows, regardless of any override.
+  ///
+  /// Used to route around engine bugs rather than styling choices — currently
+  /// the only caller is the `Tooltip` widget, whose hover popup corrupts the
+  /// Windows accessibility tree until it crashes the process. See
+  /// https://github.com/flutter/flutter/issues/182444, still open. Faking
+  /// `fluent` from another OS should not fake this: that override is for
+  /// looking at Windows *styling*, not for reproducing a Windows-only crash.
+  static bool get isWindowsDevice => !kIsWeb && Platform.isWindows;
+
   /// The device's major OS version, or null when it can't be determined.
   static final int? majorVersion =
       _versionOverride > 0 ? _versionOverride : _readMajorVersion();

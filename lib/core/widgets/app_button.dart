@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app/theme/platform.dart';
 import '../../app/theme/tokens.dart';
 import 'adaptive.dart';
 
@@ -228,7 +229,13 @@ class _AppIconButtonState extends State<AppIconButton> {
       ),
     );
 
-    if (widget.tooltip != null) {
+    // The hover popup is skipped on real Windows: it is what corrupts the
+    // accessibility tree until the process crashes, see
+    // AppPlatform.isWindowsDevice. Narrator still gets the words, carried on
+    // the semantics node's own tooltip property instead of the widget that
+    // triggers the bug.
+    final onWindows = AppPlatform.isWindowsDevice;
+    if (widget.tooltip != null && !onWindows) {
       button = Tooltip(message: widget.tooltip!, child: button);
     }
 
@@ -239,6 +246,7 @@ class _AppIconButtonState extends State<AppIconButton> {
         button: true,
         enabled: enabled,
         toggled: widget.toggled,
+        tooltip: onWindows ? widget.tooltip : null,
         child: button,
       ),
     );
