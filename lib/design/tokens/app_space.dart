@@ -142,3 +142,39 @@ abstract final class AppSizes {
 
   const AppSizes._();
 }
+
+/// How big the one large piece of artwork on a poster screen is allowed to
+/// get, per role.
+///
+/// Four screens each compose around one oversized image — Now Playing's
+/// record, an album poster's cover, an artist poster's circular portrait,
+/// Home's single feature release — and each had grown its own floor and
+/// ceiling as a private local constant, including a `420.0` written out twice
+/// on the same screen. The roles still take different fractions of their
+/// available width, because they are composing different things (a disc is
+/// meant to overflow its column and be cropped by the page edge; a cover *is*
+/// the page; a circular portrait reads as "too big" sooner than a square
+/// cover of the same edge length; a feature is one row of emphasis among the
+/// shelves below it) — that ratio stays a decision local to each screen's own
+/// layout, documented there. What belongs here is only the clamp: the
+/// legibility floor and the "stops being that object and starts being a
+/// wall" ceiling, so a fifth screen reaching for a hero image finds the
+/// existing answers instead of inventing a fifth pair.
+abstract final class HeroArtwork {
+  /// Now Playing's record. The floor is a phone this narrow only in landscape
+  /// or split-view; the ceiling is where a disc stops reading as an object on
+  /// a page and starts being the page itself.
+  static const disc = (floor: 200.0, ceiling: 560.0);
+
+  /// An album poster's cover.
+  static const cover = (floor: 200.0, ceiling: 420.0);
+
+  /// An artist poster's circular portrait. A lower ceiling than [cover]: a
+  /// 420pt circle reads as a wall well before a 420pt square does, because a
+  /// circle's edges already crop the frame it sits in.
+  static const portrait = (floor: 150.0, ceiling: 320.0);
+
+  /// Home's single feature release — sized as one row of emphasis, never a
+  /// second masthead.
+  static const feature = (floor: 180.0, ceiling: 260.0);
+}

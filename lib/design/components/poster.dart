@@ -1,7 +1,9 @@
+import 'package:flutter/material.dart' show Scaffold;
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/widgets.dart';
 
 import '../theme/poster_palette.dart';
+import '../tokens/app_colors.dart';
 import '../tokens/app_motion.dart';
 import '../tokens/app_type.dart';
 
@@ -109,6 +111,62 @@ class _PosterFieldState extends State<PosterField> {
           style: TextStyle(color: _palette.ink),
           child: widget.child,
         ),
+      ),
+    );
+  }
+}
+
+/// The shared shell for a full-screen poster: Now Playing, an album, an
+/// artist.
+///
+/// Three screens used to hand-roll an identical
+/// `Scaffold(backgroundColor: AppColors.canvas, body: PosterField(child:
+/// SafeArea(...)))` wrapper — and one of them dropped it in its own empty
+/// state, so an artist that had been removed from the library got a plain
+/// grey page instead of the poster every other state of that screen
+/// promised. Routing every poster screen's shell through here, empty states
+/// included, is what stops that kind of drift from being possible again.
+class PosterScaffold extends StatelessWidget {
+  const PosterScaffold({
+    required this.artworkPath,
+    required this.seed,
+    required this.body,
+    this.fallback,
+    this.safeAreaBottom = true,
+    super.key,
+  });
+
+  /// The cover this page takes its colour from.
+  final String? artworkPath;
+
+  /// Distinguishes one release from another when there is no artwork.
+  final String seed;
+
+  /// Passed through to [PosterField] to pin a specific palette regardless of
+  /// artwork — an empty state has no record to read a colour from, so it
+  /// pins [PosterPalette.neutral] rather than resolving one.
+  final PosterPalette? fallback;
+
+  /// What sits inside the [SafeArea].
+  final Widget body;
+
+  /// False when [body] is a sliver list that already reserves its own bottom
+  /// clearance (see `listBottomPadding`) — a second inset on top of that
+  /// would only add dead space above the mini player.
+  final bool safeAreaBottom;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      // Never seen — the field paints over all of it — but it keeps the
+      // frame dark for the one frame between the route opening and the field
+      // resolving, rather than flashing white.
+      backgroundColor: AppColors.canvas,
+      body: PosterField(
+        artworkPath: artworkPath,
+        seed: seed,
+        fallback: fallback,
+        child: SafeArea(bottom: safeAreaBottom, child: body),
       ),
     );
   }

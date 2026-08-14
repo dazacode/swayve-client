@@ -97,8 +97,19 @@ abstract final class Layout {
   /// On an ultrawide display, letting a track table run the full 3440px means
   /// the title is a foot away from the duration. Content stops; the canvas
   /// keeps going.
-  static double maxContentWidth(Breakpoint breakpoint) =>
-      breakpoint.isUltrawide ? 1600.0 : double.infinity;
+  ///
+  /// The cap starts one breakpoint earlier than it used to: an ordinary
+  /// maximised window on a 1440p or a scaled-down 4K display already sits in
+  /// [Breakpoint.wide], and leaving it unclamped stretched every grid and list
+  /// on it edge to edge — "giant stretched UI elements" rather than the
+  /// "intentional whitespace" a large monitor should get. [Breakpoint.wide]
+  /// and [Breakpoint.ultrawide] each get their own ceiling rather than sharing
+  /// one, so the step between them still reads as *more room*, not a wall.
+  static double maxContentWidth(Breakpoint breakpoint) => switch (breakpoint) {
+        Breakpoint.ultrawide => 1600.0,
+        Breakpoint.wide => 1400.0,
+        _ => double.infinity,
+      };
 
   const Layout._();
 }
