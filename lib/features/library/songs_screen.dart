@@ -175,7 +175,6 @@ class _SongsScreenState extends State<SongsScreen> {
             AppSpace.md,
           ),
           child: _Toolbar(
-            count: tracks.length,
             sort: _sort,
             showTitle: !widget.embedded,
             onSort: (next) => setState(() => _sort = next),
@@ -237,10 +236,17 @@ class _SongsScreenState extends State<SongsScreen> {
   }
 }
 
-/// The one row of controls above the list: how many, play, shuffle, sort.
+/// The one row of controls above the list: play, shuffle, sort.
+///
+/// This used to open with `UtilityLabel('Songs', trailing: count)` — the
+/// count restated a few dozen pixels below wherever it had already been set:
+/// the phone's Library masthead carries it as a superscript on the "Songs"
+/// tab, and the desktop sidebar's `_LibraryStats` keeps it in view on every
+/// screen. Neither reader needed a third copy, so the row now opens with
+/// whatever heading it has (desktop's page title, or nothing on the phone)
+/// and lets the controls stand on their own.
 class _Toolbar extends StatelessWidget {
   const _Toolbar({
-    required this.count,
     required this.sort,
     required this.showTitle,
     required this.onSort,
@@ -248,7 +254,6 @@ class _Toolbar extends StatelessWidget {
     required this.onShuffle,
   });
 
-  final int count;
   final _SongSort sort;
 
   /// The desktop reaches this screen from the sidebar and needs to be told
@@ -264,18 +269,13 @@ class _Toolbar extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
+        // Expanded even with nothing in it on the phone: it is what pushes
+        // shuffle, sort and play to the trailing edge instead of leaving them
+        // stranded against the left gutter.
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              UtilityLabel('Songs', trailing: '$count'),
-              if (showTitle) ...[
-                const SizedBox(height: AppSpace.xxs),
-                Text('All songs', style: AppType.heading),
-              ],
-            ],
-          ),
+          child: showTitle
+              ? Text('All songs', style: AppType.heading)
+              : const SizedBox.shrink(),
         ),
         const SizedBox(width: AppSpace.sm),
         TransportButton(
