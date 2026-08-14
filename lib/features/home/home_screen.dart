@@ -338,10 +338,12 @@ class _FeatureRelease extends StatelessWidget {
         // beside the caption, a cover sized to the old 0.42 ran the whole
         // block past the fold on an ordinary desktop window before a single
         // shelf came into view. This is one row of emphasis, not a landing
-        // page.
+        // page — the floor and ceiling come from [HeroArtwork.feature],
+        // shared with every other screen's hero image.
         final beside = Layout.fromWidth(width).isAtLeastMedium;
-        final coverSize =
-            beside ? (width * 0.24).clamp(180.0, 260.0) : width;
+        final coverSize = beside
+            ? (width * 0.24).clamp(HeroArtwork.feature.floor, HeroArtwork.feature.ceiling)
+            : width;
 
         return PosterField(
           artworkPath: album.artworkPath,

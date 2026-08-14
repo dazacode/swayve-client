@@ -230,8 +230,13 @@ class _FilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The row height for a pill control, same as `SettingsChip`'s own
+    // `minHeight: AppSpace.xl` — not a new number, the existing one for this
+    // exact shape (§8's pill-carries-meaning case) read as a fixed height
+    // instead of a constraint, because this row scrolls horizontally rather
+    // than stacking.
     return SizedBox(
-      height: 32,
+      height: AppSpace.xl,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: _Filter.values.length,
