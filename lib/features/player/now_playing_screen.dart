@@ -45,14 +45,32 @@ class NowPlayingScreen extends StatelessWidget {
   /// Everything under the record — artist, title, the line, the two times, the
   /// transport, the footer and the fixed gaps between them.
   ///
-  /// A measured constant rather than a fraction of the screen, because it is
-  /// type and touch targets and neither of those scales with the display. It is
-  /// what lets the record size itself against the *page* instead of against the
-  /// device, which is the difference between a composition and a coincidence.
+  /// Mostly a measured constant rather than a fraction of the screen, because
+  /// it is type and touch targets and neither of those scales with the
+  /// display. 360 is what the block below actually occupies on a phone, and
+  /// reserving less simply ate the negative space the layout is for.
   ///
-  /// Measured, not guessed: 360 is what the block below actually occupies on a
-  /// phone, and reserving less simply ate the negative space the layout is for.
-  static const double _belowTheRecord = 360;
+  /// "Mostly" — see [_belowTheRecordCeiling] for the part that isn't.
+  static const double _belowTheRecordFloor = 360;
+
+  /// How far [_belowTheRecordFloor] is allowed to grow on a tall phone.
+  ///
+  /// Below, the disc is sized against whatever height is left once this
+  /// reservation and [_air] are spent — and because both of those were flat
+  /// numbers, the record alone absorbed every pixel of difference between an
+  /// iPhone SE and a Pro Max. Checked on the Windows debug build resized to
+  /// each phone's proportions: an SE-height window pins the disc at its
+  /// [HeroArtwork.disc] floor with the two [Spacer]s already compressed, so
+  /// there is no slack left to give — that composition is already as tight as
+  /// it should be. A Pro Max-height window, run through the same formula,
+  /// hands essentially all its extra ~150pt of headroom straight to the disc,
+  /// which is "make the largest thing bigger to fill the space" — the one
+  /// move the brief rules out. Letting the reservation itself grow past this
+  /// floor on a tall phone claims some of that headroom back for the air
+  /// between the record and the type instead, so a taller phone reads as more
+  /// *breathing room*, not a bigger record. The floor is untouched below it —
+  /// short and standard phones land in the same place they always have.
+  static const double _belowTheRecordCeiling = 420;
 
   /// Kept empty between the record and the title on every page, however short.
   /// This gap is most of what makes the layout read as a poster.
@@ -79,85 +97,115 @@ class NowPlayingScreen extends StatelessWidget {
     }
 
     final media = MediaQuery.sizeOf(context);
-    final gutter = Layout.gutter(Layout.fromWidth(media.width));
-    final column = math.min(media.width, _column);
+    final breakpoint = Layout.fromWidth(media.width);
+    final gutter = Layout.gutter(breakpoint);
 
-    // Allowed to be wider than the column, and on a tall screen it is. A record
-    // that fits neatly inside the margins is a thumbnail with ambition; one
-    // that runs off the right edge reads as an object photographed on a page,
-    // and the crop is what makes the page a poster rather than a form.
-    final discCap = math.min(column * 1.18, 560.0);
-    final discFloor = math.min(200.0, discCap);
+    // Wide gets a genuinely different composition below ([_WidePoster]), not
+    // this one stretched, so the width math forks here too. A phone stays
+    // capped at [_column], same as it always has. Past that this screen isn't
+    // sitting inside a sidebar or a shell's own max-width clamp the way
+    // [AlbumDetailScreen] is — [AppNavigator.openNowPlaying] raises it on the
+    // root navigator, over everything — so nothing else is claiming the
+    // window's width for it, and [Layout.maxContentWidth] is what stops a
+    // record-and-text spread from stretching across a 4K display the way an
+    // unclamped list would.
+    final wide = breakpoint.isAtLeastExpanded;
+    final column = wide
+        ? math.min(media.width, Layout.maxContentWidth(breakpoint))
+        : math.min(media.width, _column);
 
-    return Scaffold(
-      // Never seen — the field paints over all of it — but it keeps the frame
-      // dark for the one frame between the route opening and the field
-      // resolving, rather than flashing white.
-      backgroundColor: AppColors.canvas,
-      body: PosterField(
-        artworkPath: track.artworkPath,
-        seed: track.albumKey,
-        // The field is the background: it sits outside the SafeArea so it runs
-        // under the status bar and the home indicator.
-        child: SafeArea(
-          child: Center(
-            child: SizedBox(
-              width: column,
-              height: double.infinity,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _Masthead(
-                    gutter: gutter,
-                    onClose: () => Navigator.of(context).maybePop(),
-                    onMore: () => _showTrackMenu(context, player, track),
-                  ),
-                  Expanded(
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        // Sized here rather than from the screen, because this
-                        // is the only place that knows how much page is left
-                        // once the status bar, the running head and the home
-                        // indicator have taken their share.
-                        final disc = math.max(
-                          math.min(
-                            constraints.maxHeight - _belowTheRecord - _air,
-                            discCap,
-                          ),
-                          discFloor,
-                        );
+    return PosterScaffold(
+      artworkPath: track.artworkPath,
+      seed: track.albumKey,
+      body: Center(
+        child: SizedBox(
+          width: column,
+          height: double.infinity,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Masthead(
+                gutter: gutter,
+                onClose: () => Navigator.of(context).maybePop(),
+                onMore: () => _showTrackMenu(context, player, track),
+              ),
+              Expanded(
+                child: wide
+                    ? _WidePoster(
+                        player: player,
+                        track: track,
+                        gutter: gutter,
+                        width: media.width,
+                      )
+                    : LayoutBuilder(
+                        builder: (context, constraints) {
+                          // Allowed to be wider than the column, and on a tall
+                          // screen it is. A record that fits neatly inside the
+                          // margins is a thumbnail with ambition; one that
+                          // runs off the right edge reads as an object
+                          // photographed on a page, and the crop is what
+                          // makes the page a poster rather than a form. The
+                          // ceiling and floor come from [HeroArtwork.disc],
+                          // shared with every other screen's hero image —
+                          // only the `* 1.18` overflow ratio is this record's
+                          // own.
+                          final discCap =
+                              math.min(column * 1.18, HeroArtwork.disc.ceiling);
+                          final discFloor =
+                              math.min(HeroArtwork.disc.floor, discCap);
 
-                        return SingleChildScrollView(
-                          // Non-null only inside an iOS sheet, where it makes
-                          // the drag-to-dismiss gesture defer to the content's
-                          // scroll.
-                          controller: SheetScrollController.maybeOf(context),
-                          child: ConstrainedBox(
-                            // The page is at least as tall as the viewport, so
-                            // the transport sits low and the gap above the
-                            // title is real negative space rather than a fixed
-                            // number.
-                            constraints: BoxConstraints(
-                              minHeight: constraints.maxHeight,
+                          // Half the available height, floored and ceilinged —
+                          // see [_belowTheRecordCeiling]. The floor keeps a
+                          // short phone exactly where it already was; only a
+                          // phone with real headroom to spare reserves more
+                          // than [_belowTheRecordFloor].
+                          final belowTheRecord =
+                              (constraints.maxHeight * 0.5).clamp(
+                            _belowTheRecordFloor,
+                            _belowTheRecordCeiling,
+                          );
+
+                          // Sized here rather than from the screen, because
+                          // this is the only place that knows how much page
+                          // is left once the status bar, the running head and
+                          // the home indicator have taken their share.
+                          final disc = math.max(
+                            math.min(
+                              constraints.maxHeight - belowTheRecord - _air,
+                              discCap,
                             ),
-                            child: IntrinsicHeight(
-                              child: _Poster(
-                                player: player,
-                                track: track,
-                                gutter: gutter,
-                                column: column,
-                                disc: disc,
-                                width: media.width,
+                            discFloor,
+                          );
+
+                          return SingleChildScrollView(
+                            // Non-null only inside an iOS sheet, where it
+                            // makes the drag-to-dismiss gesture defer to the
+                            // content's own scroll.
+                            controller: SheetScrollController.maybeOf(context),
+                            child: ConstrainedBox(
+                              // The page is at least as tall as the viewport,
+                              // so the transport sits low and the gap above
+                              // the title is real negative space rather than
+                              // a fixed number.
+                              constraints: BoxConstraints(
+                                minHeight: constraints.maxHeight,
+                              ),
+                              child: IntrinsicHeight(
+                                child: _Poster(
+                                  player: player,
+                                  track: track,
+                                  gutter: gutter,
+                                  column: column,
+                                  disc: disc,
+                                  width: media.width,
+                                ),
                               ),
                             ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ],
+                          );
+                        },
+                      ),
               ),
-            ),
+            ],
           ),
         ),
       ),
@@ -269,6 +317,110 @@ class _Poster extends StatelessWidget {
         ),
         const SizedBox(height: AppSpace.md),
       ],
+    );
+  }
+}
+
+/// Record and text side by side — the desktop composition.
+///
+/// [_Poster] is a page: everything on one column, the disc and the title
+/// stacked with air between them because there is nowhere else on a phone for
+/// that air to go. A wide window has somewhere else — this is the same cast
+/// of parts (record, headline, seek line, transport, marginalia) rearranged
+/// into a spread instead of a page, the way [AlbumDetailScreen]'s
+/// `_AlbumPoster` turns into a row past [Breakpoint.expanded].
+///
+/// The record no longer overflows its column. On a phone the crop is what
+/// makes the disc read as an object photographed on the page; here it has a
+/// column of its own, so a record that fits inside it reads as intended
+/// rather than as a crop that never arrived.
+class _WidePoster extends StatelessWidget {
+  const _WidePoster({
+    required this.player,
+    required this.track,
+    required this.gutter,
+    required this.width,
+  });
+
+  final PlayerController player;
+  final Track track;
+  final double gutter;
+
+  /// The screen width, which is what the type ramp is tuned against — see the
+  /// same field on [_Poster].
+  final double width;
+
+  /// The gap between the disc column and the text column.
+  static const _discSpan = AppSpace.xxl;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Measured, not taken from the window, for the same reason
+        // [_AlbumPoster] measures its own cover: this column can sit inside a
+        // narrower window than the display it opened on, and
+        // `constraints.maxWidth` is the room this composition actually has —
+        // gutters already spent.
+        final available = constraints.maxWidth - gutter * 2;
+
+        // A wider fraction of the available width than [_AlbumPoster] gives
+        // its cover, because here the record is doing the same job alone that
+        // the cover and the title share there — it is still the dominant
+        // thing on the page, just no longer the only thing on its row. The
+        // ceiling is [HeroArtwork.disc], shared with the phone composition
+        // above; capped again against the height on hand so a short, wide
+        // window doesn't hand back a disc taller than the space around it —
+        // floored at the same [HeroArtwork.disc] minimum so a very short
+        // window still clamps to a legible size instead of asserting (a
+        // `.clamp` call needs its floor at or below its ceiling).
+        final discCeiling = math.max(
+          HeroArtwork.disc.floor,
+          math.min(HeroArtwork.disc.ceiling, constraints.maxHeight * 0.82),
+        );
+        final disc =
+            (available * 0.46).clamp(HeroArtwork.disc.floor, discCeiling);
+        final infoWidth = math.max(available - disc - _discSpan, 0.0);
+
+        return Center(
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: gutter),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                // Wrapped in its own box rather than passed straight through:
+                // [_Record] sizes an [OverflowBox] to run off the right edge
+                // of a page, and a `Row` gives a non-flexible child unbounded
+                // width to do that against. There is no page edge here — the
+                // text column is where that width would go instead — so the
+                // record gets a box exactly its own size and nothing to
+                // overflow into.
+                SizedBox(
+                  width: disc,
+                  child: _Record(player: player, track: track, size: disc),
+                ),
+                const SizedBox(width: _discSpan),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _Headline(track: track, width: width),
+                      const SizedBox(height: AppSpace.lg),
+                      _SeekLine(player: player, width: infoWidth),
+                      const SizedBox(height: AppSpace.xl),
+                      const _Transport(),
+                      const SizedBox(height: AppSpace.sm),
+                      _Marginalia(player: player),
+                      const _PlaybackError(),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

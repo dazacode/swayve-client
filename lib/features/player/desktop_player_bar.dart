@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../app/router.dart';
 import '../../app/theme/platform.dart';
 import '../../core/audio/audio_quality.dart';
 import '../../core/models/track.dart';
@@ -47,6 +48,13 @@ class DesktopPlayerBar extends StatelessWidget {
 }
 
 /// Cover, title, artist. Rebuilds only when the song itself changes.
+///
+/// The one way into [NowPlayingScreen] on the desktop — every other platform
+/// reaches it through [MiniPlayer]'s own tap, and this bar had no equivalent,
+/// which meant the record-and-text composition that screen grows into on a
+/// wide window (see its own doc comment) was correct code with no way to be
+/// seen. Only the label is the target, not the whole bar: the transport
+/// buttons and volume beside it need their own clicks to keep working.
 class _TrackLabel extends StatelessWidget {
   const _TrackLabel();
 
@@ -61,36 +69,48 @@ class _TrackLabel extends StatelessWidget {
       );
     }
 
-    return Row(
-      children: [
-        MusicArtwork(
-          size: 48,
-          shape: ArtworkShape.album,
-          path: track.artworkPath,
-          label: track.album,
-        ),
-        const SizedBox(width: AppSpace.sm),
-        Expanded(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return Semantics(
+      button: true,
+      label: 'Now playing, ${track.title}, ${track.artist}',
+      excludeSemantics: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: () => AppNavigator.openNowPlaying(context),
+          behavior: HitTestBehavior.opaque,
+          child: Row(
             children: [
-              Text(
-                track.title,
-                style: AppType.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              MusicArtwork(
+                size: 48,
+                shape: ArtworkShape.album,
+                path: track.artworkPath,
+                label: track.album,
               ),
-              Text(
-                track.artist,
-                style: AppType.metadata,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              const SizedBox(width: AppSpace.sm),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      track.title,
+                      style: AppType.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      track.artist,
+                      style: AppType.metadata,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
         ),
-      ],
+      ),
     );
   }
 }
