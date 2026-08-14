@@ -150,7 +150,7 @@ class LibraryServer {
         return _json(
           {
             'error': 'upgrade_required',
-            'message': 'This computer is running Music Sync '
+            'message': 'This computer is running Swayve '
                 '${status.appVersion} and needs a newer version of the phone '
                 'app to sync with.',
             'minProtocol': kMinCompatibleProtocol,

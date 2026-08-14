@@ -127,7 +127,7 @@ Future<void> main() async {
     final theme = ThemeController(database: database);
 
     runApp(
-      MusicSyncApp(
+      SwayveApp(
         role: role,
         database: database,
         library: library,

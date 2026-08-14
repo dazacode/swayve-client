@@ -67,7 +67,7 @@ jobs:
       - name: Upload the APKs
         uses: actions/upload-artifact@v4
         with:
-          name: MusicSync-android-apk
+          name: Swayve-android-apk
           path: build/app/outputs/flutter-apk/*.apk
           if-no-files-found: error
           retention-days: 30

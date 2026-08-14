@@ -194,7 +194,7 @@ class MusicBrainzClient {
   /// Identifies the application and gives them a way to reach whoever runs it,
   /// which their terms require. A generic or absent agent is refused.
   static String get userAgent =>
-      'MusicSync/$kAppVersion ( https://github.com/$kReleaseRepo )';
+      'Swayve/$kAppVersion ( https://github.com/$kReleaseRepo )';
 
   Future<void> _throttleGate = Future.value();
   DateTime _lastRequest = DateTime.fromMillisecondsSinceEpoch(0);

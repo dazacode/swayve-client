@@ -79,7 +79,7 @@ class _MobileSyncScreenState extends State<MobileSyncScreen> {
               )
             : EmptyState(
                 headline: 'NO PC\nYET.',
-                message: 'Open Music Sync on your PC and choose "Pair phone". '
+                message: 'Open Swayve on your PC and choose "Pair phone". '
                     'Scan the code it shows with this phone. Both need to be '
                     'on the same Wi‑Fi.',
                 actionLabel: 'Scan QR code',
@@ -282,7 +282,7 @@ class _UpdateNeeded extends StatelessWidget {
         const SizedBox(height: AppSpace.xs),
         Text(
           mobile.error ??
-              'These two copies of Music Sync are too far apart to sync.',
+              'These two copies of Swayve are too far apart to sync.',
           style: AppType.body.copyWith(color: context.music.textSecondary),
         ),
         const SizedBox(height: AppSpace.xs),

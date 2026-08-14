@@ -1,6 +1,6 @@
 name: sound_engine
 description: >-
-  Native audio processing for Music Sync. Runs the signal chain designed in
+  Native audio processing for Swayve. Runs the signal chain designed in
   Dart — level, biquads, crossfeed and limiter, the same coefficients on every
   platform at 64-bit precision — reports which output device is connected, and
   asks the hardware to match the recording's sample rate. On Windows and

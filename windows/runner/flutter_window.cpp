@@ -1,8 +1,18 @@
 #include "flutter_window.h"
 
+#include <flutter/standard_method_codec.h>
+
 #include <optional>
+#include <string>
 
 #include "flutter/generated_plugin_registrant.h"
+
+namespace {
+
+// Matches the channel name in lib/core/services/window_frame.dart.
+constexpr char kWindowChannel[] = "dev.seanmusic.music_sync/window";
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -26,6 +36,40 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+
+  // The title bar's ground. Windows will not work it out on its own — see
+  // Win32Window::SetAppFrameBrightness — so the app says.
+  window_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), kWindowChannel,
+          &flutter::StandardMethodCodec::GetInstance());
+  window_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        if (call.method_name() != "setFrameBrightness") {
+          result->NotImplemented();
+          return;
+        }
+        const auto* args =
+            std::get_if<flutter::EncodableMap>(call.arguments());
+        if (args == nullptr) {
+          result->Error("bad_args", "setFrameBrightness wants a map");
+          return;
+        }
+        const auto it = args->find(flutter::EncodableValue("dark"));
+        if (it == args->end()) {
+          result->Error("bad_args", "setFrameBrightness wants a 'dark' bool");
+          return;
+        }
+        const auto* dark = std::get_if<bool>(&it->second);
+        if (dark == nullptr) {
+          result->Error("bad_args", "'dark' must be a bool");
+          return;
+        }
+        Win32Window::SetAppFrameBrightness(GetHandle(), *dark);
+        result->Success();
+      });
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();

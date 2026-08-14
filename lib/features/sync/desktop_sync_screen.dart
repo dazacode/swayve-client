@@ -140,7 +140,7 @@ class _PairingSection extends StatelessWidget {
         const SectionHeader(title: 'Pair your phone', expressive: false),
         const SizedBox(height: AppSpace.sm),
         Text(
-          'Open Music Sync on your phone and point it at this code.',
+          'Open Swayve on your phone and point it at this code.',
           style: AppType.body.copyWith(color: context.music.textSecondary),
         ),
         const SizedBox(height: AppSpace.lg),

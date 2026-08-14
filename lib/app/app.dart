@@ -14,6 +14,7 @@ import '../core/services/library_store.dart';
 import '../core/services/player_controller.dart';
 import '../core/services/sound_controller.dart';
 import '../core/services/theme_controller.dart';
+import '../core/services/window_frame.dart';
 // The old `EmptyState` is on its way out — the design system's version is
 // typographic rather than icon-led. Hidden rather than removed because the
 // screens that still use it haven't been migrated yet.
@@ -30,8 +31,8 @@ import 'theme/fluent.dart';
 import 'theme/platform.dart';
 
 /// Root widget. Wires the object graph and picks the shell for this device.
-class MusicSyncApp extends StatelessWidget {
-  const MusicSyncApp({
+class SwayveApp extends StatelessWidget {
+  const SwayveApp({
     required this.role,
     required this.database,
     required this.library,
@@ -131,7 +132,7 @@ class MusicSyncApp extends StatelessWidget {
   /// has to produce two different accents. See [AccentPalette.from].
   Widget _app(Color? seed, ThemeMode mode) {
     return MaterialApp(
-        title: 'Music Sync',
+        title: 'Swayve',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(
           accent: AccentPalette.fromTint(seed, ground: GroundPalette.light),
@@ -181,9 +182,15 @@ class MusicSyncApp extends StatelessWidget {
             );
           }
 
-          return MediaQuery(
-            data: MediaQuery.of(context).copyWith(textScaler: scaler),
-            child: content,
+          return WindowFrame(
+            // Windows only, and here rather than higher up for the same reason
+            // the Fluent theme is here: this closure is below `MaterialApp`, so
+            // the ground it reads is the one that was actually chosen rather
+            // than the setting that asked for it.
+            child: MediaQuery(
+              data: MediaQuery.of(context).copyWith(textScaler: scaler),
+              child: content,
+            ),
           );
         },
         home: _Bootstrap(

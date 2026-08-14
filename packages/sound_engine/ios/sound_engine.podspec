@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
   s.name             = 'sound_engine'
   s.version          = '1.0.0'
-  s.summary          = 'Native audio processing for Music Sync.'
+  s.summary          = 'Native audio processing for Swayve.'
   s.description      = <<-DESC
 Runs the signal chain designed in Dart — level, ten biquads, crossfeed and a
 safety limiter, the same coefficients every other platform runs — reports the
@@ -10,7 +10,7 @@ sample rate.
                        DESC
   s.homepage         = 'https://github.com/dazacode/personalmusicsync'
   s.license          = { :type => 'MIT' }
-  s.author           = { 'Music Sync' => 'noreply@example.com' }
+  s.author           = { 'Swayve' => 'noreply@example.com' }
   s.source           = { :path => '.' }
   s.source_files     = 'Classes/**/*'
   s.dependency 'Flutter'

@@ -511,10 +511,10 @@ class MobileController extends ChangeNotifier {
 
     return switch (verdict) {
       Compatibility.updateThisDevice =>
-        'This phone is running Music Sync $kAppVersion, which is too old for '
+        'This phone is running Swayve $kAppVersion, which is too old for '
             '$named. Update the app on this phone to start syncing again.',
       Compatibility.updatePeer =>
-        'The Music Sync app on $named is too old for this phone. Update it on '
+        'The Swayve app on $named is too old for this phone. Update it on '
             'your computer to start syncing again.',
       Compatibility.ok => '',
     };

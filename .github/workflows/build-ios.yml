@@ -13,7 +13,11 @@ on:
 jobs:
   build:
     name: Unsigned IPA
-    runs-on: macos-15
+    # macos-26, not macos-15, because the app icon is an Icon Composer bundle
+    # (ios/Runner/AppIcon.icon) and only Xcode 26's asset catalog compiler knows
+    # that format. On an older toolchain the Liquid Glass icon is silently
+    # skipped and the build ships the flat PNGs instead.
+    runs-on: macos-26
 
     steps:
       - name: Check out the repository
@@ -56,15 +60,15 @@ jobs:
           rm -rf build/ipa
           mkdir -p build/ipa/Payload
           cp -R "$APP" build/ipa/Payload/
-          (cd build/ipa && zip -qry MusicSync-unsigned.ipa Payload)
+          (cd build/ipa && zip -qry Swayve-unsigned.ipa Payload)
 
-          ls -lh build/ipa/MusicSync-unsigned.ipa
+          ls -lh build/ipa/Swayve-unsigned.ipa
 
       - name: Upload the IPA
         uses: actions/upload-artifact@v4
         with:
-          name: MusicSync-unsigned-ipa
-          path: build/ipa/MusicSync-unsigned.ipa
+          name: Swayve-unsigned-ipa
+          path: build/ipa/Swayve-unsigned.ipa
           if-no-files-found: error
           retention-days: 30
 

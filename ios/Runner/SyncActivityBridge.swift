@@ -121,7 +121,7 @@ final class SyncActivityBridge: NSObject {
     guard backgroundTask == .invalid else { return true }
 
     backgroundTask = UIApplication.shared.beginBackgroundTask(
-      withName: "MusicSyncTransfer"
+      withName: "SwayveTransfer"
     ) { [weak self] in
       guard let self else { return }
       // Reported before the task is ended, so Dart is stopping the transfer

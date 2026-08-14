@@ -34,7 +34,7 @@ void main() {
 
   String releaseJson(String tag) => jsonEncode({
         'tag_name': tag,
-        'name': 'Music Sync $tag',
+        'name': 'Swayve $tag',
         'html_url': 'https://example.invalid/releases/$tag',
         'body': 'notes',
         'published_at': '2026-01-02T03:04:05Z',
@@ -47,7 +47,7 @@ void main() {
 
     expect(result.outcome, UpdateOutcome.updateAvailable);
     expect(result.release!.version, 'v99.0.0');
-    expect(result.release!.name, 'Music Sync v99.0.0');
+    expect(result.release!.name, 'Swayve v99.0.0');
     expect(result.release!.page.toString(), contains('v99.0.0'));
   });
 

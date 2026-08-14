@@ -1,4 +1,4 @@
-/// Native audio processing for Music Sync.
+/// Native audio processing for Swayve.
 ///
 /// This package is deliberately almost empty on the Dart side. The app already
 /// owns the interesting half — designing the filters, working out the headroom,

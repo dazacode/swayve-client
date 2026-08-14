@@ -45,7 +45,8 @@ jobs:
   ios:
     name: iOS IPA
     needs: version
-    runs-on: macos-15
+    # Xcode 26 or the Icon Composer app icon is dropped - see build-ios.yml.
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -73,7 +74,7 @@ jobs:
           rm -rf build/ipa
           mkdir -p build/ipa/Payload
           cp -R "$APP" build/ipa/Payload/
-          (cd build/ipa && zip -qry "MusicSync-${{ needs.version.outputs.tag }}-unsigned.ipa" Payload)
+          (cd build/ipa && zip -qry "Swayve-${{ needs.version.outputs.tag }}-unsigned.ipa" Payload)
 
       - uses: actions/upload-artifact@v4
         with:
@@ -118,14 +119,14 @@ jobs:
           for apk in app-*-release.apk; do
             abi="${apk#app-}"
             abi="${abi%-release.apk}"
-            mv "$apk" "MusicSync-${{ needs.version.outputs.tag }}-$abi.apk"
+            mv "$apk" "Swayve-${{ needs.version.outputs.tag }}-$abi.apk"
           done
-          ls -lh MusicSync-*.apk
+          ls -lh Swayve-*.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: android
-          path: build/app/outputs/flutter-apk/MusicSync-*.apk
+          path: build/app/outputs/flutter-apk/Swayve-*.apk
           if-no-files-found: error
 
   windows:
@@ -162,7 +163,7 @@ jobs:
         run: |
           $src = "build/windows/x64/runner/Release"
           if (-not (Test-Path $src)) { throw "$src was not produced" }
-          Compress-Archive -Path "$src/*" -DestinationPath "MusicSync-${{ needs.version.outputs.tag }}-windows.zip"
+          Compress-Archive -Path "$src/*" -DestinationPath "Swayve-${{ needs.version.outputs.tag }}-windows.zip"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -187,11 +188,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.version.outputs.tag }}
-          name: Music Sync ${{ needs.version.outputs.tag }}
+          name: Swayve ${{ needs.version.outputs.tag }}
           generate_release_notes: true
           files: dist/*
           body: |
-            Both halves of Music Sync ${{ needs.version.outputs.tag }}: the
+            Both halves of Swayve ${{ needs.version.outputs.tag }}: the
             computer that holds the library, and the phone that syncs from it.
 
             - **Windows** — unzip and run `music_sync.exe`.

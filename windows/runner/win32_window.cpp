@@ -3,9 +3,16 @@
 #include <dwmapi.h>
 #include <flutter_windows.h>
 
+#include <optional>
+
 #include "resource.h"
 
 namespace {
+
+// Which ground the app says is in force, once it has said. Empty until Dart
+// starts, which is the only window in which the system preference is consulted.
+// See Win32Window::UpdateTheme.
+std::optional<bool> g_app_frame_dark;
 
 /// Window attribute that enables dark mode window decorations.
 ///
@@ -403,19 +410,33 @@ void Win32Window::OnDestroy() {
 }
 
 void Win32Window::UpdateTheme(HWND const window) {
-  // Music Sync is a dark-only application — the interface has no light theme
-  // to switch to. The stock runner follows the system's app-brightness
-  // preference, which on a machine set to light produces a white title bar
-  // welded to a near-black window. Asking for the dark frame unconditionally
-  // is what makes the frame agree with its contents.
+  // Windows decides a title bar's brightness from `AppsUseLightTheme` — the
+  // *system's* preference for applications — and gives an application no way to
+  // say it has chosen otherwise. That was fine while this product was dark
+  // only: the runner asked for the dark frame unconditionally and was right
+  // every time. With two grounds it is wrong in both directions, and the frame
+  // ends up welded to a page it disagrees with.
   //
-  // This changes nothing on a machine already set to dark, which is why it
-  // cannot be seen on the one this was written on; it only matters when
-  // `AppsUseLightTheme` is 1.
+  // So the ground in force wins, and Dart is the only thing that knows it —
+  // `ThemeMode.system` resolves inside `MaterialApp`, not here. `WindowFrame`
+  // in lib/core/services/window_frame.dart sends it down.
+  if (g_app_frame_dark.has_value()) {
+    BOOL enable_dark_mode = *g_app_frame_dark ? TRUE : FALSE;
+    DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
+                          &enable_dark_mode, sizeof(enable_dark_mode));
+    ApplySystemBackdrop(window);
+    return;
+  }
+
+  // Nothing has answered yet, which is the handful of frames between the window
+  // existing and the engine running. The system preference is the right guess
+  // for that gap: the setting ships as `ThemeMode.system`, so for the default
+  // it is also the answer that is about to arrive, and the frame does not have
+  // to change once it does.
   //
-  // The registry preference is still read, because it is the documented way to
-  // know whether the setting exists at all; a Windows build too old to have it
-  // is left with the default frame rather than a failed call.
+  // The registry read is still what decides whether to call at all, because it
+  // is the documented way to know the setting exists; a Windows build too old
+  // to have it is left with the default frame rather than a failed call.
   DWORD light_mode;
   DWORD light_mode_size = sizeof(light_mode);
   LSTATUS result = RegGetValue(HKEY_CURRENT_USER, kGetPreferredBrightnessRegKey,
@@ -424,10 +445,17 @@ void Win32Window::UpdateTheme(HWND const window) {
                                &light_mode_size);
 
   if (result == ERROR_SUCCESS) {
-    BOOL enable_dark_mode = TRUE;
+    BOOL enable_dark_mode = light_mode == 0 ? TRUE : FALSE;
     DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
                           &enable_dark_mode, sizeof(enable_dark_mode));
   }
 
   ApplySystemBackdrop(window);
+}
+
+void Win32Window::SetAppFrameBrightness(HWND window, bool dark) {
+  g_app_frame_dark = dark;
+  if (window != nullptr) {
+    UpdateTheme(window);
+  }
 }

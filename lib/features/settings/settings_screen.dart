@@ -1286,7 +1286,7 @@ class _LockScreenSectionState extends State<_LockScreenSection> {
                   ? 'Notifications are switched off for this app, so there is '
                       'nowhere to show it. Syncing itself is unaffected.'
                   : 'Live Activities are switched off for this app. Settings → '
-                      'Music Sync → Live Activities turns them back on.',
+                      'Swayve → Live Activities turns them back on.',
               LiveActivitySupport.missingExtension =>
                 'This copy of the app was installed without the part that '
                     'draws it. Sideloading tools offer to strip app '
@@ -1879,7 +1879,7 @@ class _AboutSectionState extends State<_AboutSection> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SettingsNote(
-            'Music Sync. Your music, on your devices. Nothing leaves your home '
+            'Swayve. Your music, on your devices. Nothing leaves your home '
             'network — no accounts, no cloud, no streaming service.',
           ),
           if (_outcome != null) ...[

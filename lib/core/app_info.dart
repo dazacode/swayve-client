@@ -16,7 +16,7 @@ const String kAppVersion = String.fromEnvironment(
 );
 
 /// The GitHub repository releases are published to.
-const String kReleaseRepo = 'dazacode/personalmusicsyncproject';
+const String kReleaseRepo = 'dazacode/swayve-client';
 
 /// Where a person is sent to get a newer build.
 Uri releasesPage() => Uri.parse('https://github.com/$kReleaseRepo/releases/latest');

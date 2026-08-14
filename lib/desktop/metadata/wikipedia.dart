@@ -188,7 +188,7 @@ class WikipediaClient {
   /// which their API etiquette requires. Same shape as the MusicBrainz agent,
   /// for the same reason.
   static String get userAgent =>
-      'MusicSync/$kAppVersion ( https://github.com/$kReleaseRepo )';
+      'Swayve/$kAppVersion ( https://github.com/$kReleaseRepo )';
 
   Future<void> _throttleGate = Future.value();
   DateTime _lastRequest = DateTime.fromMillisecondsSinceEpoch(0);

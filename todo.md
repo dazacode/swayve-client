@@ -252,4 +252,83 @@
       rather than Credits, and for the same reason as before — a library of
       scanned tags has no personnel data to put behind that word
 
-- soon: branding and name
+- [x] branding: the name, the mark, and the icon on three platforms
+    - the app is Swayve - sway and wave - and the supplied logo is now the
+      master: one optimised SVG carrying `currentColor` and a viewBox and no
+      fixed size, so the same file serves a favicon, a poster and either ground
+      without a second copy tinted white
+    - iOS 26 gets a real Icon Composer bundle rather than a flat picture:
+      `AppIcon.icon`, two layer groups, the system supplying the specular, the
+      shadow and the parallax. The wave sits behind the S and the two never
+      overlap, so the depth reads as depth rather than as one shape muddying
+      another
+    - dark is an inversion, not a dimming - Signal Blue on #090909, which is
+      what the product already looks like with nothing playing
+    - Android gets an adaptive icon with a monochrome layer for themed icons.
+      The mark is 54dp inside the 108dp viewport, which is measured rather than
+      guessed: its furthest point from centre is the S's bottom-left shoulder,
+      at 0.605 of its own half-width, so 54dp lands at r=32.7 and clears the
+      33dp circle every launcher mask is guaranteed to keep
+    - both iOS workflows moved to `macos-26`. Xcode 26 is the only toolchain
+      that reads a `.icon`, and an older one skips it in silence rather than
+      failing - which would have shipped the flat icon and looked like a fault
+      in the artwork
+    - `tool/make_icons.ps1` regenerates every PNG and the .ico from one master
+      drawing, so the rasters have provenance instead of being binaries nobody
+      can rebuild
+    - verified: the debug APK compiles both VectorDrawables and carries all
+      fourteen launcher resources. aapt2 is what actually validates that path
+      data, and it passed - which is why the optimiser is told to keep the
+      curves cubic and never emit arcs
+    - not verified: no phone has drawn any of it, and no Mac has compiled the
+      `.icon` bundle - CI is the first thing that will
+    - the rename went with it. The app is Swayve everywhere a person can read
+      it - the display name on three platforms, about forty strings of copy,
+      the User-Agent it sends to GitHub, MusicBrainz and Wikipedia - and
+      `music_sync` everywhere a machine has already written the name down.
+      Bundle identifiers, the method channels, the Keystore alias holding the
+      pairing token, the playback notification channel and %APPDATA%/MusicSync
+      all stay: renaming those is a data migration wearing a branding costume,
+      and the cost of getting it wrong is a phone that has forgotten its
+      computer and a library that has forgotten its music
+    - the sidebar was still wearing the old monogram, which only turned up by
+      running the thing and looking at it. It reads SWAYVE now, set in Geist
+      Black at the tracking the rest of the display type uses, and collapses to
+      S when the rail does - the same letter the app icon falls back to at 29pt,
+      so the two are one identity at two sizes. That overrules a documented
+      decision not to let the mark change between widths; six glyphs do not fit
+      a 48pt lane, and the argument is rewritten next to the code rather than
+      left contradicting it
+    - driven on Windows in both roles: the title bar, the wordmark at both rail
+      widths, Settings, About, Sync and the phone's pairing copy all read
+      Swayve, and the new icon is in the title bar. `flutter analyze` is clean
+      and 361 tests pass
+    - still to do: the name wants a trademark check before it reaches a store
+      listing, and there is no *drawn* wordmark - the rail sets live type, which
+      the brief's typography-led direction asks for, but artwork would be the
+      next thing
+    - written down in docs/BRAND.md
+
+- [x] the Windows title bar follows the app's ground, not the system's
+    - it was pinned dark, with a comment explaining that the app had no light
+      theme to switch to. That was true when it was written and stopped being
+      true when the light ground shipped, so the frame was wrong in both
+      directions: a near-white page under a black caption, and the reverse
+    - Windows takes a frame's brightness from `AppsUseLightTheme` and gives an
+      application no way to say it has chosen otherwise, so the answer has to
+      come down from Dart - which is also the only place `ThemeMode.system` has
+      been resolved into one of the two grounds. `WindowFrame` sits below
+      `MaterialApp`, reads the brightness that was actually chosen, and sends it
+      over `dev.seanmusic.music_sync/window`. The runner remembers it, so the
+      theme messages Windows sends afterwards do not undo it
+    - the registry is still read, but only for the few frames between the window
+      existing and the engine running, and the system's answer is the right
+      guess for that gap: the setting ships as "follow the system", so for the
+      default it is also the answer about to arrive
+    - verified by reading `DWMWA_USE_IMMERSIVE_DARK_MODE` back off the live
+      window while changing the setting: Dark gives 1, Light gives 0, and
+      "follow the system" gives 1 on a machine set to dark
+    - not visible on the machine it was written on, and that is not a fault.
+      This user has "show accent colour on title bars" switched on, so DWM
+      paints the caption in the accent regardless of the attribute. The fix
+      shows on the default setting, which is the case that was broken

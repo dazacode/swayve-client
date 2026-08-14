@@ -159,7 +159,7 @@ private struct SyncCopy {
       return
     }
 
-    counter = state.total > 0 ? "\(state.completed) of \(state.total)" : "Music Sync"
+    counter = state.total > 0 ? "\(state.completed) of \(state.total)" : "Swayve"
     showsProgress = state.total > 0
 
     if running {
@@ -174,8 +174,8 @@ private struct SyncCopy {
     let songs = state.remaining == 1 ? "song" : "songs"
     headline = "Sync paused"
     detail = state.remaining > 0
-      ? "\(state.remaining) \(songs) left — open Music Sync to continue."
-      : "Open Music Sync to continue."
+      ? "\(state.remaining) \(songs) left — open Swayve to continue."
+      : "Open Swayve to continue."
     // Never empty, and this is not a detail. The compact pill beside the camera
     // is two views wide: a symbol on the left and this on the right. A paused
     // sync used to put an empty string there, so the Dynamic Island appeared —

@@ -1,9 +1,9 @@
-# Captures the Music Sync window to a PNG. Used to eyeball the UI during
+# Captures the Swayve window to a PNG. Used to eyeball the UI during
 # development without a human at the keyboard.
 param(
-    [string]$Title = "Music Sync",
+    [string]$Title = "Swayve",
     [int]$ProcessId = 0,
-    [string]$Out = "$env:TEMP\musicsync-shot.png"
+    [string]$Out = "$env:TEMP\swayve-shot.png"
 )
 
 $ErrorActionPreference = "Stop"

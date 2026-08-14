@@ -55,6 +55,15 @@ class Win32Window {
   // Return a RECT representing the bounds of the current client area.
   RECT GetClientArea();
 
+  // Puts the title bar on the ground the app is actually drawing.
+  //
+  // Windows takes a frame's brightness from the system's app preference and
+  // offers no way for an application to say it has chosen its own, so the
+  // choice has to come the other way — down from Dart, which is where
+  // ThemeMode.system finally resolves. Applied immediately, and remembered, so
+  // the theme changes Windows sends afterwards do not undo it.
+  static void SetAppFrameBrightness(HWND window, bool dark);
+
  protected:
   // Processes and route salient window messages for mouse handling,
   // size change and DPI. Delegates handling of these to member overloads that

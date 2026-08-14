@@ -77,7 +77,7 @@ class UpdateChecker {
       final request = await client.getUrl(_url).timeout(_timeout);
       request.headers
         ..set(HttpHeaders.acceptHeader, 'application/vnd.github+json')
-        ..set(HttpHeaders.userAgentHeader, 'MusicSync/$kAppVersion');
+        ..set(HttpHeaders.userAgentHeader, 'Swayve/$kAppVersion');
 
       final response = await request.close().timeout(_timeout);
 

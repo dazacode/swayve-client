@@ -2097,7 +2097,7 @@ class _MobileEmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     return EmptyState(
       headline: 'NOTHING\nHERE YET.',
-      message: 'Open Music Sync on your PC, choose Pair Phone, and scan the '
+      message: 'Open Swayve on your PC, choose Pair Phone, and scan the '
           'code. Your music transfers over Wi‑Fi and stays on this phone.',
       actionLabel: 'Connect',
       onAction: () => AppNavigator.openSync(context),

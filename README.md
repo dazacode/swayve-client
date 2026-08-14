@@ -1,4 +1,4 @@
-# Music Sync
+# Swayve
 
 Drop music into a folder on your PC. Open the app on your phone. The new songs
 are there, stored locally, and they keep playing when the PC is asleep, off, or
@@ -405,13 +405,24 @@ release simply keeps its own window:
 
 | | Windows 10 | Windows 11 21H2 | Windows 11 22H2+ |
 |---|---|---|---|
-| Title bar | dark | dark | dark |
+| Title bar | follows the app's ground | follows the app's ground | follows the app's ground |
 | Corners | square | rounded | rounded |
 | Backdrop | none | Mica (legacy attribute) | Mica (`DWMWA_SYSTEMBACKDROP_TYPE`) |
 
-The title bar is forced dark rather than following the system preference,
-because the app has no light theme to switch to and the stock runner welds a
-white frame onto a near-black window for anyone running Windows in light mode.
+The title bar follows **the app's** ground rather than the system's. Windows
+takes a frame's brightness from `AppsUseLightTheme` and gives an application no
+way to say it has chosen otherwise, so the choice arrives the other way: the
+runner exposes `dev.seanmusic.music_sync/window`, and `WindowFrame` sends the
+brightness down from below `MaterialApp` — which is the only place
+`ThemeMode.system` has actually been resolved into one of the two grounds.
+
+This used to be a flat "always dark", which was right while the product was
+dark-only and wrong in both directions once it had a light ground.
+
+One caveat, and it is Windows' rather than ours: with **Show accent colour on
+title bars** switched on, DWM paints the caption in the accent colour and the
+brightness attribute stops being visible. The app still sets it correctly; the
+user has simply asked for something else.
 
 Two things this does **not** achieve, stated plainly because the code looks
 like it should:
@@ -488,7 +499,7 @@ id in the database. What it does *not* survive is the audio itself changing —
 a different recording at the same path has no claim on a correction made about
 the old one.
 
-The catch, stated plainly: corrections are Music Sync's, not the files'. Open
+The catch, stated plainly: corrections are Swayve's, not the files'. Open
 that folder in another player and it still shows the old tags.
 
 ### Where corrections come from

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Signal Blue. The one place in the Android build where the brand colour is a
+     constant rather than the playing record's own tint - a launcher icon has no
+     music to take its colour from. Matches AppColors.accent in lib/design. -->
+<resources>
+    <color name="ic_launcher_background">#4D6BFF</color>
+</resources>

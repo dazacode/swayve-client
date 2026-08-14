@@ -431,7 +431,7 @@ private data class SyncCopy(
             else -> SyncCopy(
                 headline = "Sync paused",
                 detail = "${state.remaining} ${songs(state.remaining)} left — " +
-                    "open Music Sync to continue.",
+                    "open Swayve to continue.",
                 icon = R.drawable.ic_stat_sync_paused,
                 colour = ACCENT_LIGHT,
             )

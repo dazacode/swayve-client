@@ -51,7 +51,7 @@ jobs:
       - name: Upload the app
         uses: actions/upload-artifact@v4
         with:
-          name: MusicSync-windows
+          name: Swayve-windows
           path: build/windows/x64/runner/Release/
           if-no-files-found: error
           retention-days: 30

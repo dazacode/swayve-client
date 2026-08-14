@@ -137,7 +137,7 @@ void main() {
           ..headers.contentType = ContentType.json
           ..write(jsonEncode({
             'error': 'upgrade_required',
-            'message': 'Studio PC is running Music Sync 2.0.0 and needs a '
+            'message': 'Studio PC is running Swayve 2.0.0 and needs a '
                 'newer version of the phone app.',
           }));
         await request.response.close();

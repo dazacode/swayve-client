@@ -1,4 +1,4 @@
-# Building Music Sync
+# Building Swayve
 
 Three targets, three levels of effort.
 
@@ -91,11 +91,15 @@ Actions macOS runner**.
 
 `.github/workflows/build-ios.yml` runs on every push to `main`, and on demand:
 
-1. Checks out the repo on a `macos-15` runner
+1. Checks out the repo on a `macos-26` runner — the app icon is an Icon
+   Composer bundle (`ios/Runner/AppIcon.icon`), and only Xcode 26's asset
+   catalog compiler reads that format. On anything older the Liquid Glass icon
+   is skipped without complaint and the flat PNGs ship instead
+   (see `docs/BRAND.md`)
 2. Installs Flutter 3.44.6
 3. `flutter pub get` → `flutter analyze` → `flutter test`
 4. `flutter build ios --release --no-codesign`
-5. Wraps `Runner.app` into `Payload/` and zips it as `MusicSync-unsigned.ipa`
+5. Wraps `Runner.app` into `Payload/` and zips it as `Swayve-unsigned.ipa`
 6. Uploads it as a downloadable build artifact
 
 ### Getting your IPA
@@ -103,14 +107,14 @@ Actions macOS runner**.
 1. Push to `main` (or open **Actions → Build iOS IPA → Run workflow**)
 2. Wait for the run — roughly 8–15 minutes on a cold cache
 3. Open the finished run, scroll to **Artifacts**
-4. Download **`MusicSync-unsigned-ipa`**
+4. Download **`Swayve-unsigned-ipa`**
 
 Or with the CLI:
 
 ```powershell
 gh workflow run "Build iOS IPA"
 gh run watch                        # follow it live
-gh run download --name MusicSync-unsigned-ipa
+gh run download --name Swayve-unsigned-ipa
 ```
 
 ### Installing an unsigned IPA
@@ -166,7 +170,7 @@ So if the activity never appears, it is one of four things, in the order worth
 checking:
 
 1. The extension was stripped at install time (see above).
-2. Live Activities are off in **Settings → Music Sync → Live Activities**, or
+2. Live Activities are off in **Settings → Swayve → Live Activities**, or
    globally under Face ID & Passcode for the Lock Screen.
 3. The iPhone is older than iOS 16.2.
 4. The sync was started while the app was in the background — iOS only lets a

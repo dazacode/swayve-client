@@ -247,19 +247,25 @@ class _Rule extends StatelessWidget {
 /// The wordmark.
 ///
 /// Typographic, with no box around it. A coloured tile with a glyph in it is
-/// what every dashboard template puts in this corner; two letters and a slash
-/// set in the product's own face is the thing that reads as a masthead.
+/// what every dashboard template puts in this corner; the name set in the
+/// product's own face is the thing that reads as a masthead.
 ///
-/// Set smaller at the collapsed width, because three glyphs at 22 do not fit
-/// the lane a 72pt rail leaves once the rail's margin and the row padding are
-/// taken off it — and a `Text` that does not fit wraps, so the mark rendered as
-/// "M/" over "S", which reads as a bug rather than as a mark.
+/// This used to be "M/S", and it used to hold that same mark at both rail
+/// widths — smaller when collapsed, never shortened. The argument then was that
+/// the rail changes width whenever the window crosses 1280, which on a laptop
+/// with a second monitor is several times a day, and a mark that becomes a
+/// *different* mark each time is two logos rather than one.
 ///
-/// Shortening it instead — dropping the slash, or the S — was the other way out
-/// and was rejected. This rail changes width whenever the window crosses 1280,
-/// which on a laptop with a second monitor is several times a day, and a mark
-/// that becomes a *different* mark each time is two logos rather than one. The
-/// same three glyphs, smaller, is what a lockup does at a small size.
+/// Six glyphs took that option away. "SWAYVE" at the collapsed size does not fit
+/// the 48pt lane a 72pt rail leaves once its margin and the row padding are off,
+/// and a `Text` that does not fit wraps — which is how the old mark once
+/// rendered as "M/" over "S", reading as a bug rather than as a mark.
+///
+/// So it shortens now, and the thing it shortens to is not arbitrary: it is the
+/// letter the app icon itself falls back on, where the S carries the mark and
+/// the wave disappears at 29pt. A wordmark and its monogram are one identity at
+/// two sizes, which is the same thing the old comment was reaching for when it
+/// said a lockup keeps its shape at a small size. See `docs/BRAND.md`.
 class _Wordmark extends StatelessWidget {
   const _Wordmark({required this.collapsed});
 
@@ -272,13 +278,17 @@ class _Wordmark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mark = Text(
-      'M/S',
+      // The wordmark expanded, and the icon's own letter once the rail has
+      // collapsed to glyphs — which is the same compression the app icon makes,
+      // where the S carries the mark and the wave falls away at 29pt.
+      collapsed ? 'S' : 'SWAYVE',
       style: AppType.section.copyWith(
         fontSize: collapsed ? _collapsedSize : 22,
         fontWeight: FontWeight.w900,
-        // Tracking is a proportion of the size, so the tighter setting comes
-        // off with it. -0.6 under a 16pt mark closes the slash up against the S.
-        letterSpacing: collapsed ? -0.4 : -0.6,
+        // Tracking is a proportion of the size, so the tighter setting comes off
+        // with it. Six caps of Geist Black want the wordmark closed right up;
+        // a lone S has no neighbour to close against and gives most of it back.
+        letterSpacing: collapsed ? -0.4 : -1.1,
       ),
       textAlign: collapsed ? TextAlign.center : TextAlign.start,
       // Belt and braces over the sizing above. A text scale far enough past 1
@@ -289,10 +299,10 @@ class _Wordmark extends StatelessWidget {
     );
 
     return _windowsSafeTooltip(
-      message: 'Music Sync',
+      message: 'Swayve',
       child: Semantics(
         header: true,
-        label: 'Music Sync',
+        label: 'Swayve',
         excludeSemantics: true,
         child: Padding(
           // Expanded, the horizontal padding is the same 12 every destination

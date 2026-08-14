@@ -79,7 +79,7 @@ class _PairingScreenState extends State<PairingScreen> {
 
     final payload = PairingPayload.tryDecode(raw);
     if (payload == null) {
-      setState(() => _error = "That doesn't look like a Music Sync code.");
+      setState(() => _error = "That doesn't look like a Swayve code.");
       return;
     }
 
@@ -170,7 +170,7 @@ class _PairingScreenState extends State<PairingScreen> {
                     Text(
                       _handling
                           ? 'Code read. Connecting…'
-                          : 'On your PC, open Music Sync → Sync → Pair phone, '
+                          : 'On your PC, open Swayve → Sync → Pair phone, '
                               'then point your camera at the code.',
                       style: AppType.body.copyWith(
                         color: context.music.textSecondary,
@@ -312,7 +312,7 @@ class _CameraUnavailable extends StatelessWidget {
         const StatusLabel('Camera unavailable', tone: StatusTone.caution),
         const SizedBox(height: AppSpace.xs),
         Text(
-          'This phone would not open its camera. Check that Music Sync is '
+          'This phone would not open its camera. Check that Swayve is '
           'allowed to use it, or connect by entering the details manually '
           'below.',
           style: AppType.metadata.copyWith(color: context.music.textSecondary),
@@ -440,7 +440,7 @@ class _DiscoveredSection extends StatelessWidget {
           )
         else if (servers.isEmpty)
           Text(
-            'No computers answered. Make sure Music Sync is open on your PC '
+            'No computers answered. Make sure Swayve is open on your PC '
             'and both are on the same Wi‑Fi.',
             style: AppType.metadata.copyWith(
               color: context.music.textSecondary,
@@ -604,7 +604,7 @@ class _ManualEntrySheetState extends State<_ManualEntrySheet> {
             ),
             const SizedBox(height: AppSpace.xs),
             Text(
-              'On your PC, open Music Sync → Sync → Pair phone. The six '
+              'On your PC, open Swayve → Sync → Pair phone. The six '
               'characters shown there are the pairing code.',
               style: AppType.metadata.copyWith(
                 color: context.music.textSecondary,
