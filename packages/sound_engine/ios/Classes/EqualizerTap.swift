@@ -65,17 +65,27 @@ final class EqualizerTap {
     guard let tap = makeTap() else { return }
 
     let parameters = AVMutableAudioMixInputParameters(track: track)
-    parameters.audioTapProcessor = tap.takeUnretainedValue()
+    parameters.audioTapProcessor = tap
 
     let mix = AVMutableAudioMix()
     mix.inputParameters = [parameters]
     item.audioMix = mix
 
-    // The mix holds the tap now.
-    tap.release()
+    // Nothing to release by hand: the tap arrives owned (see makeTap), the mix
+    // retains it here, and ARC lets go of this reference at the end of the
+    // scope. This used to be an explicit `tap.release()` balancing an
+    // unmanaged +1.
   }
 
-  private func makeTap() -> Unmanaged<MTAudioProcessingTap>? {
+  /// Creates the tap that carries the signal chain.
+  ///
+  /// The iOS 26 SDK audits `MTAudioProcessingTapCreate`, so it hands back a
+  /// managed `MTAudioProcessingTap?` rather than an `Unmanaged` one and ARC
+  /// owns the +1 from here on. Built against anything older this does not
+  /// compile — which is fine and deliberate: iOS is built on CI, and CI is
+  /// pinned to Xcode 26 because that is the only toolchain that reads the
+  /// Icon Composer app icon. See BUILDING.md.
+  private func makeTap() -> MTAudioProcessingTap? {
     var callbacks = MTAudioProcessingTapCallbacks(
       version: kMTAudioProcessingTapCallbacksVersion_0,
       // The tap outlives this call, so the context is retained here and
@@ -88,7 +98,7 @@ final class EqualizerTap {
       process: tapProcess
     )
 
-    var tap: Unmanaged<MTAudioProcessingTap>?
+    var tap: MTAudioProcessingTap?
     let status = MTAudioProcessingTapCreate(
       kCFAllocatorDefault,
       &callbacks,
