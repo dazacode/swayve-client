@@ -1,39 +1,56 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:provider/provider.dart';
 
-import '../../core/services/library_store.dart';
 import '../../design/design.dart';
-import '../../desktop/desktop_controller.dart';
 import '../../features/albums/albums_screen.dart';
 import '../../features/artists/artists_screen.dart';
 import '../../features/home/home_screen.dart';
 import '../../features/library/songs_screen.dart';
 import '../../features/player/desktop_player_bar.dart';
+import '../../features/player/now_playing_panel.dart';
 import '../../features/search/search_screen.dart';
 import '../../features/settings/settings_screen.dart';
+import '../../features/settings/sound_settings_screen.dart';
 import '../../features/sync/desktop_sync_screen.dart';
-import '../theme/platform.dart';
+import '../router.dart';
+import 'desktop_sidebar.dart';
+import 'desktop_top_bar.dart';
 import 'nav_destination.dart';
 
-/// Desktop layout: a sidebar down the left, a content region that is the only
-/// thing that changes, and the transport strip along the bottom of everything.
+/// Desktop layout.
 ///
-/// Three rules hold the shell together:
+/// ```text
+/// ┌──────────────────────────────────────────────┐
+/// │            search              this computer │  top bar
+/// ├────────┬───────────────────────┬─────────────┤
+/// │ side   │ content               │ now playing │
+/// │ bar    │ (the only thing that  │ (optional)  │
+/// │        │  navigation changes)  │             │
+/// ├────────┴───────────────────────┴─────────────┤
+/// │ transport                                    │
+/// └──────────────────────────────────────────────┘
+/// ```
 ///
-/// * **The chrome never moves.** Opening an album, an artist or the sound
-///   settings routes *inside* the content region, so the sidebar and the player
-///   stay exactly where they were. That's why each destination owns a
-///   [Navigator] of its own rather than pushing onto the root one, which would
-///   cover the whole window.
+/// Four rules hold it together:
+///
+/// * **The chrome never moves.** Opening an album, an artist or the metadata
+///   editor routes *inside* the content region, so the sidebar, the panel and
+///   the transport stay exactly where they were. That's why each destination
+///   owns a [Navigator] of its own rather than pushing onto the root one, which
+///   would cover the whole window.
 /// * **Every destination stays alive.** The pages sit in an [IndexedStack], so
 ///   scroll positions and half-finished states survive a trip to Settings and
 ///   back.
+/// * **The content is the panel; everything around it is the page.** The
+///   sidebar and the top bar sit directly on the canvas with no surface behind
+///   them. What is raised is the region you are reading, which is what resolves
+///   a window of near-identical values into a foreground and a margin. The
+///   trick survives the light ground because it never depended on the greys
+///   being dark — only on there being one step between the canvas and the
+///   surface, and the light ground keeps that step (see [GroundPalette.light]).
 /// * **The sidebar is not a control panel.** It is drawn here rather than taken
-///   from a widget library, because every navigation component on offer marks
-///   its selection with a filled rounded rectangle — which is how dashboards
-///   look, and this is a music application. Selection is an accent bar on the
-///   leading edge, a tinted icon and brighter type; nothing is boxed.
+///   from a widget library: every navigation component on offer stops at a list
+///   of labels, and half of this one is album covers.
 class DesktopShell extends StatefulWidget {
   const DesktopShell({super.key});
 
@@ -46,18 +63,28 @@ class _DesktopShellState extends State<DesktopShell> {
   /// the sidebar and this list.
   static const _pages = <Widget>[
     HomeScreen(),
+    // A placeholder, and the only entry here that is never built: [_Content]
+    // substitutes `SearchScreen(key: _searchKey)` at this index, for the reason
+    // written there. It stays in the list because the list's *shape* is the
+    // contract — its length gives out the navigator keys and the Ctrl+digit
+    // shortcuts, and it has to line up with [desktopGroups] entry for entry.
     SearchScreen(),
     SongsScreen(),
     AlbumsScreen(),
     ArtistsScreen(),
+    SoundSettingsScreen(embedded: true),
     DesktopSyncScreen(),
     SettingsScreen(embedded: true),
   ];
 
-  static const _searchIndex = 1;
-  static const _settingsIndex = 6;
+  // Named rather than numbered, so inserting a destination cannot silently
+  // point a shortcut at the wrong page. `ShellDestination` is declared beside
+  // [desktopGroups], in the order that list flattens to.
+  static final _searchIndex = ShellDestination.search.index;
+  static final _soundIndex = ShellDestination.sound.index;
+  static final _settingsIndex = ShellDestination.settings.index;
 
-  /// Ctrl+1 … Ctrl+7, in destination order. Listed rather than computed because
+  /// Ctrl+1 … Ctrl+8, in destination order. Listed rather than computed because
   /// [LogicalKeyboardKey] has no "the nth digit" accessor.
   static const _digitKeys = <LogicalKeyboardKey>[
     LogicalKeyboardKey.digit1,
@@ -67,11 +94,16 @@ class _DesktopShellState extends State<DesktopShell> {
     LogicalKeyboardKey.digit5,
     LogicalKeyboardKey.digit6,
     LogicalKeyboardKey.digit7,
+    LogicalKeyboardKey.digit8,
   ];
 
   late final List<GlobalKey<NavigatorState>> _navigatorKeys = [
     for (var i = 0; i < _pages.length; i++) GlobalKey<NavigatorState>(),
   ];
+
+  /// Reaches into the search screen to put the caret in its field, so the top
+  /// bar's search control and Ctrl+K both land somebody able to type.
+  final _searchKey = GlobalKey<SearchScreenState>();
 
   /// Every shortcut carries a modifier, deliberately.
   ///
@@ -84,15 +116,74 @@ class _DesktopShellState extends State<DesktopShell> {
         const _OpenSearchIntent(),
     // Where a preferences window lives on every desktop in the world.
     const SingleActivator(LogicalKeyboardKey.comma, control: true):
-        const _SelectDestinationIntent(_settingsIndex),
+        _SelectDestinationIntent(_settingsIndex),
     for (var i = 0; i < _pages.length && i < _digitKeys.length; i++)
       SingleActivator(_digitKeys[i], control: true): _SelectDestinationIntent(i),
   };
 
   int _index = 0;
 
+  @override
+  void initState() {
+    super.initState();
+    // Names the selected destination's navigator as the one to push into, and
+    // the desktop needs this every bit as much as the phone does.
+    //
+    // It is tempting to think it doesn't. Each destination owns a navigator, so
+    // `Navigator.of(context)` inside a page already lands in the right one, and
+    // `AppNavigator._push` falls back to exactly that when nobody has
+    // registered. But half the callers are not inside a page. The sidebar's
+    // Recent album rail, the now playing panel's artist link, its "About the
+    // artist" card and its "Details" card are all siblings of the content
+    // region in the Row below — `Navigator.of` from their context finds no
+    // destination navigator on the way up and hands back the root one, and a
+    // page pushed there covers the top bar, the sidebar, the panel and the
+    // transport strip. That is this layout's first rule broken by four of its
+    // own controls. Registering here is what makes "the chrome never moves"
+    // true on the desktop and not just on the phone.
+    ShellNavigation.register(() => _navigatorKeys[_index].currentState);
+    // Lets a page inside the shell send somebody to another destination —
+    // Home's section headings do — without either of them holding an index.
+    ShellNavigation.registerTabs(_select);
+  }
+
+  @override
+  void dispose() {
+    // Both calls clear whatever is registered rather than checking it is still
+    // ours, which is a real hazard written down and then tolerated. Flutter
+    // defers dispose to the end of the build phase, so a shell being *replaced*
+    // runs its replacement's initState first — and the outgoing dispose then
+    // unregisters the incoming shell's callbacks, leaving a live window whose
+    // sidebar rail and now playing panel push onto the root navigator again and
+    // whose section headings select nothing.
+    //
+    // Nothing in the app can produce that sequence: the role is decided once at
+    // startup and `home:` holds a `const DesktopShell()`, so this shell is never
+    // swapped for another. The alternative was an ownership-checked unregister
+    // on [ShellNavigation] — hand back the closure you registered, and clear it
+    // only if it is still the one installed. Rejected because [MobileShell]
+    // would go on passing null, and two unregister protocols for one registry
+    // cost more to read, every time, than a hazard the running app cannot reach
+    // costs to leave in. It does misfire under hot reload if the shell's type
+    // changes; a hot restart is the remedy there.
+    ShellNavigation.register(null);
+    ShellNavigation.registerTabs(null);
+    super.dispose();
+  }
+
+  /// Whether the now playing panel is showing.
+  ///
+  /// Off until asked for, and remembered only for the life of the window. It is
+  /// a reference panel rather than a mode: somebody who wants it open leaves it
+  /// open, and somebody who has never pressed the button has never had a third
+  /// of their window taken by something they did not ask for.
+  bool _panelOpen = false;
+
   void _select(int index) {
-    if (index < 0 || index >= _pages.length) return;
+    // `mounted` because this is handed to [ShellNavigation], a static registry
+    // that outlives any particular shell — so the call can in principle arrive
+    // after this one is gone, and `setState` on a dead State throws.
+    if (index < 0 || index >= _pages.length || !mounted) return;
     if (index == _index) {
       // Selecting the destination you are already on returns it to its root,
       // which is what a second click on a sidebar entry means everywhere else.
@@ -102,9 +193,22 @@ class _DesktopShellState extends State<DesktopShell> {
     setState(() => _index = index);
   }
 
+  /// Goes to search *and* puts the caret in its field.
+  ///
+  /// The focus request is deferred by a frame: on the first press the search
+  /// screen has never been laid out — `IndexedStack` builds its children but
+  /// the field's focus node is not attached until the frame it is shown in, and
+  /// asking before then quietly does nothing.
+  void _openSearch() {
+    _select(_searchIndex);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _searchKey.currentState?.focusField();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    // Nothing in this method reads the controller.
+    // Nothing in this method reads a controller.
     //
     // It used to select the device name here, and watching the controller
     // wholesale before that rebuilt this method — and with it every page
@@ -118,13 +222,19 @@ class _DesktopShellState extends State<DesktopShell> {
     final breakpoint = Layout.of(context);
     final collapsed = !breakpoint.isAtLeastWide;
 
+    // The panel is the first thing to go when the window is too narrow to hold
+    // three columns. It is not closed — reopening the window brings it back —
+    // it simply isn't drawn, because a 320pt panel beside a 400pt content
+    // region is two cramped columns rather than one good one.
+    final showPanel = _panelOpen && breakpoint.isAtLeastExpanded;
+
     return Shortcuts(
       shortcuts: _shortcuts,
       child: Actions(
         actions: <Type, Action<Intent>>{
           _OpenSearchIntent: CallbackAction<_OpenSearchIntent>(
             onInvoke: (_) {
-              _select(_searchIndex);
+              _openSearch();
               return null;
             },
           ),
@@ -139,35 +249,85 @@ class _DesktopShellState extends State<DesktopShell> {
         child: Focus(
           autofocus: true,
           child: Scaffold(
-            backgroundColor: AppColors.canvas,
-            body: Column(
-              children: [
-                Expanded(
-                  child: Row(
-                    children: [
-                      _Sidebar(
-                        index: _index,
-                        collapsed: collapsed,
-                        onSelect: _select,
-                      ),
-                      Expanded(
-                        child: _Content(
+            backgroundColor: context.music.canvas,
+            body: SafeArea(
+              bottom: false,
+              child: Column(
+                children: [
+                  DesktopTopBar(onSearch: _openSearch),
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        DesktopSidebar(
                           index: _index,
-                          maxWidth: Layout.maxContentWidth(breakpoint),
-                          navigatorKeys: _navigatorKeys,
-                          pages: _pages,
+                          collapsed: collapsed,
+                          onSelect: _select,
                         ),
-                      ),
-                    ],
+                        Expanded(
+                          child: _Panel(
+                            child: _Content(
+                              index: _index,
+                              maxWidth: Layout.maxContentWidth(breakpoint),
+                              navigatorKeys: _navigatorKeys,
+                              pages: _pages,
+                              searchKey: _searchKey,
+                              searchIndex: _searchIndex,
+                            ),
+                          ),
+                        ),
+                        if (showPanel)
+                          SizedBox(
+                            width: NowPlayingPanel.width,
+                            child: _Panel(
+                              child: NowPlayingPanel(
+                                onClose: () =>
+                                    setState(() => _panelOpen = false),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                // Full width, under both the sidebar and the content: the
-                // transport is the one thing that belongs to the whole window
-                // rather than to whatever page is showing.
-                const DesktopPlayerBar(),
-              ],
+                  // Full width, under all three columns: the transport is the
+                  // one thing that belongs to the whole window rather than to
+                  // whatever page is showing.
+                  DesktopPlayerBar(
+                    onOpenSound: () => _select(_soundIndex),
+                    onToggleNowPlaying: () =>
+                        setState(() => _panelOpen = !_panelOpen),
+                    nowPlayingOpen: showPanel,
+                  ),
+                ],
+              ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A raised region with rounded corners, sitting on the canvas.
+///
+/// The content and the now playing panel are the two of them. The rounding is
+/// [AppRadii.large] and no larger: this is a panel on a page, and a 24pt radius
+/// on a full-height column is the single most reliable way to make an
+/// application look like a template.
+class _Panel extends StatelessWidget {
+  const _Panel({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(right: AppSpace.xs, bottom: AppSpace.xs),
+      child: ClipRRect(
+        borderRadius: AppRadii.allLarge,
+        child: ColoredBox(
+          color: context.music.surface,
+          child: child,
         ),
       ),
     );
@@ -181,6 +341,8 @@ class _Content extends StatelessWidget {
     required this.maxWidth,
     required this.navigatorKeys,
     required this.pages,
+    required this.searchKey,
+    required this.searchIndex,
   });
 
   final int index;
@@ -192,6 +354,10 @@ class _Content extends StatelessWidget {
 
   final List<GlobalKey<NavigatorState>> navigatorKeys;
   final List<Widget> pages;
+
+  /// Attached to the search screen so the shell can focus its field.
+  final GlobalKey<SearchScreenState> searchKey;
+  final int searchIndex;
 
   @override
   Widget build(BuildContext context) {
@@ -223,7 +389,20 @@ class _Content extends StatelessWidget {
                       settings: settings,
                       transitionDuration: Duration.zero,
                       reverseTransitionDuration: Duration.zero,
-                      pageBuilder: (_, _, _) => pages[i],
+                      // Not `pages[i]` at the search index, and the difference
+                      // is load-bearing. Ctrl+K and the top bar's search
+                      // control both put the caret in the search field, which
+                      // the shell can only reach through a [GlobalKey] on the
+                      // live element — and that key belongs to one shell
+                      // instance while `pages` is `static const`, so it cannot
+                      // be written into the list. Substituting here is how it
+                      // gets attached, to exactly one element. "Simplifying"
+                      // this to `pages[i]` compiles, reads tidier, and quietly
+                      // breaks the handoff: `currentState` is null,
+                      // `focusField` does nothing, and nothing fails.
+                      pageBuilder: (_, _, _) => i == searchIndex
+                          ? SearchScreen(key: searchKey)
+                          : pages[i],
                     ),
                   ),
                 ),
@@ -235,503 +414,14 @@ class _Content extends StatelessWidget {
   }
 }
 
-/// Raised by Ctrl+K, so the shortcut printed on the search row is real.
+/// Raised by Ctrl+K, so the shortcut printed on the top bar is real.
 class _OpenSearchIntent extends Intent {
   const _OpenSearchIntent();
 }
 
-/// Raised by Ctrl+1 … Ctrl+7 and Ctrl+comma.
+/// Raised by Ctrl+1 … Ctrl+8 and Ctrl+comma.
 class _SelectDestinationIntent extends Intent {
   const _SelectDestinationIntent(this.index);
 
   final int index;
-}
-
-/// How far in the icons sit, and therefore the width of the lane the selection
-/// indicator lives in. Shared by the brand mark so the sidebar has one left
-/// edge rather than three.
-const double _iconLane = AppSpace.md;
-
-/// The selection mark: a short accent bar against the leading edge.
-///
-/// Three points wide because two disappears on a 100% scale display and four
-/// starts reading as a block of colour rather than a mark. It is deliberately
-/// shorter than the row so it points at the row rather than dividing it.
-const double _indicatorWidth = 3;
-const double _indicatorHeight = 18;
-
-/// Sidebar glyphs. A step above the theme's 20 because they carry the
-/// destination on their own once the sidebar collapses.
-const double _navIconSize = 21;
-
-/// The brand mark. One line of the wordmark tall.
-const double _markSize = 28;
-
-/// `Tooltip`, except its hover popup is skipped on real Windows.
-///
-/// That popup is what corrupts the Windows accessibility tree until the
-/// process crashes — see [AppPlatform.isWindowsDevice]. Narrator still gets
-/// the words, carried on the semantics node's own tooltip property.
-Widget _windowsSafeTooltip({required String message, required Widget child}) {
-  if (AppPlatform.isWindowsDevice) {
-    return Semantics(tooltip: message, child: child);
-  }
-  return Tooltip(message: message, child: child);
-}
-
-/// The navigation sidebar.
-///
-/// Collapses to icons below the `wide` breakpoint. The breakpoint decides it
-/// rather than the sidebar measuring itself, so the chrome and the pages inside
-/// it agree about how much room there is.
-class _Sidebar extends StatelessWidget {
-  const _Sidebar({
-    required this.index,
-    required this.collapsed,
-    required this.onSelect,
-  });
-
-  final int index;
-  final bool collapsed;
-  final ValueChanged<int> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    // The everyday destinations scroll if the window is short; the pinned ones
-    // and the device status stay against the bottom edge.
-    final scrolling = <Widget>[];
-    final pinned = <Widget>[];
-    var flat = 0;
-
-    for (final group in desktopGroups) {
-      final target = group.pinned ? pinned : scrolling;
-
-      if (group.header != null) {
-        target.add(
-          collapsed
-              // No room for the words, so the group boundary is drawn as the
-              // hairline it would otherwise be implied by.
-              ? const _GroupRule()
-              : Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    _iconLane,
-                    AppSpace.lg,
-                    AppSpace.md,
-                    AppSpace.xs,
-                  ),
-                  child: UtilityLabel(group.header!),
-                ),
-        );
-      } else if (target.isNotEmpty) {
-        target.add(const SizedBox(height: AppSpace.lg));
-      }
-
-      for (final destination in group.destinations) {
-        final position = flat++;
-        target.add(
-          _SidebarItem(
-            destination: destination,
-            selected: position == index,
-            collapsed: collapsed,
-            onTap: () => onSelect(position),
-          ),
-        );
-      }
-    }
-
-    return AnimatedContainer(
-      duration: AppMotion.of(context, AppMotion.standard),
-      curve: AppMotion.curve,
-      width: collapsed ? AppSizes.sidebarCollapsed : AppSizes.sidebarWidth,
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(right: BorderSide(color: AppColors.divider)),
-      ),
-      // The labels are dropped the instant the breakpoint changes, while the
-      // width is still travelling. Clipping is what keeps that from painting a
-      // frame of text outside the panel.
-      child: ClipRect(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _Brand(collapsed: collapsed),
-            Expanded(
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: scrolling,
-                ),
-              ),
-            ),
-            const SizedBox(height: AppSpace.md),
-            ...pinned,
-            _LibraryStats(collapsed: collapsed),
-            _DeviceStatus(collapsed: collapsed),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// The rule that stands in for a group heading once the sidebar has no room for
-/// words.
-class _GroupRule extends StatelessWidget {
-  const _GroupRule();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: AppSpace.lg,
-        vertical: AppSpace.sm,
-      ),
-      child: Divider(height: 1, thickness: 1, color: AppColors.divider),
-    );
-  }
-}
-
-/// The wordmark.
-class _Brand extends StatelessWidget {
-  const _Brand({required this.collapsed});
-
-  final bool collapsed;
-
-  @override
-  Widget build(BuildContext context) {
-    // Flat accent, not a gradient: the design separates with surface value and
-    // type, and a two-stop gradient in the corner of the window is the single
-    // most reliable way to make an application look like a template.
-    const mark = SizedBox(
-      width: _markSize,
-      height: _markSize,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: AppColors.accent,
-          borderRadius: AppRadii.allSmall,
-        ),
-        child: Icon(
-          Icons.graphic_eq_rounded,
-          color: AppColors.textOnAccent,
-          size: 16,
-        ),
-      ),
-    );
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        _iconLane,
-        AppSpace.lg,
-        AppSpace.md,
-        AppSpace.lg,
-      ),
-      child: collapsed
-          ? _windowsSafeTooltip(
-              message: 'Music Sync',
-              child: const Center(child: mark),
-            )
-          : Row(
-              children: [
-                mark,
-                const SizedBox(width: AppSpace.sm),
-                const Expanded(
-                  child: Text(
-                    'Music Sync',
-                    style: AppType.section,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-    );
-  }
-}
-
-/// One destination.
-///
-/// No filled background, no rounded rectangle, no swapped glyph. Selected means
-/// brighter type, a Signal Blue icon and the indicator bar; hovered means a
-/// wash and nothing else.
-class _SidebarItem extends StatefulWidget {
-  const _SidebarItem({
-    required this.destination,
-    required this.selected,
-    required this.collapsed,
-    required this.onTap,
-  });
-
-  final NavDestination destination;
-  final bool selected;
-  final bool collapsed;
-  final VoidCallback onTap;
-
-  @override
-  State<_SidebarItem> createState() => _SidebarItemState();
-}
-
-class _SidebarItemState extends State<_SidebarItem> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final selected = widget.selected;
-    final iconColor = selected ? AppColors.accent : AppColors.textSecondary;
-    final labelColor = selected ? AppColors.textPrimary : AppColors.textSecondary;
-
-    final icon = Icon(
-      widget.destination.icon,
-      size: _navIconSize,
-      color: iconColor,
-    );
-
-    final Widget content = widget.collapsed
-        ? Center(child: icon)
-        : Row(
-            children: [
-              const SizedBox(width: _iconLane),
-              icon,
-              const SizedBox(width: AppSpace.sm),
-              Expanded(
-                child: Text(
-                  widget.destination.label,
-                  style: AppType.body.copyWith(
-                    color: labelColor,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: AppSpace.md),
-            ],
-          );
-
-    Widget row = Semantics(
-      button: true,
-      selected: selected,
-      label: widget.destination.label,
-      // The node carries the tap itself. Excluding the children keeps the
-      // sidebar reading as seven destinations rather than seven icons and seven
-      // labels, but it also drops the gesture detector's own action — so
-      // without this, Narrator could read the row and not press it.
-      onTap: widget.onTap,
-      excludeSemantics: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          onTap: widget.onTap,
-          behavior: HitTestBehavior.opaque,
-          child: AnimatedContainer(
-            duration: AppMotion.of(context, AppMotion.instant),
-            curve: AppMotion.curve,
-            height: AppSizes.minTouchTarget,
-            color: _hovered
-                ? context.music.rowHover
-                : const Color(0x00000000),
-            child: Stack(
-              alignment: Alignment.centerLeft,
-              children: [
-                AnimatedContainer(
-                  duration: AppMotion.of(context, AppMotion.fast),
-                  curve: AppMotion.curve,
-                  width: _indicatorWidth,
-                  height: selected ? _indicatorHeight : 0,
-                  decoration: const BoxDecoration(
-                    color: AppColors.accent,
-                    borderRadius: AppRadii.allPill,
-                  ),
-                ),
-                Positioned.fill(child: content),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-
-    if (widget.collapsed) {
-      row = _windowsSafeTooltip(
-        message: widget.destination.label,
-        child: row,
-      );
-    }
-    return row;
-  }
-}
-
-/// The library's shape, at a glance: how many songs, and how those songs
-/// break down into albums and artists.
-///
-/// Desktop is the source, not a synced copy of one (see the README's role
-/// table), so there is no honest "N on device" fraction to print the way the
-/// phone has one — the whole library is always local by definition. This
-/// stops at the counts themselves and leaves *is it current* to
-/// [_DeviceStatus] directly below, which already says so.
-class _LibraryStats extends StatelessWidget {
-  const _LibraryStats({required this.collapsed});
-
-  final bool collapsed;
-
-  @override
-  Widget build(BuildContext context) {
-    // Only the three counts are read, and only they trigger a rebuild — the
-    // track list itself changes far more often than its shape does, and nothing
-    // here needs to know about an individual track.
-    final (tracks, albums, artists) =
-        context.select<LibraryStore, (int, int, int)>(
-      (library) =>
-          (library.trackCount, library.albums.length, library.artists.length),
-    );
-
-    // No room for a number this size once the rail narrows to icons; the
-    // collapsed status dot below is the one bit that still fits at that width.
-    if (collapsed) return const SizedBox.shrink();
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        _iconLane,
-        AppSpace.lg,
-        AppSpace.md,
-        AppSpace.md,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Text('$tracks', style: AppType.heading),
-              const SizedBox(width: AppSpace.xs),
-              // Optical, not systematic: see SectionHeader's identical
-              // correction for why the small label needs a nudge to sit on the
-              // heading's baseline rather than its own.
-              const Padding(
-                padding: EdgeInsets.only(bottom: 1),
-                child: UtilityLabel('Songs'),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpace.xxs),
-          Text(
-            '$albums ALBUMS  ·  $artists ARTISTS',
-            style: AppType.utility,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// What the computer is doing, in the words somebody who has never heard of a
-/// port would use.
-///
-/// The address and the port it used to print are technical detail, and
-/// technical detail is opt-in: Settings states both in full, and this says what
-/// they *mean*.
-class _DeviceStatus extends StatelessWidget {
-  const _DeviceStatus({required this.collapsed});
-
-  final bool collapsed;
-
-  @override
-  Widget build(BuildContext context) {
-    // Records compare by value, so this rebuilds when the sharing or scanning
-    // state changes and — crucially — nothing above it does. Scan progress is
-    // already throttled to ten updates a second by the controller, which is the
-    // rate this line can express anyway.
-    final (name, sharing, scanning, processed, total) =
-        context.select<DesktopController, (String, bool, bool, int, int)>(
-      (desktop) => (
-        desktop.identity.name,
-        desktop.isServerRunning,
-        desktop.isScanning,
-        desktop.scanProgress?.processed ?? 0,
-        desktop.scanProgress?.total ?? 0,
-      ),
-    );
-
-    final (label, tone) = switch ((sharing, scanning)) {
-      (_, true) => (
-          total > 0 ? 'Adding music  ·  $processed of $total' : 'Adding music',
-          StatusTone.active,
-        ),
-      (true, false) => ('Library up to date', StatusTone.positive),
-      (false, false) => ('Not sharing', StatusTone.caution),
-    };
-
-    // The device name is what phones see when they pair. It doesn't earn a
-    // permanent line in the chrome, but it is worth a hover — and Settings
-    // states it in full.
-    final message = '$label · shared as "$name"';
-
-    if (collapsed) {
-      return Padding(
-        padding: const EdgeInsets.all(AppSpace.lg),
-        child: _windowsSafeTooltip(
-          message: message,
-          child: Semantics(
-            label: message,
-            child: Center(child: _StatusDot(tone: tone)),
-          ),
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        _iconLane,
-        AppSpace.md,
-        AppSpace.md,
-        AppSpace.lg,
-      ),
-      child: _windowsSafeTooltip(
-        message: 'Shared as "$name"',
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            UtilityLabel('Your PC', trailing: sharing ? 'Connected' : 'Offline'),
-            const SizedBox(height: AppSpace.xs),
-            StatusLabel(label, tone: tone),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// The collapsed sidebar's status, reduced to its dot.
-///
-/// Never colour alone: the word travels with it on the semantics node and in
-/// the tooltip, which is the whole of what the expanded sidebar shows.
-class _StatusDot extends StatelessWidget {
-  const _StatusDot({required this.tone});
-
-  final StatusTone tone;
-
-  @override
-  Widget build(BuildContext context) {
-    final music = context.music;
-    final color = switch (tone) {
-      StatusTone.positive => music.onDevice,
-      StatusTone.active => music.syncing,
-      StatusTone.caution => AppColors.caution,
-      StatusTone.negative => AppColors.negative,
-      StatusTone.neutral => AppColors.textSecondary,
-    };
-
-    return Container(
-      width: 8,
-      height: 8,
-      decoration: BoxDecoration(shape: BoxShape.circle, color: color),
-    );
-  }
 }

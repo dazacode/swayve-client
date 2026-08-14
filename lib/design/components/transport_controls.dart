@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../tokens/app_colors.dart';
+import '../theme/music_theme.dart';
 import '../tokens/app_motion.dart';
 import '../tokens/app_space.dart';
 import 'hover_tip.dart';
@@ -9,10 +9,15 @@ import 'hover_tip.dart';
 ///
 /// One shape, three sizes, and nothing else in the product is a filled circle.
 /// That exclusivity is the point: at 64pt on Now Playing, 48pt on an album
-/// header and 32pt in the desktop strip it is recognisably the same object, and
-/// the eye finds it before it reads anything.
+/// header and in the desktop transport strip, and 32pt in the phone's mini
+/// player, it is recognisably the same object, and the eye finds it before it
+/// reads anything.
 ///
-/// Signal Blue, not white. This is the one control the accent exists for.
+/// Filled with the accent, never white — and the accent is whatever colour the
+/// record playing happens to be. This is the one control that colour exists
+/// for, and the glyph inside it is black or white depending on which can
+/// actually be read on the fill, so a yellow sleeve doesn't produce a white
+/// triangle on a yellow disc.
 class PlayButton extends StatefulWidget {
   const PlayButton({
     required this.isPlaying,
@@ -26,10 +31,11 @@ class PlayButton extends StatefulWidget {
   /// Sized for a full-screen player.
   static const double large = 64;
 
-  /// Sized for an album or artist header.
+  /// Sized for an album or artist header, and for the desktop transport strip.
   static const double medium = 48;
 
-  /// Sized for the desktop transport strip.
+  /// Sized for the phone's mini player, where the strip is 62pt tall and the
+  /// button shares it with a cover and two lines of type.
   static const double small = 32;
 
   final bool isPlaying;
@@ -56,13 +62,23 @@ class _PlayButtonState extends State<PlayButton> {
     final enabled = widget.onPressed != null;
     final glyphSize = widget.size * 0.5;
 
+    // The live accent, not the constant: this is the one filled circle in the
+    // product, and it is the first thing that has to turn when the record does.
+    //
+    // The *field* rather than the mark. This circle is a filled area with a
+    // glyph inside it, so what it needs is the record's colour at a lightness
+    // its own ink can be read on — which on a white page is a world away from
+    // the darkened colour the accent has to become to be legible as type. See
+    // [MusicTheme.accentField].
+    final music = context.music;
+
     final fill = !enabled
-        ? AppColors.surfaceRaised
+        ? music.surfaceRaised
         : _pressed
-            ? AppColors.accentPressed
+            ? music.accentPressed
             : _hovered
-                ? AppColors.accentHover
-                : AppColors.accent;
+                ? music.accentHover
+                : music.accentField;
 
     Widget button = MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
@@ -106,9 +122,7 @@ class _PlayButtonState extends State<PlayButton> {
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
                         valueColor: AlwaysStoppedAnimation(
-                          enabled
-                              ? AppColors.textOnAccent
-                              : AppColors.textDisabled,
+                          enabled ? music.onAccentField : music.textDisabled,
                         ),
                       ),
                     )
@@ -122,9 +136,8 @@ class _PlayButtonState extends State<PlayButton> {
                         // than treating the two glyphs as one unchanged icon.
                         key: ValueKey(widget.isPlaying),
                         size: glyphSize,
-                        color: enabled
-                            ? AppColors.textOnAccent
-                            : AppColors.textDisabled,
+                        color:
+                            enabled ? music.onAccentField : music.textDisabled,
                       ),
                     ),
               ),
@@ -148,9 +161,8 @@ class _PlayButtonState extends State<PlayButton> {
   }
 
   /// The hit target, which is never smaller than a thumb even when the circle
-  /// is. [PlayButton.small] is 32pt — correct as a piece of desktop chrome, and
-  /// 12pt short of the minimum target on a touchscreen Windows device or in the
-  /// phone's mini player.
+  /// is. [PlayButton.small] is 32pt — correct in a mini player or beside a row,
+  /// and 12pt short of the minimum target on a touchscreen.
   double get _target => widget.size < AppSizes.minTouchTarget
       ? AppSizes.minTouchTarget
       : widget.size;
@@ -159,7 +171,7 @@ class _PlayButtonState extends State<PlayButton> {
 /// Shuffle, repeat, previous, next, queue, and every other transport control.
 ///
 /// Never filled, never circled. Only the play button gets a shape; these are
-/// glyphs that brighten on hover and turn accent when they are on. A row of
+/// glyphs that brighten on hover and take the accent when they are on. A row of
 /// five filled circles would leave nothing for the eye to land on.
 class TransportButton extends StatefulWidget {
   const TransportButton({
@@ -218,16 +230,17 @@ class _TransportButtonState extends State<TransportButton> {
   Widget build(BuildContext context) {
     final enabled = widget.onPressed != null;
     final ink = widget.ink;
+    final music = context.music;
 
     final color = ink != null
         ? _posterColor(ink, enabled)
         : !enabled
-            ? AppColors.textDisabled
+            ? music.textDisabled
             : widget.active
-                ? AppColors.accent
+                ? music.accent
                 : _hovered
-                    ? AppColors.textPrimary
-                    : AppColors.textSecondary;
+                    ? music.textPrimary
+                    : music.textSecondary;
 
     Widget button = MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
@@ -258,7 +271,7 @@ class _TransportButtonState extends State<TransportButton> {
                     height: 3,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: ink ?? AppColors.accent,
+                      color: ink ?? music.accent,
                     ),
                   ),
                 ),
@@ -298,7 +311,7 @@ class _TransportButtonState extends State<TransportButton> {
 
 /// The progress line.
 ///
-/// Two pixels of Signal Blue on a dark track, and no thumb until the pointer
+/// Two pixels of the accent on a dark track, and no thumb until the pointer
 /// arrives. A permanent handle on a progress bar reads as a slider — a piece of
 /// equipment — where this should read as how far through the song you are.
 class ProgressLine extends StatelessWidget {
@@ -321,8 +334,8 @@ class ProgressLine extends StatelessWidget {
       child: LinearProgressIndicator(
         value: value,
         minHeight: height,
-        backgroundColor: AppColors.surfaceRaised,
-        valueColor: AlwaysStoppedAnimation(color ?? AppColors.accent),
+        backgroundColor: context.music.surfaceRaised,
+        valueColor: AlwaysStoppedAnimation(color ?? context.music.accent),
       ),
     );
   }

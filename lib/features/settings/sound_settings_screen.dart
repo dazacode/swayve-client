@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../app/router.dart';
+import '../../core/audio/dsp_chain.dart';
 import '../../core/audio/equalizer.dart';
 import '../../core/audio/output_route.dart';
 import '../../core/services/sound_controller.dart';
@@ -13,13 +15,15 @@ import 'equalizer_panel.dart';
 import 'settings_screen.dart';
 
 /// Sound: what you're listening through, what the file really is, and the
-/// equaliser that sits between them.
+/// chain that sits between them.
 ///
 /// The screen is built around one principle — never claim anything that isn't
 /// happening. If there's no native effect, the equaliser says so and stays
 /// switched off. If the link to your headphones is re-encoding the audio, it
 /// says that too, rather than printing "Lossless" over a Bluetooth connection
-/// the way streaming apps do.
+/// the way streaming apps do. And when nothing in the chain would move a
+/// sample, the screen says that by reading the same flag the engine reads,
+/// rather than by asserting it.
 class SoundSettingsScreen extends StatelessWidget {
   const SoundSettingsScreen({super.key, this.embedded = false});
 
@@ -40,13 +44,15 @@ class SoundSettingsScreen extends StatelessWidget {
           _OutputSection(),
           _QualitySection(),
           _EqualizerSection(),
+          _ChainSection(),
+          _ListeningTestSection(),
           _SignalPathSection(),
         ],
       ),
     );
 
     if (embedded) return page;
-    return Scaffold(backgroundColor: AppColors.canvas, body: page);
+    return Scaffold(backgroundColor: context.music.canvas, body: page);
   }
 }
 
@@ -176,8 +182,12 @@ class _EqualizerSection extends StatelessWidget {
       rows: [
         SettingsSwitchRow(
           title: 'Equaliser',
+          // The engine's own account of itself, rather than a name: whether it
+          // runs the whole chain and at what precision are things the platform
+          // reports, and a screen that printed "64-bit" from a version check in
+          // Dart would be flattering a half-finished port.
           subtitle: sound.hasEngine
-              ? 'Ten bands, applied by ${sound.engine.name}.'
+              ? 'Ten bands, run by ${sound.engine.detail}.'
               : null,
           value: sound.enabled && sound.hasEngine,
           onChanged: sound.hasEngine ? sound.setEnabled : (_) {},
@@ -233,24 +243,28 @@ class _EqualizerSection extends StatelessWidget {
           ),
           const SizedBox(height: AppSpace.md),
           const Divider(),
+          // One number, because two stages now ask for room and adding them up
+          // is not the reader's job.
           SettingsRow(
             label: 'Headroom',
-            value: sound.curve.preampDb == 0
+            value: sound.chain.headroomDb == 0
                 ? 'None needed'
-                : '${sound.curve.preampDb.toStringAsFixed(1)} dB',
-            mono: sound.curve.preampDb != 0,
+                : '${sound.chain.headroomDb.toStringAsFixed(1)} dB',
+            mono: sound.chain.headroomDb != 0,
           ),
           const SettingsNote(
             'Boosting a band makes peaks louder, so the level in front of the '
             'filters is lowered to match. Without it the loudest moments would '
-            'clip, which is a far worse sound than the boost is a better one.',
+            'clip, which is a far worse sound than the boost is a better one. '
+            'A crossfeed blend asks for a little of the same room, and this is '
+            'the two of them together.',
             quiet: true,
           ),
           const Divider(),
           SettingsSwitchRow(
             title: 'A setting per output',
-            subtitle: 'Keeps a separate curve for headphones, AirPods, the car '
-                'and the speaker, and switches as you do.',
+            subtitle: 'Keeps a separate setting for headphones, AirPods, the '
+                'car and the speaker, and switches as you do.',
             value: sound.adaptive,
             onChanged: sound.setAdaptive,
           ),
@@ -258,23 +272,29 @@ class _EqualizerSection extends StatelessWidget {
           Row(
             children: [
               SettingsAction(
-                label: 'Reset',
-                onPressed: sound.isProcessing ? sound.resetCurve : null,
+                label: 'Reset everything',
+                onPressed: sound.isProcessing ? sound.resetChain : null,
               ),
               const SizedBox(width: AppSpace.md),
               Expanded(
                 child: SettingsNote(
                   switch ((sound.adaptive, sound.activeSlot)) {
-                    (false, _) => 'One curve, used everywhere.',
+                    (false, _) => 'One setting, used everywhere.',
                     (true, OutputKind.unknown) =>
-                      'Editing the default curve, until an output is known.',
+                      'Editing the default setting, until an output is known.',
                     (true, final slot) =>
-                      'Editing the ${slot.label.toLowerCase()} curve.',
+                      'Editing the ${slot.label.toLowerCase()} setting.',
                   },
                   quiet: true,
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: AppSpace.xs),
+          const SettingsNote(
+            'Reset takes the whole chain back to what this output starts on, '
+            'not only the bands: the crossfeed and the trim below go with them.',
+            quiet: true,
           ),
         ],
       ),
@@ -283,6 +303,271 @@ class _EqualizerSection extends StatelessWidget {
 
   String _platformName() =>
       defaultTargetPlatform == TargetPlatform.windows ? 'Windows' : 'this device';
+}
+
+/// The stages either side of the ten bands.
+///
+/// They sit apart from the equaliser because none of them is a tone control:
+/// one sets level, one corrects for what headphones do to a stereo image, and
+/// one is a seatbelt. Grouping them under "Equaliser" would suggest they shape
+/// the sound the same way, and only one of them does.
+class _ChainSection extends StatelessWidget {
+  const _ChainSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final sound = context.watch<SoundController>();
+    final chain = sound.chain;
+    final untouched = sound.isBitPerfect;
+
+    return SettingsSection(
+      title: 'The rest of the chain',
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SettingsNote(
+            'A level, then the ten bands above, then crossfeed, then the '
+            'limiter — in that order, and all of it worked out here rather '
+            'than by each operating system, which is why the phone and the '
+            'computer sound the same. The equaliser switch carries the lot: '
+            'with it off, none of this is in the path either.',
+          ),
+          const SizedBox(height: AppSpace.md),
+          _TrimControl(
+            trimDb: chain.trimDb,
+            // Half-decibel steps, as the bands use: fine enough to be useful,
+            // coarse enough that the same setting can be found again.
+            onChanged: sound.isProcessing
+                ? (value) => sound.setTrim((value * 2).roundToDouble() / 2)
+                : null,
+          ),
+          const SizedBox(height: AppSpace.md),
+          const _CrossfeedControl(),
+        ],
+      ),
+      rows: [
+        SettingsSwitchRow(
+          title: 'Safety limiter',
+          subtitle: 'Last in the chain, and it should never engage. It is here '
+              'for the peak the headroom did not predict — a master already '
+              'mixed to the top of the scale, under a band somebody lifted.',
+          value: chain.limiter,
+          onChanged: sound.isProcessing ? sound.setLimiter : (_) {},
+        ),
+        SettingsRow(
+          label: 'What reaches the hardware',
+          trailing: StatusLabel(
+            untouched ? 'Untouched' : 'Shaped',
+            tone: untouched ? StatusTone.positive : StatusTone.active,
+          ),
+        ),
+      ],
+      footer: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SettingsNote(
+            'The limiter is a switch rather than a fixture because somebody '
+            'chasing a path with nothing in the way has a fair reason to want '
+            'one, and the answer to "is anything touching my samples?" has to '
+            'be able to be no.',
+            quiet: true,
+          ),
+          const SizedBox(height: AppSpace.xs),
+          SettingsNote(
+            untouched
+                ? 'Nothing above would change a single sample, so the engine '
+                    'hands the buffer straight back rather than multiplying it '
+                    'by one. The row reads the same flag the engine does, so '
+                    'this can be checked rather than believed.'
+                : 'Something above is moving the samples. The row reads the '
+                    'same flag the engine uses to decide whether to skip its '
+                    'work, so it changes the moment the chain does.',
+            quiet: true,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A level of your own, on top of the headroom the equaliser took.
+///
+/// Next to the headroom in position and nothing else. The headroom is
+/// arithmetic — the room a boosted band needs — and this is taste, and the two
+/// are held apart so that re-deriving one cannot quietly discard the other.
+class _TrimControl extends StatelessWidget {
+  const _TrimControl({required this.trimDb, required this.onChanged});
+
+  final double trimDb;
+
+  /// Null when there is no engine to hear it, which greys the slider rather
+  /// than letting somebody set a level that goes nowhere.
+  final ValueChanged<double>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsRow(
+          label: 'Trim',
+          value: trimDb == 0 ? 'None' : _formatTrim(trimDb),
+          mono: trimDb != 0,
+        ),
+        AppSlider(
+          value: trimDb,
+          // The range is lopsided on purpose: there is always room to come
+          // down, and only a little to go up before the limiter has work to do.
+          min: -12,
+          max: 6,
+          onChanged: onChanged,
+          semanticLabel: 'Trim',
+        ),
+        const SizedBox(height: AppSpace.xs),
+        const SettingsNote(
+          'Yours, and the only level on this screen that is. The headroom above '
+          'is arithmetic, worked out from the bands; this is taste, or matching '
+          'one output to the loudness of another. They are kept apart so that '
+          'reworking the headroom cannot quietly throw away a level you set.',
+          quiet: true,
+        ),
+      ],
+    );
+  }
+}
+
+/// How much of each channel the opposite ear hears.
+///
+/// Offered only where it means something. On a speaker or in a car the room
+/// already sends both channels to both ears, so the control would be an option
+/// that can only make things worse — and the screen says that rather than
+/// quietly leaving a gap where a setting used to be.
+class _CrossfeedControl extends StatelessWidget {
+  const _CrossfeedControl();
+
+  @override
+  Widget build(BuildContext context) {
+    final sound = context.watch<SoundController>();
+
+    if (!sound.crossfeedApplicable) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SettingsRow(label: 'Crossfeed', value: 'Not for this output'),
+          SettingsNote(
+            sound.route.kind == OutputKind.unknown
+                ? 'Waiting until the output has been identified. Crossfeed '
+                    'corrects for the wall headphones put between the '
+                    'channels, so it only means anything on something worn on '
+                    'the head.'
+                : 'Crossfeed puts back the path around your head that '
+                    'headphones remove. A room does that already, and far more '
+                    'convincingly than a filter can, so offering it for a '
+                    'speaker or a car could only make things worse.',
+            quiet: true,
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsRow(label: 'Crossfeed', value: sound.crossfeed.label),
+        const SettingsNote(
+          'Headphones put a hard wall between the channels that no room has, '
+          'which is why hard-panned records sit inside your head rather than in '
+          'front of you. This puts the missing path back: a little of each '
+          'channel, low-passed and slightly late, in the other ear.',
+        ),
+        const SizedBox(height: AppSpace.sm),
+        SizedBox(
+          height: AppSizes.minTouchTarget,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: Crossfeed.values.length,
+            separatorBuilder: (_, _) => const SizedBox(width: AppSpace.xs),
+            itemBuilder: (context, index) {
+              final option = Crossfeed.values[index];
+              return Center(
+                child: SettingsChip(
+                  label: option.label,
+                  selected: sound.crossfeed == option,
+                  enabled: sound.isProcessing,
+                  onTap: () => sound.setCrossfeed(option),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: AppSpace.xs),
+        SettingsNote(sound.crossfeed.description, quiet: true),
+      ],
+    );
+  }
+}
+
+/// The way back into the listening test.
+///
+/// It is offered once, on the first launch where there is music to play it
+/// with, and never again — so this is the only place somebody who closed it, or
+/// who has changed headphones since, can ask for it.
+class _ListeningTestSection extends StatelessWidget {
+  const _ListeningTestSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final sound = context.watch<SoundController>();
+
+    return SettingsSection(
+      title: 'Listening test',
+      footer: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SettingsNote(
+            sound.isTuned
+                ? 'A few short comparisons, played through whatever is '
+                    'connected now, ending in a setting for this output. Worth '
+                    'taking again when the headphones change: the answer is as '
+                    'much about them as about you.'
+                : 'A few short comparisons, played through whatever is '
+                    'connected now, ending in a setting for this output. It '
+                    'has not been taken on this device yet.',
+          ),
+          const SizedBox(height: AppSpace.xs),
+          const SettingsNote(
+            'Nothing is kept until the end, so stopping half way leaves your '
+            'current setting exactly where it is.',
+            quiet: true,
+          ),
+          const SizedBox(height: AppSpace.md),
+          SettingsActions([
+            SettingsAction(
+              label: sound.isTuned ? 'Take it again' : 'Take the test',
+              onPressed: sound.hasEngine
+                  ? () => AppNavigator.openSoundTuner(context)
+                  : null,
+            ),
+          ]),
+          if (!sound.hasEngine) ...[
+            const SizedBox(height: AppSpace.xs),
+            const SettingsNote(
+              'The test compares one setting against another, and with no '
+              'audio effect here there would be nothing to compare.',
+              quiet: true,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A trim in the technical voice: `+1.5 dB`, `-3.0 dB`.
+String _formatTrim(double db) {
+  final rounded = (db * 2).roundToDouble() / 2;
+  final text = rounded.toStringAsFixed(1);
+  return rounded > 0 ? '+$text dB' : '$text dB';
 }
 
 /// The argument, laid out where it can be checked.
@@ -347,6 +632,8 @@ class _PathRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final music = context.music;
+
     return Row(
       children: [
         Expanded(
@@ -354,7 +641,7 @@ class _PathRow extends StatelessWidget {
             label,
             style: highlight
                 ? AppType.body
-                : AppType.body.copyWith(color: AppColors.textSecondary),
+                : AppType.body.copyWith(color: music.textSecondary),
           ),
         ),
         const SizedBox(width: AppSpace.md),
@@ -372,10 +659,8 @@ class _PathRow extends StatelessWidget {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: i < stages
-                        ? (highlight
-                            ? AppColors.caution
-                            : AppColors.textDisabled)
-                        : AppColors.surfaceRaised,
+                        ? (highlight ? music.caution : music.textDisabled)
+                        : music.surfaceRaised,
                   ),
                 ),
               ),
@@ -391,7 +676,7 @@ class _PathRow extends StatelessWidget {
               _ => '$stages compressions',
             },
             style: AppType.caption.copyWith(
-              color: stages == 0 ? AppColors.positive : AppColors.textDisabled,
+              color: stages == 0 ? music.positive : music.textDisabled,
             ),
             textAlign: TextAlign.end,
           ),

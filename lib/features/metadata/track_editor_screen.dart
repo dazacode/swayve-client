@@ -274,7 +274,7 @@ class _EditorShell extends StatelessWidget {
     final gutter = Layout.gutter(breakpoint);
 
     return Scaffold(
-      backgroundColor: AppColors.canvas,
+      backgroundColor: context.music.canvas,
       body: SafeArea(
         bottom: false,
         child: Column(
@@ -309,7 +309,8 @@ class _EditorShell extends StatelessWidget {
                         if (subtitle != null)
                           Text(
                             subtitle!,
-                            style: AppType.metadata,
+                            style: AppType.metadata
+                                .copyWith(color: context.music.textSecondary),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -430,6 +431,7 @@ class _SongFields extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final source = edit;
+    final music = context.music;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -438,7 +440,7 @@ class _SongFields extends StatelessWidget {
         const SizedBox(height: AppSpace.xs),
         Text(
           'Clear a box to go back to what the file says.',
-          style: AppType.metadata,
+          style: AppType.metadata.copyWith(color: music.textSecondary),
         ),
         const SizedBox(height: AppSpace.lg),
         Row(
@@ -556,7 +558,7 @@ class _SongFields extends StatelessWidget {
             if (source == null)
               Text(
                 'SHOWING THE FILE\'S OWN TAGS',
-                style: AppType.utility.copyWith(color: AppColors.textDisabled),
+                style: AppType.utility.copyWith(color: music.textDisabled),
               )
             else
               StatusLabel(
@@ -579,7 +581,7 @@ class _SongFields extends StatelessWidget {
           'Corrections are kept in this app\'s own library, filed against the '
           'file\'s content hash. Nothing is written into the audio file, so '
           'the copies on your phone never have to be downloaded again.',
-          style: AppType.metadata,
+          style: AppType.metadata.copyWith(color: music.textSecondary),
         ),
       ],
     );
@@ -628,7 +630,10 @@ class _Fact extends StatelessWidget {
       children: [
         UtilityLabel(label),
         const SizedBox(height: AppSpace.xxs),
-        Text(value, style: AppType.mono),
+        Text(
+          value,
+          style: AppType.mono.copyWith(color: context.music.textSecondary),
+        ),
       ],
     );
   }
@@ -663,6 +668,7 @@ class _LookupSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final metadata = context.watch<MetadataService>();
+    final music = context.music;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -672,7 +678,7 @@ class _LookupSection extends StatelessWidget {
         Text(
           'MusicBrainz — the open music encyclopaedia. No account and no key, '
           'and nothing leaves this computer until you ask for it.',
-          style: AppType.metadata,
+          style: AppType.metadata.copyWith(color: music.textSecondary),
         ),
         const SizedBox(height: AppSpace.md),
         Row(
@@ -694,7 +700,7 @@ class _LookupSection extends StatelessWidget {
             Expanded(
               child: Text(
                 'Searches for "${track.title}" by ${track.artist}.',
-                style: AppType.metadata,
+                style: AppType.metadata.copyWith(color: music.textSecondary),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -720,7 +726,7 @@ class _LookupSection extends StatelessWidget {
             'recorded more than once, and the running time is the quickest way '
             'to tell which one is yours — this one runs '
             '${formatDuration(track.duration)}.',
-            style: AppType.metadata,
+            style: AppType.metadata.copyWith(color: music.textSecondary),
           ),
           const SizedBox(height: AppSpace.md),
           const Divider(),
@@ -818,7 +824,8 @@ class _MatchRow extends StatelessWidget {
                       match.subtitle.isEmpty
                           ? match.artist
                           : '${match.artist} · ${match.subtitle}',
-                      style: AppType.metadata,
+                      style: AppType.metadata
+                          .copyWith(color: context.music.textSecondary),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -826,7 +833,8 @@ class _MatchRow extends StatelessWidget {
                     if (changes.isEmpty)
                       Text(
                         'These details already match what is on screen.',
-                        style: AppType.metadata,
+                        style: AppType.metadata
+                            .copyWith(color: context.music.textSecondary),
                       )
                     else
                       ...changes,
@@ -867,10 +875,13 @@ class _ChangeLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final music = context.music;
     final current = mono ? AppType.monoSmall : AppType.metadata;
-    final proposed = mono
-        ? AppType.mono.copyWith(color: AppColors.textPrimary)
-        : AppType.body;
+    // The proposed half is the loud one, so it is stated at primary rather than
+    // left to inherit: `AppType.body` inherits primary already, and spelling
+    // the mono variant out keeps the two branches saying the same thing.
+    final proposed =
+        mono ? AppType.mono.copyWith(color: music.textPrimary) : AppType.body;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpace.xxs),
@@ -885,12 +896,12 @@ class _ChangeLine extends StatelessWidget {
                 children: [
                   TextSpan(
                     text: from.trim().isEmpty ? 'nothing' : from,
-                    style: current.copyWith(color: AppColors.textDisabled),
+                    style: current.copyWith(color: music.textDisabled),
                   ),
                   TextSpan(
                     text: '  →  ',
                     style:
-                        AppType.metadata.copyWith(color: AppColors.textDisabled),
+                        AppType.metadata.copyWith(color: music.textDisabled),
                   ),
                   TextSpan(text: to, style: proposed),
                 ],

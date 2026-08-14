@@ -3,8 +3,10 @@ Pod::Spec.new do |s|
   s.version          = '1.0.0'
   s.summary          = 'Native audio processing for Music Sync.'
   s.description      = <<-DESC
-Runs equaliser coefficients designed in Dart, reports the current output route,
-and asks the audio session to match the recording's sample rate.
+Runs the signal chain designed in Dart — level, ten biquads, crossfeed and a
+safety limiter, the same coefficients every other platform runs — reports the
+current output route, and asks the audio session to match the recording's
+sample rate.
                        DESC
   s.homepage         = 'https://github.com/dazacode/personalmusicsync'
   s.license          = { :type => 'MIT' }

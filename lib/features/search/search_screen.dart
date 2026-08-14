@@ -37,10 +37,14 @@ class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
 
   @override
-  State<SearchScreen> createState() => _SearchScreenState();
+  State<SearchScreen> createState() => SearchScreenState();
 }
 
-class _SearchScreenState extends State<SearchScreen> {
+/// Public so the desktop shell can reach [SearchScreenState.focusField]
+/// through a `GlobalKey`. The shell's top bar is a way into this screen's
+/// field, not a second field of its own — two search boxes on one window,
+/// each with its own idea of the current query, is the thing this avoids.
+class SearchScreenState extends State<SearchScreen> {
   static const _maxRecents = 8;
 
   /// Long enough to skip the intermediate queries of an ordinary typing burst,
@@ -48,6 +52,7 @@ class _SearchScreenState extends State<SearchScreen> {
   static const _settle = Duration(milliseconds: 160);
 
   final _controller = TextEditingController();
+  final _focus = FocusNode();
 
   Timer? _pending;
   String _query = '';
@@ -75,8 +80,16 @@ class _SearchScreenState extends State<SearchScreen> {
   void dispose() {
     _pending?.cancel();
     _controller.dispose();
+    _focus.dispose();
     super.dispose();
   }
+
+  /// Puts the caret in the search field.
+  ///
+  /// Called by the desktop shell after it has switched to this destination, so
+  /// clicking the search bar at the top of the window — or pressing Ctrl+K —
+  /// lands somebody able to type rather than looking at an empty box.
+  void focusField() => _focus.requestFocus();
 
   AppDatabase get _db => context.read<AppDatabase>();
 
@@ -182,6 +195,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 const SizedBox(height: AppSpace.md),
                 AppSearchField(
                   controller: _controller,
+                  focusNode: _focus,
                   onChanged: _onChanged,
                   onSubmitted: _submit,
                 ),
@@ -219,9 +233,15 @@ class _SearchScreenState extends State<SearchScreen> {
 
 /// Narrows the result types, the way music apps narrow a search.
 ///
-/// Selection is a raised surface and brighter type rather than the accent: the
-/// accent means "this is the live thing", and a filter is neither live nor a
-/// thing (§8).
+/// Selection is a raised surface and a step up in type contrast rather than the
+/// accent: the accent means "this is the live thing", and a filter is neither
+/// live nor a thing (§8).
+///
+/// "A step up in contrast" rather than "brighter", because the direction is not
+/// the same on both grounds — the selected pill moves away from the page in
+/// whichever direction the ground has left, which is lighter on the dark canvas
+/// and darker on the light one. What is constant, and what the reader is
+/// actually reading, is the gap between the selected chip and the rest.
 class _FilterBar extends StatelessWidget {
   const _FilterBar({required this.selected, required this.onSelect});
 
@@ -244,6 +264,7 @@ class _FilterBar extends StatelessWidget {
         itemBuilder: (context, index) {
           final filter = _Filter.values[index];
           final active = filter == selected;
+          final music = context.music;
 
           return Semantics(
             button: true,
@@ -262,21 +283,20 @@ class _FilterBar extends StatelessWidget {
                       const EdgeInsets.symmetric(horizontal: AppSpace.md),
                   decoration: BoxDecoration(
                     color: active
-                        ? AppColors.surfaceRaised
+                        ? music.surfaceRaised
                         : const Color(0x00000000),
                     borderRadius: AppRadii.allPill,
                     border: Border.all(
-                      color: active
-                          ? AppColors.dividerStrong
-                          : AppColors.divider,
+                      color:
+                          active ? music.dividerStrong : music.divider,
                     ),
                   ),
                   child: Text(
                     filter.label,
                     style: AppType.control.copyWith(
                       color: active
-                          ? AppColors.textPrimary
-                          : AppColors.textSecondary,
+                          ? music.textPrimary
+                          : music.textSecondary,
                     ),
                   ),
                 ),
@@ -460,10 +480,10 @@ class _RecentSearches extends StatelessWidget {
                       ),
                       child: Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.history_rounded,
                             size: 18,
-                            color: AppColors.textDisabled,
+                            color: context.music.textDisabled,
                           ),
                           const SizedBox(width: AppSpace.sm),
                           Expanded(
@@ -474,10 +494,10 @@ class _RecentSearches extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          const Icon(
+                          Icon(
                             Icons.north_west_rounded,
                             size: 16,
-                            color: AppColors.textDisabled,
+                            color: context.music.textDisabled,
                           ),
                         ],
                       ),
@@ -522,6 +542,8 @@ class _ResultRowState extends State<_ResultRow> {
 
   @override
   Widget build(BuildContext context) {
+    final music = context.music;
+
     return Semantics(
       button: true,
       label: '${widget.title}, ${widget.subtitle}',
@@ -536,8 +558,7 @@ class _ResultRowState extends State<_ResultRow> {
           child: AnimatedContainer(
             duration: AppMotion.of(context, AppMotion.instant),
             decoration: BoxDecoration(
-              color:
-                  _hovered ? context.music.rowHover : const Color(0x00000000),
+              color: _hovered ? music.rowHover : const Color(0x00000000),
               borderRadius: AppRadii.allSmall,
             ),
             padding: const EdgeInsets.all(AppSpace.xs),
@@ -563,17 +584,23 @@ class _ResultRowState extends State<_ResultRow> {
                       ),
                       Text(
                         widget.subtitle,
-                        style: AppType.metadata,
+                        // The second line of a result row is what it belongs
+                        // to, not what was searched for, so it takes the
+                        // secondary step rather than inheriting the primary ink
+                        // the title above it now gets.
+                        style: AppType.metadata.copyWith(
+                          color: music.textSecondary,
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ),
                 ),
-                const Icon(
+                Icon(
                   Icons.chevron_right_rounded,
                   size: 20,
-                  color: AppColors.textDisabled,
+                  color: music.textDisabled,
                 ),
               ],
             ),

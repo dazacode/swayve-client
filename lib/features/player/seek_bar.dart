@@ -115,8 +115,16 @@ class _SeekBarState extends State<SeekBar> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(elapsed, style: AppType.monoSmall),
-                      Text(left, style: AppType.monoSmall),
+                      Text(
+                        elapsed,
+                        style: AppType.monoSmall
+                            .copyWith(color: context.music.textSecondary),
+                      ),
+                      Text(
+                        left,
+                        style: AppType.monoSmall
+                            .copyWith(color: context.music.textSecondary),
+                      ),
                     ],
                   ),
                 ),
@@ -140,7 +148,11 @@ class _Time extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       width: 46,
-      child: Text(text, style: AppType.monoSmall, textAlign: align),
+      child: Text(
+        text,
+        style: AppType.monoSmall.copyWith(color: context.music.textSecondary),
+        textAlign: align,
+      ),
     );
   }
 }

@@ -3,7 +3,7 @@ import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/widgets.dart';
 
 import '../theme/poster_palette.dart';
-import '../tokens/app_colors.dart';
+import '../theme/music_theme.dart';
 import '../tokens/app_motion.dart';
 import '../tokens/app_type.dart';
 
@@ -24,6 +24,8 @@ class PosterField extends StatefulWidget {
     this.artworkPath,
     this.seed = '',
     this.fallback,
+    this.bounded = false,
+    this.borderRadius = BorderRadius.zero,
     super.key,
   });
 
@@ -43,6 +45,63 @@ class PosterField extends StatefulWidget {
   /// language entirely. Pass this only to pin a specific palette regardless
   /// of artwork (see the component gallery's hue swatches).
   final PosterPalette? fallback;
+
+  /// True when this field has a page around it instead of *being* the page.
+  ///
+  /// It buys one thing: a hairline round the field. That is a deliberate bend
+  /// of the design system's sixth rule — separate with surface value, space and
+  /// type, never with borders — and the reason it bends is that on the light
+  /// ground there is no surface value left to spend.
+  ///
+  /// The arithmetic is the whole argument. A poster field is the record's
+  /// colour at full saturation, walked until *its own ink* clears 4.6:1; what
+  /// it measures against the page is not something [PosterPalette] has ever had
+  /// an opinion about. Against `#090909` that never mattered, because a field
+  /// bright enough to take black type is at least 3.1:1 on near-black. Against
+  /// `#F4F4F5` it matters a great deal: a yellow, green or cyan record's field
+  /// lands at roughly **1.3:1** on the light canvas, and the boundary between
+  /// the card and the page it is sitting on simply is not there. The card stops
+  /// reading as an object and starts reading as a stain.
+  ///
+  /// Full-bleed posters — Now Playing, an album, an artist, everything through
+  /// [PosterScaffold] — are untouched by this, because the field covers the
+  /// page and there is no boundary to lose. So the hairline is opt-in on the
+  /// bounded case rather than a property of the palette.
+  ///
+  /// Two alternatives were rejected before this one:
+  ///
+  /// * **Make [PosterPalette] ground-dependent** — push a light-ground field
+  ///   darker until it clears the canvas. That would make a yellow record two
+  ///   different yellows depending on a setting that has nothing to do with the
+  ///   record, and the palette's own documentation already refuses it in as
+  ///   many words: a poster field is the record's colour taking over the page,
+  ///   not a tint of the page.
+  /// * **Draw the hairline in `context.music.divider`** — the ground's own
+  ///   rule. It is invisible from the field's side of the line (a pale grey on
+  ///   a saturated yellow) and nearly invisible from the page's (1.09:1 on the
+  ///   light canvas). A rule that neither surface can see is not a rule.
+  ///
+  /// What is drawn instead is the field's *own ink*, stepped a long way back —
+  /// and that choice self-corrects on both grounds, which is why it is the one
+  /// worth keeping. The ink is by construction on the far side of the field
+  /// from wherever the field is bright, so: a pale field close in value to the
+  /// light page has dark ink, and the line moves away from the page; a dark
+  /// field close in value to the dark page has white ink, and the line moves
+  /// away from that page instead. The failing case always gets the line that
+  /// separates it, and the case that never needed one gets a line that is
+  /// invisible anyway because the field is already streets away from the page.
+  /// Measured on the worst case — a yellow field on `#F4F4F5` — the edge goes
+  /// from about 1.3:1 to about 2.5:1, which is a boundary rather than a border.
+  final bool bounded;
+
+  /// The corner this field is cut to when [bounded].
+  ///
+  /// Owned here rather than left to a `ClipRRect` outside, because the two have
+  /// to agree: a border painted inside a square box and then clipped to a
+  /// rounded one loses exactly the corners it was drawn for, which is the one
+  /// part of a card edge the eye actually checks. Ignored when the field runs
+  /// full-bleed, where there is no corner and no clip.
+  final BorderRadius borderRadius;
 
   @override
   State<PosterField> createState() => _PosterFieldState();
@@ -92,16 +151,54 @@ class _PosterFieldState extends State<PosterField> {
     setState(() => _palette = resolved);
   }
 
+  /// How far the hairline is stepped back from the ink it is made of.
+  ///
+  /// Low enough that nobody reads it as a drawn border — the poster register
+  /// forbids controls and blocks that float on their own little outlined
+  /// surface — and high enough that the worst case measures. At 0.16 a yellow
+  /// field's edge lands near 2.5:1 against the light canvas; at the 0.08 this
+  /// started on it was 1.8:1, which is a boundary you can only find once
+  /// somebody has told you it is there.
+  static const _edgeAlpha = 0.16;
+
+  /// Paints the field, and — when it is [PosterField.bounded] — the one
+  /// hairline that keeps it from dissolving into the page.
+  ///
+  /// The border goes on as a *foreground* decoration rather than as part of the
+  /// fill. A `BoxDecoration` border is painted under the child, so a cover, a
+  /// disc or a caption laid over the field's edge would erase the line in
+  /// exactly the places a composition puts something interesting.
+  ///
+  /// The full-bleed path is left as the bare [ColoredBox] it has always been.
+  /// It is the path Now Playing repaints on every accent change, and giving it
+  /// a clip and a decoration it cannot use would be a cost paid by the screen
+  /// that needs this least.
+  Widget _paint(Color field, Widget child) {
+    if (!widget.bounded) return ColoredBox(color: field, child: child);
+
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: field,
+        borderRadius: widget.borderRadius,
+      ),
+      foregroundDecoration: BoxDecoration(
+        borderRadius: widget.borderRadius,
+        border: Border.all(
+          color: _palette.ink.withValues(alpha: _edgeAlpha),
+        ),
+      ),
+      child: child,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return TweenAnimationBuilder<Color?>(
       tween: ColorTween(end: _palette.field),
       duration: AppMotion.of(context, AppMotion.expressive),
       curve: AppMotion.curve,
-      builder: (context, field, child) => ColoredBox(
-        color: field ?? _palette.field,
-        child: child,
-      ),
+      builder: (context, field, child) => _paint(field ?? _palette.field, child!),
       child: PosterSurface(
         palette: _palette,
         // The ink is pushed into the default text style as well as the
@@ -120,7 +217,7 @@ class _PosterFieldState extends State<PosterField> {
 /// artist.
 ///
 /// Three screens used to hand-roll an identical
-/// `Scaffold(backgroundColor: AppColors.canvas, body: PosterField(child:
+/// `Scaffold(backgroundColor: the ground's canvas, body: PosterField(child:
 /// SafeArea(...)))` wrapper — and one of them dropped it in its own empty
 /// state, so an artist that had been removed from the library got a plain
 /// grey page instead of the poster every other state of that screen
@@ -158,10 +255,13 @@ class PosterScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      // Never seen — the field paints over all of it — but it keeps the
-      // frame dark for the one frame between the route opening and the field
-      // resolving, rather than flashing white.
-      backgroundColor: AppColors.canvas,
+      // Never seen — the field paints over all of it — but it keeps the frame
+      // on the ground's own colour for the one frame between the route opening
+      // and the field resolving. It used to be stated as a constant near-black,
+      // which was right when there was one ground and is now the thing that
+      // would flash: a black frame for one frame on a white page is exactly the
+      // flicker this line exists to prevent, with the sign reversed.
+      backgroundColor: context.music.canvas,
       body: PosterField(
         artworkPath: artworkPath,
         seed: seed,

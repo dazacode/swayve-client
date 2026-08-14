@@ -37,18 +37,27 @@ No cloud, no accounts, no streaming service. Nothing leaves the local network.
 - Queue you can edit — drag to reorder, swipe to drop, tap to jump — shuffled
   or not, with the album's real order restored when shuffle goes off
 - Sleep timer, including "end of this song"
-- Now Playing tinted with the cover's own colour, read out of the image
+- Now Playing tinted with the cover's own colour, read out of the image — and
+  the interface's one accent taken from the same place, so the play button, the
+  progress line, the current row and the selected destination are all the colour
+  of whatever is on, and travel to the next record's colour when it changes
 - Search with recent searches and per-type filters
 - Mini player with progress, swipe sideways to change track
+- A desktop window composed as a page rather than as a dashboard: a sidebar of
+  destinations and recent albums sitting on the canvas, the content raised as a
+  panel beside it, an optional now playing panel down the right-hand side, and a
+  transport strip across the foot. Home is composed differently there than on
+  the phone — a greeting and the library's counts, a shelf of what you were
+  listening to with the newest record enlarged, and what has just arrived as a
+  table with a column per field rather than as forty two-line rows
 - iOS conventions on iOS: back-swipe, action sheets, sheet presentation,
   rubber-band scrolling, collapsing large titles — with Liquid Glass on
   iOS 26+ and the flat blur on older releases
 - Windows: dark title bar, and rounded corners plus a Mica backdrop requested
   on Windows 11 (Windows 7/8 can't run Flutter at all)
-- Android conventions on Android: Material 3 throughout, the wallpaper's own
-  accent on Android 12+, drawing behind the system bars, predictive back, and
-  an ongoing notification carrying the sync — which, unlike the iPhone, keeps
-  counting while the app is away
+- Android conventions on Android: Material 3 throughout, drawing behind the
+  system bars, predictive back, and an ongoing notification carrying the sync —
+  which, unlike the iPhone, keeps counting while the app is away
 - Metadata editing on the computer, with corrections stored beside the scanned
   data rather than written into the audio files, so a fix reaches every paired
   phone without moving a byte of music. Verified end to end against a real
@@ -79,14 +88,17 @@ No cloud, no accounts, no streaming service. Nothing leaves the local network.
 - Windows reports the real output device and its mix rate through Core Audio,
   and Android does the same through `AudioManager` — both follow it when you
   plug something else in
-- A ten-band equaliser designed in Dart and run natively, per output device
+- A whole signal chain — level, ten bands, headphone crossfeed, safety limiter —
+  designed in Dart and run natively, per output device, and a short listening
+  test that sets it up by ear rather than by asking you to read a graph
 
 **Partly verified**: the sound engine. On Windows it is confirmed working
-against real hardware — playback, queue advancement, device detection and a
-ten-band equaliser measured at +6.000 dB where it should be. **Neither phone's
-equaliser has run on a device**: the iOS audio tap and Android's
-`DynamicsProcessing` both build and start, and nothing more has been checked.
-See [Sound](#sound).
+against real hardware — playback, queue advancement, device detection, and the
+chain measured at +6.000 dB where it should be with crossfeed and the limiter
+behaving as designed. **Neither phone has run the chain on a device**: the iOS
+audio tap and Android's ExoPlayer audio processor both build, and nothing more
+has been checked. The listening test has not been taken on real hardware
+either. See [Sound](#sound).
 
 **Runs on a real iPhone**: the IPA has now been installed and used. Pairing,
 discovery and a full 700-song transfer over the LAN all worked. That first run
@@ -99,11 +111,15 @@ watched doing their job, and the output device and sample rate come back right.
 What no emulator can tell you is whether a real transfer over real Wi-Fi behaves
 — so pairing and a full library run are still unproven there.
 
-Automated coverage: `flutter test` runs 232 tests, including a full
+Automated coverage: `flutter test` runs 292 tests, including a full
 scan → serve → pair → transfer → verify → restart → play-offline pass over
 genuine tagged audio files, colour extraction checked against real generated
-covers, the equaliser's filter maths checked against its own frequency
-response, the encoder exercised against real ffmpeg over generated audio, a
+covers, the accent swept around the whole hue circle for contrast on the canvas
+and then followed from a seed through the theme to the widget that paints it,
+the whole signal chain checked against an executable reference — flat
+mono through crossfeed bit for bit, nothing past the limiter's ceiling, a
+bypassed chain returning the samples untouched — the encoder exercised against
+real ffmpeg over generated audio, a
 metadata correction followed from the computer to the phone over a real HTTP
 server, an artist's biography and photograph followed the same way with their
 attribution intact, a transfer interrupted mid-file against a deliberately slow
@@ -168,22 +184,26 @@ lib/
 ├── app/
 │   ├── app.dart                 Provider graph + shell selection
 │   ├── router.dart              Push helpers and page transitions
-│   ├── shell/                   DesktopShell (sidebar) / MobileShell (tabs)
+│   ├── shell/                   DesktopShell (sidebar, top bar, panel) /
+│   │                            MobileShell (tabs)
 │   └── theme/                   tokens.dart, app_theme.dart, responsive.dart,
 │                                platform.dart (Cupertino / Fluent / Material)
+├── design/                      The design system: tokens, theme, components.
+│                                One barrel import; docs/DESIGN_SYSTEM.md
 ├── core/                        Shared by both roles
 │   ├── models/                  Track, Album/Artist grouping, devices, sync status
 │   ├── database/                SQLite schema + typed accessors
 │   ├── networking/              Wire protocol, discovery, subnet scan, interfaces
 │   ├── services/                Role, paths, identity, LibraryStore, PlayerController,
-│   │                            queue ordering, artwork palette, sound + Live
-│   │                            Activity / notification bridges, borrowed
+│   │                            queue ordering, artwork palette, AccentController
+│   │                            (which colour the interface is wearing), sound +
+│   │                            Live Activity / notification bridges, borrowed
 │   │                            background time, secret_store.dart (Keystore)
 │   ├── utils/                   Hashing, formatting, haptics, external_url.dart
 │   │                            (hand over to a browser, or stay in the app)
-│   └── widgets/                 The component library (buttons, cards, tiles, artwork,
-│                                ambient backdrop, adaptive, liquid glass,
-│                                in_app_browser.dart)
+│   └── widgets/                 What predates design/: adaptive.dart,
+│                                in_app_browser.dart, and the buttons, inputs
+│                                and cards unmigrated screens still use
 ├── desktop/                     Windows only
 │   ├── scanner/                 Isolate scan + metadata extraction
 │   ├── watcher/                 Debounced folder watching
@@ -214,9 +234,9 @@ not**:
 * The native half is four Kotlin files in `android/` — a `dataSync` foreground
   service and a progress notification where iOS has borrowed background time
   and a Live Activity, an Android Keystore for the pairing token, and a
-  `MainActivity` that has to extend `AudioServiceActivity` — plus
-  `DynamicsProcessing` in `packages/sound_engine/android/` where iOS has an
-  audio tap.
+  `MainActivity` that has to extend `AudioServiceActivity` — plus, in
+  `packages/sound_engine/android/`, a vendored ExoPlayer with the signal chain
+  in its audio sink, where iOS reaches the same audio with a tap.
 
 See [BUILDING.md](BUILDING.md#what-android-does-differently).
 
@@ -268,7 +288,6 @@ in practice means Android.
 | Titles | large, collapsing on scroll | static | static |
 | Chrome | translucent, content passes under | edge to edge, behind the system bars | opaque |
 | Back | chevron | arrow | arrow |
-| Accent | brand violet | the wallpaper's, on 12+ | brand violet |
 
 Icons stay Material's *rounded* set on all three. It sits close enough to SF
 Symbols to pass, and a half-converted mix of two icon families would look worse
@@ -277,23 +296,27 @@ left-pointing arrow for it.
 
 ### Material You, and where it stops
 
-Android 12 and later hand out a palette derived from the wallpaper, and
-`AppColors.adoptSystemPalette` takes the accent from it before the first frame
-— clamped into a saturation and lightness band, because a pastel would vanish
-into this app's near-black canvas and a dark one would swallow the label on top
-of it.
+The accent is deliberately not the wallpaper's, and it used to be. Android 12
+and later hand out a palette derived from whatever the phone has behind its
+icons, `dynamic_color` reads it, and `AppColors.adoptSystemPalette` took the
+accent out of it before the first frame. Both of those are gone.
 
-It takes the accent and nothing else. The surfaces stay the same near-black
-they are everywhere, because they are what lets album artwork carry the colour
-of the interface; a wallpaper-tinted background would compete with the one
-thing the screen exists to show. `AppColors.brandAccent` (#6C5CE7) is the
-fallback on Android 11 and earlier, and the fixed value on both other
-platforms.
+They went because a brand colour that is different on every phone is not a
+brand colour. Signal Blue is what makes a screenshot of the Android build
+recognisably the same application as the Windows one, and Material You is an
+interaction and platform foundation rather than this product's identity.
+Android still gets its dynamic colour everywhere the *system* draws — the media
+notification, the lock-screen controls — which is exactly where it belongs,
+because those are the platform's surfaces and not the app's.
 
-The cost is worth knowing before editing `tokens.dart`: `accent`,
-`accentPressed`, `accentLight` and `accentWash` are **no longer `const`** —
-they are statics reassigned once at startup. Everything else in that file still
-is.
+The idea the wallpaper accent was reaching for turned out to have a better
+answer anyway: the interface takes its one colour from the **record playing**,
+on all three platforms. See [Design system](#design-system).
+
+The surfaces are untouched by any of this and stay the same near-black
+everywhere, because they are what lets album artwork carry the colour of the
+interface; a tinted background would compete with the one thing the screen
+exists to show.
 
 ### The chrome never moves
 
@@ -431,8 +454,8 @@ flutter run -d windows --dart-define=MUSICSYNC_ROLE=mobile `
 The Windows *build* override only affects what the Dart side draws. The window
 frame is set by the native runner from the real OS and cannot be faked. Nor is
 `MUSICSYNC_UI=material` the same as running on Android: it gets you the layout
-and the conventions, but not the wallpaper accent, the system bars, the
-notification or the equaliser, all of which need the real platform.
+and the conventions, but not the system bars, the notification or the
+equaliser, all of which need the real platform.
 
 ---
 
@@ -720,19 +743,53 @@ platform can honestly claim:
 
 ## Sound
 
-One brain in Dart, one small dumb effect per platform.
+One brain in Dart, one small dumb runner per platform.
 
 `lib/core/audio/equalizer.dart` designs the filters — ten bands, shelves at the
-ends, peaking bells between, coefficients from the Audio EQ Cookbook. Each
-curve goes over the wire twice: as five coefficients per band, which iOS and
-Windows run through a direct-form II transposed loop, and parametrically as
-frequencies and gains, which is what Android's own multiband equaliser wants.
-The native side designs nothing and decides nothing, which is what stops three
-platforms from slowly growing three different opinions about how the app
-should sound, and what lets the maths be tested on a machine with no audio
-hardware at all: the curve drawn in settings is the frequency response of the
-filters themselves, evaluated on the unit circle, not a spline through the
-slider positions.
+ends, peaking bells between, coefficients from the Audio EQ Cookbook.
+`lib/core/audio/dsp_chain.dart` describes the rest of the path and freezes the
+whole thing into a `ChainProgram`: a list of numbers with no decisions left in
+it. Four stages, and the order is an argument rather than a preference:
+
+1. **Level** — one multiply, combining the equaliser's headroom with any trim.
+   In front of everything, because a filter that clips its input has already
+   lost the argument.
+2. **Equaliser** — ten biquads per channel, cascaded.
+3. **Crossfeed** — after the equaliser, because it corrects for headphones
+   rather than shaping tone, and should act on the sound the listener chose.
+4. **Limiter** — last, where it can see the finished signal. It should never
+   engage; it exists so that the one time it would have clipped, it doesn't.
+
+The native side designs nothing and decides nothing. It receives that program
+and performs the same arithmetic in the same order at 64-bit precision, which
+is what stops three platforms from slowly growing three different opinions
+about how the app should sound, and what lets the maths be tested on a machine
+with no audio hardware at all: the curve drawn in settings is the frequency
+response of the filters themselves, evaluated on the unit circle, not a spline
+through the slider positions.
+
+That also makes "bit perfect" a checkable claim rather than a marketing one.
+When every stage is at unity the program says so — `ChainProgram.isBypassed` —
+and each runner hands the buffer back untouched rather than multiplying it by
+one. Sound settings reads the same flag the runner reads, so the row and the
+audio cannot disagree.
+
+**The listening test.** Most people cannot answer "what should the 250 Hz band
+do", and an app that asks is really asking them to guess. So the app asks by
+ear instead: a few blind A/B comparisons, played through whatever is connected,
+labelled A and B rather than by name — somebody told they are hearing "Bass"
+hears bass. It is offered once, on the first launch where there is actually
+music to play it with, and never again unasked. Nothing is kept until the end,
+and closing it at any point leaves the previous settings exactly where they
+were. `lib/features/sound/sound_tuner_screen.dart`, reachable again from Sound
+settings.
+
+On the desktop, sound is **a destination of its own** in the sidebar — "Sound
+engineer", with a New pill that retires the first time the listening test is
+finished — rather than a card buried inside Settings. Ten bands, a crossfeed, a
+limiter and a test you take by ear are not a preference; they are somewhere you
+go. Settings still carries a Sound section that opens the same screen, and the
+transport strip has a button that goes straight to it.
 
 **The argument the app actually makes.** Not "lossless to your AirPods" — no
 one can deliver that, because every Bluetooth link re-encodes whatever it
@@ -754,10 +811,12 @@ prints it rather than asserting it.
 | Which device, by name | ✅ `AVAudioSession` | ✅ `AudioManager` devices | ✅ Core Audio endpoint |
 | Output sample rate | ✅ | ✅ `PROPERTY_OUTPUT_SAMPLE_RATE` | ✅ (shared mix format) |
 | Match rate to the file | ✅ `setPreferredSampleRate` | ❌ no public API | ❌ shared mixer owns it |
-| Equaliser | ⚠️ audio tap, untested on device | ⚠️ `DynamicsProcessing`, untested on device | ✅ measured working |
+| Runs the whole chain | ⚠️ audio tap, untested on device | ⚠️ ExoPlayer processor, untested on device | ✅ measured working |
+| Depth reaching the chain | float | 16-bit (see below) | float |
 
 The three platforms get there very differently, because the audio has to be
-reached in whatever way each one allows.
+reached in whatever way each one allows — and how much trouble that is turns
+out to be the thing that separates them.
 
 **iOS** keeps `just_audio` and its AVQueuePlayer. The player object is private
 to that plugin, so there is nothing to ask for an effect slot — but the *item*
@@ -766,93 +825,113 @@ being played is announced on a notification, and an `AVAudioMix` carrying an
 The cost is that discovery is opportunistic, so the tap is re-attached whenever
 Dart touches the engine.
 
-**Android** needs none of that indirection, because the framework already has a
-multiband equaliser: `DynamicsProcessing` attaches to an audio session and does
-the filtering itself. So Android is the one platform that ignores the
-coefficients entirely and reads the *parametric* half of the payload instead —
-the frequencies and gains — which is why `setCurve` sends both forms. Designing
-once in Dart is what stops those two descriptions from disagreeing.
+**Windows and Android both had to take playback over**, because on neither
+platform can the decoded audio be reached from outside the plugin that owns it.
 
-Its one difficulty is finding the session. The decoded audio belongs to
-just_audio's ExoPlayer, and nothing native can see across two plugins — but
-Dart can see both, so `SoundController` follows the player's
-`androidAudioSessionIdStream` and passes the id over. That is the sixth method,
-`attachSession`, and it is the only thing on this channel that isn't the same
-everywhere.
+`just_audio_windows` wraps the WinRT `MediaPlayer`, which has no effect slot at
+all; Microsoft's own answer is to write and register a WinRT component, which
+is a poor fit for an unpackaged desktop app. So Windows playback moved into
+`packages/sound_engine` on an `AudioGraph`, where a frame output node hands over
+the decoded audio and a frame input node takes it back filtered — no component,
+no registration. It answers just_audio's *own* channel names, so nothing above
+it knows the engine changed and no Dart-side change was needed at all.
 
-**Windows** could not do the same. `just_audio_windows` wraps the WinRT
-`MediaPlayer`, which has no effect slot at all; Microsoft's own answer is to
-write and register a WinRT component, which is a poor fit for an unpackaged
-desktop app. So Windows playback moved into `packages/sound_engine` on an
-`AudioGraph`, where a frame output node hands over the decoded audio and a frame
-input node takes it back filtered — no component, no registration. It speaks the
-same protocol just_audio's Dart side already expects, on the same channel names,
-so nothing above it knows the engine changed, and `just_audio_windows` is no
-longer a dependency.
+Android used to sidestep the problem with `DynamicsProcessing`, the platform's
+own multiband equaliser, attached to ExoPlayer's audio session. That worked for
+an equaliser and stops working the moment the goal is *the same chain
+everywhere*: it takes frequencies and gains, not our coefficients, and it has no
+notion of crossfeed or of our limiter. So Android now vendors just_audio's
+Android player into this package (`android/VENDORING.md` explains the fork) for
+one substitution: `DefaultRenderersFactory.buildAudioSink` is protected, so the
+only way to put a stage in front of the `AudioTrack` is to be the class that
+owns it. Unlike Windows it could not impersonate the channel — the app still
+depends on `just_audio`, whose real Android plugin still registers, and two
+plugins cannot own one channel — so it takes its own channel and the app
+installs `SoundEnginePlatform` as the `JustAudioPlatform` on Android alone.
+`attachSession`, the sixth method that existed only to find someone else's audio
+session, is gone.
+
+One honest limitation follows from that. In media3, float output and audio
+processing are mutually exclusive: `DefaultAudioSink` appends the configured
+processors on the integer branch only, so `setEnableFloatOutput(true)` would
+silently drop our chain from the pipeline — every slider would still move and
+nothing would sound different. With float output off, `ToInt16PcmAudioProcessor`
+runs *before* the chain, so on Android a 24-bit source is reduced to CD depth
+before the filters see it. For 16-bit material that stage is a passthrough and
+nothing is lost; the arithmetic in between is genuinely 64-bit either way. iOS
+and Windows are unaffected. Getting true float end-to-end on Android means
+wrapping the whole `AudioSink` rather than adding a processor to it, which is a
+larger change than it sounds.
 
 The DSP has its own test, which is the one that matters most: it feeds the C++
-filters the exact coefficients Dart produces and measures the result.
+runner the exact coefficients Dart produces and measures the result.
 
 ```
 cd packages/sound_engine/windows/test
-cl /std:c++17 /EHsc /I.. equalizer_bank_test.cpp ..\equalizer_bank.cpp
-eqtest.exe
+cl /std:c++17 /EHsc /I.. dsp_chain_test.cpp ..\dsp_chain.cpp
+dsp_chain_test.exe
 ```
 
 Dart predicts +6.00000000000001 dB at 1 kHz and +0.03299 dB at 100 Hz for a
-one-band boost; the C++ measures +6.000 and +0.033 on a real signal. That
-agreement is the point of designing the filters once.
+one-band boost; the C++ measures +6.000 and +0.033 on a real signal, puts a
+hard-panned bass note 4.58 dB down in the far ear, and lets nothing past the
+limiter's ceiling. That agreement is the point of designing the chain once.
+`test/dsp_chain_test.dart` checks the same properties against an executable
+reference implementation, and all four runners — Dart, Swift, C++, Kotlin —
+are written against it.
 
 **Adding a platform** means implementing the same five method calls —
-`probe`, `setEnabled`, `setCurve`, `matchSampleRate`, `currentRoute` — in
+`probe`, `setEnabled`, `setChain`, `matchSampleRate`, `currentRoute` — in
 `packages/sound_engine/`, and adding one line to its `pubspec.yaml`. Nothing in
 the app changes: it probes at startup and believes what it is told. Answering
 `available: false` is a perfectly good answer, and a platform that only reports
-its output route still improves the app while the equaliser stays honestly off.
+its output route still improves the app while the chain stays honestly off.
 
-Android answers a sixth, `attachSession`, and it is the exception that shows
-the rule: reach for one only when the audio genuinely cannot be found any other
-way. iOS and Windows leave it unimplemented, which the app already treats as an
-answer rather than an error.
+What that list does not say is how much work getting into the signal path will
+be. iOS is the easy case and Windows and Android are the hard one; a new
+platform should be assumed to be the iOS case until it is proven otherwise.
 
 ---
 
 ## Design system
 
-`lib/app/theme/tokens.dart` is the only place a colour, spacing value, radius,
-shadow, font size, breakpoint or duration is defined — the Tailwind idea
-expressed as Dart constants rather than as classes in markup. With one
-exception, added for Material You: the four accent tokens are plain statics
-rather than constants, because on Android they are replaced once at startup
-with a colour taken from the wallpaper. See
-[Material You, and where it stops](#material-you-and-where-it-stops).
+`lib/design/` is where every colour, spacing value, radius, font size,
+breakpoint and duration is defined, and one barrel import reaches all of it —
+the Tailwind idea expressed as Dart constants rather than as classes in markup.
+It has a document of its own, **[docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md)**,
+which is the thing to read before changing how anything looks.
 
 ```dart
-Container(
-  padding: const EdgeInsets.all(AppSpacing.lg),
-  decoration: BoxDecoration(
-    color: AppColors.surface,
-    borderRadius: AppRadius.allLg,
-    boxShadow: AppShadows.card,
-  ),
-  child: Text('Aurora', style: AppText.titleMd),
-)
+import '../../design/design.dart';
 ```
-
-Screens compose from `core/widgets/` (`AppButton`, `AppCard`, `AppTextField`,
-`Artwork`, `TrackTile`, `AlbumCard`, `SectionHeader`, `EmptyState`, …). If a
-screen needs a value that isn't a token, the value belongs in `tokens.dart`
-first.
 
 Dark-first, one accent used sparingly so album artwork carries the colour.
 
-Literally so: `ArtworkPalette` decodes each cover at 32×32 and picks the hue a
-person would name if you asked them what colour the sleeve is — frequency
-weighted by saturation, because averaging returns mud and the most common pixel
-is usually the black of a border. `AmbientBackdrop` washes Now Playing and the
-album and artist headers in it. The result is clamped to a narrow saturation and
-lightness band, so a neon cover can't produce a background that white text
-disappears into. Records with no artwork fall back to a hash-derived colour.
+Literally so, and now in two ways. `ArtworkPalette` decodes each cover at 32×32
+and picks the hue a person would name if you asked them what colour the sleeve
+is — frequency weighted by saturation, because averaging returns mud and the
+most common pixel is usually the black of a border. That colour art-directs the
+poster screens: Now Playing, the album and artist headers, the phone's feature
+release. It is clamped to a narrow saturation and lightness band, so a neon
+cover can't produce a field that its own type disappears into, and records with
+no artwork fall back to a hash-derived colour.
+
+The same reading is also **the interface's accent**. `AccentPalette` normalises
+it for a different job — a small saturated mark on a near-black canvas rather
+than a field to set black type on — floors the saturation, walks the lightness
+up until it clears 4.6:1 against the canvas, and computes the ink that goes on
+top as black or white by measured contrast rather than assuming white. So the
+play button, the progress line, the current row and the selected sidebar
+destination are the colour of whatever is playing, and cross-fade to the next
+record's colour when it changes. Signal Blue is what remains: the brand colour,
+worn with nothing playing, on a genuinely black-and-white sleeve, or by anyone
+who would rather pick one colour in Settings and keep it. `AppColors.accent` is
+therefore only the *default* — the live value is `context.music.accent`, and a
+widget reading the constant is a widget frozen on blue.
+
+Screens not yet migrated still compose from `core/widgets/` against the older
+`lib/app/theme/tokens.dart`; that palette has been repointed at the same Signal
+Blue, so the two systems agree on colour.
 
 ---
 
@@ -951,7 +1030,7 @@ everywhere.
 ## Testing
 
 ```powershell
-flutter test                    # 232 tests
+flutter test                    # 292 tests
 flutter analyze                 # clean
 ```
 
@@ -1036,13 +1115,14 @@ is in [BUILDING.md](BUILDING.md#the-permissions-and-why); the short version:
 The native half lives in `android/app/src/main/kotlin/dev/seanmusic/music_sync/`
 — `MainActivity.kt` (which must extend `AudioServiceActivity`, or the
 lock-screen controls quietly stop working), `SyncActivityBridge.kt`,
-`SyncForegroundService.kt` and `SecretsBridge.kt` — plus the equaliser in
-`packages/sound_engine/android/`.
+`SyncForegroundService.kt` and `SecretsBridge.kt` — plus the sound engine and
+the player it now owns in `packages/sound_engine/android/`.
 
-Two things degrade rather than fail: the equaliser needs API 28 for
-`DynamicsProcessing` and reports itself unavailable below that, and a pairing
-made by an older build has its token migrated into the Keystore the first time
-it is read, so nothing needs re-pairing.
+The sound engine no longer has an API floor of its own. It used to need API 28,
+because it borrowed the platform's `DynamicsProcessing`; it runs our own biquads
+now, and arithmetic has no API level. One thing still degrades rather than
+fails: a pairing made by an older build has its token migrated into the Keystore
+the first time it is read, so nothing needs re-pairing.
 
 ---
 
@@ -1063,7 +1143,7 @@ Failure modes are surfaced as sentences, not stack traces:
 | Pairing code expired | Rejected with a "get a fresh code" message. |
 | One app too old for the other | Sync stops with 426; the phone names which device is behind and links to the download. Playback is unaffected. |
 | Notifications refused (Android 13+) | The sync runs exactly as before; only its progress display is missing. Settings says so, and offers the way to turn it back on. |
-| Equaliser unavailable (Android below API 28) | Reported as unavailable rather than shown as sliders that move nothing. The output device and sample rate still work. |
+| No sound engine on this platform | Reported as unavailable rather than shown as sliders that move nothing, and the listening test is not offered. The output device and sample rate still work. |
 
 ---
 

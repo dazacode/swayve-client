@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/theme/platform.dart';
 import '../../app/theme/tokens.dart';
+import '../../design/theme/music_theme.dart';
 import 'app_button.dart';
 
 /// Section title with an optional trailing action, e.g. "Recently Added → See all".
@@ -36,10 +37,14 @@ class SectionHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(title, style: AppText.titleLg),
+                Text(title,
+                    style: AppText.titleLg
+                        .copyWith(color: context.music.textPrimary)),
                 if (subtitle != null) ...[
                   const SizedBox(height: AppSpacing.xxs),
-                  Text(subtitle!, style: AppText.bodySm),
+                  Text(subtitle!,
+                      style: AppText.bodySm
+                          .copyWith(color: context.music.textSecondary)),
                 ],
               ],
             ),
@@ -75,7 +80,7 @@ class SheetGrabber extends StatelessWidget {
           bottom: AppSpacing.xs,
         ),
         decoration: BoxDecoration(
-          color: AppColors.borderStrong,
+          color: context.music.dividerStrong,
           borderRadius: BorderRadius.circular(2),
         ),
       ),
@@ -104,10 +109,11 @@ class EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final music = context.music;
     final accent = switch (tone) {
-      EmptyStateTone.neutral => AppColors.textTertiary,
-      EmptyStateTone.warning => AppColors.warning,
-      EmptyStateTone.error => AppColors.danger,
+      EmptyStateTone.neutral => music.textDisabled,
+      EmptyStateTone.warning => music.caution,
+      EmptyStateTone.error => music.negative,
     };
 
     return Center(
@@ -122,17 +128,23 @@ class EmptyState extends StatelessWidget {
                 width: 72,
                 height: 72,
                 decoration: BoxDecoration(
-                  color: AppColors.surface,
+                  color: music.surface,
                   shape: BoxShape.circle,
-                  border: Border.all(color: AppColors.border),
+                  border: Border.all(color: music.divider),
                 ),
                 child: Icon(icon, size: 30, color: accent),
               ),
               const SizedBox(height: AppSpacing.lg),
-              Text(title, style: AppText.titleMd, textAlign: TextAlign.center),
+              Text(title,
+                  style: AppText.titleMd
+                      .copyWith(color: context.music.textPrimary),
+                  textAlign: TextAlign.center),
               if (message != null) ...[
                 const SizedBox(height: AppSpacing.sm),
-                Text(message!, style: AppText.bodySm, textAlign: TextAlign.center),
+                Text(message!,
+                    style: AppText.bodySm
+                        .copyWith(color: context.music.textSecondary),
+                    textAlign: TextAlign.center),
               ],
               if (actionLabel != null && onAction != null) ...[
                 const SizedBox(height: AppSpacing.xl),
@@ -153,18 +165,30 @@ class StatusPill extends StatelessWidget {
   const StatusPill({
     required this.label,
     this.icon,
-    this.color = AppColors.textSecondary,
+    this.color,
     this.background,
     super.key,
   });
 
   final String label;
   final IconData? icon;
-  final Color color;
+
+  /// The ink, and the hue the fill is derived from. Null means "the ordinary
+  /// one", which is [MusicTheme.textSecondary].
+  ///
+  /// Nullable rather than defaulted to that slot, because a default has to be a
+  /// compile-time constant and the secondary text colour is no longer one — it
+  /// is whichever value the live ground holds. A pill that stated the dark
+  /// ground's grey in its own signature would be a pill that stayed grey-on-
+  /// white when the lights came on, and it would do it in the one place nobody
+  /// looks for a colour: the parameter list.
+  final Color? color;
   final Color? background;
 
   @override
   Widget build(BuildContext context) {
+    final color = this.color ?? context.music.textSecondary;
+
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.sm + 2,
@@ -197,7 +221,7 @@ class AppProgressBar extends StatelessWidget {
     required this.value,
     this.height = 4,
     this.color,
-    this.trackColor = AppColors.surfaceHigh,
+    this.trackColor,
     super.key,
   });
 
@@ -205,13 +229,23 @@ class AppProgressBar extends StatelessWidget {
   final double? value;
   final double height;
 
-  /// Defaults to the accent, which is not a constant on Android and so cannot
-  /// be written as one here.
+  /// The fill. Null means the accent — which is the record's own colour and
+  /// therefore not something that could be written as a default here.
   final Color? color;
-  final Color trackColor;
+
+  /// The empty part of the track. Null means [MusicTheme.surfaceRaised].
+  ///
+  /// Nullable for the same reason [StatusPill.color] is: a default has to be a
+  /// compile-time constant, and the raised surface is now whichever value the
+  /// live ground holds. It is also the slot that would fail most visibly if it
+  /// were frozen — an unfilled track is a large flat rectangle, and the dark
+  /// ground's `#1B1B1B` sitting across a white page is not a subtle mistake.
+  final Color? trackColor;
 
   @override
   Widget build(BuildContext context) {
+    final music = context.music;
+
     return ClipRRect(
       borderRadius: AppRadius.allPill,
       child: SizedBox(
@@ -219,8 +253,8 @@ class AppProgressBar extends StatelessWidget {
         child: LinearProgressIndicator(
           value: value,
           minHeight: height,
-          backgroundColor: trackColor,
-          valueColor: AlwaysStoppedAnimation(color ?? AppColors.accent),
+          backgroundColor: trackColor ?? music.surfaceRaised,
+          valueColor: AlwaysStoppedAnimation(color ?? music.accent),
         ),
       ),
     );
@@ -246,12 +280,16 @@ class InfoRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       child: Row(
         children: [
-          Expanded(child: Text(label, style: AppText.bodySm)),
+          Expanded(
+              child: Text(label,
+                  style: AppText.bodySm
+                      .copyWith(color: context.music.textSecondary))),
           const SizedBox(width: AppSpacing.lg),
           Flexible(
             child: Text(
               value,
-              style: AppText.label,
+              style:
+                  AppText.label.copyWith(color: context.music.textPrimary),
               textAlign: TextAlign.right,
               overflow: TextOverflow.ellipsis,
             ),
@@ -299,7 +337,9 @@ void showAppMessage(BuildContext context, String message, {bool isError = false}
             Icon(
               isError ? Icons.error_outline_rounded : Icons.check_circle_outline_rounded,
               size: 18,
-              color: isError ? AppColors.danger : AppColors.success,
+              color: isError
+                  ? context.music.negative
+                  : context.music.positive,
             ),
             const SizedBox(width: AppSpacing.md),
             Expanded(child: Text(message)),

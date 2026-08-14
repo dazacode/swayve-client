@@ -10,7 +10,7 @@ add_library(${PLUGIN_NAME} SHARED
   "sound_engine_plugin_c_api.cpp"
   "audio_output.cpp"
   "audio_graph_player.cpp"
-  "equalizer_bank.cpp"
+  "dsp_chain.cpp"
 )
 
 apply_standard_settings(${PLUGIN_NAME})

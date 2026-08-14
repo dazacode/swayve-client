@@ -57,6 +57,7 @@ class Track {
     this.localSpec,
     this.localProfile,
     this.localSize,
+    this.likedAt,
   });
 
   /// Stable identifier. Survives file renames because the scanner re-uses the
@@ -131,6 +132,30 @@ class Track {
   /// been converted on the way over.
   final int? localSize;
 
+  /// When somebody said they liked this song, or null if nobody has.
+  ///
+  /// Read off the `track_likes` overlay by the join in `_selectTracks`, never
+  /// out of the `tracks` row, so it survives everything a scan does. Nothing
+  /// writes it back through this object: [copyWith] can carry it, but the way
+  /// to change a like is `LibraryStore.setLiked`, which is what stores it and
+  /// tells the computer.
+  ///
+  /// Unlike [playCount] and [lastPlayed] this is not a fact about a device. The
+  /// same song is liked on the phone and on the computer, because it is a fact
+  /// about the *song* — which is why it travels over the wire and they do not.
+  ///
+  /// A moment rather than a flag, and carried on the model rather than left in
+  /// the database, because "Liked songs" is ordered by it and the two halves of
+  /// the app have to agree on that order. A bare `liked` boolean would have
+  /// been smaller and would have left a freshly synced phone listing fifty
+  /// hearts in whatever order the library happened to arrive in — every one of
+  /// them stamped with the minute the sync ran.
+  final DateTime? likedAt;
+
+  /// Whether somebody has said they like this song. What a heart draws itself
+  /// from.
+  bool get liked => likedAt != null;
+
   /// The spec that describes what this device would play — the local copy if
   /// there is one, otherwise the source.
   AudioSpec get heldSpec => localSpec ?? spec;
@@ -201,9 +226,11 @@ class Track {
     AudioSpec? localSpec,
     String? localProfile,
     int? localSize,
+    DateTime? likedAt,
     bool clearLocalPath = false,
     bool clearArtworkPath = false,
     bool clearLocalSpec = false,
+    bool clearLiked = false,
   }) {
     return Track(
       id: id ?? this.id,
@@ -231,6 +258,10 @@ class Track {
       localSpec: clearLocalSpec ? null : (localSpec ?? this.localSpec),
       localProfile: clearLocalSpec ? null : (localProfile ?? this.localProfile),
       localSize: clearLocalSpec ? null : (localSize ?? this.localSize),
+      // Unliking has to be expressible, and a null argument here already means
+      // "leave it alone" — the same problem [TrackEdit.copyWith] solves the
+      // same way.
+      likedAt: clearLiked ? null : (likedAt ?? this.likedAt),
     );
   }
 
@@ -260,6 +291,15 @@ class Track {
         // shows nothing rather than guessing — so neither side needs a
         // protocol bump.
         'spec': spec.toJson(),
+        // The one piece of user-authored state that is *not* device-local, so
+        // the one that belongs here. The computer owns the library and
+        // therefore owns the answer; a phone that hearts a song sends it back
+        // over `ApiRoutes.trackLike` and hears it again on the next refresh.
+        //
+        // Sent as the moment rather than as a flag so that the phone's liked
+        // list comes out in the same order as the computer's. Null for the
+        // vast majority of a library, which costs four characters a track.
+        'likedAt': likedAt?.millisecondsSinceEpoch,
       };
 
   /// Builds a track from the desktop's wire format. The result is [SyncState.remote]
@@ -285,6 +325,15 @@ class Track {
       lastModified: DateTime.fromMillisecondsSinceEpoch(
         (json['lastModified'] as int?) ?? 0,
       ),
+      // A computer too old to have the key says nothing at all about likes,
+      // and this reads that silence as "not liked". Safe only because the
+      // sync engine refuses to write likes back from a computer that old —
+      // see `RemoteLibrary.keepsLikes`, which is where the difference between
+      // "said no" and "said nothing" is actually kept.
+      likedAt: switch (json['likedAt']) {
+        final num ms => DateTime.fromMillisecondsSinceEpoch(ms.toInt()),
+        _ => null,
+      },
       spec: switch (json['spec']) {
         final Map<String, Object?> spec => AudioSpec.fromJson(spec),
         // An older computer that doesn't send it. The codec can still be

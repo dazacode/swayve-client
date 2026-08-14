@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/models/collections.dart';
-import '../tokens/app_colors.dart';
+import '../theme/music_theme.dart';
 import '../tokens/app_motion.dart';
 import '../tokens/app_space.dart';
 import 'music_artwork.dart';
@@ -185,14 +185,14 @@ class _HoverPlay extends StatelessWidget {
               child: Container(
                 width: 36,
                 height: 36,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: AppColors.accent,
+                  color: context.music.accentField,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.play_arrow_rounded,
                   size: 22,
-                  color: AppColors.textOnAccent,
+                  color: context.music.onAccentField,
                 ),
               ),
             ),

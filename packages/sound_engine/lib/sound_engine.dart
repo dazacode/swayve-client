@@ -1,25 +1,23 @@
 /// Native audio processing for Music Sync.
 ///
 /// This package is deliberately almost empty on the Dart side. The app already
-/// owns the interesting half — designing filters, choosing profiles, working
-/// out headroom — and talks to the native code over a channel whose name is the
+/// owns the interesting half — designing the filters, working out the headroom,
+/// choosing the profile — and hands the result over a channel whose name is the
 /// contract. What lives here is the per-platform implementation of that
-/// contract, and nothing else.
+/// contract, and, on the two platforms where there was nowhere else to stand,
+/// the player the audio has to travel through to reach it.
 ///
 /// ## The contract
 ///
 /// Channel `dev.seanmusic.music_sync/sound`:
 ///
 /// * `probe` → `{available: bool, engine: String, maxBands: int,
-///   sampleRate: double?}` — what this platform can do. Answering
-///   `available: false` is a perfectly good answer; the app then says so
-///   rather than showing controls that move nothing.
+///   runsChain: bool, precisionBits: int, sampleRate: double?}` — what this
+///   platform can do, in its own words. Answering `available: false` is a
+///   perfectly good answer; the app then says so rather than showing controls
+///   that move nothing.
 /// * `setEnabled({enabled: bool})` — bypass without discarding settings.
-/// * `setCurve({sampleRate, preampDb, coefficients, bands})` — the filters to
-///   run. `coefficients` is a list of `[b0, b1, b2, a1, a2]`, already
-///   normalised, ready for a direct-form II transposed loop. `bands` describes
-///   the same filters parametrically, for platforms whose built-in equaliser
-///   wants frequencies and gains instead.
+/// * `setChain(program)` — the whole signal path, described below.
 /// * `matchSampleRate({sampleRate: int})` → the rate the hardware actually
 ///   settled on, which may not be the one that was asked for.
 /// * `currentRoute` → `{type: String, name: String, sampleRate: double?}`.
@@ -27,48 +25,91 @@
 /// Event channel `dev.seanmusic.music_sync/sound_route` pushes the same route
 /// map whenever the output changes, on platforms that can tell.
 ///
-/// One method is not part of the contract because only one platform needs it:
-/// `attachSession({sessionId: int})` → `bool`, answered by Android alone. The
-/// others return "not implemented", which the app already treats as an answer.
-/// See below for why it exists.
+/// ## One method carries the sound, and it carries only numbers
 ///
-/// ## Windows also plays the audio
+/// `setChain` receives a program that has had every decision taken out of it:
+/// `gain`, a flat run of `coefficients` — `bandCount` sections of
+/// `[b0, b1, b2, a1, a2]`, already normalised for a direct-form II transposed
+/// loop — three `crossfeed` constants, two `limiter` constants, the
+/// `sampleRate` those numbers are correct for, and `bypass`, which is true when
+/// running the program would be indistinguishable from not running it.
 ///
-/// On Windows this package answers a second contract it did not invent:
-/// `com.ryanheise.just_audio.methods`, in place of `just_audio_windows`. That
-/// package wraps the WinRT `MediaPlayer`, which has no effect slot, so there is
-/// no way to insert an equaliser into it. Playback therefore runs on an
-/// `AudioGraph`, where a frame output node hands over the decoded audio and a
-/// frame input node takes it back filtered.
+/// There is nothing else in the payload, and in particular no second,
+/// parametric description of the same curve. There used to be one, in
+/// frequencies and gains, because Android was running its own multiband effect
+/// and needed the filters described in terms it understood. It went when
+/// Android started executing these coefficients like everywhere else. Two
+/// descriptions of one filter are two things that can disagree, and the rule
+/// this contract exists to enforce is that nothing about the sound is decided
+/// natively: every platform runs the same arithmetic, in the same order, at
+/// 64-bit precision, which is what makes "the PC and the phone sound the same"
+/// a fact rather than a hope.
 ///
-/// It speaks the protocol just_audio's Dart side already expects, on the same
-/// channel names, so nothing above it knows the engine changed. Neither phone
-/// needs any of this: iOS keeps just_audio and attaches an audio tap to the
-/// item being played, and Android keeps it too — see below.
+/// ## Getting into the signal path
 ///
-/// ## Android ignores the coefficients
+/// Running the program is the easy half. Being somewhere the samples pass
+/// through is the hard one, and each platform concedes it differently.
 ///
-/// It is the one platform with a real multiband equaliser of its own.
-/// `DynamicsProcessing` (API 28+) takes frequencies and gains and builds the
-/// filters itself, so the Android implementation reads the `bands` half of
-/// `setCurve` and never looks at `coefficients`. That is why both descriptions
-/// of the same curve go over the wire: designing once in Dart is what stops
-/// them from disagreeing.
+/// iOS is the one that got off lightly. An audio tap attaches to the
+/// `AVPlayerItem` that stock just_audio is already playing, which puts this
+/// package inside somebody else's player without either of them having to know.
+/// Nothing about playback changes there, which is why iOS keeps just_audio
+/// exactly as shipped.
 ///
-/// Its difficulty is finding the audio. `DynamicsProcessing` attaches to an
-/// audio session, the decoded audio belongs to just_audio's ExoPlayer, and no
-/// native code can see across two plugins. Dart can see both, so
-/// `SoundController` follows the player's `androidAudioSessionIdStream` and
-/// hands the id over — which is the whole reason `attachSession` exists.
+/// Windows and Android offer no such seam, so on both of them this package
+/// stopped asking and became the player.
+///
+/// ## Windows and Android own playback
+///
+/// On Windows that means answering a contract this package did not invent:
+/// `com.ryanheise.just_audio.methods`, in place of `just_audio_windows`, which
+/// the app does not depend on. That package wraps the WinRT `MediaPlayer`,
+/// which has no effect slot at all, so playback runs here on an `AudioGraph`
+/// instead — a frame output node hands over the decoded audio and a frame input
+/// node takes it back filtered. Because the channel names are just_audio's own
+/// and no other plugin claims them, nothing in Dart had to change: just_audio's
+/// stock client talks to this plugin believing it is talking to
+/// `just_audio_windows`.
+///
+/// Android could not be arranged that quietly. Its stock player does have
+/// somewhere to put a filter — an `AudioProcessor` in ExoPlayer's audio sink —
+/// but that player lives inside just_audio's own Android plugin, which the
+/// app's `just_audio` dependency still registers whatever this package does.
+/// Two plugins cannot own one channel name. So the vendored player here speaks
+/// the identical protocol under names nobody is competing for:
+/// `dev.seanmusic.sound_engine/player.methods`, and `player.methods.<id>`,
+/// `player.events.<id>` and `player.data.<id>` for each player.
+///
+/// Different names mean the Dart side has to be told, and that is the one thing
+/// this package exports: [SoundEnginePlatform] is just_audio's own
+/// method-channel client with those names substituted. The app installs it as
+/// `JustAudioPlatform.instance` on Android and on no other platform — see the
+/// reasoning at that call site, which is where the ordering against
+/// `JustAudioBackground` also has to be got right.
 ///
 /// ## Adding a platform
 ///
 /// Implement those five methods, declare the platform in `pubspec.yaml`, and
 /// the app picks it up with no changes: it probes at startup and believes
-/// whatever it's told. A platform that only answers `currentRoute` and reports
+/// whatever it is told. A platform that only answers `currentRoute` and reports
 /// `available: false` still improves the app — the output card starts working
 /// while the equaliser honestly stays off.
 ///
-/// Android's sixth method is the exception that shows the rule: reach for one
-/// only when the audio cannot be found any other way.
+/// Taking over playback is a much larger decision, and the order the existing
+/// three were done in is the order to take it in: look for a tap on the
+/// platform's own player first, and vendor a player only once it is clear there
+/// is nowhere in the existing one to stand. Windows and Android are not a
+/// pattern to follow. They are two places where the alternative was an
+/// equaliser that does nothing.
 library;
+
+// The app installs [SoundEnginePlatform] itself rather than this package doing
+// it on registration, because the decision is the app's: it depends on which
+// platform is running and on when `JustAudioBackground` gets its turn, and a
+// plugin cannot see either. `JustAudioPlatform` comes with it so that the one
+// line which performs the installation does not oblige the app to name
+// just_audio's platform interface as a dependency it otherwise has no use for.
+export 'package:just_audio_platform_interface/just_audio_platform_interface.dart'
+    show JustAudioPlatform;
+
+export 'src/method_channel_sound_engine.dart';

@@ -1,9 +1,11 @@
 name: sound_engine
 description: >-
-  Native audio processing for Music Sync. Runs the equaliser designed in Dart —
-  as raw coefficients on iOS and Windows, as frequencies and gains on Android,
-  which has a multiband equaliser of its own — reports which output device is
-  connected, and asks the hardware to match the recording's sample rate.
+  Native audio processing for Music Sync. Runs the signal chain designed in
+  Dart — level, biquads, crossfeed and limiter, the same coefficients on every
+  platform at 64-bit precision — reports which output device is connected, and
+  asks the hardware to match the recording's sample rate. On Windows and
+  Android it also plays the audio, because neither platform's stock player has
+  anywhere to put a filter.
 version: 1.0.0
 publish_to: 'none'
 
@@ -15,6 +17,12 @@ dependencies:
   flutter:
     sdk: flutter
 
+  # The protocol just_audio's Dart half speaks to whatever is playing the
+  # audio. This package implements it rather than consuming it: on Android and
+  # Windows the player *is* this package, because neither platform's stock
+  # implementation has anywhere to put a filter.
+  just_audio_platform_interface: ^4.6.0
+
 dev_dependencies:
   flutter_lints: ^6.0.0
 
@@ -22,11 +30,13 @@ dev_dependencies:
 # ceremony. The Dart side already speaks to every platform through one channel,
 # so a new implementation only has to answer the same five methods.
 #
-# Android answers a sixth, `attachSession`. It is the one thing the other two
-# don't need: iOS reaches the audio by watching for AVPlayerItems and Windows
-# owns its graph outright, but on Android the decoded audio belongs to
-# just_audio's ExoPlayer and the only handle on it is the session id that
-# player reports. Dart forwards it, because Dart is what can see both plugins.
+# What that entry does not say is how much each platform had to do to get into
+# the signal path in the first place. iOS taps the AVPlayerItem just_audio is
+# already playing and is otherwise an ordinary plugin; Windows and Android both
+# had to take playback over, because a WinRT MediaPlayer has no effect slot and
+# an ExoPlayer inside somebody else's plugin cannot be reached from outside it.
+# A new platform should be assumed to be the iOS case until it is proven to be
+# the other one.
 flutter:
   plugin:
     platforms:

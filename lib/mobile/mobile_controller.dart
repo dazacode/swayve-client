@@ -20,6 +20,7 @@ import '../core/services/sync_activity.dart';
 import '../core/utils/formatting.dart';
 import 'connection/library_client.dart';
 import 'storage/storage_manager.dart';
+import 'sync/like_outbox.dart';
 import 'sync/sync_engine.dart';
 import 'sync/sync_run.dart';
 
@@ -43,7 +44,14 @@ class MobileController extends ChangeNotifier {
           database: database,
           library: library,
           paths: paths,
-        );
+        ) {
+    // Wired here rather than where the app is assembled, so the outbox is
+    // attached by the same object that owns the connection to the computer.
+    // The desktop's controller claims the same hook for its own purpose; a
+    // screen calls `LibraryStore.setLiked` and never has to know which of the
+    // two it is running under.
+    library.likeSink = _publishLike;
+  }
 
   final AppDatabase _db;
   final LibraryStore _library;
@@ -85,6 +93,14 @@ class MobileController extends ChangeNotifier {
   DateTime? _lastCheckedAt;
   Compatibility _updateNeeded = Compatibility.ok;
   String _serverVersion = '';
+
+  /// What the paired computer last said it speaks.
+  ///
+  /// Kept because one feature has to ask: a like is only sent to a computer
+  /// that can keep it, and asking first is cleaner than posting to every
+  /// computer and reading the 404s. Assumed to be the oldest protocol there has
+  /// ever been until a status reply says otherwise.
+  int _serverProtocol = 1;
   bool _stopping = false;
   bool _pausedByBackground = false;
 
@@ -245,6 +261,10 @@ class MobileController extends ChangeNotifier {
     // now: it costs a round trip over the same Wi-Fi the transfers need, and
     // its answer cannot change what is already queued.
     if (interrupted != null && autoSync) {
+      // Likes owed from the last time this phone was away go out regardless.
+      // They are a few hundred bytes and they are the only thing here the
+      // computer cannot work out for itself.
+      await _flushLikes();
       await resumeSync();
       return;
     }
@@ -457,6 +477,7 @@ class MobileController extends ChangeNotifier {
       await _remember(_server!);
       _updateNeeded = Compatibility.ok;
       _serverVersion = status.appVersion;
+      _serverProtocol = status.protocolVersion;
       _link = LinkState.connected;
       _lastCheckedAt = DateTime.now();
       notifyListeners();
@@ -597,6 +618,100 @@ class MobileController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ------------------------------------------------------------------ likes
+
+  /// True while a flush is in flight, so a handful of quick taps produce one
+  /// conversation with the computer rather than one each.
+  bool _flushingLikes = false;
+
+  /// How many likes this phone is still holding on the computer's behalf.
+  ///
+  /// Zero almost always. Non-zero after hearting something away from home,
+  /// which is the ordinary case this queue exists for.
+  int get undeliveredLikes => LikeOutbox.load(_db).length;
+
+  /// Called by [LibraryStore] the moment a like has been stored on this phone.
+  ///
+  /// Written down before it is sent, and sent without being waited for. The
+  /// heart has to fill under the finger — including on a phone in a field with
+  /// no computer for miles — so the network cannot be on the path between the
+  /// tap and the screen.
+  void _publishLike(Track track, bool liked) {
+    LikeOutbox.load(_db)
+      ..record(PendingLike(
+        trackId: track.id,
+        hash: track.hash,
+        liked: liked,
+        at: track.likedAt ?? DateTime.now(),
+      ))
+      ..save(_db);
+    unawaited(_flushLikes());
+  }
+
+  /// Delivers whatever likes are owed, and keeps whatever cannot be delivered.
+  ///
+  /// Deliberately silent. Nothing here changes a status banner or reports an
+  /// error: a computer that is asleep is the normal state of affairs for a
+  /// phone, the like is safely on disk either way, and telling somebody their
+  /// heart has not synced yet would be raising an alarm about a thing that is
+  /// working exactly as designed.
+  Future<void> _flushLikes() async {
+    if (_flushingLikes) return;
+    final device = _server;
+    if (device == null || _link != LinkState.connected) return;
+
+    // Asked rather than attempted. A computer from before protocol
+    // [kLikesProtocol] answers 404 to every one of these, and posting a
+    // library's worth of likes at a wall to find that out would be slower and
+    // no more informative than reading the version it already told us.
+    if (_serverProtocol < kLikesProtocol) return;
+    if (LikeOutbox.load(_db).isEmpty) return;
+
+    final client = _clientFor(device);
+    if (client == null) return;
+
+    _flushingLikes = true;
+    try {
+      while (true) {
+        final owed = LikeOutbox.load(_db).entries;
+        if (owed.isEmpty) return;
+
+        for (final like in owed) {
+          try {
+            await client.setLiked(
+              trackId: like.trackId,
+              hash: like.hash,
+              liked: like.liked,
+              likedAt: like.at,
+            );
+          } on LibraryClientException {
+            // Asleep, unreachable, or a pairing that was revoked. The queue is
+            // the entire point: what is left stays where it is and goes out
+            // the next time this phone finds its computer.
+            return;
+          }
+
+          // Re-read rather than mutating the snapshot, because a tap during
+          // the request above has already been written to disk and must not be
+          // overwritten by a view of the queue taken before it existed.
+          //
+          // Forgotten whether the computer said yes or no. A no is a 404 — an
+          // old build, or a song that is no longer in its library — and
+          // neither improves by being asked again.
+          final current = LikeOutbox.load(_db);
+          if (current.holds(like)) {
+            current
+              ..forget(like.hash)
+              ..save(_db);
+          }
+        }
+      }
+    } finally {
+      _flushingLikes = false;
+      client.close();
+    }
+  }
+
   // ------------------------------------------------------------------- sync
 
   /// Asks the computer what's changed and, optionally, starts pulling it.
@@ -625,6 +740,11 @@ class MobileController extends ChangeNotifier {
     notifyListeners();
 
     try {
+      // Before the library is read, not after. The computer's answer is
+      // authoritative about likes, so anything this phone still owes it has to
+      // arrive first — otherwise the merge spends its time defending a like
+      // against a reply that would have contained it.
+      await _flushLikes();
       _plan = await _engine.refreshMetadata(client, profile: downloadProfile);
       _lastCheckedAt = DateTime.now();
       _sync = SyncStatus(

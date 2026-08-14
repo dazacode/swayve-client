@@ -229,7 +229,7 @@ app. `Info.plist` carries `UIBackgroundModes: audio`,
 
 That has since been confirmed on a real iPhone: pairing, discovery and a full
 700-song transfer over the LAN. What is still unverified there is the audio
-tap — the equaliser builds and starts and has never actually been listened to.
+tap — the chain builds and starts and has never actually been listened to.
 
 ---
 
@@ -261,12 +261,19 @@ android/app/src/main/kotlin/dev/seanmusic/music_sync/
 ├── SyncForegroundService.kt   the dataSync service carrying a transfer
 └── SecretsBridge.kt           Keystore AES-GCM for the pairing token
 
-packages/sound_engine/android/  the equaliser, output device and sample rate
+packages/sound_engine/android/  the signal chain, the player that carries it,
+                                the output device and the sample rate
 ```
 
-`minSdk` follows `flutter.minSdkVersion`, but `DynamicsProcessing` needs API
-28 — below that the equaliser reports itself unavailable and everything else
-carries on, which is a state the settings screen already knows how to explain.
+`minSdk` follows `flutter.minSdkVersion` and the sound engine adds nothing to
+it. It used to: `DynamicsProcessing` needs API 28, and below that the equaliser
+reported itself unavailable. The chain is our own arithmetic now, and
+arithmetic has no API level.
+
+Android is also the one platform where this package vendors code it did not
+write — just_audio's ExoPlayer player, forked for a single substitution. See
+`packages/sound_engine/android/VENDORING.md` before touching anything under
+`.../player/`, and re-read it before bumping `just_audio`.
 
 ### Toolchain
 
@@ -316,12 +323,17 @@ choice rather than a gap:
   copy is duplicated by hand in `SyncActivityBridge.kt` — a notification is
   drawn by the system and cannot read Dart's theme, exactly as with the iOS
   widget. If one changes, change the other.
-* **The equaliser uses the platform's own.** iOS runs the biquad coefficients
-  itself through an `MTAudioProcessingTap`; Android hands the *parametric* half
-  of the same payload to `DynamicsProcessing` (API 28+). That is why
-  `setCurve` sends both forms. It needs the ExoPlayer audio session id, which
-  only Dart can see across two plugins — hence the one extra method,
-  `attachSession`, that the other platforms don't implement.
+* **Android owns its player; iOS borrows one.** Both run the identical chain
+  Dart designed, and the difference is only in how they reach the audio. iOS
+  attaches an `MTAudioProcessingTap` to the AVPlayerItem just_audio is already
+  playing. Android cannot reach inside another plugin's ExoPlayer, so it vendors
+  that player (`VENDORING.md`) and puts an `AudioProcessor` in its audio sink —
+  which is also why `main.dart` installs `SoundEnginePlatform` as the
+  `JustAudioPlatform` on Android and nowhere else, and why that line has to come
+  *before* `JustAudioBackground.init`. Note that media3 makes float output and
+  audio processing mutually exclusive, so the chain runs on the integer path and
+  a 24-bit source is reduced to 16-bit before it. `DynamicsProcessing`,
+  `setCurve`'s parametric half and `attachSession` are all gone.
 * **Material You.** `AppColors.adoptSystemPalette` takes the wallpaper accent
   through `dynamic_color`'s `DynamicColorPlugin.getCorePalette()`, before the
   first frame on Android 12+, clamped into a saturation and lightness band that

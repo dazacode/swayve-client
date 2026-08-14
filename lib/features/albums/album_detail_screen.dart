@@ -17,9 +17,9 @@ import '../player/play_actions.dart';
 /// One album, as a poster.
 ///
 /// The record art-directs the page. [PosterField] takes the sleeve's own colour
-/// as the entire background — not a hero band with the songs on a dark page
-/// below it, one field from the status bar to the last row — and hands down the
-/// ink that actually reads on it.
+/// as the entire background — not a hero band with the songs on the ordinary
+/// page below it, one field from the status bar to the last row — and hands
+/// down the ink that actually reads on it.
 ///
 /// The composition is the cover. It is set large enough to *be* the page rather
 /// than to introduce it, the title runs at display scale beneath it, and the
@@ -308,13 +308,15 @@ class _AlbumActions extends StatelessWidget {
 
 // ---------------------------------------------------------------- poster controls
 //
-// The transport components in the design system are built for the dark canvas
-// and take their colours from [AppColors] — Signal Blue on near-black, grey
-// glyphs that brighten to white. All three of those disappear on a saturated
-// field. These are the same controls with one difference: every colour is read
-// from the poster's ink, so they are black on a yellow record and white on a
-// deep blue one. They live here because the album is the fuller of the two
-// posters; the artist page imports them.
+// The transport components in the design system are built for the ordinary page
+// and take their colours from the ground — the accent on the canvas, secondary
+// glyphs that step up to the primary ink on hover. All of those disappear on a
+// saturated field, and the light ground does not rescue them: a record that
+// resolves to pale yellow swallows a near-black glyph exactly as a navy one
+// swallows a near-white one. These are the same controls with one difference:
+// every colour is read from the poster's ink, which is chosen against the field
+// rather than against the page. They live here because the album is the fuller
+// of the two posters; the artist page imports them.
 
 /// The way back off a poster.
 class PosterBackButton extends StatelessWidget {
@@ -444,11 +446,14 @@ class _PosterPlayDiscState extends State<PosterPlayDisc> {
   Widget build(BuildContext context) {
     final enabled = widget.onPressed != null;
     final palette = PosterSurface.maybeOf(context);
-    final ink = palette?.ink ?? AppColors.textPrimary;
+    final ink = palette?.ink ?? context.music.textPrimary;
     // The glyph is a hole in the disc. Off a poster there is no field to show
-    // through, so it falls back to the canvas — which is what a hole in a black
-    // shape on the dark page would look like anyway.
-    final field = palette?.field ?? AppColors.canvas;
+    // through, so it falls back to the canvas — which is what a hole punched
+    // through a disc of the page's own ink would show anyway, on either ground.
+    // Both halves are theme lookups rather than the dark constants for that
+    // reason: pinned, they would draw a near-white disc with a near-black hole
+    // on a light page, which is the negative of the object.
+    final field = palette?.field ?? context.music.canvas;
 
     return Semantics(
       button: true,

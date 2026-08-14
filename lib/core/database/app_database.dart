@@ -19,7 +19,7 @@ class AppDatabase {
 
   final Database _db;
 
-  static const _schemaVersion = 5;
+  static const _schemaVersion = 6;
 
   static AppDatabase open(String path) {
     final db = sqlite3.open(path);
@@ -114,6 +114,7 @@ class AppDatabase {
       ''')
       ..execute(_createEditsTable)
       ..execute(_createArtistProfilesTable)
+      ..execute(_createLikesTable)
       ..execute('PRAGMA user_version = $_schemaVersion');
   }
 
@@ -168,6 +169,13 @@ class AppDatabase {
       // to put it on — artists are worked out from the tracks every time the
       // library is read.
       _db.execute(_createArtistProfilesTable);
+    }
+
+    if (from < 6) {
+      // Likes, and for the same reason as corrections: a column on `tracks`
+      // would have been simpler to write and would have been erased by the
+      // next scan. See [_createLikesTable].
+      _db.execute(_createLikesTable);
     }
   }
 
@@ -235,6 +243,41 @@ class AppDatabase {
     )
   ''';
 
+  /// The songs somebody has said they like.
+  ///
+  /// The third thing in this file kept out of `tracks` and for the third time
+  /// the same reason, which is worth stating plainly because it is the whole
+  /// design: `tracks` is a description of what the files say, rewritten
+  /// wholesale by every scan. A `liked` column there would be the obvious
+  /// place to put this, and it would be wiped by the next rescan, the next
+  /// "Rebuild library", and by moving the music folder — silently, which is
+  /// the worst way to lose something somebody meant.
+  ///
+  /// Keyed by content hash, like [_createEditsTable]. A hash survives renaming
+  /// a file, moving it, re-indexing it, and every operation that discards the
+  /// track ids. So a like reattaches itself to the song afterwards rather than
+  /// being something anybody has to do twice. It does not survive re-encoding
+  /// the file, which is correct: different bytes are a different recording as
+  /// far as this library can tell, and inheriting a like across that would be
+  /// a guess.
+  ///
+  /// A row means liked; no row means not. The alternative — a `liked INTEGER`
+  /// column holding 0 or 1 — was rejected because a row saying "not liked" is
+  /// indistinguishable in meaning from no row at all, while being distinctly
+  /// worse to keep: unliking a song would leave a permanent tombstone behind,
+  /// and the count of liked songs would become a filtered query over a table
+  /// that grows with every tap rather than a count of its rows.
+  ///
+  /// [liked_at] is what "Liked songs" is ordered by. Most recently hearted
+  /// first is the order every other music app uses, and the only one anybody
+  /// can predict.
+  static const _createLikesTable = '''
+    CREATE TABLE IF NOT EXISTS track_likes (
+      hash     TEXT PRIMARY KEY,
+      liked_at INTEGER NOT NULL
+    )
+  ''';
+
   void dispose() => _db.close();
 
   // ---------------------------------------------------------------- tracks
@@ -246,6 +289,11 @@ class AppDatabase {
   /// decided they should say instead. Reading them together means a rescan can
   /// be as destructive as it likes to the scanned half without any correction
   /// noticing, and no caller has to remember which of the two it wanted.
+  ///
+  /// `track_likes` rides along on the same principle, and its presence here is
+  /// what lets [Track.liked] be an ordinary field: nothing that reads a track
+  /// has to know a second table exists, and nothing that *writes* one can
+  /// destroy a like, because [upsertTracks] has no column to write it to.
   static const _selectTracks = """
     SELECT t.*,
            e.title        AS edit_title,
@@ -257,9 +305,11 @@ class AppDatabase {
            e.year         AS edit_year,
            e.genre        AS edit_genre,
            e.artwork_path AS edit_artwork_path,
-           e.source       AS edit_source
+           e.source       AS edit_source,
+           l.liked_at     AS liked_at
     FROM tracks t
     LEFT JOIN track_edits e ON e.hash = t.hash
+    LEFT JOIN track_likes l ON l.hash = t.hash
   """;
 
   List<Track> allTracks() =>
@@ -572,6 +622,56 @@ class AppDatabase {
     }
   }
 
+  // ----------------------------------------------------------------- likes
+
+  /// Whether the song with these bytes is liked.
+  bool isLiked(String hash) => _db
+      .select('SELECT 1 FROM track_likes WHERE hash = ? LIMIT 1', [hash])
+      .isNotEmpty;
+
+  int likedCount() =>
+      _db.select('SELECT COUNT(*) AS c FROM track_likes').first['c'] as int;
+
+  /// Likes or unlikes the song with these bytes.
+  ///
+  /// [at] is the moment the heart was actually pressed, and passing it is how
+  /// a like that travelled keeps its place: one made on a phone on Tuesday and
+  /// delivered on Friday belongs on Tuesday in the list, or the order of
+  /// somebody's liked songs would depend on when their computer happened to be
+  /// awake.
+  ///
+  /// Omitting it means "now, and only if this is new" — the tap case. A repeat
+  /// of a like that is already stored leaves the original moment alone, so a
+  /// screen that says the same thing twice cannot quietly shuffle a song to the
+  /// top of the list. A stated [at] does overwrite, because a stated one comes
+  /// from the device that owns the answer.
+  void setLiked(String hash, bool liked, {DateTime? at}) {
+    if (!liked) {
+      _db.execute('DELETE FROM track_likes WHERE hash = ?', [hash]);
+      return;
+    }
+    _db.execute(
+      'INSERT INTO track_likes (hash, liked_at) VALUES (?, ?) '
+      'ON CONFLICT(hash) DO ${at == null ? 'NOTHING' : 'UPDATE SET '
+          'liked_at = excluded.liked_at'}',
+      [hash, (at ?? DateTime.now()).millisecondsSinceEpoch],
+    );
+  }
+
+  /// Applies a whole set of likes at once, for a sync that has just been told
+  /// all of them. A null moment means the song is not liked.
+  void setLikes(Map<String, DateTime?> byHash) {
+    if (byHash.isEmpty) return;
+    try {
+      _db.execute('BEGIN');
+      byHash.forEach((hash, at) => setLiked(hash, at != null, at: at));
+      _db.execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
+  }
+
   // -------------------------------------------------------- artist profiles
 
   /// The profile stored against [key], or null when nobody has filled one in.
@@ -818,6 +918,13 @@ class AppDatabase {
               ),
         localProfile: row['local_profile'] as String?,
         localSize: row['local_size'] as int?,
+        // The overlay row's mere existence is the answer, so a query that
+        // didn't join it reads as "not liked" rather than throwing — same
+        // guard, and same reasoning, as the corrections above.
+        likedAt: switch (_override(row, 'liked_at')) {
+          final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
+          _ => null,
+        },
       );
 
   PairedDevice _rowToDevice(Row row) => PairedDevice(
@@ -874,6 +981,10 @@ abstract final class SettingKeys {
   /// losing it. Absent whenever the last run finished.
   static const pendingSyncRun = 'pending_sync_run';
 
+  /// Likes made on this phone that the computer has not been told about.
+  /// Absent whenever everything has been delivered.
+  static const pendingLikes = 'pending_likes';
+
   /// Set once the phone has been through the "how should this sync" sheet, so
   /// it is offered on the first pairing and never again unasked.
   static const syncSetupDone = 'sync_setup_done';
@@ -920,7 +1031,36 @@ abstract final class SettingKeys {
   static const soundPauseOnUnplug = 'sound_pause_on_unplug';
 
   /// Curve for one output kind, e.g. `sound_curve_airPods`.
+  ///
+  /// Superseded by [soundChainFor], and read only once — when a chain is
+  /// restored and finds nothing under its own key, it falls back to this so
+  /// that a curve somebody set in an earlier version is still there after the
+  /// update rather than quietly back at flat.
   static String soundCurveFor(String outputKind) => 'sound_curve_$outputKind';
+
+  /// The whole chain for one output kind, e.g. `sound_chain_airPods`.
+  ///
+  /// One key per kind rather than one blob for all of them, so plugging in
+  /// headphones reads exactly one short string.
+  static String soundChainFor(String outputKind) => 'sound_chain_$outputKind';
+
+  /// Set once the listening test has been finished at least once, so it is
+  /// offered on first run and never again unasked.
+  static const soundTuned = 'sound_tuned';
+
+  /// Which ground the interface is drawn on: `system`, `light` or `dark`.
+  ///
+  /// Stored as the enum's name rather than its index, so a person reading this
+  /// table sees `light` and not `2`, and so that reordering `ThemeMode` — which
+  /// is Flutter's decision to make and not this codebase's — cannot silently
+  /// repaint somebody's app.
+  static const themeMode = 'theme_mode';
+
+  // Where the interface's one accent colour comes from: the record playing, or
+  // a colour somebody chose. The chosen colour is kept even while the artwork
+  // accent is running, so switching back and forth doesn't lose it.
+  static const accentSource = 'accent_source';
+  static const accentColor = 'accent_color';
 
   const SettingKeys._();
 }

@@ -47,12 +47,21 @@ class DesktopController extends ChangeNotifier {
       pairing: _pairing,
       statusProvider: _currentStatus,
       transcoder: transcoder,
+      onLikeChanged: _handleRemoteLike,
     );
     _discovery = DiscoveryResponder(statusProvider: _currentStatus);
     _watcher = FolderWatcher(
       onChanged: () => rescan(reason: ScanReason.watcher),
       onError: (error) => _setWarning(_describe(error)),
     );
+    // A heart pressed on this computer has to reach the phones as surely as
+    // one pressed on a phone reaches this computer. Nothing pushes; phones
+    // come and look when the library version moves, so moving it is the whole
+    // of "telling them".
+    _library.likeSink = (_, _) {
+      _bumpLibraryVersion();
+      notifyListeners();
+    };
   }
 
   final AppDatabase _db;
@@ -390,6 +399,25 @@ class DesktopController extends ChangeNotifier {
         SettingKeys.libraryVersion,
         libraryVersion + 1,
       );
+
+  /// A phone hearted a song, and the computer has just written it down.
+  ///
+  /// Two consequences, and both are wanted. The library store is re-read so
+  /// the heart appears on this screen too — the same song, the same library,
+  /// and no reason for the two to disagree while both apps are open. And the
+  /// library version moves, which is how the *other* paired phones find out:
+  /// there is no push channel here, only phones that come and look, and the
+  /// version is the one thing that tells them there is something to look at.
+  ///
+  /// Reloading the whole library for one bit is more work than the change
+  /// deserves, and is done anyway because it is the only path that keeps every
+  /// derived grouping honest. This happens at the speed a person taps a heart,
+  /// not at the speed of a scan.
+  void _handleRemoteLike() {
+    _bumpLibraryVersion();
+    _library.reload();
+    notifyListeners();
+  }
 
   // ----------------------------------------------------------------- pairing
 

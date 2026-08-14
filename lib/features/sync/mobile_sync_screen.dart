@@ -49,7 +49,7 @@ class _MobileSyncScreenState extends State<MobileSyncScreen> {
     final library = context.watch<LibraryStore>();
 
     return Scaffold(
-      backgroundColor: AppColors.canvas,
+      backgroundColor: context.music.canvas,
       body: AppPage(
         title: 'Sync',
         leading: TransportButton(
@@ -141,18 +141,24 @@ Future<void> _openLibrary(BuildContext context) async {
 
   // A tab is handed its background by the shell around it. Pushed, it is a
   // route with nothing behind it, so it brings its own.
-  const library = Scaffold(
-    backgroundColor: AppColors.canvas,
-    body: LibraryScreen(pushed: true),
-  );
+  //
+  // Built from the route's own context rather than captured here as a value,
+  // because the canvas is now a theme lookup: a colour read once at push time
+  // would freeze this page on whichever ground was up when the flow started,
+  // and someone who changes theme while it is open would be left looking at
+  // the other ground's canvas until they navigated away.
+  Widget buildLibrary(BuildContext routeContext) => Scaffold(
+        backgroundColor: routeContext.music.canvas,
+        body: const LibraryScreen(pushed: true),
+      );
 
   await Navigator.of(context).pushReplacement<void, void>(
     AppPlatform.isCupertino
-        ? CupertinoPageRoute<void>(builder: (_) => library)
+        ? CupertinoPageRoute<void>(builder: buildLibrary)
         : PageRouteBuilder<void>(
             transitionDuration: AppMotion.of(context, AppMotion.standard),
             reverseTransitionDuration: AppMotion.of(context, AppMotion.fast),
-            pageBuilder: (_, _, _) => library,
+            pageBuilder: (routeContext, _, _) => buildLibrary(routeContext),
             transitionsBuilder: (context, animation, _, child) {
               final curved =
                   CurvedAnimation(parent: animation, curve: AppMotion.curve);
@@ -224,7 +230,9 @@ class _ComputerHeader extends StatelessWidget {
               Flexible(
                 child: Text(
                   'Last sync ${formatRelativeTime(mobile.lastSyncAt!)}',
-                  style: AppType.caption,
+                  style: AppType.caption.copyWith(
+                    color: context.music.textDisabled,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -237,7 +245,9 @@ class _ComputerHeader extends StatelessWidget {
           Text(
             'Your PC is not answering. Everything already on this phone plays '
             'as normal.',
-            style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+            style: AppType.metadata.copyWith(
+              color: context.music.textSecondary,
+            ),
           ),
         ],
       ],
@@ -273,12 +283,12 @@ class _UpdateNeeded extends StatelessWidget {
         Text(
           mobile.error ??
               'These two copies of Music Sync are too far apart to sync.',
-          style: AppType.body.copyWith(color: AppColors.textSecondary),
+          style: AppType.body.copyWith(color: context.music.textSecondary),
         ),
         const SizedBox(height: AppSpace.xs),
         Text(
           'Music already on this phone keeps playing normally.',
-          style: AppType.caption,
+          style: AppType.caption.copyWith(color: context.music.textDisabled),
         ),
         const SizedBox(height: AppSpace.md),
         Row(
@@ -384,7 +394,9 @@ class _Running extends StatelessWidget {
                     ),
                     Text(
                       status.currentArtist ?? '',
-                      style: AppType.metadata,
+                      style: AppType.metadata.copyWith(
+                        color: context.music.textSecondary,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -432,7 +444,7 @@ class _WhatIsLeft extends StatelessWidget {
           Text(
             'Everything on your PC is on this phone. New music you add there '
             'appears here on its own.',
-            style: AppType.body.copyWith(color: AppColors.textSecondary),
+            style: AppType.body.copyWith(color: context.music.textSecondary),
           ),
         ] else ...[
           UtilityLabel('To sync', trailing: '${pending.length}'),
@@ -444,7 +456,9 @@ class _WhatIsLeft extends StatelessWidget {
           const SizedBox(height: AppSpace.xxs),
           Text(
             '${formatBytes(plan!.missingBytes)} of music.',
-            style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+            style: AppType.metadata.copyWith(
+              color: context.music.textSecondary,
+            ),
           ),
           const SizedBox(height: AppSpace.md),
           _UpcomingPreview(tracks: pending.take(3).toList()),
@@ -459,7 +473,9 @@ class _WhatIsLeft extends StatelessWidget {
             const SizedBox(height: AppSpace.xxs),
           Text(
             status.message!,
-            style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+            style: AppType.metadata.copyWith(
+              color: context.music.textSecondary,
+            ),
           ),
         ],
         const SizedBox(height: AppSpace.lg),
@@ -524,7 +540,7 @@ class _PausedRun extends StatelessWidget {
         Text(
           'What arrived stayed. The rest picks up from where it stopped — '
           'nothing is downloaded twice.',
-          style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+          style: AppType.metadata.copyWith(color: context.music.textSecondary),
         ),
         const SizedBox(height: AppSpace.md),
         ProgressLine(value: total == 0 ? null : done / total),
@@ -567,7 +583,9 @@ class _UpcomingPreview extends StatelessWidget {
                       ),
                       Text(
                         track.artist,
-                        style: AppType.metadata,
+                        style: AppType.metadata.copyWith(
+                          color: context.music.textSecondary,
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -575,7 +593,12 @@ class _UpcomingPreview extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: AppSpace.sm),
-                Text(formatBytes(track.fileSize), style: AppType.monoSmall),
+                Text(
+                  formatBytes(track.fileSize),
+                  style: AppType.monoSmall.copyWith(
+                    color: context.music.textSecondary,
+                  ),
+                ),
               ],
             ),
           ),
@@ -622,13 +645,13 @@ class _OnThisPhone extends StatelessWidget {
           const SizedBox(height: AppSpace.sm),
           ProgressLine(
             value: mobile.storage.fractionUsed,
-            color: mobile.storage.isOverBudget ? AppColors.negative : null,
+            color: mobile.storage.isOverBudget ? context.music.negative : null,
           ),
           const SizedBox(height: AppSpace.xxs),
           Text(
             'Limit ${formatBytes(budget)}'
             '${mobile.storage.isOverBudget ? ' — over it' : ''}',
-            style: AppType.caption,
+            style: AppType.caption.copyWith(color: context.music.textDisabled),
           ),
         ],
         const SizedBox(height: AppSpace.sm),
@@ -642,7 +665,9 @@ class _OnThisPhone extends StatelessWidget {
           Text(
             '${pluralize(orphaned.length, 'song')} on this phone '
             '${orphaned.length == 1 ? 'is' : 'are'} no longer on your PC.',
-            style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+            style: AppType.metadata.copyWith(
+              color: context.music.textSecondary,
+            ),
           ),
           const SizedBox(height: AppSpace.xs),
           Align(
@@ -689,10 +714,12 @@ class _SettingRow extends StatelessWidget {
             const SizedBox(width: AppSpace.sm),
             Text(
               value,
-              style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+              style: AppType.metadata.copyWith(
+                color: context.music.textSecondary,
+              ),
             ),
             const SizedBox(width: AppSpace.xxs),
-            Icon(AppIcons.forward, size: 18, color: AppColors.textDisabled),
+            Icon(AppIcons.forward, size: 18, color: context.music.textDisabled),
           ],
         ),
       ),
@@ -722,7 +749,9 @@ class _SyncSettings extends StatelessWidget {
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton(
-            style: TextButton.styleFrom(foregroundColor: AppColors.negative),
+            style: TextButton.styleFrom(
+              foregroundColor: context.music.negative,
+            ),
             onPressed: () => _confirmUnpair(context),
             child: const Text('Disconnect this PC'),
           ),
@@ -829,10 +858,10 @@ class _AdvancedState extends State<_Advanced> {
                     turns: _open ? 0.25 : 0,
                     duration: AppMotion.of(context, AppMotion.fast),
                     curve: AppMotion.curve,
-                    child: const Icon(
+                    child: Icon(
                       Icons.chevron_right_rounded,
                       size: 16,
-                      color: AppColors.textDisabled,
+                      color: context.music.textDisabled,
                     ),
                   ),
                 ],
@@ -876,14 +905,18 @@ class _DetailRow extends StatelessWidget {
           Expanded(
             child: Text(
               label,
-              style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+              style: AppType.metadata.copyWith(
+                color: context.music.textSecondary,
+              ),
             ),
           ),
           const SizedBox(width: AppSpace.md),
           Flexible(
             child: SelectableText(
               value,
-              style: AppType.monoSmall,
+              style: AppType.monoSmall.copyWith(
+                color: context.music.textSecondary,
+              ),
               textAlign: TextAlign.right,
             ),
           ),

@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
 import '../../core/app_info.dart';
+import '../../core/services/accent_controller.dart';
 import '../../core/database/app_database.dart';
 import '../../core/networking/protocol.dart';
 import '../../core/services/app_role.dart';
@@ -12,6 +13,7 @@ import '../../core/services/device_identity.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/sound_controller.dart';
 import '../../core/services/sync_activity.dart';
+import '../../core/services/theme_controller.dart';
 import '../../core/services/update_checker.dart';
 import '../../core/utils/external_url.dart';
 import '../../core/utils/formatting.dart';
@@ -132,6 +134,13 @@ class SettingsRow extends StatelessWidget {
   /// Sets [value] in the technical voice.
   final bool mono;
 
+  /// Overrides the colour of [value] — a limit that has been exceeded goes
+  /// negative, a folder nobody has chosen goes disabled.
+  ///
+  /// Null means "the ordinary value colour", which is resolved in [build]
+  /// rather than defaulted here: the ordinary value colour is the ground's
+  /// secondary ink, and a ground is not a constant a field initialiser can
+  /// hold.
   final Color? valueColor;
 
   /// A [StatusLabel], a [QualityBadge] — something the value can't be said in.
@@ -146,6 +155,7 @@ class SettingsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final showChevron = chevron ?? (onTap != null);
+    final music = context.music;
 
     final row = Container(
       constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
@@ -160,7 +170,10 @@ class SettingsRow extends StatelessWidget {
                 Text(label, style: AppType.body),
                 if (subtitle != null) ...[
                   const SizedBox(height: AppSpace.xxs),
-                  Text(subtitle!, style: AppType.metadata),
+                  Text(
+                    subtitle!,
+                    style: AppType.metadata.copyWith(color: music.textSecondary),
+                  ),
                 ],
               ],
             ),
@@ -171,7 +184,7 @@ class SettingsRow extends StatelessWidget {
               child: Text(
                 value!,
                 style: (mono ? AppType.monoSmall : AppType.metadata)
-                    .copyWith(color: valueColor),
+                    .copyWith(color: valueColor ?? music.textSecondary),
                 textAlign: TextAlign.end,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
@@ -184,10 +197,10 @@ class SettingsRow extends StatelessWidget {
           ],
           if (showChevron) ...[
             const SizedBox(width: AppSpace.xs),
-            const Icon(
+            Icon(
               Icons.chevron_right_rounded,
               size: 18,
-              color: AppColors.textDisabled,
+              color: music.textDisabled,
             ),
           ],
         ],
@@ -265,6 +278,8 @@ class SettingsOptionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final music = context.music;
+
     return _Pressable(
       onTap: onTap,
       selected: selected,
@@ -280,7 +295,7 @@ class SettingsOptionRow extends StatelessWidget {
                     ? Icons.radio_button_checked_rounded
                     : Icons.radio_button_off_rounded,
                 size: 20,
-                color: selected ? AppColors.accent : AppColors.textDisabled,
+                color: selected ? music.accent : music.textDisabled,
               ),
             ),
             const SizedBox(width: AppSpace.md),
@@ -297,8 +312,8 @@ class SettingsOptionRow extends StatelessWidget {
                           value!,
                           style: AppType.monoSmall.copyWith(
                             color: selected
-                                ? AppColors.accent
-                                : AppColors.textSecondary,
+                                ? music.accent
+                                : music.textSecondary,
                           ),
                         ),
                       ],
@@ -306,11 +321,19 @@ class SettingsOptionRow extends StatelessWidget {
                   ),
                   if (summary != null) ...[
                     const SizedBox(height: AppSpace.xxs),
-                    Text(summary!, style: AppType.metadata),
+                    Text(
+                      summary!,
+                      style:
+                          AppType.metadata.copyWith(color: music.textSecondary),
+                    ),
                   ],
                   if (note != null) ...[
                     const SizedBox(height: AppSpace.xs),
-                    Text(note!, style: AppType.caption),
+                    Text(
+                      note!,
+                      style:
+                          AppType.caption.copyWith(color: music.textDisabled),
+                    ),
                   ],
                 ],
               ),
@@ -351,7 +374,8 @@ class SettingsChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppColors.accent : AppColors.textSecondary;
+    final music = context.music;
+    final color = selected ? music.accent : music.textSecondary;
 
     return Semantics(
       button: true,
@@ -376,10 +400,10 @@ class SettingsChip extends StatelessWidget {
                 vertical: AppSpace.xs,
               ),
               decoration: BoxDecoration(
-                color: selected ? AppColors.accentWash : Colors.transparent,
+                color: selected ? music.accentWash : Colors.transparent,
                 borderRadius: AppRadii.allPill,
                 border: Border.all(
-                  color: selected ? AppColors.accent : AppColors.divider,
+                  color: selected ? music.accent : music.divider,
                 ),
               ),
               child: Text(
@@ -434,10 +458,10 @@ class _SettingsAdvancedState extends State<SettingsAdvanced> {
                   turns: _open ? 0.25 : 0,
                   duration: AppMotion.of(context, AppMotion.fast),
                   curve: AppMotion.curve,
-                  child: const Icon(
+                  child: Icon(
                     Icons.chevron_right_rounded,
                     size: 18,
-                    color: AppColors.textDisabled,
+                    color: context.music.textDisabled,
                   ),
                 ),
               ],
@@ -475,14 +499,23 @@ class SettingsNote extends StatelessWidget {
   /// explanation, not for anything that has to be read.
   final bool quiet;
 
+  /// Overrides the ink, for the handful of notes that report a problem rather
+  /// than explain a setting — "over the limit" is set in [MusicTheme.negative].
+  ///
+  /// Null rather than a defaulted colour, because the default is a fact about
+  /// the ground: a note is secondary ink, or disabled ink when it is [quiet],
+  /// and neither is a constant a field initialiser can name. It is resolved in
+  /// [build] instead.
   final Color? color;
 
   @override
   Widget build(BuildContext context) {
+    final music = context.music;
     return Text(
       text,
-      style:
-          (quiet ? AppType.caption : AppType.metadata).copyWith(color: color),
+      style: (quiet ? AppType.caption : AppType.metadata).copyWith(
+        color: color ?? (quiet ? music.textDisabled : music.textSecondary),
+      ),
     );
   }
 }
@@ -513,6 +546,8 @@ class SettingsAction extends StatelessWidget {
   Widget build(BuildContext context) {
     final enabled = onPressed != null && !busy;
     final action = enabled ? onPressed : null;
+    final disabledInk = context.music.textDisabled;
+    final dangerInk = context.music.negative;
 
     final style = ButtonStyle(
       textStyle: WidgetStatePropertyAll(
@@ -530,7 +565,7 @@ class SettingsAction extends StatelessWidget {
         ? Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const AdaptiveSpinner(size: 14, color: AppColors.textSecondary),
+              AdaptiveSpinner(size: 14, color: context.music.textSecondary),
               const SizedBox(width: AppSpace.xs),
               Text(label),
             ],
@@ -547,10 +582,15 @@ class SettingsAction extends StatelessWidget {
       SettingsActionTone.danger => TextButton(
           onPressed: action,
           style: style.copyWith(
+            // Both colours are read here rather than inside the resolver: a
+            // `WidgetStateProperty` outlives the build that made it, and a
+            // closure that reaches for a theme through a captured
+            // `BuildContext` is one that can be asked after its element has
+            // gone.
             foregroundColor: WidgetStateProperty.resolveWith(
               (states) => states.contains(WidgetState.disabled)
-                  ? AppColors.textDisabled
-                  : AppColors.negative,
+                  ? disabledInk
+                  : dangerInk,
             ),
           ),
           child: child,
@@ -618,9 +658,9 @@ class _PressableState extends State<_Pressable> {
             duration: AppMotion.of(context, AppMotion.instant),
             curve: AppMotion.curve,
             color: _pressed
-                ? AppColors.pressOverlay
+                ? context.music.pressOverlay
                 : _hovered
-                    ? AppColors.hoverOverlay
+                    ? context.music.hoverOverlay
                     : Colors.transparent,
             child: widget.child,
           ),
@@ -659,6 +699,8 @@ class SettingsScreen extends StatelessWidget {
             const _DesktopSettings()
           else
             const _MobileSettings(),
+          const _AppearanceSection(),
+          const _ColourSection(),
           const _SoundSection(),
           const _AboutSection(),
         ],
@@ -666,7 +708,7 @@ class SettingsScreen extends StatelessWidget {
     );
 
     if (embedded) return page;
-    return Scaffold(backgroundColor: AppColors.canvas, body: page);
+    return Scaffold(backgroundColor: context.music.canvas, body: page);
   }
 }
 
@@ -724,7 +766,7 @@ class _DesktopSettings extends StatelessWidget {
               label: 'Folder',
               value: folder == null ? 'None chosen' : _shortPath(folder),
               mono: folder != null,
-              valueColor: folder == null ? AppColors.textDisabled : null,
+              valueColor: folder == null ? context.music.textDisabled : null,
             ),
             SettingsRow(
               label: 'Songs indexed',
@@ -1041,7 +1083,7 @@ class _MobileSettings extends StatelessWidget {
                 value: formatBytes(budget),
                 mono: true,
                 valueColor:
-                    storage.isOverBudget ? AppColors.negative : null,
+                    storage.isOverBudget ? context.music.negative : null,
               ),
             SettingsRow(
               label: 'In library',
@@ -1054,8 +1096,8 @@ class _MobileSettings extends StatelessWidget {
                   value: storage.fractionUsed,
                   height: 4,
                   color: storage.isOverBudget
-                      ? AppColors.negative
-                      : AppColors.accent,
+                      ? context.music.negative
+                      : context.music.accent,
                 ),
         ),
         const _DownloadsSection(),
@@ -1404,6 +1446,259 @@ class _RemoveSection extends StatelessWidget {
 }
 
 // -------------------------------------------------------------------- shared
+
+/// Which ground the interface stands on.
+///
+/// Placed directly above [_ColourSection] rather than folded into it, and the
+/// two are deliberately not one control. They answer different questions: this
+/// one is "is the page black or white", and the one below is "where does the
+/// accent come from". Merging them would produce a six-row block in which two
+/// unrelated radio groups look like one, and the first thing anybody would try
+/// is picking "Light" and "Hold one colour" and wondering why only one of them
+/// took effect.
+///
+/// The default is the system's own answer, and the row says so in those words
+/// rather than being an unlabelled third state. Somebody who has already told
+/// Windows or iOS which appearance they want has not asked to be asked again —
+/// but somebody who wants this one application to disagree with the machine can
+/// say so here, and it sticks.
+///
+/// The dark ground is the one the product is designed in, and the section
+/// summary does not pretend otherwise. It is honest rather than apologetic:
+/// album artwork is photographic and reads against black the way a record
+/// sleeve reads against a shelf, and on a light page covers sit on the paper as
+/// bright rectangles instead of as objects. That is a real cost and it is the
+/// user's to weigh, not this screen's to hide.
+class _AppearanceSection extends StatelessWidget {
+  const _AppearanceSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.watch<ThemeController>();
+    final mode = theme.mode;
+
+    return SettingsSection(
+      title: 'Appearance',
+      rows: [
+        SettingsOptionRow(
+          title: 'Follow the system',
+          summary: 'Light or dark, whichever this device is set to.',
+          selected: mode == ThemeMode.system,
+          onTap: () => theme.setMode(ThemeMode.system),
+        ),
+        SettingsOptionRow(
+          title: 'Dark',
+          summary: 'The near-black page the app is designed on. Covers read '
+              'against it the way a sleeve reads against a shelf.',
+          selected: mode == ThemeMode.dark,
+          onTap: () => theme.setMode(ThemeMode.dark),
+        ),
+        SettingsOptionRow(
+          title: 'Light',
+          summary: 'A white page, for daylight and for sitting beside every '
+              'other window on the machine.',
+          selected: mode == ThemeMode.light,
+          onTap: () => theme.setMode(ThemeMode.light),
+        ),
+      ],
+    );
+  }
+}
+
+/// Where the interface's one colour comes from.
+///
+/// The default is the record playing, and that is the interesting setting: the
+/// accent is the music's own colour rather than a house colour laid over it.
+/// The alternative exists because "the interface changes colour every three
+/// minutes" is a genuine objection and not one worth arguing with — so anybody
+/// who would rather it held still can pick a colour and keep it.
+///
+/// The two rows and the swatches are one control rather than two: picking a
+/// swatch switches to holding it, and switching to holding adopts the colour
+/// that is on screen at that moment. Either half on its own would be a setting
+/// that appears to do nothing when it is the only half you touch.
+///
+/// The swatches are shown *after* normalisation, not as the raw seeds. A colour
+/// is put through the same legibility pass a cover's colour gets before it is
+/// allowed near the canvas, and showing the seed instead would mean picking a
+/// deep maroon and getting something visibly different back.
+class _ColourSection extends StatelessWidget {
+  const _ColourSection();
+
+  /// A spread of hues rather than a designed palette. What lands on screen is
+  /// [AccentPalette.from]'s answer for each one, so these are seeds — the point
+  /// of the row is to cover the circle, not to be eight brand colours.
+  ///
+  /// The first is [AppColors.accent] and stays a constant deliberately, where
+  /// almost everything else in this file has moved to `context.music`. Signal
+  /// Blue is on offer here as *a colour somebody can pick*, not as the accent
+  /// currently in force — reading the live accent would put whatever is playing
+  /// into the row twice and make the first swatch mean "the one you already
+  /// have" rather than "the house colour".
+  static const _seeds = <Color>[
+    AppColors.accent,
+    Color(0xFFE5484D),
+    Color(0xFFF76B15),
+    Color(0xFFE7B23C),
+    Color(0xFF3ECF7E),
+    Color(0xFF16C0C0),
+    Color(0xFF8E4EC6),
+    Color(0xFFE93D82),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = context.watch<AccentController>();
+    final following = accent.source == AccentSource.artwork;
+
+    return SettingsSection(
+      title: 'Colour',
+      rows: [
+        SettingsOptionRow(
+          title: 'Follow the music',
+          summary: 'The accent is taken from the cover of whatever is '
+              'playing, and changes with it.',
+          selected: following,
+          onTap: () => accent.setSource(AccentSource.artwork),
+        ),
+        SettingsOptionRow(
+          title: 'Hold one colour',
+          summary: 'Pick a colour and keep it, whatever is playing.',
+          selected: !following,
+          onTap: () => accent.setSource(AccentSource.fixed),
+        ),
+      ],
+      footer: _Swatches(
+        selected: accent.chosenColor,
+        dimmed: following,
+        onPick: accent.chooseColor,
+      ),
+    );
+  }
+}
+
+/// The colours on offer, as a row of filled circles.
+class _Swatches extends StatelessWidget {
+  const _Swatches({
+    required this.selected,
+    required this.dimmed,
+    required this.onPick,
+  });
+
+  /// The seed that was chosen, compared against the raw seeds rather than
+  /// against what each swatch paints. The two differ — a swatch shows
+  /// [AccentPalette.from]'s answer, and several seeds can normalise onto very
+  /// close bases — so matching on the rendered colour would occasionally ring
+  /// the wrong circle.
+  ///
+  /// This can hold a colour that is not in the row at all: switching to "hold
+  /// one colour" adopts whatever the artwork accent had reached, and a colour
+  /// lifted off a record sleeve will not be one of eight round numbers. Nothing
+  /// then shows as selected, and that is the right outcome — the ring means
+  /// "this is the one you picked from here", not "this is the colour the
+  /// interface is currently wearing". The interface itself is the display of
+  /// the current colour; the row is a set of offers. Lighting up the nearest
+  /// swatch instead would claim a choice the user never made, and picking that
+  /// swatch afterwards would then visibly change the accent while appearing to
+  /// be a no-op.
+  final Color? selected;
+
+  /// True while the accent is following the music. The row stays live — picking
+  /// a colour is how you switch away from following — but it steps back, so it
+  /// doesn't read as the setting currently in force.
+  final bool dimmed;
+
+  final ValueChanged<Color> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    return Opacity(
+      opacity: dimmed ? 0.5 : 1,
+      child: Wrap(
+        spacing: AppSpace.sm,
+        runSpacing: AppSpace.sm,
+        children: [
+          for (final seed in _ColourSection._seeds)
+            _Swatch(
+              seed: seed,
+              selected: !dimmed && selected == seed,
+              onTap: () => onPick(seed),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Swatch extends StatelessWidget {
+  const _Swatch({
+    required this.seed,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final Color seed;
+  final bool selected;
+  final VoidCallback onTap;
+
+  static const _size = 30.0;
+
+  @override
+  Widget build(BuildContext context) {
+    // The field rather than the mark, and for once the reason is about the
+    // control rather than about legibility. A swatch is a filled circle with a
+    // tick in it, so by the rule it takes the field anyway — but it is also a
+    // *picker*, and what somebody is choosing here is a colour, not a text
+    // treatment. The field is the colour; the mark is that colour after it has
+    // been darkened enough to be read as type on whichever page is showing.
+    // Picking a mint and being shown a pine is the picker lying about its own
+    // options, and it would make the row look different in light and dark for a
+    // choice that is the same in both.
+    final palette = AccentPalette.from(seed);
+    final resolved = palette.field;
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: 'Accent colour',
+      excludeSemantics: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: SizedBox(
+            // The ring sits outside the circle rather than inside it, so a
+            // selected swatch is the same size as an unselected one and the row
+            // doesn't shift as the selection moves.
+            width: AppSizes.minTouchTarget,
+            height: AppSizes.minTouchTarget,
+            child: Center(
+              child: Container(
+                width: _size,
+                height: _size,
+                decoration: BoxDecoration(
+                  color: resolved,
+                  shape: BoxShape.circle,
+                  border: selected
+                      ? Border.all(color: context.music.textPrimary, width: 2)
+                      : null,
+                ),
+                child: selected
+                    ? Icon(
+                        Icons.check_rounded,
+                        size: 16,
+                        color: palette.onField,
+                      )
+                    : null,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// Way in to the sound settings, showing enough state that the trip is only
 /// worth making when something actually needs changing.

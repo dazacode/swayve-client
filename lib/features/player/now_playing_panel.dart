@@ -1,0 +1,614 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../app/router.dart';
+import '../../core/models/collections.dart';
+import '../../core/models/track.dart';
+import '../../core/services/library_store.dart';
+import '../../core/services/player_controller.dart';
+import '../../design/design.dart';
+import 'play_actions.dart';
+import 'queue_sheet.dart';
+
+/// The panel down the right-hand side of the desktop window.
+///
+/// It answers one question — *what is this?* — about the song currently
+/// playing, and it is the reason the transport strip can stay as small as it
+/// is. The strip says what is playing and lets you stop it; everything you
+/// might want to *know* lives here.
+///
+/// The composition is a run of cards under one large cover:
+///
+/// ```text
+/// cover
+/// title / artist
+/// ABOUT THE ARTIST     ← photograph, name, what they have here, biography
+/// DETAILS              ← album, year, genre, what the file actually is
+/// NEXT IN QUEUE        ← the song after this one
+/// ```
+///
+/// The cards are surfaces on the panel rather than the panel being one long
+/// column, because each answers a different question and a reader should be
+/// able to skip the two they did not ask.
+///
+/// This is not [NowPlayingScreen]. That screen is the record as an object,
+/// full-bleed, in the record's own colour — a place you go to look at what you
+/// are listening to. This is a reference panel that stays open beside whatever
+/// else you are doing, and it is deliberately quiet.
+class NowPlayingPanel extends StatelessWidget {
+  const NowPlayingPanel({required this.onClose, super.key});
+
+  final VoidCallback onClose;
+
+  /// Wide enough for a cover worth looking at and a line of biography that
+  /// doesn't break every four words.
+  static const width = 320.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final track = context.select<PlayerController, Track?>((p) => p.current);
+    final queueTitle = context.select<PlayerController, String?>(
+      (p) => p.queueTitle,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _PanelHeader(
+          title: track == null ? 'Now playing' : (queueTitle ?? 'Now playing'),
+          onClose: onClose,
+        ),
+        Expanded(
+          child: track == null
+              ? const _Idle()
+              : _Body(track: track, key: ValueKey(track.id)),
+        ),
+      ],
+    );
+  }
+}
+
+/// The panel's own title row, which is also the only way to close it from
+/// inside the panel.
+class _PanelHeader extends StatelessWidget {
+  const _PanelHeader({required this.title, required this.onClose});
+
+  final String title;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpace.md,
+        AppSpace.sm,
+        AppSpace.xs,
+        AppSpace.xs,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              style: AppType.title.copyWith(fontSize: 15),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          TransportButton(
+            icon: Icons.close_rounded,
+            semanticLabel: 'Close now playing panel',
+            tooltip: 'Close',
+            size: 32,
+            iconSize: 18,
+            onPressed: onClose,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The panel with nothing playing.
+///
+/// Deliberately not an invitation to do anything. The panel is a companion to
+/// playback, and a button here would be a second, worse Home.
+class _Idle extends StatelessWidget {
+  const _Idle();
+
+  @override
+  Widget build(BuildContext context) {
+    final music = context.music;
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpace.lg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.album_outlined,
+              size: 40,
+              // The same grey the missing-artwork mark uses, because that is
+              // what this is: the shape of a record with nothing in it.
+              color: music.artworkPlaceholderMark,
+            ),
+            const SizedBox(height: AppSpace.md),
+            Text(
+              'Nothing playing.',
+              style: AppType.body.copyWith(color: music.textSecondary),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Body extends StatelessWidget {
+  const _Body({required this.track, super.key});
+
+  final Track track;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpace.md,
+        AppSpace.xs,
+        AppSpace.md,
+        AppSpace.lg,
+      ),
+      children: [
+        _Cover(track: track),
+        const SizedBox(height: AppSpace.md),
+        _Headline(track: track),
+        const SizedBox(height: AppSpace.lg),
+        _AboutTheArtist(track: track),
+        const SizedBox(height: AppSpace.sm),
+        _Details(track: track),
+        const SizedBox(height: AppSpace.sm),
+        const _NextInQueue(),
+      ],
+    );
+  }
+}
+
+/// The cover, at the width of the panel.
+///
+/// Tapping it opens the full Now Playing screen, which is the same gesture the
+/// transport strip's own thumbnail carries — the cover is always the way
+/// through to the record.
+class _Cover extends StatelessWidget {
+  const _Cover({required this.track});
+
+  final Track track;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Artwork, ${track.album}. Open the player.',
+      // The node carries the tap itself. Excluding the children is what keeps
+      // the panel from announcing the artwork's own image label a second time
+      // — but exclusion is not "hide the labels and keep the behaviour":
+      // `RenderSemanticsAnnotations.visitChildrenForSemantics` returns before
+      // visiting the subtree at all, so the gesture detector's
+      // `SemanticsAction.tap` never reaches the tree either. Without this
+      // line the cover is a node flagged as a button, carrying a label, with
+      // nothing a screen reader can press. The rejected alternative was to
+      // drop `excludeSemantics` and let the child's action stand: that fixes
+      // the press at the cost of splitting the label onto one node and the
+      // action onto another, which reads as two controls. `_NavItem` in the
+      // desktop sidebar settled this the same way.
+      onTap: () => AppNavigator.openNowPlaying(context),
+      excludeSemantics: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: () => AppNavigator.openNowPlaying(context),
+          behavior: HitTestBehavior.opaque,
+          child: LayoutBuilder(
+            builder: (context, constraints) => MusicArtwork(
+              size: constraints.maxWidth,
+              shape: ArtworkShape.album,
+              path: track.artworkPath,
+              label: track.album,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Title over artist, with the artist as a way to their page.
+class _Headline extends StatelessWidget {
+  const _Headline({required this.track});
+
+  final Track track;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          track.title,
+          style: AppType.heading.copyWith(fontSize: 22),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: AppSpace.xxs),
+        _ArtistLink(track: track),
+      ],
+    );
+  }
+}
+
+class _ArtistLink extends StatefulWidget {
+  const _ArtistLink({required this.track});
+
+  final Track track;
+
+  @override
+  State<_ArtistLink> createState() => _ArtistLinkState();
+}
+
+class _ArtistLinkState extends State<_ArtistLink> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final artist = _artistOf(context, widget.track);
+    final music = context.music;
+
+    final label = Text(
+      widget.track.artist,
+      style: AppType.body.copyWith(
+        color: _hovered ? music.textPrimary : music.textSecondary,
+        decoration: _hovered ? TextDecoration.underline : null,
+        decorationColor: music.textPrimary,
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+
+    // Nothing to go to — a track whose artist has no other songs in the
+    // library shouldn't offer a link that lands nowhere.
+    if (artist == null) return label;
+
+    return Semantics(
+      button: true,
+      label: 'Go to artist, ${widget.track.artist}',
+      // The node carries the tap itself — see [_Cover]. Excluding the child
+      // text keeps the artist from being read once as a label and once as a
+      // line of prose, and it also drops the gesture detector's action, so the
+      // action has to be restated here.
+      onTap: () => AppNavigator.openArtist(context, artist),
+      excludeSemantics: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onTap: () => AppNavigator.openArtist(context, artist),
+          behavior: HitTestBehavior.opaque,
+          child: label,
+        ),
+      ),
+    );
+  }
+}
+
+/// Who made this.
+///
+/// The photograph and the paragraph come from the artist profile when one has
+/// been filled in; when it hasn't, the card still says something true — how
+/// much of this artist the library holds — rather than disappearing. A panel
+/// whose contents change shape depending on whether a lookup has been run is a
+/// panel nobody learns the layout of.
+class _AboutTheArtist extends StatelessWidget {
+  const _AboutTheArtist({required this.track});
+
+  final Track track;
+
+  @override
+  Widget build(BuildContext context) {
+    final artist = _artistOf(context, track);
+    if (artist == null) return const SizedBox.shrink();
+
+    final biography = artist.profile?.biography?.trim();
+
+    return _Card(
+      label: 'About the artist',
+      onTap: () => AppNavigator.openArtist(context, artist),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              MusicArtwork(
+                size: 48,
+                shape: ArtworkShape.artist,
+                path: artist.artworkPath,
+                label: artist.name,
+              ),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      artist.name,
+                      style: AppType.title.copyWith(fontSize: 15),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      _holdings(artist),
+                      style: AppType.metadata
+                          .copyWith(color: context.music.textSecondary),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (biography != null && biography.isNotEmpty) ...[
+            const SizedBox(height: AppSpace.sm),
+            Text(
+              biography,
+              style: AppType.metadata.copyWith(
+                color: context.music.textSecondary,
+                height: 1.5,
+              ),
+              // Three lines, then the artist's own page. The panel is a
+              // summary; the page is where the writing lives.
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  static String _holdings(Artist artist) {
+    final songs = artist.tracks.length;
+    final albums = artist.albumCount;
+    final songLabel = '$songs ${songs == 1 ? 'song' : 'songs'}';
+    if (albums <= 1) return songLabel;
+    return '$albums albums · $songLabel';
+  }
+}
+
+/// What this recording is.
+///
+/// Called Details rather than Credits, which is what a streaming service puts
+/// here. Credits are people — performed by, written by, produced by — and this
+/// library holds none of that: it holds tags. Naming the card after data it
+/// does not have would be the interface claiming to know something it doesn't.
+class _Details extends StatelessWidget {
+  const _Details({required this.track});
+
+  final Track track;
+
+  @override
+  Widget build(BuildContext context) {
+    final album = context.select<LibraryStore, Album?>(
+      (library) => library.albumByKey(track.albumKey),
+    );
+    final spec = track.heldSpec;
+
+    return _Card(
+      label: 'Details',
+      onTap: album == null
+          ? null
+          : () => AppNavigator.openAlbum(context, album),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _DetailRow(label: 'Album', value: track.album),
+          if (track.year != null)
+            _DetailRow(label: 'Released', value: '${track.year}'),
+          if (track.genre != null && track.genre!.trim().isNotEmpty)
+            _DetailRow(label: 'Genre', value: track.genre!),
+          // The technical voice, because this is the one line on the panel
+          // that is a measurement rather than a name.
+          if (!spec.isEmpty)
+            _DetailRow(label: 'File', value: spec.detailLine, mono: true),
+        ],
+      ),
+    );
+  }
+}
+
+class _DetailRow extends StatelessWidget {
+  const _DetailRow({
+    required this.label,
+    required this.value,
+    this.mono = false,
+  });
+
+  final String label;
+  final String value;
+  final bool mono;
+
+  @override
+  Widget build(BuildContext context) {
+    final music = context.music;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 68,
+            child: Text(
+              label,
+              style: AppType.metadata.copyWith(color: music.textDisabled),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: mono
+                  ? AppType.monoSmall.copyWith(color: music.textPrimary)
+                  : AppType.metadata.copyWith(color: music.textPrimary),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The song after this one.
+///
+/// One row, not a list. The whole queue is a click away through the label, and
+/// a scrolling queue inside a scrolling panel is two scroll views arguing.
+class _NextInQueue extends StatelessWidget {
+  const _NextInQueue();
+
+  @override
+  Widget build(BuildContext context) {
+    final player = context.watch<PlayerController>();
+    final upcoming = player.upcomingIndices;
+    if (upcoming.isEmpty) return const SizedBox.shrink();
+
+    final next = player.queue[upcoming.first];
+
+    return _Card(
+      label: 'Next in queue',
+      action: 'Open queue',
+      onTap: () => showQueueSheet(context, player),
+      child: MusicTrackRow(
+        track: next,
+        onTap: () => playAndShow(
+          context,
+          player.queue,
+          startIndex: upcoming.first,
+          queueTitle: player.queueTitle,
+        ),
+      ),
+    );
+  }
+}
+
+/// One card on the panel: a label, an optional way through, and a body.
+class _Card extends StatefulWidget {
+  const _Card({
+    required this.label,
+    required this.child,
+    this.action,
+    this.onTap,
+  });
+
+  final String label;
+  final Widget child;
+
+  /// The words on the trailing affordance. Defaults to nothing, in which case
+  /// the whole card is the target and the label carries no verb.
+  final String? action;
+
+  final VoidCallback? onTap;
+
+  @override
+  State<_Card> createState() => _CardState();
+}
+
+class _CardState extends State<_Card> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tappable = widget.onTap != null;
+    final music = context.music;
+
+    final card = AnimatedContainer(
+      duration: AppMotion.of(context, AppMotion.instant),
+      padding: const EdgeInsets.all(AppSpace.sm),
+      decoration: BoxDecoration(
+        color: _hovered && tappable ? music.surfaceRaised : music.surface,
+        borderRadius: AppRadii.allMedium,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpace.xs),
+            child: Row(
+              children: [
+                Expanded(child: UtilityLabel(widget.label)),
+                if (widget.action != null)
+                  Text(
+                    widget.action!.toUpperCase(),
+                    style: AppType.utility.copyWith(
+                      color:
+                          _hovered ? music.textPrimary : music.textSecondary,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          widget.child,
+        ],
+      ),
+    );
+
+    if (!tappable) return card;
+
+    return Semantics(
+      button: true,
+      label: widget.action ?? widget.label,
+      // A card is not a control, and this is the one place on the panel where
+      // the `excludeSemantics` pattern the rest of the file uses would be
+      // actively wrong. The leaf sites — [_Cover], [_ArtistLink] — exclude
+      // because their children are one image or one word that the label
+      // already says better. A card's children are the answer the panel
+      // exists to give: the biography under About the artist, the album, year,
+      // genre and file line under Details, the whole next song under Next in
+      // queue. Excluding them would leave a screen reader with "Details,
+      // button" and no details, and would additionally swallow the queue row's
+      // own play action, which is a different destination from the card's.
+      //
+      // So the annotation is inverted rather than copied. The tap moves up
+      // here so that the label and the action sit on one node — which is the
+      // real complaint about the old code, where the card announced itself as
+      // a button and the pressable node was somewhere underneath — and the
+      // children stay visible beneath it. `excludeFromSemantics` on the
+      // detector is what stops that arrangement producing two pressable nodes
+      // for one card.
+      onTap: widget.onTap,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          excludeFromSemantics: true,
+          behavior: HitTestBehavior.opaque,
+          child: card,
+        ),
+      ),
+    );
+  }
+}
+
+/// The artist this track belongs to, or null when the library has no grouping
+/// for it — which happens for a track whose tags name somebody the rest of the
+/// library has never heard of.
+Artist? _artistOf(BuildContext context, Track track) =>
+    context.read<LibraryStore>().artistByKey(track.artistKey);

@@ -345,12 +345,12 @@ class _SortMenu extends StatelessWidget {
       child: InkWell(
         borderRadius: AppRadii.allPill,
         onTap: () => _open(context),
-        child: const Padding(
-          padding: EdgeInsets.all(AppSpace.xs),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpace.xs),
           child: Icon(
             Icons.sort_rounded,
             size: 20,
-            color: AppColors.textSecondary,
+            color: context.music.textSecondary,
           ),
         ),
       ),

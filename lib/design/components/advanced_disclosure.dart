@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../tokens/app_colors.dart';
+import '../theme/music_theme.dart';
 import '../tokens/app_motion.dart';
 import '../tokens/app_space.dart';
 import '../tokens/app_type.dart';
@@ -70,16 +70,17 @@ class AdvancedDisclosureState extends State<AdvancedDisclosure> {
                       turns: _open ? 0.25 : 0,
                       duration: AppMotion.of(context, AppMotion.fast),
                       curve: AppMotion.curve,
-                      child: const Icon(
+                      child: Icon(
                         Icons.chevron_right_rounded,
                         size: 16,
-                        color: AppColors.textDisabled,
+                        color: context.music.textDisabled,
                       ),
                     ),
                     const SizedBox(width: AppSpace.xxs),
                     Text(
                       widget.label.toUpperCase(),
-                      style: AppType.utility,
+                      style: AppType.utility
+                          .copyWith(color: context.music.textSecondary),
                     ),
                   ],
                 ),
@@ -140,12 +141,17 @@ class DetailRow extends StatelessWidget {
         children: [
           SizedBox(
             width: 132,
-            child: Text(label, style: AppType.metadata),
+            child: Text(
+              label,
+              style: AppType.metadata
+                  .copyWith(color: context.music.textSecondary),
+            ),
           ),
           Expanded(
             child: SelectableText(
               value,
-              style: AppType.monoSmall.copyWith(color: AppColors.textSecondary),
+              style: AppType.monoSmall
+                  .copyWith(color: context.music.textSecondary),
             ),
           ),
           if (trailing != null) ...[

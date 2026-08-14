@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 
 import '../theme/music_theme.dart';
 import '../theme/poster_palette.dart';
-import '../tokens/app_colors.dart';
 import '../tokens/app_space.dart';
 import '../tokens/app_type.dart';
 
@@ -142,8 +141,8 @@ class _Placeholder extends StatelessWidget {
     final music = context.music;
     final initials = _initials(label);
 
-    // The fixed greys above are tuned for the canvas: `artworkPlaceholder` sits
-    // a step above `AppColors.canvas`, and the mark a step above that. Inside a
+    // The ground's greys are tuned for its own canvas: `artworkPlaceholder`
+    // sits one step off it, and the mark one step off that. Inside a
     // poster there is no canvas underneath — this is the artist's hero portrait
     // or an album's own cover, drawn directly on the record's field — so the
     // same two greys read as a hole punched in the page instead of a blank on
@@ -209,7 +208,7 @@ class ArtworkSkeleton extends StatelessWidget {
       child: Container(
         width: size,
         height: size,
-        color: AppColors.surfaceRaised,
+        color: context.music.surfaceRaised,
       ),
     );
   }
@@ -270,7 +269,14 @@ class MediaTileLabel extends StatelessWidget {
         if (subtitle != null)
           Text(
             subtitle!,
-            style: AppType.metadata,
+            // The poster's soft ink where there is one, and the ground's
+            // secondary text colour where there is not. A tile label appears
+            // both on the ordinary page and inside a masthead, and
+            // `inkSoftOf` is the one call that answers correctly in both
+            // places — reading `context.music.textSecondary` directly would
+            // put grey type on a record's field.
+            style: AppType.metadata
+                .copyWith(color: PosterSurface.inkSoftOf(context)),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: centered ? TextAlign.center : TextAlign.start,

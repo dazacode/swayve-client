@@ -6,23 +6,29 @@ import '../../features/home/home_screen.dart';
 import '../../features/library/library_screen.dart';
 import '../../features/player/mini_player.dart';
 import '../../features/search/search_screen.dart';
+import '../../features/settings/settings_screen.dart';
 import '../../mobile/mobile_controller.dart';
 import '../router.dart';
 import 'nav_destination.dart';
 
-/// Phone layout: three tabs, a mini player above the tab bar, and sync tucked
-/// away behind the home screen's status chip.
+/// Phone layout: four tabs, a floating player card above the tab bar, and sync
+/// tucked away behind the home screen's status chip.
 ///
 /// The rule that shapes it — the same one the desktop shell follows — is that
-/// **the chrome never moves**. Opening an album, an artist or settings routes
-/// *inside* the current tab, so the player and the tabs stay where they are.
-/// That is what each tab owning its own [Navigator] buys: pushing onto the root
+/// **the chrome never moves**. Opening an album or an artist routes *inside*
+/// the current tab, so the player and the tabs stay where they are. That is
+/// what each tab owning its own [Navigator] buys: pushing onto the root
 /// navigator instead would cover the whole screen and take the player with it,
 /// which is exactly what a music app must not do. You should be able to walk
 /// the whole library with a song playing and never lose sight of it.
 ///
 /// Only the deliberately modal screens — Now Playing, pairing — go to the root
 /// navigator, because covering everything is the point of those.
+///
+/// Settings is now one of the four rather than a push from a glyph in the
+/// corner of Home; the reasoning for that lives beside [mobileDestinations],
+/// which is also where the ordering that keeps `ShellNavigation`'s index
+/// constants correct is written down.
 class MobileShell extends StatefulWidget {
   const MobileShell({super.key});
 
@@ -33,10 +39,19 @@ class MobileShell extends StatefulWidget {
 class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
   int _index = 0;
 
+  /// In the order [mobileDestinations] presents them, which is the contract
+  /// between this list and the tab bar.
   static const _pages = <Widget>[
     HomeScreen(),
     LibraryScreen(),
     SearchScreen(),
+    // `embedded` exactly as [DesktopShell] passes it, and for the same two
+    // reasons: the flag drops the screen's own `Scaffold`, which here would be
+    // a second one inside this one, and its back button, which a tab root has
+    // nothing to point at — it *is* the bottom of its stack. Settings pushed
+    // from Home still passes `embedded: false` and still gets both, because
+    // that copy really does have somewhere to go back to.
+    SettingsScreen(embedded: true),
   ];
 
   late final List<GlobalKey<NavigatorState>> _navigatorKeys = [
@@ -46,6 +61,14 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    // The tab bar draws [mobileDestinations] and this list answers for it, so
+    // the two lengths are a contract rather than a coincidence. A destination
+    // added without a page is a RangeError on first tap; a page added without a
+    // destination is a screen nobody can reach and nothing at all to see.
+    assert(
+      _pages.length == mobileDestinations.length,
+      'Every mobile destination needs a page behind it.',
+    );
     WidgetsBinding.instance.addObserver(this);
     // Lets Now Playing — which is presented over this whole shell — send
     // someone to an album inside it.
@@ -104,7 +127,7 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
     // The chrome is opaque now, so the Scaffold takes the room out of the body
     // for us and adding it back would only leave a gap above the tab bar.
     return Scaffold(
-      backgroundColor: AppColors.canvas,
+      backgroundColor: context.music.canvas,
       body: IndexedStack(
         index: _index,
         children: [
@@ -128,17 +151,32 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
             ),
         ],
       ),
-      // The mini player sits directly above the tabs, inside the same slot, so
-      // the Scaffold treats the whole block as one piece of chrome and the
-      // pages never run underneath either half of it.
+      // The player sits directly above the tabs, inside the same slot, so the
+      // Scaffold treats the whole block as one piece of chrome and the pages
+      // never run underneath either half of it.
       //
-      // Left and right are handled once here, for the block as a whole: in
-      // landscape a notch or sensor housing sits on a side edge, not just the
-      // bottom, and the mini player has no safe-area handling of its own —
-      // without this its artwork and buttons would run flush under it. Bottom
-      // stays false; `_TabBar`'s own `SafeArea(top: false)` below already
-      // reserves the home-indicator strip, and it composes safely with this
-      // one because a `SafeArea` zeroes out the padding it consumes for
+      // That still holds now that the player is an inset card rather than a
+      // full-bleed strip, and it is worth saying why, because "floating" sounds
+      // like it should mean "over the content". It does not: the card is in the
+      // `bottomNavigationBar` slot, so the Scaffold takes its full height —
+      // gaps included — out of the body, and what shows through around it is
+      // the Scaffold's own canvas rather than the last row of a list. Nothing
+      // is hidden behind it, which is the same reason there is still no
+      // `extendBody` above.
+      //
+      // Left and right are handled once here, for the block as a whole. This
+      // was written for the strip and needed re-reading rather than reusing,
+      // because the card's own inset looks like it might have replaced it. It
+      // has not: in landscape a notch or sensor housing sits on a side edge and
+      // is several times [AppSpace.sm] wide, so a 12pt gutter would put the
+      // artwork under the cutout instead of beside it. Keeping the inset here
+      // rather than inside the card also means the card and the tab bar measure
+      // from the same edge, which is the only reason the gap around the card
+      // reads as a gap and not as a misalignment.
+      //
+      // Bottom stays false; `_TabBar`'s own `SafeArea(top: false)` below
+      // already reserves the home-indicator strip, and it composes safely with
+      // this one because a `SafeArea` zeroes out the padding it consumes for
       // whatever is nested inside it, so the same inset is never applied
       // twice.
       bottomNavigationBar: SafeArea(
@@ -166,6 +204,13 @@ const double _tabIconSize = 23;
 /// meant to be: a translucent bar over a scrolling list of album artwork means
 /// the labels sit on whatever colour happens to be passing underneath, and the
 /// design separates chrome from content with surface value instead.
+///
+/// It keeps [MusicTheme.playerSurface] even though the player above it no
+/// longer does. That is not leftover: the bar is still the quiet half of this
+/// block, and one step off the canvas is what a piece of furniture standing
+/// under a saturated card should be. Giving both of them the accent would leave
+/// the phone with no chrome at all, only a coloured region at the bottom of the
+/// screen.
 class _TabBar extends StatelessWidget {
   const _TabBar({required this.index, required this.onSelect});
 
@@ -221,7 +266,8 @@ class _Tab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppColors.accent : AppColors.textSecondary;
+    final music = context.music;
+    final color = selected ? music.accent : music.textSecondary;
 
     return Semantics(
       button: true,
@@ -285,15 +331,15 @@ class _Badge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: AppSpace.xxs),
       constraints: const BoxConstraints(minWidth: AppSpace.md),
-      decoration: const BoxDecoration(
-        color: AppColors.accent,
+      decoration: BoxDecoration(
+        color: context.music.accentField,
         borderRadius: AppRadii.allPill,
       ),
       child: Text(
         count > 99 ? '99+' : '$count',
         textAlign: TextAlign.center,
         style: AppType.caption.copyWith(
-          color: AppColors.textOnAccent,
+          color: context.music.onAccentField,
           fontWeight: FontWeight.w700,
         ),
       ),

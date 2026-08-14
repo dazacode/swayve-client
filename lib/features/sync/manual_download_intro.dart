@@ -68,7 +68,7 @@ class ManualDownloadIntroCard extends StatelessWidget {
         Text(
           "Every song on your PC is listed here, including the ones that are "
           'not on this phone yet. Two controls bring them over.',
-          style: AppType.body.copyWith(color: AppColors.textSecondary),
+          style: AppType.body.copyWith(color: context.music.textSecondary),
         ),
         const SizedBox(height: AppSpace.md),
         // The real glyph, at the size it is drawn in a row, rather than a
@@ -88,7 +88,7 @@ class ManualDownloadIntroCard extends StatelessWidget {
         Text(
           'Nothing else downloads on its own, so this phone holds only what '
           'you asked for.',
-          style: AppType.caption,
+          style: AppType.caption.copyWith(color: context.music.textDisabled),
         ),
         const SizedBox(height: AppSpace.xs),
         Align(
@@ -114,12 +114,14 @@ class _Affordance extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 20, color: AppColors.accent),
+          Icon(icon, size: 20, color: context.music.accent),
           const SizedBox(width: AppSpace.sm),
           Expanded(
             child: Text(
               text,
-              style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+              style: AppType.metadata.copyWith(
+                color: context.music.textSecondary,
+              ),
             ),
           ),
         ],

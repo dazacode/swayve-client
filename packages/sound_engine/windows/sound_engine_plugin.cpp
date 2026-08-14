@@ -36,6 +36,33 @@ const EncodableValue* ValueOrNull(const EncodableMap& map, const char* key) {
   return it == map.end() ? nullptr : &(it->second);
 }
 
+// Reads one of the chain program's runs of doubles.
+//
+// Dart sends these as `Float64List`, which the standard codec delivers as a
+// `std::vector<double>` in one block. The generic-list branch is not dead
+// defensiveness: a list literal of doubles crosses as a boxed list, and a
+// program that arrived that way and was silently dropped would leave the
+// equaliser sitting flat with no error anywhere to explain it.
+std::vector<double> Doubles(const EncodableMap& map, const char* key) {
+  const EncodableValue* value = ValueOrNull(map, key);
+  if (value == nullptr) return {};
+
+  if (const auto* doubles = std::get_if<std::vector<double>>(value)) {
+    return *doubles;
+  }
+
+  std::vector<double> result;
+  if (const auto* list = std::get_if<EncodableList>(value)) {
+    result.reserve(list->size());
+    for (const auto& entry : *list) {
+      if (const auto* number = std::get_if<double>(&entry)) {
+        result.push_back(*number);
+      }
+    }
+  }
+  return result;
+}
+
 EncodableValue RouteToValue(const OutputDevice& device, double sample_rate) {
   return EncodableValue(EncodableMap{
       {EncodableValue("type"), EncodableValue(device.type_hint)},
@@ -169,6 +196,16 @@ void SoundEnginePlugin::TickPlayers() {
   for (auto& player : players_) player->Tick();
 }
 
+bool SoundEnginePlugin::RawSignalPath() const {
+  // Any player that has actually built a graph answers for all of them: they
+  // all ask the same endpoint for the same thing. Before the first one exists
+  // there is no graph and therefore no honest answer, so this says no.
+  for (const auto& player : players_) {
+    if (player->SampleRate() > 0) return player->IsRawSignalPath();
+  }
+  return false;
+}
+
 double SoundEnginePlugin::EngineSampleRate() const {
   for (const auto& player : players_) {
     const double rate = player->SampleRate();
@@ -190,8 +227,21 @@ void SoundEnginePlugin::HandleSoundCall(
     const double engine_rate = EngineSampleRate();
     result->Success(EncodableValue(EncodableMap{
         {EncodableValue("available"), EncodableValue(true)},
-        {EncodableValue("engine"), EncodableValue("Windows AudioGraph")},
-        {EncodableValue("maxBands"), EncodableValue(EqualizerBank::kMaxBands)},
+        // The name carries whether Windows granted the raw render path, because
+        // that is the difference between the filters designed here being the
+        // last thing to touch the audio and the sound card's own enhancements
+        // getting a turn afterwards. Reported rather than assumed: plenty of
+        // endpoints have no raw path, and the graph falls back to the ordinary
+        // one rather than refusing to play.
+        {EncodableValue("engine"),
+         EncodableValue(RawSignalPath() ? "Windows AudioGraph, raw signal path"
+                                        : "Windows AudioGraph")},
+        {EncodableValue("maxBands"), EncodableValue(DspChain::kMaxBands)},
+        // This platform decodes into a graph it owns outright, so every stage
+        // of the chain runs here rather than only the ones an operating
+        // system's own effect happens to offer.
+        {EncodableValue("runsChain"), EncodableValue(true)},
+        {EncodableValue("precisionBits"), EncodableValue(64)},
         {EncodableValue("sampleRate"),
          EncodableValue(engine_rate > 0 ? engine_rate : device.sample_rate)},
     }));
@@ -205,43 +255,35 @@ void SoundEnginePlugin::HandleSoundCall(
         enabled = *value;
       }
     }
-    equalizer_.SetEnabled(enabled);
+    chain_.SetEnabled(enabled);
     result->Success();
     return;
   }
 
-  if (method == "setCurve" && args != nullptr) {
-    const auto* rows = std::get_if<EncodableList>(ValueOrNull(*args, "coefficients"));
-    if (rows == nullptr) {
-      result->Error("bad_arguments", "setCurve needs coefficients");
+  if (method == "setChain" && args != nullptr) {
+    const std::vector<double> coefficients = Doubles(*args, "coefficients");
+    if (coefficients.empty()) {
+      result->Error("bad_arguments", "setChain needs coefficients");
       return;
     }
 
-    std::vector<double> flat;
-    flat.reserve(rows->size() * EqualizerBank::kCoefficientsPerBand);
-    for (const auto& row : *rows) {
-      if (const auto* values = std::get_if<std::vector<double>>(&row)) {
-        flat.insert(flat.end(), values->begin(), values->end());
-        continue;
-      }
-      // The standard codec sends a list of doubles as a Float64List, but a
-      // hand-built list arrives as a generic list — accept both rather than
-      // silently filtering at unity.
-      if (const auto* list = std::get_if<EncodableList>(&row)) {
-        for (const auto& value : *list) {
-          if (const auto* number = std::get_if<double>(&value)) {
-            flat.push_back(*number);
-          }
-        }
-      }
+    int band_count = 0;
+    if (const auto* value = std::get_if<int32_t>(ValueOrNull(*args, "bandCount"))) {
+      band_count = *value;
     }
 
-    double preamp = 0;
-    if (const auto* value = std::get_if<double>(ValueOrNull(*args, "preampDb"))) {
-      preamp = *value;
+    double gain = 1;
+    if (const auto* value = std::get_if<double>(ValueOrNull(*args, "gain"))) {
+      gain = *value;
     }
 
-    equalizer_.SetCoefficients(flat, preamp);
+    bool bypass = false;
+    if (const auto* value = std::get_if<bool>(ValueOrNull(*args, "bypass"))) {
+      bypass = *value;
+    }
+
+    chain_.SetProgram(coefficients, band_count, gain, Doubles(*args, "crossfeed"),
+                      Doubles(*args, "limiter"), bypass);
     result->Success();
     return;
   }
@@ -291,7 +333,7 @@ void SoundEnginePlugin::HandlePlayerCall(
     }
 
     players_.push_back(AudioGraphPlayer::Create(
-        *id, registrar_->messenger(), &equalizer_));
+        *id, registrar_->messenger(), &chain_));
 
     StartTimer();
 

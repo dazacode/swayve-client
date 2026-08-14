@@ -312,7 +312,7 @@ class _EditorShell extends StatelessWidget {
     final gutter = Layout.gutter(breakpoint);
 
     return Scaffold(
-      backgroundColor: AppColors.canvas,
+      backgroundColor: context.music.canvas,
       body: SafeArea(
         bottom: false,
         child: Column(
@@ -347,7 +347,8 @@ class _EditorShell extends StatelessWidget {
                         if (subtitle != null)
                           Text(
                             subtitle!,
-                            style: AppType.metadata,
+                            style: AppType.metadata
+                                .copyWith(color: context.music.textSecondary),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -420,6 +421,8 @@ class _DetailsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final music = context.music;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -427,7 +430,7 @@ class _DetailsSection extends StatelessWidget {
         const SizedBox(height: AppSpace.xs),
         Text(
           'Shown here and on every paired phone.',
-          style: AppType.metadata,
+          style: AppType.metadata.copyWith(color: music.textSecondary),
         ),
         const SizedBox(height: AppSpace.lg),
         Row(
@@ -467,7 +470,9 @@ class _DetailsSection extends StatelessWidget {
                   Text(
                     'Their songs are tagged "${artist.taggedName}". Clear this '
                     'box to use that.',
-                    style: AppType.metadata,
+                    style: AppType.metadata.copyWith(
+                      color: music.textSecondary,
+                    ),
                   ),
                   const SizedBox(height: AppSpace.lg),
                   _ProseField(
@@ -514,12 +519,13 @@ class _Provenance extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final profile = artist.profile;
+    final music = context.music;
 
     if (profile == null) {
       return Text(
         'Nothing has been written about ${artist.taggedName} yet. '
         '${pluralize(artist.tracks.length, 'song')} in the library name them.',
-        style: AppType.metadata,
+        style: AppType.metadata.copyWith(color: music.textSecondary),
       );
     }
 
@@ -544,7 +550,10 @@ class _Provenance extends StatelessWidget {
       children: [
         const UtilityLabel('Where this came from'),
         const SizedBox(height: AppSpace.xs),
-        Text(line, style: AppType.metadata),
+        Text(
+          line,
+          style: AppType.metadata.copyWith(color: music.textSecondary),
+        ),
         if (textCredit != null) ...[
           const SizedBox(height: AppSpace.xs),
           _AttributionLink(
@@ -595,9 +604,10 @@ class _AttributionLinkState extends State<_AttributionLink> {
   @override
   Widget build(BuildContext context) {
     final target = widget.url == null ? null : Uri.tryParse(widget.url!);
+    final music = context.music;
     final label = Text(
       widget.label,
-      style: AppType.body.copyWith(color: AppColors.textSecondary),
+      style: AppType.body.copyWith(color: music.textSecondary),
     );
 
     if (target == null) return label;
@@ -620,11 +630,10 @@ class _AttributionLinkState extends State<_AttributionLink> {
                 child: Text(
                   widget.linkLabel,
                   style: AppType.body.copyWith(
-                    color: _hovered
-                        ? AppColors.textPrimary
-                        : AppColors.textSecondary,
+                    color:
+                        _hovered ? music.textPrimary : music.textSecondary,
                     decoration: TextDecoration.underline,
-                    decorationColor: AppColors.textDisabled,
+                    decorationColor: music.textDisabled,
                   ),
                 ),
               ),
@@ -748,6 +757,7 @@ class _LookupSection extends StatelessWidget {
             (profile?.hasBiography ?? false);
     final keepsImage = (profile?.isManual(ArtistProfileField.image) ?? false) &&
         (profile?.hasImage ?? false);
+    final music = context.music;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -758,7 +768,7 @@ class _LookupSection extends StatelessWidget {
           'Wikipedia for the words, Wikimedia Commons for the picture. No '
           'account and no key, and nothing leaves this computer until you ask '
           'for it.',
-          style: AppType.metadata,
+          style: AppType.metadata.copyWith(color: music.textSecondary),
         ),
         const SizedBox(height: AppSpace.md),
         Row(
@@ -807,7 +817,7 @@ class _LookupSection extends StatelessWidget {
             'encyclopaedia has an article for the band and one for the '
             'politician, and nothing here can tell which record is yours, so '
             'read the description before choosing.',
-            style: AppType.metadata,
+            style: AppType.metadata.copyWith(color: music.textSecondary),
           ),
           const SizedBox(height: AppSpace.md),
           const Divider(),
@@ -877,7 +887,8 @@ class _MatchRow extends StatelessWidget {
                       const SizedBox(height: AppSpace.xxs),
                       Text(
                         match.subtitle,
-                        style: AppType.metadata,
+                        style: AppType.metadata
+                            .copyWith(color: context.music.textSecondary),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -945,7 +956,13 @@ class _ProposalLine extends StatelessWidget {
         children: [
           SizedBox(width: 104, child: UtilityLabel(label)),
           const SizedBox(width: AppSpace.xs),
-          Expanded(child: Text(value, style: AppType.metadata)),
+          Expanded(
+            child: Text(
+              value,
+              style:
+                  AppType.metadata.copyWith(color: context.music.textSecondary),
+            ),
+          ),
         ],
       ),
     );

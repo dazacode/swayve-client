@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:music_sync/core/audio/audio_quality.dart';
@@ -298,7 +296,7 @@ void main() {
       for (var hue = 0; hue < 360; hue += 10) {
         final tint = HSLColor.fromAHSL(1, hue.toDouble(), 0.5, 0.3).toColor();
         final poster = PosterPalette.fromTint(tint);
-        final ratio = _contrast(poster.ink, poster.field);
+        final ratio = contrastRatio(poster.ink, poster.field);
         expect(
           ratio,
           greaterThanOrEqualTo(4.5),
@@ -382,40 +380,203 @@ void main() {
 
   group('the accent is legible where it is used as text', () {
     test('Signal Blue clears AA against the canvas', () {
-      // Signal Blue is used as *text* on the current row and on active
-      // navigation, so it has to clear 4.5:1 rather than the 3:1 that would be
-      // enough for a control.
-      final ratio = _contrast(AppColors.accent, AppColors.canvas);
+      // Still worth asserting now that the accent is usually the record's
+      // colour rather than this one. Signal Blue is what the interface wears
+      // with nothing playing, on a monochrome sleeve, and for anybody who has
+      // turned the artwork accent off — so it is a colour that ships, not a
+      // constant nobody sees. Every *other* accent the product can wear is
+      // swept by `accent_palette_test.dart`, which holds the same 4.5:1 floor
+      // for the same reason: the accent is set as text on the current row and
+      // on active navigation, not merely as a control.
+      final ratio = contrastRatio(AppColors.accent, AppColors.canvas);
       expect(ratio, greaterThanOrEqualTo(4.5));
     });
 
     test('secondary text clears AA and disabled text clears large-text AA', () {
-      expect(_contrast(AppColors.textSecondary, AppColors.canvas),
+      expect(contrastRatio(AppColors.textSecondary, AppColors.canvas),
           greaterThanOrEqualTo(4.5));
-      expect(_contrast(AppColors.textDisabled, AppColors.canvas),
+      expect(contrastRatio(AppColors.textDisabled, AppColors.canvas),
           greaterThanOrEqualTo(3.0));
     });
   });
-}
 
-/// WCAG relative-luminance contrast ratio between two opaque colours.
-double _contrast(Color a, Color b) {
-  final la = _luminance(a);
-  final lb = _luminance(b);
-  final lighter = la > lb ? la : lb;
-  final darker = la > lb ? lb : la;
-  return (lighter + 0.05) / (darker + 0.05);
-}
+  group('both grounds are legible, not just the one we designed on', () {
+    // The dark ground has been measured since the first commit. The light one
+    // is new, and the failure it invites is specific: a light palette assembled
+    // by eye lands two or three points of contrast below its dark twin
+    // everywhere at once, and because every individual grey "looks fine" nobody
+    // can say afterwards which value did it. These are the same assertions the
+    // dark ground has always carried, applied to both.
+    for (final ground in const <GroundPalette>[
+      GroundPalette.dark,
+      GroundPalette.light,
+    ]) {
+      final name = ground.brightness == Brightness.dark ? 'dark' : 'light';
 
-double _luminance(Color color) {
-  double channel(double value) {
-    return value <= 0.03928
-        ? value / 12.92
-        : math.pow((value + 0.055) / 1.055, 2.4).toDouble();
-  }
+      test('$name: text clears its threshold on the canvas', () {
+        expect(contrastRatio(ground.textPrimary, ground.canvas),
+            greaterThanOrEqualTo(7.0));
+        expect(contrastRatio(ground.textSecondary, ground.canvas),
+            greaterThanOrEqualTo(4.5));
+        // Large-text AA. Deliberately not used for anything that has to be
+        // read, and deliberately still held to a floor: "de-emphasised" is not
+        // a licence to be invisible.
+        expect(contrastRatio(ground.textDisabled, ground.canvas),
+            greaterThanOrEqualTo(3.0));
+      });
 
-  final r = channel(color.r);
-  final g = channel(color.g);
-  final b = channel(color.b);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      test('$name: status says its piece in colour as well as in words', () {
+        // Status is never colour alone — every one of these travels with a
+        // word — but the word is set *in* the colour, so an unreadable status
+        // colour is an unreadable status. This is the assertion that forced the
+        // light ground to darken all three: `#3ECF7E` measures 9.89:1 on black
+        // and 1.83:1 on `#F4F4F5`.
+        for (final entry in {
+          'positive': ground.positive,
+          'caution': ground.caution,
+          'negative': ground.negative,
+        }.entries) {
+          final ratio = contrastRatio(entry.value, ground.canvas);
+          expect(
+            ratio,
+            greaterThanOrEqualTo(4.5),
+            reason: '$name ${entry.key} ${entry.value} measures '
+                '${ratio.toStringAsFixed(2)}:1 on the canvas',
+          );
+        }
+      });
+
+      test('$name: every surface in the ramp is distinguishable from its '
+          'neighbours', () {
+        // The ramp is the only thing separating a panel from the page — this
+        // design uses no shadow and, on most surfaces, no outline. Two slots
+        // that collapse to the same value do not throw and do not fail any
+        // colour test; they produce a dialog with no edge.
+        expect(ground.surface, isNot(ground.canvas));
+        expect(ground.surfaceRaised, isNot(ground.surface));
+        expect(ground.surfaceRaised, isNot(ground.canvas));
+
+        // And the hairline has to be visible on all three of them, which is
+        // the check that moved the light divider off its first value: at
+        // `#E4E4E7` it measured 1.05:1 against `surfaceRaised`, so the rule
+        // round a menu was gone.
+        for (final entry in {
+          'canvas': ground.canvas,
+          'surface': ground.surface,
+          'surfaceRaised': ground.surfaceRaised,
+        }.entries) {
+          final ratio = contrastRatio(ground.divider, entry.value);
+          expect(
+            ratio,
+            greaterThanOrEqualTo(1.08),
+            reason: '$name divider on ${entry.key} measures '
+                '${ratio.toStringAsFixed(3)}:1 — a hairline nobody can see',
+          );
+        }
+      });
+    }
+
+    test('the dark ground is byte-for-byte the palette that shipped', () {
+      // The one hard requirement of this whole change. A light theme that also
+      // quietly restyled the dark one would make every visual regression in it
+      // impossible to attribute, and the dark build is what almost everybody is
+      // looking at.
+      const dark = GroundPalette.dark;
+      expect(dark.canvas, AppColors.canvas);
+      expect(dark.surface, AppColors.surface);
+      expect(dark.surfaceRaised, AppColors.surfaceRaised);
+      expect(dark.divider, AppColors.divider);
+      expect(dark.dividerStrong, AppColors.dividerStrong);
+      expect(dark.textPrimary, AppColors.textPrimary);
+      expect(dark.textSecondary, AppColors.textSecondary);
+      expect(dark.textDisabled, AppColors.textDisabled);
+      expect(dark.hoverOverlay, AppColors.hoverOverlay);
+      expect(dark.pressOverlay, AppColors.pressOverlay);
+      expect(dark.artworkPlaceholder, AppColors.artworkPlaceholder);
+      expect(dark.artworkPlaceholderMark, AppColors.artworkPlaceholderMark);
+      expect(dark.scrim, AppColors.scrim);
+      expect(dark.positive, AppColors.positive);
+      expect(dark.caution, AppColors.caution);
+      expect(dark.negative, AppColors.negative);
+    });
+
+    test('the two washes are the same wash with the ink flipped', () {
+      // Not a formality. The instinct on meeting a light theme is to re-tune
+      // the overlay alphas by eye, and the measurement says there is nothing to
+      // tune: 5% white on `#090909` is a 1.110:1 step and 5% black on `#F4F4F5`
+      // is 1.114:1. Asserting the alphas match is how that stays true.
+      expect(GroundPalette.light.hoverOverlay.a,
+          GroundPalette.dark.hoverOverlay.a);
+      expect(GroundPalette.light.pressOverlay.a,
+          GroundPalette.dark.pressOverlay.a);
+
+      // And the ink genuinely is flipped, rather than the light ground having
+      // inherited a white wash that does nothing on a white page.
+      expect(relativeLuminance(GroundPalette.dark.hoverOverlay.withValues(alpha: 1)),
+          greaterThan(0.9));
+      expect(relativeLuminance(GroundPalette.light.hoverOverlay.withValues(alpha: 1)),
+          lessThan(0.1));
+    });
+  });
+
+  group('type tokens describe type and nothing else', () {
+    test('no style carries a colour', () {
+      // The sweep that made a light theme possible turned on this: a
+      // `const TextStyle` cannot hold two colours, and roughly a hundred and
+      // eighty call sites were passing one of these to a `Text` as though it
+      // could. Re-adding a `color:` to any of them would not fail to compile,
+      // would not fail a widget test on the dark ground, and would paint
+      // near-white type on a white page.
+      final styles = <String, TextStyle>{
+        'hero': AppType.hero,
+        'display': AppType.display,
+        'heading': AppType.heading,
+        'section': AppType.section,
+        'title': AppType.title,
+        'body': AppType.body,
+        'control': AppType.control,
+        'metadata': AppType.metadata,
+        'caption': AppType.caption,
+        'utility': AppType.utility,
+        'mono': AppType.mono,
+        'monoSmall': AppType.monoSmall,
+        'heroFor': AppType.heroFor(800),
+        'displayFor': AppType.displayFor(800),
+      };
+      for (final entry in styles.entries) {
+        expect(
+          entry.value.color,
+          isNull,
+          reason: '${entry.key} has taken a colour back on, which pins it to '
+              'one ground',
+        );
+      }
+    });
+
+    testWidgets('a plain Text still comes out the ground\'s own colour',
+        (tester) async {
+      // The other half of the same decision: colours were removed from the
+      // tokens on the promise that the theme would put them back through
+      // `DefaultTextStyle`. If that stopped being true the type would not be
+      // uncoloured, it would be Flutter's debug red-on-yellow.
+      for (final theme in [AppTheme.dark(), AppTheme.light()]) {
+        final ground = GroundPalette.of(theme.brightness);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: const Scaffold(body: Text('GNX')),
+          ),
+        );
+        // `MaterialApp` lerps a theme change, so the second pass through this
+        // loop starts on the previous ground and travels. Settling is what
+        // makes the assertion about the destination rather than about the
+        // first frame of the cross-fade — and the fact that it is needed at
+        // all is the ground riding on `MusicTheme.lerp` working as intended.
+        await tester.pumpAndSettle();
+        final resolved =
+            DefaultTextStyle.of(tester.element(find.text('GNX'))).style;
+        expect(resolved.color, ground.textPrimary);
+      }
+    });
+  });
 }

@@ -52,6 +52,36 @@
     - one sheet after it asks how this phone should sync — quality, storage
       limit, auto-sync — with the real library's sizes in front of you
 
+- [x] one signal chain, designed once and run identically everywhere
+    - level, ten bands, headphone crossfeed and a safety limiter, designed in
+      Dart and frozen into a program of pure numbers; every platform performs
+      the same arithmetic in the same order at 64-bit precision
+    - Android stopped borrowing `DynamicsProcessing`, which could never have run
+      the crossfeed or the limiter — it vendors just_audio's ExoPlayer player
+      now (`android/VENDORING.md`) and puts the chain in its audio sink. The
+      API-28 floor went with it, and so did `attachSession`
+    - "bit perfect" became checkable rather than claimed: settings reads the
+      same bypass flag the native runner reads to skip its work
+    - verified on Windows against real hardware — +6.000 dB where it should be,
+      a hard-panned bass note 4.58 dB down in the far ear, nothing past the
+      limiter's ceiling. All four runners are written against one executable
+      reference; `flutter test` is 280 tests
+    - not verified: neither phone has run the chain on a device, and the
+      Android module has only been compiled, not listened to
+    - known limit: media3 makes float output and audio processing mutually
+      exclusive, so on Android a 24-bit source is reduced to 16-bit before the
+      chain. 16-bit material is unaffected. Fixing it means wrapping the whole
+      `AudioSink` rather than adding a processor to it — deliberately not done
+- [x] a listening test, so the chain gets set up by ear
+    - blind A/B rounds labelled A and B rather than by name, because somebody
+      told they are hearing "Bass" hears bass
+    - offered once, on the first launch where there is music to play it with —
+      not on the very first run, which is about pairing a phone
+    - the crossfeed round is skipped on outputs where crossfeed is meaningless
+    - nothing is kept until the end; closing it leaves the old settings alone,
+      and that is the one property with a test of its own
+    - not verified: never taken on real hardware, on either phone
+
 - update to Flutter 3.47 https://flutter.dev/blog/whats-new-in-flutter-3-47 
 
 - [x] test: material UI3 on Android with apk and apk on github action
@@ -73,5 +103,153 @@
       all three ABIs beside the IPA
     - verified on an emulator only — not yet on real hardware, and the
       equaliser has never been listened to on either phone
+
+- [x] the interface takes its colour from the music, and looks like a player
+    - the accent stopped being a constant. `AccentPalette` takes any seed —
+      the tint read off the cover playing — floors its saturation, walks its
+      lightness up until it clears 4.6:1 on the canvas, and works out whether
+      black or white goes on top by measuring rather than assuming white, which
+      is the thing a fixed `textOnAccent` could never survive on a yellow record
+    - `MusicTheme` carries the five accent slots, `AppTheme.dark(accent:)`
+      builds every Material component theme from them, and `lerp` cross-fades —
+      so changing record travels from one colour to the next instead of cutting
+    - Signal Blue is still the brand, not a fallback nobody sees: it is what
+      shows with nothing playing, on a genuinely black-and-white sleeve, and for
+      anybody who picks a colour and holds it. `AppColors.accent` is now only
+      the default, and the live value is `context.music.accent`
+    - Android's wallpaper accent went in the same pass, with `dynamic_color` and
+      `adoptSystemPalette`. A brand colour that was different on every phone was
+      never a brand colour, and the record's own colour is a better answer to
+      what Material You was reaching for. The system still draws the media
+      notification in its own palette, which is where that belongs
+    - `test/accent_palette_test.dart` sweeps the whole hue circle at four
+      saturations and five lightnesses: contrast on the canvas, contrast of the
+      ink on the accent, the hue coming back where it went in, and the
+      monochrome fallback. `accent_theme_test.dart` covers the other failure —
+      a palette that is provably legible and never actually leaves the object,
+      which throws nothing and just quietly goes back to being blue
+    - the desktop window was recomposed as a page with a panel on it. A top bar
+      with a centred search *button* (not a second live field — it goes to the
+      search screen and focuses the real one, which is what the `Ctrl K` on it
+      promises) and the "this computer" chip that used to sit at the foot of the
+      sidebar; the sidebar itself on the canvas with no surface behind it, a
+      typographic `M/S` wordmark, and a rail of real album covers under the
+      destinations. Ctrl+1 … Ctrl+8 reach all eight
+    - selection in the sidebar became a filled block in the accent. It was an
+      accent bar against the leading edge, on the argument that a filled
+      rectangle is how dashboards mark a selection — which loses to the fact
+      that every music application marks it this way
+    - the sound engineer is a full destination now rather than a card inside
+      Settings, with a New pill that retires once the listening test has been
+      taken
+    - a now playing panel down the right-hand side: cover, title, artist, then
+      About the artist, Details and Next in queue. Closed by default, toggled
+      from the transport strip, and dropped rather than squeezed below the
+      `expanded` breakpoint
+    - the transport strip grew from 80 to 96 so the play button could be 48
+      rather than 32 — it had been smaller than the skip buttons either side of
+      it — over a 56pt cover, with a scrubber that prints elapsed and total
+    - Home is composed per platform now. The phone keeps the editorial masthead,
+      the feature release and the shelves; the desktop gets a greeting with the
+      library's counts under it, a Recently played shelf whose first card is the
+      record drawn as a disc on its own colour, New songs as a real table with a
+      column per field, and an artists shelf
+    - not done: there is no "liked songs" concept in this app, so the heart the
+      reference design puts on every row is simply absent rather than drawn and
+      inert
+    - not done: the panel's middle card is called Details rather than Credits,
+      because a library of scanned tags has no personnel data to put behind that
+      word — no engineer, no producer, no session players
+    - not done: holding one colour offers eight swatches rather than an
+      arbitrary colour picker. It answers "I want it to stop moving" completely,
+      and a wheel would be a control to build, explain and normalise for one
+      more degree of freedom nobody asked for
+    - the two "not done" lines above about likes were answered in the next pass,
+      below; the one about Credits still stands
+
+- [x] the phone gets the same treatment, on a page that can be white
+    - a light ground, and a setting. `GroundPalette` holds the sixteen surface
+      and text slots the way `AccentPalette` holds the five accent ones, both
+      ride the same `ThemeExtension`, and `lerp` carries all twenty-one — so
+      changing theme cross-fades the whole interface in `MaterialApp`'s own
+      animation rather than cutting. `ThemeController` follows the system by
+      default, because somebody who has already told their OS they want light
+      has not asked to be asked again
+    - the design system used to argue there should be no light theme at all —
+      album artwork is photographic and reads against black the way a sleeve
+      reads against a shelf. That was true and it was overruled: the reason
+      people ask is not that they think white flatters album art, it is that
+      they are using the app in daylight. What it costs is written down rather
+      than glossed
+    - the accent's walk had to learn about the ground. It moved lightness *up*
+      until a colour cleared the near-black canvas, which is exactly backwards
+      on white — a yellow record "cleared" by being made harder to see. It moves
+      away from the ground now, whichever way that is, and the hue sweep runs on
+      both
+    - `AppColors` stopped being the palette and became the dark default. About
+      four hundred sites now read `context.music`; a widget that reads the
+      constant is a widget painting near-white type on a near-white page
+    - **liked songs, properly.** A `track_likes` overlay keyed by content hash,
+      beside the corrections table and for the same reason: `tracks` is a
+      description of what the files say and is rewritten wholesale by every
+      scan, so a column there would be erased by a rescan, a Rebuild library, or
+      moving the music folder — silently. It stores *when*, not whether, so a
+      freshly-synced phone doesn't show fifty hearts all stamped with the minute
+      the sync ran, in library order
+    - the phone can heart a song away from the computer, which is where a phone
+      usually is. Likes queue in a durable outbox keyed by hash — intentions,
+      not events, so four taps collapse to one entry — and go up on the next
+      connection. Protocol 4, additive; an old phone syncs unchanged, and a new
+      phone against an old desktop keeps the like locally rather than reading
+      that desktop's silence as "none of these are liked" and wiping every heart
+    - the phone shell is four tabs now: Home, Library, Search and Settings.
+      Settings was a glyph in the corner of Home, which is where you put a
+      destination you are hiding
+    - the mini player became a floating card filled with the accent, which works
+      because the accent is the playing record's own colour — the bar is
+      literally the colour of what it is playing. Its type is black or white by
+      measurement, not by assumption, which is the whole reason a teal record
+      doesn't produce white-on-teal
+    - phone Home: a greeting at page scale over the library's counts, a shelf of
+      cards each in its own record's colour with the newest drawn as a disc, the
+      songs list as one card of rows with a heart on each, and a Sound Engineer
+      card — the first prominent way into the listening test the phone has had
+    - a bounded poster now draws a hairline in its *own* ink. On black a bright
+      record met the page at 3:1 or better; on white a yellow one meets it at
+      about 1.3:1 and the edge disappears. Ink rather than a divider colour is
+      what makes the fix self-correcting on both grounds
+    - the heart is the ground's own ink, not red. Red here means `negative` —
+      something failed — and the accent means "this is the live thing"; a heart
+      wearing the accent would change hue with the music and claim to be
+      playback. Fill against outline carries the state, so the colour is free to
+      be plain type
+    - a minimum window size on Windows, which there had never been. The
+      transport strip's middle column is five fixed controls in five elevenths
+      of the window and gives out around 507pt; the alternative was to let the
+      bar shed Play, and a music player that answers being made narrow by taking
+      away Play has stopped being one
+    - fixed on the way past: the track row announced itself to a screen reader
+      as a button that could not be pressed, and because its semantics wrapped
+      the whole row, the overflow button did not exist to assistive technology
+      at all
+    - not verified: neither phone has run any of this on a device. The light
+      ground, the four tabs, the accent mini player and the like outbox have all
+      been driven on Windows with the mobile role forced, which is a real
+      instance of the phone half and is not a phone
+    - the accent turned out to be two colours doing one job. A *mark* — 11px
+      type, a progress line, a glyph — is drawn on the page and has to clear
+      contrast against it, which on white forces it dark; a *field* — the mini
+      player, a selected nav block, the filled play button — is a patch of page
+      whose contrast is against its own ink, and wants the colour the sleeve
+      actually is. On black the two land a percent apart and the distinction was
+      invisible for the product's whole life. On white the mini player was a deep
+      pine sitting under a shelf of mint cards taken from the same record
+    - so `accentField` is now `PosterPalette`'s field for the same tint. The same
+      call, not a similar calculation — measured `#32E5C1` on both, where it had
+      been `#32E5C1` against `#12725F`. `hover` and `pressed` step from the field
+      too, since every control that reads them is a filled one
+    - still not done: the now playing panel's middle card is still Details
+      rather than Credits, and for the same reason as before — a library of
+      scanned tags has no personnel data to put behind that word
 
 - soon: branding and name

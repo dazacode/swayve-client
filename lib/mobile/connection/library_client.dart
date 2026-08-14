@@ -73,10 +73,30 @@ class RemoteTrack {
 }
 
 class RemoteLibrary {
-  const RemoteLibrary({required this.version, required this.tracks});
+  const RemoteLibrary({
+    required this.version,
+    required this.tracks,
+    this.protocol = 1,
+  });
 
   final int version;
   final List<RemoteTrack> tracks;
+
+  /// What the computer that sent this speaks.
+  ///
+  /// Read from the payload rather than from `/api/status` so that the answer
+  /// belongs to the same response as the tracks it describes, and defaulted to
+  /// the oldest protocol there has ever been when the key is absent — which is
+  /// what a computer from before the field existed sends.
+  final int protocol;
+
+  /// True when the computer that sent this keeps likes.
+  ///
+  /// The distinction matters in one place and matters a great deal there: an
+  /// older computer says nothing about likes, and "nothing" must not be read as
+  /// "none of them are liked". Treating silence as a negative would have every
+  /// sync with an old desktop quietly erase every heart on the phone.
+  bool get keepsLikes => protocol >= kLikesProtocol;
 }
 
 /// One artist's details as advertised by the computer.
@@ -332,6 +352,7 @@ class LibraryClient {
     final rawTracks = (json['tracks'] as List<Object?>? ?? const []);
     return RemoteLibrary(
       version: (json['version'] as num?)?.toInt() ?? 0,
+      protocol: (json['protocol'] as num?)?.toInt() ?? 1,
       tracks: [
         for (final raw in rawTracks)
           if (raw is Map<String, Object?>)
@@ -422,6 +443,77 @@ class LibraryClient {
       return null;
     } catch (_) {
       return null;
+    }
+  }
+
+  // ------------------------------------------------------------------ writes
+
+  /// Tells the computer that this phone likes, or no longer likes, a song.
+  ///
+  /// The only thing the phone ever asks the computer to change. Everything
+  /// else here reads.
+  ///
+  /// Returns true when the computer recorded it. Returns false when it could
+  /// not, in a way that asking again will not fix: a build old enough not to
+  /// have the route at all, which answers 404, or a song that is no longer in
+  /// its library. The caller drops those from its queue — "likes stay on this
+  /// phone" is the honest outcome, and retrying forever would only be a phone
+  /// making the same doomed request every time it comes home.
+  ///
+  /// Everything that *might* improve is thrown instead: a computer that is
+  /// asleep, a network that is down, a pairing that was revoked. The queue has
+  /// to be able to tell "delivered" from "try later", and the difference
+  /// between the two is exactly this line.
+  Future<bool> setLiked({
+    required String trackId,
+    required String hash,
+    required bool liked,
+    DateTime? likedAt,
+  }) async {
+    try {
+      final request = await _client.postUrl(_uri(ApiRoutes.trackLike(trackId)));
+      request.headers.contentType = ContentType.json;
+      _stampVersion(request, deviceName: deviceName);
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      request.write(jsonEncode({
+        'hash': hash,
+        'liked': liked,
+        'likedAt': (likedAt ?? DateTime.now()).millisecondsSinceEpoch,
+      }));
+
+      final response = await request.close();
+      final body = await response.transform(utf8.decoder).join();
+
+      switch (response.statusCode) {
+        case 200:
+          return true;
+        case kUpgradeRequiredStatus:
+          throw _upgradeRequired(body);
+        case 401:
+          throw LibraryClientException(
+            ClientErrorKind.unauthorized,
+            'Pairing rejected.',
+          );
+        case 404:
+          // Either the route or the song is missing. Both mean the same thing
+          // to the caller, and neither is worth telling anyone about: a like
+          // is not a transfer, and a computer that cannot keep one is still a
+          // computer this phone syncs music with perfectly well.
+          return false;
+        default:
+          throw LibraryClientException(
+            ClientErrorKind.server,
+            _messageFrom(body) ??
+                'Could not save that (HTTP ${response.statusCode}).',
+          );
+      }
+    } on SocketException catch (error) {
+      throw LibraryClientException(
+        ClientErrorKind.unreachable,
+        error.osError?.message ?? error.message,
+      );
+    } on HttpException catch (error) {
+      throw LibraryClientException(ClientErrorKind.unreachable, error.message);
     }
   }
 

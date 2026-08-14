@@ -303,8 +303,11 @@ class _ArtistDetails extends StatelessWidget {
 /// small superscript rather than on a line of its own.
 ///
 /// [SectionHeader] would be the component for this, but it sets its title in
-/// [AppColors.textPrimary] — near-white, which is exactly the colour that
-/// disappears on a light field.
+/// the ground's primary text colour — and the ground is not what this heading
+/// is standing on. On the dark theme that colour is near-white and disappears
+/// into a pale sleeve; on the light theme it is near-black and disappears into
+/// a dark one. Either way it is answering the wrong question: the field here
+/// came out of a photograph, and only the poster's ink was chosen against it.
 class _PosterHeading extends StatelessWidget {
   const _PosterHeading({required this.title, required this.count});
 

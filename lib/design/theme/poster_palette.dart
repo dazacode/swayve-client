@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 
 import '../../core/services/artwork_palette.dart';
 import '../tokens/app_colors.dart';
+import 'contrast.dart';
+import 'music_theme.dart';
 
 /// A record's colour, turned into a poster.
 ///
@@ -49,6 +51,15 @@ class PosterPalette {
   /// A poster block is supposed to read as a deliberate field even when the
   /// record has no colour to give it; at `#161616` against a `#090909` page it
   /// read as an area that had failed to load.
+  ///
+  /// It stays graphite on the light ground too, and that is a decision rather
+  /// than an oversight. A poster field is *the record's* colour taking over the
+  /// page, not a tint of the page — a yellow sleeve makes a yellow field on
+  /// either ground, and a monochrome sleeve has no colour to give, so the field
+  /// falls back to the one neutral that is unmistakably a deliberate block.
+  /// Mirroring this to a pale grey on the light ground would make a
+  /// black-and-white record's poster vanish into the page it is supposed to be
+  /// taking over, which is the exact failure the `#161616` version had.
   static const neutral = PosterPalette(
     field: Color(0xFF1F1F1F),
     ink: AppColors.textPrimary,
@@ -157,7 +168,7 @@ class PosterPalette {
     // improves matters. Decided once, so every step strictly improves and the
     // loop cannot oscillate around the middle.
     final goLighter =
-        _contrastBetween(_inkDark, field) > _contrastBetween(_inkLight, field);
+        contrastRatio(_inkDark, field) > contrastRatio(_inkLight, field);
 
     for (var step = 0; step < 16; step++) {
       if (_bestContrast(field) >= _minContrast) break;
@@ -171,17 +182,9 @@ class PosterPalette {
 
   /// The contrast [field] offers whichever ink suits it better.
   static double _bestContrast(Color field) => math.max(
-        _contrastBetween(_inkDark, field),
-        _contrastBetween(_inkLight, field),
+        contrastRatio(_inkDark, field),
+        contrastRatio(_inkLight, field),
       );
-
-  static double _contrastBetween(Color a, Color b) {
-    final la = _relativeLuminance(a);
-    final lb = _relativeLuminance(b);
-    final lighter = la > lb ? la : lb;
-    final darker = la > lb ? lb : la;
-    return (lighter + 0.05) / (darker + 0.05);
-  }
 
   /// How light the field should be, by hue.
   ///
@@ -207,19 +210,10 @@ class PosterPalette {
   /// HSL lightness while being one of the brightest colours on screen, and a
   /// lightness test happily puts white on it.
   static Color _inkFor(Color background) =>
-      _contrastBetween(_inkDark, background) >=
-              _contrastBetween(_inkLight, background)
+      contrastRatio(_inkDark, background) >=
+              contrastRatio(_inkLight, background)
           ? _inkDark
           : _inkLight;
-
-  static double _relativeLuminance(Color color) {
-    double channel(double value) => value <= 0.03928
-        ? value / 12.92
-        : math.pow((value + 0.055) / 1.055, 2.4).toDouble();
-    return 0.2126 * channel(color.r) +
-        0.7152 * channel(color.g) +
-        0.0722 * channel(color.b);
-  }
 
   @override
   bool operator ==(Object other) =>
@@ -251,13 +245,21 @@ class PosterSurface extends InheritedWidget {
       .dependOnInheritedWidgetOfExactType<PosterSurface>()
       ?.palette;
 
-  /// The ink to draw with here — the poster's, or the app's ordinary text
+  /// The ink to draw with here — the poster's, or the ground's ordinary text
   /// colour when this isn't inside one.
+  ///
+  /// The fallback reads the theme rather than [AppColors] because the "not
+  /// inside a poster" case is an ordinary page, and an ordinary page is now
+  /// either black or white. This is the single most-called function in the
+  /// poster register: every headline, every row and every control on Now
+  /// Playing, album and artist goes through it, and a fallback frozen on the
+  /// dark ground would have made all of them near-white on a light page while
+  /// the posters themselves stayed perfectly correct.
   static Color inkOf(BuildContext context) =>
-      maybeOf(context)?.ink ?? AppColors.textPrimary;
+      maybeOf(context)?.ink ?? context.music.textPrimary;
 
   static Color inkSoftOf(BuildContext context) =>
-      maybeOf(context)?.inkSoft ?? AppColors.textSecondary;
+      maybeOf(context)?.inkSoft ?? context.music.textSecondary;
 
   @override
   bool updateShouldNotify(PosterSurface oldWidget) =>

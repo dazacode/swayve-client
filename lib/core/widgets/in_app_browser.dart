@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../app/theme/tokens.dart';
+import '../../design/theme/music_theme.dart';
 
 /// Reads a web page without leaving the app. Android only.
 ///
@@ -42,9 +45,6 @@ class _InAppBrowserState extends State<InAppBrowser> {
 
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      // Without this the page flashes white before its own background paints,
-      // which against this app's near-black canvas is the whole screen.
-      ..setBackgroundColor(AppColors.canvas)
       ..setNavigationDelegate(
         NavigationDelegate(
           onProgress: (value) {
@@ -71,16 +71,35 @@ class _InAppBrowserState extends State<InAppBrowser> {
       ..loadRequest(widget.url);
   }
 
+  /// Tells the platform view which ground it is standing on.
+  ///
+  /// Without a background colour the page flashes the engine's default white
+  /// before its own paints, which against the near-black canvas is the whole
+  /// screen going off like a torch. The colour has to be pushed rather than
+  /// read, because a WebView is not drawn by Flutter and cannot see the theme.
+  ///
+  /// It is set here rather than in [initState] for the reason the whole sweep
+  /// exists: the canvas is no longer a constant, and `initState` runs before
+  /// there is an inherited theme to ask. This method also runs again whenever
+  /// the theme changes, so switching to the light ground repaints the gap
+  /// instead of leaving a near-black flash behind on a white page.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    unawaited(_controller.setBackgroundColor(context.music.canvas));
+  }
+
   @override
   Widget build(BuildContext context) {
+    final music = context.music;
     final heading = widget.title ?? _pageTitle ?? widget.url.host;
 
     return Scaffold(
-      backgroundColor: AppColors.canvas,
+      backgroundColor: music.canvas,
       appBar: AppBar(
-        backgroundColor: AppColors.chrome,
+        backgroundColor: music.surface,
         surfaceTintColor: Colors.transparent,
-        foregroundColor: AppColors.textPrimary,
+        foregroundColor: music.textPrimary,
         titleSpacing: 0,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -90,13 +109,14 @@ class _InAppBrowserState extends State<InAppBrowser> {
               heading,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AppText.titleSm,
+              style: AppText.titleSm
+                  .copyWith(color: context.music.textPrimary),
             ),
             Text(
               widget.url.host,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AppText.caption.copyWith(color: AppColors.textTertiary),
+              style: AppText.caption.copyWith(color: music.textDisabled),
             ),
           ],
         ),
@@ -114,8 +134,8 @@ class _InAppBrowserState extends State<InAppBrowser> {
                 child: LinearProgressIndicator(
                   value: _progress == 0 ? null : _progress,
                   minHeight: 2,
-                  backgroundColor: AppColors.border,
-                  valueColor: AlwaysStoppedAnimation(AppColors.accent),
+                  backgroundColor: music.divider,
+                  valueColor: AlwaysStoppedAnimation(music.accent),
                 ),
               ),
       ),

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../tokens/app_colors.dart';
+import '../theme/music_theme.dart';
 import '../tokens/app_space.dart';
 import '../tokens/app_type.dart';
 
@@ -49,10 +49,11 @@ class EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
+    final music = context.music;
     final accent = switch (tone) {
-      EmptyTone.neutral => AppColors.textPrimary,
-      EmptyTone.warning => AppColors.caution,
-      EmptyTone.error => AppColors.negative,
+      EmptyTone.neutral => music.textPrimary,
+      EmptyTone.warning => music.caution,
+      EmptyTone.error => music.negative,
     };
 
     return Center(
@@ -71,7 +72,7 @@ class EmptyState extends StatelessWidget {
               const SizedBox(height: AppSpace.md),
               Text(
                 message,
-                style: AppType.body.copyWith(color: AppColors.textSecondary),
+                style: AppType.body.copyWith(color: music.textSecondary),
               ),
               if (actionLabel != null && onAction != null) ...[
                 const SizedBox(height: AppSpace.lg),

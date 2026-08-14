@@ -12,6 +12,7 @@ import '../../core/services/library_store.dart';
 import '../../core/utils/cancellation.dart';
 import '../../core/utils/file_hash.dart';
 import '../connection/library_client.dart';
+import 'like_outbox.dart';
 import 'sync_run.dart';
 
 /// Compares the computer's library with the phone's copy and transfers what's
@@ -75,17 +76,31 @@ class SyncEngine {
       }
     }
 
+    // What this phone has hearted and not yet managed to tell the computer.
+    // Read once, before the merge, because the merge is where the computer's
+    // answer would otherwise overwrite it.
+    final outbox = LikeOutbox.load(_db);
+
     final merged = <Track>[];
     final remoteIds = <String>{};
+    final likes = <String, DateTime?>{};
 
     for (final entry in remote.tracks) {
       final incoming = entry.track;
       remoteIds.add(incoming.id);
 
+      // The computer owns likes, so its answer is taken — except about the
+      // songs this phone is still trying to correct it on, where the phone is
+      // the one holding the newer fact.
+      final likedAt = outbox.resolve(incoming.hash, incoming.likedAt);
+      if (remote.keepsLikes) likes[incoming.hash] = likedAt;
+
       final held = downloadedByHash[incoming.hash];
       final existing = _db.trackById(incoming.id);
 
       merged.add(incoming.copyWith(
+        likedAt: likedAt,
+        clearLiked: likedAt == null,
         // Keep whatever this device already has for the same audio.
         localPath: held?.localPath,
         syncState: held != null ? SyncState.downloaded : SyncState.remote,
@@ -104,6 +119,14 @@ class SyncEngine {
     }
 
     _db.upsertTracks(merged);
+
+    // Written to the overlay separately, because `tracks` has no column for it
+    // — which is the same thing that makes a like survive a rescan on the
+    // computer. Skipped entirely against an older computer: it said nothing
+    // about likes, and clearing this phone's hearts because a desktop is a
+    // version behind would be the most destructive possible reading of
+    // silence.
+    if (remote.keepsLikes) _db.setLikes(likes);
 
     // Rows the computer no longer advertises. Their audio stays on the phone —
     // deleting a user's music without asking is not the app's call — but the

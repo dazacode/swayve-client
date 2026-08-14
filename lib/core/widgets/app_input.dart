@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../../app/theme/platform.dart';
 import '../../app/theme/tokens.dart';
+import '../../design/theme/music_theme.dart';
 
 /// Standard text field. Used for manual pairing entry and settings.
 class AppTextField extends StatelessWidget {
@@ -34,20 +35,28 @@ class AppTextField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final music = context.music;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         if (label != null) ...[
-          Text(label!, style: AppText.caption),
+          Text(label!,
+              style: AppText.caption
+                  .copyWith(color: context.music.textDisabled)),
           const SizedBox(height: AppSpacing.sm),
         ],
         Container(
           decoration: BoxDecoration(
-            color: AppColors.surfaceHigh,
+            // `surfaceRaised` is the well a field is cut into. On the dark
+            // ground that is a step lighter than the surface; on the light one
+            // it is a step darker, which is the same idea and not the same
+            // direction — see GroundPalette.surfaceRaised.
+            color: music.surfaceRaised,
             borderRadius: AppRadius.allMd,
             border: Border.all(
-              color: errorText != null ? AppColors.danger : AppColors.border,
+              color: errorText != null ? music.negative : music.divider,
             ),
           ),
           child: Row(
@@ -55,7 +64,7 @@ class AppTextField extends StatelessWidget {
               if (prefixIcon != null)
                 Padding(
                   padding: const EdgeInsets.only(left: AppSpacing.md),
-                  child: Icon(prefixIcon, size: 18, color: AppColors.textTertiary),
+                  child: Icon(prefixIcon, size: 18, color: music.textDisabled),
                 ),
               Expanded(
                 child: TextField(
@@ -65,8 +74,9 @@ class AppTextField extends StatelessWidget {
                   keyboardType: keyboardType,
                   inputFormatters: inputFormatters,
                   autofocus: autofocus,
-                  style: AppText.body,
-                  cursorColor: AppColors.accent,
+                  style: AppText.body
+                      .copyWith(color: context.music.textPrimary),
+                  cursorColor: Theme.of(context).colorScheme.primary,
                   // iOS draws a rounded cursor and puts the magnifier and
                   // handles in different places; `cupertino` selection
                   // controls bring all of that with them.
@@ -78,7 +88,7 @@ class AppTextField extends StatelessWidget {
                       : null,
                   decoration: InputDecoration(
                     hintText: hint,
-                    hintStyle: AppText.body.copyWith(color: AppColors.textTertiary),
+                    hintStyle: AppText.body.copyWith(color: music.textDisabled),
                     border: InputBorder.none,
                     isDense: true,
                     contentPadding: const EdgeInsets.symmetric(
@@ -93,7 +103,7 @@ class AppTextField extends StatelessWidget {
         ),
         if (errorText != null) ...[
           const SizedBox(height: AppSpacing.xs),
-          Text(errorText!, style: AppText.caption.copyWith(color: AppColors.danger)),
+          Text(errorText!, style: AppText.caption.copyWith(color: music.negative)),
         ],
       ],
     );
@@ -108,6 +118,7 @@ class AppSearchField extends StatelessWidget {
     this.onSubmitted,
     this.hint = 'Songs, albums, artists',
     this.autofocus = false,
+    this.focusNode,
     super.key,
   });
 
@@ -120,32 +131,41 @@ class AppSearchField extends StatelessWidget {
   final String hint;
   final bool autofocus;
 
+  /// Supplied when something outside the field has to be able to put the caret
+  /// in it — the desktop shell's top search button, which is a way *into* this
+  /// field rather than a second one.
+  final FocusNode? focusNode;
+
   @override
   Widget build(BuildContext context) {
+    final music = context.music;
+
     return Container(
       height: 44,
       decoration: BoxDecoration(
-        color: AppColors.surfaceHigh,
+        color: music.surfaceRaised,
         // Matches the design system's `InputDecorationTheme`, which is 6pt. A
         // fully rounded search field is the 2021 default rather than a decision,
         // and it disagreed with every other input in the app.
         borderRadius: AppRadius.allXs,
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: music.divider),
       ),
       child: Row(
         children: [
           const SizedBox(width: AppSpacing.lg),
-          const Icon(Icons.search_rounded, size: 19, color: AppColors.textTertiary),
+          Icon(Icons.search_rounded, size: 19, color: music.textDisabled),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: TextField(
               controller: controller,
+              focusNode: focusNode,
               onChanged: onChanged,
               onSubmitted: onSubmitted,
               autofocus: autofocus,
-              style: AppText.body,
+              style:
+                  AppText.body.copyWith(color: context.music.textPrimary),
               textInputAction: TextInputAction.search,
-              cursorColor: AppColors.accent,
+              cursorColor: Theme.of(context).colorScheme.primary,
               cursorRadius:
                   AppPlatform.isCupertino ? const Radius.circular(2) : null,
               selectionControls: AppPlatform.isCupertino
@@ -153,7 +173,7 @@ class AppSearchField extends StatelessWidget {
                   : null,
               decoration: InputDecoration(
                 hintText: hint,
-                hintStyle: AppText.body.copyWith(color: AppColors.textTertiary),
+                hintStyle: AppText.body.copyWith(color: music.textDisabled),
                 border: InputBorder.none,
                 isDense: true,
                 contentPadding: const EdgeInsets.symmetric(vertical: 12),
@@ -169,10 +189,12 @@ class AppSearchField extends StatelessWidget {
                   controller.clear();
                   onChanged('');
                 },
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                  ),
                   child: Icon(Icons.close_rounded,
-                      size: 18, color: AppColors.textTertiary),
+                      size: 18, color: music.textDisabled),
                 ),
               );
             },

@@ -13,8 +13,13 @@ import '../player/play_actions.dart';
 ///
 /// This page shows hundreds of records, so no single one of them gets to
 /// colour it — the poster register here is carried by scale and composition on
-/// the dark canvas instead: a masthead set far above the page's own type ramp,
+/// the bare canvas instead: a masthead set far above the page's own type ramp,
 /// and covers at several sizes that offset one another down the page.
+///
+/// That is the reason this screen survives the light ground unchanged while an
+/// album page has to think about it. Nothing here is holding a colour: the
+/// masthead reads [PosterSurface.inkOf], which is the ground's own primary ink
+/// when there is no poster above it, and everything else is artwork.
 class AlbumsScreen extends StatelessWidget {
   const AlbumsScreen({super.key, this.embedded = false});
 

@@ -1,14 +1,40 @@
 import 'package:flutter/widgets.dart';
 
-/// The Graphic Player palette.
+/// The Graphic Player palette — **the dark ground's defaults**.
 ///
-/// Deliberately small. The interface is a black canvas, three greys, three text
+/// Deliberately small. The interface is a canvas, three greys, three text
 /// values and one accent — everything else on screen is album artwork, which is
 /// where the colour is supposed to come from.
 ///
+/// ## None of these are the live values
+///
+/// This file was the palette for as long as the product had one ground and one
+/// accent. It now has two of each: the accent is taken from the record playing
+/// (see `AccentPalette`) and the ground is light or dark (see `GroundPalette`).
+/// Both are carried to widgets on `MusicTheme`, and **a widget that reads a
+/// constant out of this file is a widget pinned to one theme** — frozen on
+/// Signal Blue while the window turns red, or painting near-white type on a
+/// white page.
+///
+/// So what is it still for? Three things, and all three are real:
+///
+/// * It is `GroundPalette.dark`, stated once. That palette lifts every value
+///   from here rather than restating them, so the ground the product shipped
+///   with has exactly one definition.
+/// * It is the fallback `MusicTheme.of` resolves to with no theme above it, so
+///   a widget pumped in a test still gets a coherent palette.
+/// * `accent`, `accentHover`, `accentPressed`, `accentWash` and `textOnAccent`
+///   are the *brand*, which is a fact about the product rather than about the
+///   ground — they are what a swatch in Settings offers and what the native
+///   notification hard-codes.
+///
+/// The rejected alternative was to delete the class and put the dark values
+/// inline in `GroundPalette`. It would have removed the temptation, and it
+/// would also have removed the doc comments below, which are the only written
+/// record of why the canvas is `#090909` rather than `#000000`.
+///
 /// Nothing outside this file invents a colour. If a widget needs one that isn't
-/// here, it belongs here first, or it belongs in [MusicTheme] as a semantic
-/// slot rather than a raw value.
+/// here, it belongs in [MusicTheme] as a semantic slot rather than a raw value.
 abstract final class AppColors {
   // ------------------------------------------------------------------ surfaces
 

@@ -3,18 +3,19 @@
 /// Everything above this file is universal: the filters are designed, the
 /// headroom is worked out and the profile is chosen in Dart, identically on
 /// every platform. Everything below it is the smallest native shim that will
-/// run those numbers — an audio tap on iOS, an audio graph on Windows.
+/// run those numbers — an audio tap on iOS, an audio graph on Windows, an
+/// ExoPlayer audio processor on Android.
 ///
-/// The contract is deliberately narrow. Native code receives coefficients and
-/// applies them; it never decides how the app should sound. That's what keeps
-/// the iPhone and the PC from drifting apart, and what lets the maths be tested
-/// on a machine with no audio hardware at all.
+/// The contract is deliberately narrow. Native code receives a designed program
+/// and executes it; it never decides how the app should sound. That's what
+/// keeps the three platforms from drifting apart, and what lets the maths be
+/// tested on a machine with no audio hardware at all.
 library;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import 'equalizer.dart';
+import 'dsp_chain.dart';
 import 'output_route.dart';
 
 /// What the native side reported about itself.
@@ -23,6 +24,8 @@ class SoundEngineInfo {
     required this.available,
     this.name = 'None',
     this.maxBands = 0,
+    this.runsChain = false,
+    this.precisionBits = 0,
     this.hardwareSampleRate,
   });
 
@@ -41,13 +44,37 @@ class SoundEngineInfo {
   /// How many biquad sections the native side will run.
   final int maxBands;
 
+  /// True when this platform runs the whole shared chain — level, bands,
+  /// crossfeed, limiter — rather than only the parts of it the operating
+  /// system's own effect happens to offer.
+  ///
+  /// Reported by the platform rather than assumed by the app, so that a
+  /// half-implemented port is described accurately instead of being flattered
+  /// by a version check somewhere in Dart.
+  final bool runsChain;
+
+  /// Precision of the arithmetic the samples pass through, in bits. 64 means
+  /// the native runner is working in double, which is the whole point of
+  /// running our own filters rather than handing gains to a system effect.
+  final int precisionBits;
+
   /// The rate the output hardware is currently running at, when known.
   final double? hardwareSampleRate;
+
+  /// One line for the settings screen: what is doing the work, and how well.
+  String get detail {
+    if (!available) return name;
+    if (!runsChain) return '$name — equaliser only';
+    if (precisionBits <= 0) return name;
+    return '$name — $precisionBits-bit';
+  }
 
   SoundEngineInfo copyWith({double? hardwareSampleRate}) => SoundEngineInfo(
         available: available,
         name: name,
         maxBands: maxBands,
+        runsChain: runsChain,
+        precisionBits: precisionBits,
         hardwareSampleRate: hardwareSampleRate ?? this.hardwareSampleRate,
       );
 
@@ -56,7 +83,9 @@ class SoundEngineInfo {
     return SoundEngineInfo(
       available: map['available'] == true,
       name: (map['engine'] as String?) ?? 'Native',
-      maxBands: (map['maxBands'] as int?) ?? kEqBandCount,
+      maxBands: (map['maxBands'] as int?) ?? 0,
+      runsChain: map['runsChain'] == true,
+      precisionBits: (map['precisionBits'] as int?) ?? 0,
       hardwareSampleRate: (map['sampleRate'] as num?)?.toDouble(),
     );
   }
@@ -88,38 +117,28 @@ class SoundBridge {
     );
   }
 
-  /// Turns the effect on or off without discarding its settings.
+  /// Turns the chain on or off without discarding its settings.
   Future<void> setEnabled(bool enabled) => _guard(
         () => _channel.invokeMethod<void>('setEnabled', {'enabled': enabled}),
         fallback: null,
       );
 
-  /// Sends a designed curve down to the native side.
+  /// Sends a designed program down to the native side.
   ///
-  /// Both forms of the same filter go over the wire. Coefficients are what a
-  /// tap or a custom effect actually runs; the parametric description is for
-  /// platforms whose built-in equaliser wants frequencies and gains instead.
-  /// Designing once, here, means those two paths cannot disagree.
-  Future<void> applyCurve(EqCurve curve, {required double sampleRate}) {
-    final filters = curve.design(sampleRate);
-    return _guard(
-      () => _channel.invokeMethod<void>('setCurve', {
-        'sampleRate': sampleRate,
-        'preampDb': curve.preampDb,
-        'coefficients': [for (final f in filters) f.toList()],
-        'bands': [
-          for (var i = 0; i < curve.gainsDb.length; i++)
-            {
-              'frequency': kEqFrequencies[i],
-              'gainDb': curve.gainsDb[i],
-              'type': bandTypeAt(i).name,
-              'q': kEqPeakingQ,
-            },
-        ],
-      }),
-      fallback: null,
-    );
-  }
+  /// One payload, and it is nothing but numbers: a level, a flat run of biquad
+  /// coefficients, three crossfeed constants and two limiter constants. There
+  /// is no parametric description alongside them any more — there used to be,
+  /// for the sake of Android's own multiband effect, and it went when Android
+  /// started running these same coefficients like everywhere else. A second
+  /// description of the same filter is a second thing that can disagree.
+  Future<void> applyChain(SoundChain chain, {required double sampleRate}) =>
+      _guard(
+        () => _channel.invokeMethod<void>(
+          'setChain',
+          chain.design(sampleRate).toMap(),
+        ),
+        fallback: null,
+      );
 
   /// Asks the hardware to run at [hertz], and reports what it actually chose.
   ///
@@ -139,32 +158,11 @@ class SoundBridge {
         fallback: null,
       );
 
-  /// Tells Android which audio session to hang the equaliser off.
-  ///
-  /// The one thing that is not the same on every platform. iOS finds the audio
-  /// by watching for `AVPlayerItem`s and Windows owns the graph outright, but
-  /// on Android the decoded audio belongs to just_audio's ExoPlayer, and the
-  /// only handle on it is the session id that player reports. Nothing native
-  /// can see across two plugins; Dart can, so Dart carries it over.
-  ///
-  /// iOS and Windows answer "not implemented", which arrives here as a missing
-  /// plugin and is discarded — the same shape as every other call they don't
-  /// have. Returns true when an effect is attached and running.
-  Future<bool> attachSession(int? sessionId) => _guard(
-        () async =>
-            await _channel.invokeMethod<bool>(
-              'attachSession',
-              {'sessionId': sessionId ?? 0},
-            ) ??
-            false,
-        fallback: false,
-      );
-
   /// The current output, for platforms that report it natively.
   ///
-  /// iOS is served by `audio_session` in Dart instead; this exists for Windows
-  /// and Android, where the native side also knows the sample rate — which
-  /// `audio_session` does not, and which the filters have to be designed for.
+  /// Preferred over `audio_session` wherever it answers, because the native
+  /// side also knows the sample rate — which `audio_session` does not, and
+  /// which the filters have to be designed for.
   Future<OutputRoute?> currentRoute() => _guard(
         () async => _routeFrom(
           await _channel.invokeMapMethod<Object?, Object?>('currentRoute'),

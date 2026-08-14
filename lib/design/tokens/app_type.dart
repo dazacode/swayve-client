@@ -1,7 +1,5 @@
 import 'package:flutter/widgets.dart';
 
-import 'app_colors.dart';
-
 /// The type system.
 ///
 /// Typography is the main visual effect in this product, so the scale is built
@@ -10,6 +8,36 @@ import 'app_colors.dart';
 ///
 /// Every style in the app comes from here. A `fontSize:` written inline in a
 /// widget is a bug, not a shortcut.
+///
+/// ## None of these carry a colour
+///
+/// They used to. Every style named a value out of `AppColors` — [hero] was
+/// near-white, [metadata] was grey — and for a dark-only product that read as
+/// convenience rather than as a category error. It stopped reading that way the
+/// moment there were two grounds, because a `const TextStyle` cannot hold two
+/// colours and roughly a hundred and eighty call sites were passing one of
+/// these to a `Text` as though it could. On a white page, every one of them
+/// would have painted near-white type.
+///
+/// So a type token is now size, weight, tracking and leading, and nothing else.
+/// Colour is a fact about the ground, and it arrives the way Flutter already
+/// wanted it to: `Text` merges the ambient `DefaultTextStyle` under whatever
+/// style it is given, and `AppTheme` puts the ground's own text colour there.
+/// A widget that wants the secondary voice says so — `.copyWith(color:
+/// context.music.textSecondary)` — which is more typing and is honest, because
+/// "this line is quieter than the one above it" was always a decision the
+/// screen was making and not something the font size implied.
+///
+/// It fixes a bug on the way past. `PosterField` pushes its computed ink into
+/// `DefaultTextStyle` precisely so that plain text inside a poster is legible on
+/// whatever field the record produced — and a style with a baked colour won
+/// against it every time. `Text('GNX', style: AppType.display)` on a yellow
+/// poster was near-white on yellow, and it is now the poster's black.
+///
+/// The rejected alternative was to keep the colours and sweep all hundred and
+/// eighty sites to a `.ink(context)` extension. Same number of edits, an extra
+/// idiom to learn, and it would have left a token holding a value it has no
+/// business having an opinion about.
 abstract final class AppType {
   /// Geist — a contemporary neo-grotesk. Bundled rather than downloaded: this
   /// app has to work with no network at all, which is the whole point of it.
@@ -54,7 +82,6 @@ abstract final class AppType {
     height: 0.94,
     fontWeight: FontWeight.w900,
     letterSpacing: -2.2,
-    color: AppColors.textPrimary,
   );
 
   /// Album and artist names in a hero region.
@@ -65,7 +92,6 @@ abstract final class AppType {
     height: 1.0,
     fontWeight: FontWeight.w900,
     letterSpacing: -1.6,
-    color: AppColors.textPrimary,
   );
 
   /// Page titles in utility mode, and the track title on Now Playing.
@@ -76,7 +102,6 @@ abstract final class AppType {
     height: 1.08,
     fontWeight: FontWeight.w700,
     letterSpacing: -0.8,
-    color: AppColors.textPrimary,
   );
 
   // ---------------------------------------------------------------- utility
@@ -91,7 +116,6 @@ abstract final class AppType {
     height: 1.2,
     fontWeight: FontWeight.w600,
     letterSpacing: -0.4,
-    color: AppColors.textPrimary,
   );
 
   /// Song titles, album titles in a grid, row headlines.
@@ -102,7 +126,6 @@ abstract final class AppType {
     height: 1.25,
     fontWeight: FontWeight.w600,
     letterSpacing: -0.2,
-    color: AppColors.textPrimary,
   );
 
   /// Running text, and the label on a control.
@@ -112,7 +135,6 @@ abstract final class AppType {
     fontSize: 15,
     height: 1.45,
     fontWeight: FontWeight.w400,
-    color: AppColors.textPrimary,
   );
 
   /// Artist names under a title, and the second line of any row.
@@ -122,7 +144,6 @@ abstract final class AppType {
     fontSize: 13,
     height: 1.35,
     fontWeight: FontWeight.w400,
-    color: AppColors.textSecondary,
   );
 
   /// The label on a control: a chip, a segment, a short status beside an icon.
@@ -139,7 +160,6 @@ abstract final class AppType {
     height: 1.2,
     fontWeight: FontWeight.w600,
     letterSpacing: -0.1,
-    color: AppColors.textPrimary,
   );
 
   /// The smallest supporting text. Not for anything that must be read.
@@ -149,7 +169,6 @@ abstract final class AppType {
     fontSize: 11,
     height: 1.2,
     fontWeight: FontWeight.w500,
-    color: AppColors.textDisabled,
   );
 
   // ------------------------------------------------------------------ labels
@@ -167,7 +186,6 @@ abstract final class AppType {
     height: 1.1,
     fontWeight: FontWeight.w600,
     letterSpacing: 1.3,
-    color: AppColors.textSecondary,
   );
 
   /// Technical metadata in the secondary voice: `FLAC / 24-BIT / 96 KHZ`.
@@ -178,7 +196,6 @@ abstract final class AppType {
     height: 1.2,
     fontWeight: FontWeight.w500,
     letterSpacing: 0.6,
-    color: AppColors.textSecondary,
   );
 
   /// A duration or a count, in the mono voice at row size.
@@ -189,7 +206,6 @@ abstract final class AppType {
     height: 1.2,
     fontWeight: FontWeight.w400,
     letterSpacing: 0.4,
-    color: AppColors.textSecondary,
   );
 
   // --------------------------------------------------------------- responsive

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/theme/platform.dart';
 import '../../app/theme/tokens.dart';
+import '../../design/theme/music_theme.dart';
 import 'adaptive.dart';
 
 enum AppButtonVariant { primary, secondary, ghost, danger }
@@ -68,33 +69,38 @@ class _AppButtonState extends State<AppButton> {
       };
 
   Color get _foreground {
-    if (!_enabled) return AppColors.textTertiary;
+    if (!_enabled) return context.music.textDisabled;
     return switch (widget.variant) {
-      AppButtonVariant.primary => Colors.white,
-      AppButtonVariant.secondary => AppColors.textPrimary,
-      AppButtonVariant.ghost => AppColors.textSecondary,
-      AppButtonVariant.danger => AppColors.danger,
+      // `onAccent` rather than white. The primary variant is filled with the
+      // accent, and the accent is taken from the record playing, so white was
+      // only ever right for the blues and reds — it disappears on a yellow
+      // sleeve. The theme computes a readable ink per accent; use it.
+      AppButtonVariant.primary => context.music.onAccentField,
+      AppButtonVariant.secondary => context.music.textPrimary,
+      AppButtonVariant.ghost => context.music.textSecondary,
+      AppButtonVariant.danger => context.music.negative,
     };
   }
 
   Color get _background {
-    if (!_enabled) return AppColors.surfaceHigh.withValues(alpha: 0.5);
+    if (!_enabled) return context.music.surfaceRaised.withValues(alpha: 0.5);
     return switch (widget.variant) {
       AppButtonVariant.primary =>
-        _pressed ? AppColors.accentPressed : AppColors.accent,
+        _pressed ? context.music.accentPressed : context.music.accentField,
       AppButtonVariant.secondary =>
-        _hovered ? AppColors.borderStrong : AppColors.surfaceHigh,
+        _hovered ? context.music.dividerStrong : context.music.surfaceRaised,
       AppButtonVariant.ghost =>
-        _hovered ? AppColors.surfaceHover : Colors.transparent,
-      AppButtonVariant.danger =>
-        _hovered ? AppColors.danger.withValues(alpha: 0.18) : Colors.transparent,
+        _hovered ? context.music.hoverOverlay : Colors.transparent,
+      AppButtonVariant.danger => _hovered
+          ? context.music.negative.withValues(alpha: 0.18)
+          : Colors.transparent,
     };
   }
 
   Border? get _border => switch (widget.variant) {
-        AppButtonVariant.secondary => Border.all(color: AppColors.border),
+        AppButtonVariant.secondary => Border.all(color: context.music.divider),
         AppButtonVariant.danger =>
-          Border.all(color: AppColors.danger.withValues(alpha: 0.5)),
+          Border.all(color: context.music.negative.withValues(alpha: 0.5)),
         _ => null,
       };
 
@@ -196,13 +202,17 @@ class _AppIconButtonState extends State<AppIconButton> {
 
   @override
   Widget build(BuildContext context) {
+    final music = context.music;
     final enabled = widget.onPressed != null;
     final fg = !enabled
-        ? AppColors.textTertiary
+        ? music.textDisabled
         : widget.filled
-            ? Colors.white
+            // Filled means filled with the accent's field, so the glyph on top
+            // is that field's own ink rather than a fixed white — see
+            // AppButton.
+            ? music.onAccentField
             : (widget.color ??
-                (_hovered ? AppColors.textPrimary : AppColors.textSecondary));
+                (_hovered ? music.textPrimary : music.textSecondary));
 
     Widget button = MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
@@ -217,8 +227,8 @@ class _AppIconButtonState extends State<AppIconButton> {
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: widget.filled
-                ? (enabled ? AppColors.accent : AppColors.surfaceHigh)
-                : (_hovered ? AppColors.surfaceHover : Colors.transparent),
+                ? (enabled ? music.accentField : music.surfaceRaised)
+                : (_hovered ? music.hoverOverlay : Colors.transparent),
           ),
           child: Icon(
             widget.icon,

@@ -13,7 +13,7 @@ import '../../design/design.dart';
 void showQueueSheet(BuildContext context, PlayerController player) {
   showModalBottomSheet<void>(
     context: context,
-    backgroundColor: AppColors.surface,
+    backgroundColor: context.music.surface,
     isScrollControlled: true,
     shape: const RoundedRectangleBorder(borderRadius: AppRadii.topLarge),
     builder: (_) => QueueSheet(player: player),
@@ -91,7 +91,8 @@ class _QueueSheetState extends State<QueueSheet> {
                       ),
                       child: Text(
                         'Nothing after this one.',
-                        style: AppType.metadata,
+                        style: AppType.metadata
+                            .copyWith(color: context.music.textSecondary),
                       ),
                     )
                   : ReorderableListView.builder(
@@ -273,17 +274,21 @@ class _QueueRow extends StatelessWidget {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(formatDuration(track.duration), style: AppType.monoSmall),
+            Text(
+              formatDuration(track.duration),
+              style: AppType.monoSmall
+                  .copyWith(color: context.music.textSecondary),
+            ),
             if (dragHandleIndex != null) ...[
               const SizedBox(width: AppSpace.xxs),
               ReorderableDragStartListener(
                 index: dragHandleIndex!,
-                child: const Padding(
-                  padding: EdgeInsets.all(AppSpace.xxs),
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpace.xxs),
                   child: Icon(
                     Icons.drag_handle_rounded,
                     size: 20,
-                    color: AppColors.textDisabled,
+                    color: context.music.textDisabled,
                   ),
                 ),
               ),
@@ -317,22 +322,24 @@ class _RemoveBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final music = context.music;
+
     return Container(
       alignment: Alignment.centerRight,
       padding: const EdgeInsets.only(right: AppSpace.lg),
-      color: AppColors.surfaceRaised,
+      color: music.surfaceRaised,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
+          Icon(
             Icons.remove_circle_outline_rounded,
             size: 18,
-            color: AppColors.negative,
+            color: music.negative,
           ),
           const SizedBox(width: AppSpace.xs),
           Text(
             'Remove',
-            style: AppType.control.copyWith(color: AppColors.negative),
+            style: AppType.control.copyWith(color: music.negative),
           ),
         ],
       ),

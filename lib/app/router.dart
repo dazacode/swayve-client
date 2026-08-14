@@ -4,6 +4,7 @@ import '../core/models/collections.dart';
 import '../core/models/track.dart';
 import '../features/albums/album_detail_screen.dart';
 import '../features/artists/artist_detail_screen.dart';
+import '../features/library/liked_songs_screen.dart';
 import '../features/metadata/album_editor_screen.dart';
 import '../features/metadata/artist_editor_screen.dart';
 import '../features/metadata/track_editor_screen.dart';
@@ -12,8 +13,10 @@ import '../features/settings/download_settings_screen.dart';
 import '../features/player/now_playing_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/settings/sound_settings_screen.dart';
+import '../features/sound/sound_tuner_screen.dart';
 import '../features/sync/mobile_sync_screen.dart';
 import '../design/design.dart';
+import 'shell/nav_destination.dart';
 import 'theme/platform.dart';
 
 /// Navigation helpers.
@@ -41,6 +44,19 @@ abstract final class AppNavigator {
     );
   }
 
+  /// The songs somebody has hearted, as a collection.
+  ///
+  /// Pushed inside the shell rather than presented over it, like an album and
+  /// unlike Now Playing: it is a place in the library, so the tab bar or the
+  /// sidebar it was reached from stays exactly where it was and the player keeps
+  /// playing underneath. Not a shell destination of its own on either platform —
+  /// the phone has three tabs by design and the desktop's sidebar reserves its
+  /// destinations for the app's own places, while this is one of *your*
+  /// collections. See where each shell puts the way in.
+  static Future<void> openLikedSongs(BuildContext context) {
+    return _push(context, _slideRoute((_) => const LikedSongsScreen()));
+  }
+
   static Future<void> openSettings(BuildContext context) {
     return _push(context, _slideRoute((_) => const SettingsScreen()));
   }
@@ -51,6 +67,19 @@ abstract final class AppNavigator {
 
   static Future<void> openDownloads(BuildContext context) {
     return _push(context, _slideRoute((_) => const DownloadSettingsScreen()));
+  }
+
+  /// Raises the listening test over everything.
+  ///
+  /// Presented rather than pushed, and deliberately: the test asks somebody to
+  /// judge what they are hearing, and anything else on screen — a mini player
+  /// still showing a different song, a tab bar inviting them elsewhere — is
+  /// something for their attention to go to instead. It is a modal moment in
+  /// the same sense Now Playing and pairing are.
+  static Future<void> openSoundTuner(BuildContext context) {
+    return Navigator.of(context, rootNavigator: true).push(
+      _sheetRoute<void>((_) => const SoundTunerScreen()),
+    );
   }
 
   /// The metadata editor for one album. Desktop only — the computer owns the
@@ -126,8 +155,10 @@ abstract final class AppNavigator {
   /// the mini player still there — rather than the album appearing on top of a
   /// player that is somehow still open behind it.
   ///
-  /// Falls back to the nearest navigator when no shell has registered one,
-  /// which is the desktop, where each sidebar destination owns its own.
+  /// Falls back to the nearest navigator when no shell has registered one.
+  /// That used to mean a whole platform — the desktop — and now means a screen
+  /// standing on its own under test: both shells register, so in the running
+  /// app [ShellNavigation.current] always answers.
   static Future<void> _push(BuildContext context, Route<void> route) {
     final shell = ShellNavigation.current;
     if (shell == null) return Navigator.of(context).push(route);
@@ -140,12 +171,22 @@ abstract final class AppNavigator {
   const AppNavigator._();
 }
 
-/// The navigator belonging to whichever tab is showing.
+/// The navigator belonging to whichever tab — or desktop destination — is
+/// showing.
 ///
-/// [MobileShell] registers itself here so that a screen presented *over* the
-/// shell can still send someone into it. Null on the desktop, which has no
-/// single "current" navigator to speak of — each sidebar destination owns one
-/// and the one you want is always the nearest.
+/// Both shells register themselves here, so that a screen presented *over* the
+/// shell can still send someone into it, and so that a caller which is part of
+/// the shell's own chrome can reach the content region at all.
+///
+/// The desktop was left out of this for a while, on the reasoning that it has
+/// no single "current" navigator worth naming: each sidebar destination owns
+/// one, and the one you want is always the nearest. Both halves of that were
+/// wrong. It does have a current navigator — the selected destination's, which
+/// is the only one on screen — and "the nearest" is only the right answer for
+/// a caller built *inside* the content region. The sidebar's album rail and
+/// the now playing panel's artist link and cards are built beside it, so the
+/// nearest navigator to them is the root one, and pushing an album there
+/// covered the top bar, the sidebar, the panel and the transport strip.
 abstract final class ShellNavigation {
   static NavigatorState? Function()? _resolver;
   static void Function(int index)? _tabSelector;
@@ -157,10 +198,14 @@ abstract final class ShellNavigation {
 
   static NavigatorState? get current => _resolver?.call();
 
-  /// Lets the phone's shell be told which tab to show.
+  /// Lets whichever shell is running be told which destination to show.
   ///
-  /// Registered by [MobileShell] and by nothing else. Null on the desktop,
-  /// which has no tabs to move between.
+  /// Both shells register: the phone's three tabs and the desktop's eight
+  /// sidebar destinations are the same idea at two sizes. The index space is
+  /// the *registering shell's own*, which is why nothing calls the private
+  /// selector directly — the two typed entry points below are how a caller
+  /// says which shell it is talking about, and each of them only ever runs on
+  /// the platform whose numbering it uses.
   static void registerTabs(void Function(int index)? selector) {
     _tabSelector = selector;
   }
@@ -170,15 +215,24 @@ abstract final class ShellNavigation {
   static const int libraryTab = 1;
   static const int searchTab = 2;
 
-  /// Shows [index], returning false when there is no tabbed shell to show it
-  /// in — the desktop, or a screen under test.
+  /// Shows a phone tab, returning false when there is no tabbed shell to show
+  /// it in — the desktop, or a screen under test.
   ///
   /// Sending someone to a *tab* rather than pushing that tab's screen matters
   /// more than it sounds. The library is a place in this app, not a page: push
   /// it and there are suddenly two libraries, the pushed one in front and the
   /// real one still sitting behind its own tab, each with its own scroll
   /// position and neither aware of the other.
-  static bool goToTab(int index) {
+  static bool goToTab(int index) => _select(index);
+
+  /// Shows a desktop destination, for exactly the same reason.
+  ///
+  /// Home's section headings use it: "Recently played ›" belongs on the Songs
+  /// destination, not on a second copy of Songs pushed over Home.
+  static bool goToDestination(ShellDestination destination) =>
+      _select(destination.index);
+
+  static bool _select(int index) {
     final selector = _tabSelector;
     if (selector == null) return false;
     selector(index);

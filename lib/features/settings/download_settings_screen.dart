@@ -27,7 +27,7 @@ class DownloadSettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.canvas,
+      backgroundColor: context.music.canvas,
       body: AppPage(
         title: 'Downloads',
         leading: AppIconButton(
@@ -122,15 +122,15 @@ class _StorageSection extends StatelessWidget {
               value: storage.fractionUsed,
               height: 4,
               color: storage.isOverBudget
-                  ? AppColors.negative
-                  : AppColors.accent,
+                  ? context.music.negative
+                  : context.music.accent,
             ),
             const SizedBox(height: AppSpace.xs),
             SettingsNote(
               '${formatBytes(used)} of ${formatBytes(budget)} used'
               '${storage.isOverBudget ? ' — over the limit' : ''}',
               quiet: true,
-              color: storage.isOverBudget ? AppColors.negative : null,
+              color: storage.isOverBudget ? context.music.negative : null,
             ),
           ],
           const SizedBox(height: AppSpace.md),

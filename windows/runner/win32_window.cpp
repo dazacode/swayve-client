@@ -37,6 +37,30 @@ constexpr DWORD kDwmsbtMainWindow = 2;  // Mica.
 constexpr DWORD kWindows11Build = 22000;
 constexpr DWORD kWindows11_22H2Build = 22621;
 
+/// The smallest window the desktop interface is designed to be drawn in, in
+/// logical pixels.
+///
+/// Not a preference — a floor. The transport strip is three columns of fixed
+/// controls sharing the window's width, and its middle column is the binding
+/// one: shuffle, previous, play, next and repeat come to 216 logical pixels of
+/// glyph and gap inside a column that gets five elevenths of the window, so it
+/// runs out at about 507. Below that Flutter paints an overflow banner across
+/// the one piece of chrome that is on screen in every state of the app.
+///
+/// The alternative was to let the strip shed transport buttons the way its
+/// right-hand cluster already sheds the secondary ones. That is the wrong trade
+/// for this column: those five *are* the player, and a music application that
+/// answers being made narrow by taking away Play has stopped being one. A floor
+/// says the same thing honestly and costs nothing above it — 640 is narrower
+/// than any window somebody would keep this open in, and half the width the app
+/// launches at.
+///
+/// The height covers the chrome that is always drawn — a 60pt top bar and a
+/// 96pt transport strip — plus enough room left over for a page to be worth
+/// looking at rather than a sliver between two bars.
+constexpr int kMinimumWidth = 640;
+constexpr int kMinimumHeight = 520;
+
 /// The real build number.
 ///
 /// `GetVersionEx` lies to applications that don't declare compatibility in
@@ -274,6 +298,24 @@ Win32Window::MessageHandler(HWND hwnd,
         PostQuitMessage(0);
       }
       return 0;
+
+    // Windows asks every window how small it may be dragged. Answering is the
+    // only way to stop it: a Flutter runner that ignores this message can be
+    // resized to nothing at all.
+    //
+    // Scaled per monitor rather than fixed, because the limit is a number of
+    // *logical* pixels — the units the interface is laid out in — and a fixed
+    // physical floor would be twice as strict on a 200% display as on a 100%
+    // one. `GetDpiForWindow` needs Windows 10 1607; on anything older it
+    // answers 0 and the fallback below is the standard 96.
+    case WM_GETMINMAXINFO: {
+      auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
+      UINT dpi = GetDpiForWindow(hwnd);
+      double scale_factor = (dpi == 0 ? 96 : dpi) / 96.0;
+      info->ptMinTrackSize.x = Scale(kMinimumWidth, scale_factor);
+      info->ptMinTrackSize.y = Scale(kMinimumHeight, scale_factor);
+      return 0;
+    }
 
     case WM_DPICHANGED: {
       auto newRectSize = reinterpret_cast<RECT*>(lparam);

@@ -108,7 +108,9 @@ class _ThisComputer extends StatelessWidget {
                 ? 'Your phone cannot reach this library at the moment.'
                 : 'Your phone cannot reach this library at the moment. The '
                     'reason is under Advanced, below.',
-            style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+            style: AppType.metadata.copyWith(
+              color: context.music.textSecondary,
+            ),
           ),
         ],
         // `DesktopController.warning` is deliberately not shown here: nothing
@@ -139,16 +141,20 @@ class _PairingSection extends StatelessWidget {
         const SizedBox(height: AppSpace.sm),
         Text(
           'Open Music Sync on your phone and point it at this code.',
-          style: AppType.body.copyWith(color: AppColors.textSecondary),
+          style: AppType.body.copyWith(color: context.music.textSecondary),
         ),
         const SizedBox(height: AppSpace.lg),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (payload != null)
-              // White, because a QR code has to be. Everything else on this
-              // screen is flat and dark; this one rectangle is a machine-
-              // readable object rather than a piece of the interface.
+              // White on both grounds, because a QR code has to be: the
+              // scanner is reading dark modules against a light field and a
+              // quiet zone, and inverting it for the dark ground would produce
+              // a code some phones simply refuse. This one rectangle is a
+              // machine-readable object rather than a piece of the interface,
+              // which is why it is the only thing on the screen that does not
+              // take its colours from the ground.
               Container(
                 padding: const EdgeInsets.all(AppSpace.sm),
                 decoration: const BoxDecoration(
@@ -167,8 +173,8 @@ class _PairingSection extends StatelessWidget {
               Container(
                 width: 214,
                 height: 214,
-                decoration: const BoxDecoration(
-                  color: AppColors.surface,
+                decoration: BoxDecoration(
+                  color: context.music.surface,
                   borderRadius: AppRadii.allSmall,
                 ),
                 alignment: Alignment.center,
@@ -177,8 +183,9 @@ class _PairingSection extends StatelessWidget {
                   'This computer is not on a network yet. Join your Wi‑Fi and '
                   'the code appears here.',
                   textAlign: TextAlign.center,
-                  style:
-                      AppType.metadata.copyWith(color: AppColors.textSecondary),
+                  style: AppType.metadata.copyWith(
+                    color: context.music.textSecondary,
+                  ),
                 ),
               ),
             const SizedBox(width: AppSpace.xl),
@@ -195,7 +202,9 @@ class _PairingSection extends StatelessWidget {
                   const SizedBox(height: AppSpace.md),
                   Text(
                     'Expires in ${formatDuration(session.remaining)}',
-                    style: AppType.caption,
+                    style: AppType.caption.copyWith(
+                      color: context.music.textDisabled,
+                    ),
                   ),
                   const SizedBox(height: AppSpace.md),
                   TextButton(
@@ -233,7 +242,9 @@ class _PairedPhones extends StatelessWidget {
         if (devices.isEmpty)
           Text(
             'No phones yet. Choose "Pair phone" above and scan the code.',
-            style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+            style: AppType.metadata.copyWith(
+              color: context.music.textSecondary,
+            ),
           )
         else
           for (final device in devices)
@@ -241,8 +252,8 @@ class _PairedPhones extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
               child: Row(
                 children: [
-                  const Icon(Icons.smartphone_rounded,
-                      size: 20, color: AppColors.textSecondary),
+                  Icon(Icons.smartphone_rounded,
+                      size: 20, color: context.music.textSecondary),
                   const SizedBox(width: AppSpace.sm),
                   Expanded(
                     child: Column(
@@ -256,14 +267,16 @@ class _PairedPhones extends StatelessWidget {
                               ? 'Paired ${formatRelativeTime(device.pairedAt)}'
                               : 'Last seen '
                                   '${formatRelativeTime(device.lastSeen!)}',
-                          style: AppType.caption,
+                          style: AppType.caption.copyWith(
+                            color: context.music.textDisabled,
+                          ),
                         ),
                       ],
                     ),
                   ),
                   TextButton(
                     style: TextButton.styleFrom(
-                      foregroundColor: AppColors.negative,
+                      foregroundColor: context.music.negative,
                     ),
                     onPressed: () => desktop.forgetDevice(device.id),
                     child: const Text('Forget'),
@@ -318,13 +331,13 @@ class _LibrarySection extends StatelessWidget {
                   'own.'
               : 'This folder is not being watched, so new music arrives on the '
                   'next rescan.',
-          style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+          style: AppType.metadata.copyWith(color: context.music.textSecondary),
         ),
         if (desktop.lastScanAt != null && !desktop.isScanning) ...[
           const SizedBox(height: AppSpace.xs),
           Text(
             'Last checked ${formatRelativeTime(desktop.lastScanAt!)}',
-            style: AppType.caption,
+            style: AppType.caption.copyWith(color: context.music.textDisabled),
           ),
         ],
         if (desktop.isScanning) ...[
@@ -335,7 +348,7 @@ class _LibrarySection extends StatelessWidget {
             scan == null
                 ? 'Looking through your music…'
                 : '${scan.processed} of ${scan.total}',
-            style: AppType.caption,
+            style: AppType.caption.copyWith(color: context.music.textDisabled),
           ),
         ],
         if (desktop.issues.isNotEmpty) ...[
@@ -406,7 +419,7 @@ class _Notice extends StatelessWidget {
         const SizedBox(height: AppSpace.xxs),
         Text(
           message,
-          style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+          style: AppType.metadata.copyWith(color: context.music.textSecondary),
         ),
       ],
     );
@@ -454,10 +467,10 @@ class _AdvancedState extends State<_Advanced> {
                     turns: _open ? 0.25 : 0,
                     duration: AppMotion.of(context, AppMotion.fast),
                     curve: AppMotion.curve,
-                    child: const Icon(
+                    child: Icon(
                       Icons.chevron_right_rounded,
                       size: 16,
-                      color: AppColors.textDisabled,
+                      color: context.music.textDisabled,
                     ),
                   ),
                 ],
@@ -501,14 +514,18 @@ class _DetailRow extends StatelessWidget {
           Expanded(
             child: Text(
               label,
-              style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+              style: AppType.metadata.copyWith(
+                color: context.music.textSecondary,
+              ),
             ),
           ),
           const SizedBox(width: AppSpace.md),
           Flexible(
             child: SelectableText(
               value,
-              style: AppType.monoSmall,
+              style: AppType.monoSmall.copyWith(
+                color: context.music.textSecondary,
+              ),
               textAlign: TextAlign.right,
             ),
           ),

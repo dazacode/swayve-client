@@ -85,9 +85,12 @@ class NowPlayingScreen extends StatelessWidget {
     final track = context.select<PlayerController, Track?>((p) => p.current);
 
     if (track == null) {
-      return const Scaffold(
-        backgroundColor: AppColors.canvas,
-        body: SafeArea(
+      // No record, so no poster: this is the one state of this screen that is
+      // an ordinary page, and it takes the ground's own canvas rather than a
+      // field derived from artwork there isn't any of.
+      return Scaffold(
+        backgroundColor: context.music.canvas,
+        body: const SafeArea(
           child: EmptyState(
             headline: 'NOTHING\nPLAYING.',
             message: 'Pick a song from your library to start listening.',
@@ -309,7 +312,7 @@ class _Poster extends StatelessWidget {
         const SizedBox(height: AppSpace.sm),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: gutter),
-          child: _Marginalia(player: player),
+          child: _Marginalia(player: player, track: track),
         ),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: gutter),
@@ -411,7 +414,7 @@ class _WidePoster extends StatelessWidget {
                       const SizedBox(height: AppSpace.xl),
                       const _Transport(),
                       const SizedBox(height: AppSpace.sm),
-                      _Marginalia(player: player),
+                      _Marginalia(player: player, track: track),
                       const _PlaybackError(),
                     ],
                   ),
@@ -510,8 +513,14 @@ class _Record extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = PosterSurface.maybeOf(context);
-    final ink = palette?.ink ?? AppColors.textPrimary;
-    final field = palette?.field ?? AppColors.canvas;
+    // Both fallbacks are for a [_Record] drawn outside a poster, which this
+    // screen never does but the component gallery does. They read the ground
+    // rather than [AppColors] for the obvious reason: a disc painted in the
+    // dark ground's near-white ink, on a light page, is a white circle that
+    // has disappeared into the paper, with a black spindle hole floating in
+    // the middle of nothing.
+    final ink = palette?.ink ?? context.music.textPrimary;
+    final field = palette?.field ?? context.music.canvas;
 
     final label = size * 0.42;
     final hole = math.max(size * 0.032, 7.0);
@@ -821,14 +830,14 @@ class _SeekLineState extends State<_SeekLine> {
 
 /// Shuffle · previous · play · next · repeat, as flat ink glyphs.
 ///
-/// No filled circle. The accent circle is the right answer on the dark canvas
-/// and the wrong one here: Signal Blue dropped onto a saturated field is either
-/// invisible against a blue record or a second, competing hue against a red
-/// one, and either way it turns the one confident colour on the page into two
-/// arguing ones. Scale carries the play button instead — it is roughly three
-/// times the glyph beside it, which is a larger difference than fill ever gave
-/// it, and it stays part of the poster rather than sitting on its own little
-/// surface.
+/// No filled circle. The accent circle is the right answer on an ordinary page,
+/// whichever of the two grounds that page is standing on, and the wrong one
+/// here: an accent dropped onto a saturated field is either invisible against a
+/// blue record or a second, competing hue against a red one, and either way it
+/// turns the one confident colour on the page into two arguing ones. Scale
+/// carries the play button instead — it is roughly three times the glyph beside
+/// it, which is a larger difference than fill ever gave it, and it stays part
+/// of the poster rather than sitting on its own little surface.
 ///
 /// Shuffle and repeat still say "on" twice: full ink instead of the stepped-back
 /// ink, and the dot underneath.
@@ -912,11 +921,13 @@ class _Transport extends StatelessWidget {
 
 /// A control on the field: a flat glyph in the ink, and nothing else.
 ///
-/// The design system's [TransportButton] draws itself from [AppColors], which
-/// is correct on the dark canvas and unreadable on a saturated field — a grey
-/// glyph on a yellow poster is a smudge. This is the same control with its
-/// colour taken from the ink instead. See the note in the handover: the shared
-/// component wants a colour parameter, and then this can go.
+/// The design system's [TransportButton] draws itself from the ground, which is
+/// correct on either ordinary page and unreadable on a saturated field — a grey
+/// glyph on a yellow poster is a smudge, and it stays a smudge now that the
+/// grey follows the theme, because the field is not the ground. This is the
+/// same control with its colour taken from the ink instead. See the note in the
+/// handover: the shared component wants a colour parameter, and then this can
+/// go.
 class _Glyph extends StatefulWidget {
   const _Glyph({
     required this.icon,
@@ -927,6 +938,7 @@ class _Glyph extends StatefulWidget {
     this.active = false,
     this.badge = false,
     this.loading = false,
+    this.toggled,
   });
 
   final IconData icon;
@@ -954,6 +966,16 @@ class _Glyph extends StatefulWidget {
   /// doesn't claim to be playing before any sound arrives.
   final bool loading;
 
+  /// On/off, as announced to a screen reader.
+  ///
+  /// Defaulted from [badge] rather than required, because until the heart
+  /// arrived the two were the same question: the buttons that had a state were
+  /// exactly the ones that drew a dot to say so. The heart has a state and no
+  /// dot — a filled heart and a hollow one are already two different glyphs, so
+  /// a dot underneath would be the same fact stated twice — and it still has to
+  /// tell a reader which one it is.
+  final bool? toggled;
+
   @override
   State<_Glyph> createState() => _GlyphState();
 }
@@ -976,7 +998,7 @@ class _GlyphState extends State<_Glyph> {
     return Semantics(
       button: true,
       enabled: enabled,
-      toggled: widget.badge ? widget.active : null,
+      toggled: widget.toggled ?? (widget.badge ? widget.active : null),
       label: widget.semanticLabel,
       excludeSemantics: true,
       child: GestureDetector(
@@ -1041,23 +1063,59 @@ class _GlyphState extends State<_Glyph> {
   }
 }
 
-/// The footer: the queue on the left, the sleep timer on the right — and, once
-/// one is running, how long is left on it.
+/// The footer: the like and the queue on the left, the sleep timer on the right
+/// — and, once one is running, how long is left on it.
 ///
 /// Set at the foot of the page as marginalia, small enough that the transport
 /// above it is unambiguously the thing you reach for.
+///
+/// The heart is here rather than in [_Transport], and that is a composition
+/// decision rather than a shortage of room. That row is five glyphs arranged
+/// symmetrically about a play button three times their size, and the symmetry
+/// is what makes scale legible as hierarchy on a page with no fills and no
+/// boxes; a sixth glyph in it would break the arrangement *and* put a control
+/// that has nothing to do with playback inside the playback cluster. The
+/// marginalia is where the things that are true of this song rather than of the
+/// transport already live, and the like leads it.
 class _Marginalia extends StatelessWidget {
-  const _Marginalia({required this.player});
+  const _Marginalia({required this.player, required this.track});
 
   final PlayerController player;
+  final Track track;
 
   @override
   Widget build(BuildContext context) {
     final sleeping =
         context.select<PlayerController, bool>((p) => p.sleepAt != null);
 
+    // By hash rather than by id: a like belongs to the recording, so the copy
+    // of this song that happens to be in the queue and the one filed elsewhere
+    // in the library are the same like. The cached list is identity-stable
+    // across everything that is not a like, so this costs one comparison per
+    // like rather than a rebuild per notification.
+    final liked = context
+        .select<LibraryStore, List<Track>>((s) => s.likedTracks)
+        .any((t) => t.hash == track.hash);
+
     return Row(
       children: [
+        _Glyph(
+          // Filled or hollow, never a colour change alone — which is also what
+          // lets the "on" state be the field's own ink. The accent is not
+          // available on a poster at all (see [_Transport]) and would be the
+          // wrong answer if it were: it means "this is the live thing", and a
+          // like is true of a song whether or not it is playing.
+          icon: liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+          semanticLabel: 'Like',
+          iconSize: 22,
+          quiet: true,
+          active: liked,
+          toggled: liked,
+          onPressed: () {
+            Haptics.toggle();
+            context.read<LibraryStore>().toggleLiked(track.id);
+          },
+        ),
         _Glyph(
           icon: Icons.queue_music_rounded,
           semanticLabel: 'Up next',

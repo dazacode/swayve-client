@@ -4,10 +4,9 @@ import android.content.Context
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.media.audiofx.DynamicsProcessing
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import dev.seanmusic.sound_engine.player.PlayerPlugin
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
@@ -16,15 +15,26 @@ import io.flutter.plugin.common.MethodChannel
 /**
  * The Android half of the sound engine.
  *
- * The design lives in Dart — `lib/core/audio/equalizer.dart` decides the ten
- * bands and their gains — and every platform here does the same small dumb
- * thing with the answer. iOS runs the biquad coefficients itself through an
- * audio tap because AVQueuePlayer offers no effect slot; Windows does the same
- * inside its own AudioGraph. Android has a real multiband equaliser in the
- * framework, so it takes the *parametric* half of the payload instead — the
- * frequencies and gains — and lets the platform build the filters.
+ * The design lives in Dart — `lib/core/audio/dsp_chain.dart` decides the level,
+ * the ten bands, the crossfeed and the limiter — and every platform does the
+ * same small dumb thing with the answer: runs it, in the same order, at the
+ * same precision. This one runs it in an ExoPlayer audio processor, iOS in an
+ * AVFoundation tap, Windows in an AudioGraph. Nothing here interprets the
+ * program; it only decodes it out of the message and hands it to [DspChain].
  *
- * That is why `setCurve` sends both forms. Nothing here reads `coefficients`.
+ * There used to be a `setCurve` here that fed the platform's own
+ * `DynamicsProcessing` effect a list of frequencies and gains, because the
+ * decoded audio belonged to another plugin's ExoPlayer and a session id was the
+ * only handle on it. That arrangement had three faults and losing it fixed all
+ * three: the filters were the manufacturer's rather than ours, so the phone and
+ * the PC could not be shown to agree; the payload had to describe the same
+ * curve twice, and two descriptions of one filter are two things that can
+ * disagree; and it needed API 28. The player is this package's own now — see
+ * android/VENDORING.md — so the floor is minSdk 24 and the arithmetic is the
+ * same arithmetic Windows runs.
+ *
+ * This class also brings [PlayerPlugin] up, because the pubspec names exactly
+ * one Android plugin class and this is it.
  */
 class SoundEnginePlugin :
     FlutterPlugin,
@@ -34,13 +44,16 @@ class SoundEnginePlugin :
     private companion object {
         const val METHOD_CHANNEL = "dev.seanmusic.music_sync/sound"
         const val EVENT_CHANNEL = "dev.seanmusic.music_sync/sound_route"
-
-        /** Matches kEqFrequencies in lib/core/audio/equalizer.dart. */
-        const val MAX_BANDS = 10
-
-        /** Stereo. DynamicsProcessing wants this up front. */
-        const val CHANNELS = 2
     }
+
+    /**
+     * The runner every player's audio passes through, owned here because this
+     * is the object the method channel talks to and the program has to land
+     * somewhere that outlives any one player.
+     */
+    private val chain = DspChain()
+
+    private val player = PlayerPlugin(chain)
 
     private lateinit var methodChannel: MethodChannel
     private lateinit var eventChannel: EventChannel
@@ -49,18 +62,6 @@ class SoundEnginePlugin :
 
     private var routeSink: EventChannel.EventSink? = null
     private var deviceCallback: AudioDeviceCallback? = null
-
-    /** The player's audio session, handed over from Dart. */
-    private var sessionId: Int? = null
-    private var effect: DynamicsProcessing? = null
-
-    /** The curve, kept so it can be re-applied to a new session. */
-    private var bands: List<Band> = emptyList()
-    private var preampDb: Double = 0.0
-    private var enabled: Boolean = false
-
-    private val supported: Boolean
-        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         audioManager = binding.applicationContext
@@ -71,13 +72,16 @@ class SoundEnginePlugin :
 
         eventChannel = EventChannel(binding.binaryMessenger, EVENT_CHANNEL)
         eventChannel.setStreamHandler(this)
+
+        player.onAttachedToEngine(binding)
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        player.onDetachedFromEngine(binding)
+
         methodChannel.setMethodCallHandler(null)
         eventChannel.setStreamHandler(null)
         stopWatchingDevices()
-        releaseEffect()
     }
 
     // ---------------------------------------------------------------- methods
@@ -86,41 +90,42 @@ class SoundEnginePlugin :
         when (call.method) {
             "probe" -> result.success(
                 mapOf(
-                    "available" to supported,
-                    "engine" to if (supported) "DynamicsProcessing" else "no equaliser below API 28",
-                    "maxBands" to MAX_BANDS,
+                    "available" to true,
+                    "engine" to "ExoPlayer audio processor",
+                    "maxBands" to DspChain.MAX_BANDS,
+                    // The processor sits in the playback path with the samples
+                    // in hand, so every stage of the chain runs here rather
+                    // than only the ones an operating system's own effect
+                    // happens to offer.
+                    "runsChain" to true,
+                    "precisionBits" to 64,
                     "sampleRate" to outputSampleRate(),
                 )
             )
 
             "setEnabled" -> {
-                enabled = call.argument<Boolean>("enabled") ?: false
-                applyCurve()
+                // Switches the chain out of circuit without discarding the
+                // program, so turning it back on does not need a round trip to
+                // Dart to remember what the listener had chosen.
+                chain.isEnabled = call.argument<Boolean>("enabled") ?: false
                 result.success(null)
             }
 
-            "setCurve" -> {
-                val raw = call.argument<List<Map<String, Any?>>>("bands")
-                if (raw == null) {
-                    result.error("bad_arguments", "setCurve needs bands", null)
+            "setChain" -> {
+                val coefficients = doubles(call.argument<Any?>("coefficients"))
+                if (coefficients.isEmpty()) {
+                    result.error("bad_arguments", "setChain needs coefficients", null)
                     return
                 }
-                bands = raw.map { Band.from(it) }
-                preampDb = (call.argument<Number>("preampDb"))?.toDouble() ?: 0.0
-                applyCurve()
+                chain.setProgram(
+                    coefficients = coefficients,
+                    bandCount = call.argument<Number>("bandCount")?.toInt() ?: 0,
+                    gain = call.argument<Number>("gain")?.toDouble() ?: 1.0,
+                    crossfeed = doubles(call.argument<Any?>("crossfeed")),
+                    limiter = doubles(call.argument<Any?>("limiter")),
+                    bypass = call.argument<Boolean>("bypass") ?: false,
+                )
                 result.success(null)
-            }
-
-            // Android-only, and deliberately not one of the five the README
-            // asks a new platform for. iOS finds the audio by watching for
-            // AVPlayerItems and Windows owns the graph outright; here the
-            // decoded audio belongs to just_audio's ExoPlayer, and the only
-            // handle on it is the session id that player reports. Dart
-            // forwards it, because Dart is what can see both plugins.
-            "attachSession" -> {
-                val id = call.argument<Number>("sessionId")?.toInt()
-                attachSession(if (id == null || id == 0) null else id)
-                result.success(effect != null)
             }
 
             // No public API sets the output rate: AudioTrack negotiates it and
@@ -134,73 +139,20 @@ class SoundEnginePlugin :
         }
     }
 
-    // -------------------------------------------------------------- equaliser
-
-    private fun attachSession(id: Int?) {
-        if (id == sessionId && effect != null) return
-        sessionId = id
-        releaseEffect()
-        if (id == null || !supported) return
-
-        effect = try {
-            val bandCount = bands.size.coerceIn(1, MAX_BANDS)
-            val config = DynamicsProcessing.Config.Builder(
-                DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
-                CHANNELS,
-                /* preEqInUse = */ true,
-                /* preEqBandCount = */ bandCount,
-                /* mbcInUse = */ false,
-                /* mbcBandCount = */ 0,
-                /* postEqInUse = */ false,
-                /* postEqBandCount = */ 0,
-                /* limiterInUse = */ false,
-            ).build()
-
-            DynamicsProcessing(0, id, config)
-        } catch (error: Exception) {
-            // A session that has gone away, or a device whose effect framework
-            // declines. Neither is worth reporting as a failure: the music
-            // plays, it simply plays flat, and probe/`available` is what the
-            // settings screen reads.
-            null
-        }
-
-        applyCurve()
-    }
-
-    private fun applyCurve() {
-        val processing = effect ?: return
-        if (bands.isEmpty()) return
-
-        try {
-            processing.setInputGainAllChannelsTo(preampDb.toFloat())
-
-            val eq = processing.getPreEqByChannelIndex(0)
-            val count = minOf(eq.bandCount, bands.size)
-            for (i in 0 until count) {
-                val band = eq.getBand(i)
-                band.cutoffFrequency = bands[i].frequency.toFloat()
-                band.gain = bands[i].gainDb.toFloat()
-                band.isEnabled = true
-                eq.setBand(i, band)
-            }
-            processing.setPreEqAllChannelsTo(eq)
-
-            processing.enabled = enabled
-        } catch (error: Exception) {
-            // Same reasoning as above: a curve that cannot be applied leaves
-            // the audio alone rather than stopping it.
-        }
-    }
-
-    private fun releaseEffect() {
-        try {
-            effect?.enabled = false
-            effect?.release()
-        } catch (error: Exception) {
-            // Already gone.
-        }
-        effect = null
+    /**
+     * Reads one of the chain program's runs of doubles.
+     *
+     * Dart sends these as `Float64List`, which the standard codec delivers here
+     * as a `DoubleArray` — one block of bytes, not a list of boxed numbers. The
+     * list branch is not dead defensiveness: a plain `List<double>` crosses as
+     * an `ArrayList` of `Double`, and a program that arrived in that shape and
+     * was silently dropped would leave the equaliser flat with no error
+     * anywhere to explain why.
+     */
+    private fun doubles(value: Any?): DoubleArray = when (value) {
+        is DoubleArray -> value
+        is List<*> -> DoubleArray(value.size) { (value[it] as? Number)?.toDouble() ?: 0.0 }
+        else -> DoubleArray(0)
     }
 
     // ------------------------------------------------------------------ route
@@ -359,18 +311,5 @@ class SoundEnginePlugin :
             .getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)
             ?.toDoubleOrNull()
         return if (reported == null || reported <= 0) 48000.0 else reported
-    }
-}
-
-/** One band of the curve, as Dart describes it. */
-private data class Band(
-    val frequency: Double,
-    val gainDb: Double,
-) {
-    companion object {
-        fun from(map: Map<String, Any?>) = Band(
-            frequency = (map["frequency"] as? Number)?.toDouble() ?: 0.0,
-            gainDb = (map["gainDb"] as? Number)?.toDouble() ?: 0.0,
-        )
     }
 }

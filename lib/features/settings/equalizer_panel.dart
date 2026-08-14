@@ -117,6 +117,8 @@ class _Band extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final music = context.music;
+
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onVerticalDragStart: enabled
@@ -148,7 +150,7 @@ class _Band extends StatelessWidget {
               child: Text(
                 gainDb == 0 ? '' : _formatGain(gainDb),
                 style: AppType.monoSmall.copyWith(
-                  color: isActive ? AppColors.accent : AppColors.textDisabled,
+                  color: isActive ? music.accent : music.textDisabled,
                   fontWeight: isActive ? FontWeight.w700 : FontWeight.w400,
                 ),
               ),
@@ -157,7 +159,19 @@ class _Band extends StatelessWidget {
           SizedBox(
             height: _trackHeight,
             child: CustomPaint(
-              painter: _BandPainter(gainDb: gainDb, isActive: isActive),
+              painter: _BandPainter(
+                gainDb: gainDb,
+                isActive: isActive,
+                // A painter cannot read a theme, so every colour it needs is
+                // handed to it, and every one of them is part of
+                // `shouldRepaint` for the same reason: the accent changes when
+                // the record does and the ground changes when the lights come
+                // on, and neither would otherwise redraw the track.
+                accent: music.accent,
+                wash: music.accentWash,
+                track: music.surfaceRaised,
+                zeroLine: music.dividerStrong,
+              ),
               size: const Size.fromHeight(_trackHeight),
             ),
           ),
@@ -167,7 +181,8 @@ class _Band extends StatelessWidget {
             child: Center(
               child: Text(
                 _frequencyLabel(index),
-                style: AppType.monoSmall,
+                style:
+                    AppType.monoSmall.copyWith(color: music.textSecondary),
               ),
             ),
           ),
@@ -208,10 +223,26 @@ String _frequencyLabel(int index) {
 }
 
 class _BandPainter extends CustomPainter {
-  const _BandPainter({required this.gainDb, required this.isActive});
+  const _BandPainter({
+    required this.gainDb,
+    required this.isActive,
+    required this.accent,
+    required this.wash,
+    required this.track,
+    required this.zeroLine,
+  });
 
   final double gainDb;
   final bool isActive;
+  final Color accent;
+  final Color wash;
+
+  /// The empty part of the slider, and the thumb of a band sitting at unity.
+  /// [MusicTheme.surfaceRaised], handed in because a painter has no context.
+  final Color track;
+
+  /// The unity mark across the middle, and the ring round a thumb at zero.
+  final Color zeroLine;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -219,19 +250,23 @@ class _BandPainter extends CustomPainter {
     final middleY = size.height / 2;
     const trackWidth = 3.0;
 
-    final track = Paint()
-      ..color = AppColors.surfaceRaised
+    final trackPaint = Paint()
+      ..color = track
       ..strokeWidth = trackWidth
       ..strokeCap = StrokeCap.round;
 
-    canvas.drawLine(Offset(centreX, 0), Offset(centreX, size.height), track);
+    canvas.drawLine(
+      Offset(centreX, 0),
+      Offset(centreX, size.height),
+      trackPaint,
+    );
 
     // The zero line, so unity is visible without reading the numbers.
     canvas.drawLine(
       Offset(centreX - 5, middleY),
       Offset(centreX + 5, middleY),
       Paint()
-        ..color = AppColors.dividerStrong
+        ..color = zeroLine
         ..strokeWidth = 1,
     );
 
@@ -243,7 +278,7 @@ class _BandPainter extends CustomPainter {
         Offset(centreX, middleY),
         Offset(centreX, thumbY),
         Paint()
-          ..color = AppColors.accent
+          ..color = accent
           ..strokeWidth = trackWidth
           ..strokeCap = StrokeCap.round,
       );
@@ -254,15 +289,14 @@ class _BandPainter extends CustomPainter {
       canvas.drawCircle(
         Offset(centreX, thumbY),
         thumbRadius + 5,
-        Paint()..color = AppColors.accentWash,
+        Paint()..color = wash,
       );
     }
     canvas
       ..drawCircle(
         Offset(centreX, thumbY),
         thumbRadius,
-        Paint()
-          ..color = gainDb == 0 ? AppColors.surfaceRaised : AppColors.accent,
+        Paint()..color = gainDb == 0 ? track : accent,
       )
       ..drawCircle(
         Offset(centreX, thumbY),
@@ -270,13 +304,18 @@ class _BandPainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.5
-          ..color = gainDb == 0 ? AppColors.dividerStrong : AppColors.accent,
+          ..color = gainDb == 0 ? zeroLine : accent,
       );
   }
 
   @override
   bool shouldRepaint(_BandPainter old) =>
-      old.gainDb != gainDb || old.isActive != isActive;
+      old.gainDb != gainDb ||
+      old.isActive != isActive ||
+      old.accent != accent ||
+      old.wash != wash ||
+      old.track != track ||
+      old.zeroLine != zeroLine;
 }
 
 /// The frequency response of the whole curve, drawn from the filters.
@@ -293,16 +332,18 @@ class _ResponseCurve extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final music = context.music;
+
     return Container(
       height: 116,
       width: double.infinity,
-      // A plot well rather than a card: one surface value up from the canvas,
+      // A plot well rather than a card: one surface value away from the canvas,
       // a hairline, and nothing else. It is holding a measurement, not
       // grouping a section.
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: music.surface,
         borderRadius: AppRadii.allSmall,
-        border: Border.all(color: AppColors.divider),
+        border: Border.all(color: music.divider),
       ),
       child: ClipRRect(
         borderRadius: AppRadii.allSmall,
@@ -311,6 +352,9 @@ class _ResponseCurve extends StatelessWidget {
             curve: curve,
             sampleRate: sampleRate,
             highlighted: highlighted,
+            accent: music.accent,
+            guide: music.divider,
+            zeroLine: music.dividerStrong,
           ),
         ),
       ),
@@ -320,6 +364,9 @@ class _ResponseCurve extends StatelessWidget {
 
 class _ResponsePainter extends CustomPainter {
   const _ResponsePainter({
+    required this.accent,
+    required this.guide,
+    required this.zeroLine,
     required this.curve,
     required this.sampleRate,
     this.highlighted,
@@ -328,6 +375,16 @@ class _ResponsePainter extends CustomPainter {
   final EqCurve curve;
   final double sampleRate;
   final int? highlighted;
+
+  /// The live accent. A painter has no `BuildContext` to read a theme from, so
+  /// the colour is handed in and compared in [shouldRepaint].
+  final Color accent;
+
+  /// The ±6 dB guides, and the 0 dB line, on the same terms as [accent]: they
+  /// are ground colours now rather than constants, so they arrive the same way
+  /// and are compared the same way.
+  final Color guide;
+  final Color zeroLine;
 
   /// Vertical range of the plot. Wider than the ±12 dB the bands allow, so a
   /// maxed-out band doesn't touch the edge of its own graph.
@@ -341,18 +398,18 @@ class _ResponsePainter extends CustomPainter {
     final middleY = size.height / 2;
 
     // Horizontal guides at 0 and ±6 dB.
-    final guide = Paint()
-      ..color = AppColors.divider
+    final guidePaint = Paint()
+      ..color = guide
       ..strokeWidth = 1;
     for (final db in const [-6.0, 6.0]) {
       final y = middleY - (db / _range) * middleY;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), guide);
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), guidePaint);
     }
     canvas.drawLine(
       Offset(0, middleY),
       Offset(size.width, middleY),
       Paint()
-        ..color = AppColors.dividerStrong
+        ..color = zeroLine
         ..strokeWidth = 1,
     );
 
@@ -389,12 +446,12 @@ class _ResponsePainter extends CustomPainter {
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          // Signal Blue, fading out downward, and kept faint: the line is the
+          // The accent, fading out downward, and kept faint: the line is the
           // measurement and the wash is only there to say which side of zero
           // the curve is on.
           colors: [
-            AppColors.accent.withValues(alpha: 0.20),
-            AppColors.accent.withValues(alpha: 0.03),
+            accent.withValues(alpha: 0.20),
+            accent.withValues(alpha: 0.03),
           ],
         ).createShader(Offset.zero & size),
     );
@@ -405,7 +462,7 @@ class _ResponsePainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2
         ..strokeJoin = StrokeJoin.round
-        ..color = AppColors.accent,
+        ..color = accent,
     );
 
     // A marker on the band currently under the finger.
@@ -418,7 +475,7 @@ class _ResponsePainter extends CustomPainter {
         Offset(x, 0),
         Offset(x, size.height),
         Paint()
-          ..color = AppColors.accent.withValues(alpha: 0.35)
+          ..color = accent.withValues(alpha: 0.35)
           ..strokeWidth = 1,
       );
     }
@@ -428,5 +485,8 @@ class _ResponsePainter extends CustomPainter {
   bool shouldRepaint(_ResponsePainter old) =>
       old.curve != curve ||
       old.sampleRate != sampleRate ||
-      old.highlighted != highlighted;
+      old.highlighted != highlighted ||
+      old.accent != accent ||
+      old.guide != guide ||
+      old.zeroLine != zeroLine;
 }

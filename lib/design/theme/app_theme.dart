@@ -6,6 +6,8 @@ import '../tokens/app_colors.dart';
 import '../tokens/app_motion.dart';
 import '../tokens/app_space.dart';
 import '../tokens/app_type.dart';
+import 'accent_palette.dart';
+import 'ground_palette.dart';
 import 'music_theme.dart';
 
 /// The application theme.
@@ -17,30 +19,76 @@ import 'music_theme.dart';
 /// inherited. A screen that looks recognisably like stock Material 3 is a
 /// screen where one of these was forgotten.
 abstract final class AppTheme {
-  static ThemeData dark() {
-    const scheme = ColorScheme.dark(
-      primary: AppColors.accent,
-      onPrimary: AppColors.textOnAccent,
-      primaryContainer: AppColors.accentWash,
-      onPrimaryContainer: AppColors.textPrimary,
-      secondary: AppColors.accent,
-      onSecondary: AppColors.textOnAccent,
-      surface: AppColors.surface,
-      onSurface: AppColors.textPrimary,
-      surfaceContainerHighest: AppColors.surfaceRaised,
-      onSurfaceVariant: AppColors.textSecondary,
-      error: AppColors.negative,
+  /// The dark theme — the ground the product is designed in — wearing [accent].
+  ///
+  /// The signature is unchanged from when this was the only theme there was,
+  /// and deliberately so: it is called from a dozen tests and from the startup
+  /// error screen, and none of them have an opinion about grounds.
+  static ThemeData dark({AccentPalette accent = AccentPalette.signal}) =>
+      _build(ground: GroundPalette.dark, accent: accent);
+
+  /// The light theme, wearing [accent].
+  ///
+  /// [accent] is nullable rather than defaulted because the light ground's own
+  /// Signal Blue is derived at runtime (see [AccentPalette.signalFor]) and so
+  /// cannot be a `const` default argument. The brand colour fails its own
+  /// contrast rule on white, which is the reason it has to be derived at all.
+  static ThemeData light({AccentPalette? accent}) => _build(
+        ground: GroundPalette.light,
+        accent: accent ?? AccentPalette.signalFor(GroundPalette.light),
+      );
+
+  /// One ground wearing one accent.
+  ///
+  /// Both halves of the palette arrive as arguments, and every slot below reads
+  /// from one of them rather than from [AppColors]. That is the whole rule of
+  /// this file, and it has two failure modes that look nothing alike: a
+  /// component theme still pointing at `AppColors.accent` is a control that
+  /// stays Signal Blue while the window turns red, and one still pointing at
+  /// `AppColors.surface` is a control that stays near-black on a white page.
+  /// The first is a decision that stopped following the music. The second is
+  /// unreadable.
+  ///
+  /// The rejected alternative was a `dark()` and a `light()` that each stated
+  /// their own thirty component themes. It reads well for about a week and then
+  /// the two drift, because a change to the tooltip padding is not the sort of
+  /// thing anybody remembers to make twice.
+  static ThemeData _build({
+    required GroundPalette ground,
+    required AccentPalette accent,
+  }) {
+    // Started from Material's own scheme for this brightness rather than
+    // assembled from nothing, so the slots this product never states — inverse
+    // surfaces, the tertiary ramp, scrim — still hold values that are at least
+    // the right side of the ground. Every slot the product does have an opinion
+    // about is overwritten below.
+    final base = ground.brightness == Brightness.dark
+        ? const ColorScheme.dark()
+        : const ColorScheme.light();
+
+    final scheme = base.copyWith(
+      primary: accent.base,
+      onPrimary: accent.onAccent,
+      primaryContainer: accent.wash,
+      onPrimaryContainer: ground.textPrimary,
+      secondary: accent.base,
+      onSecondary: accent.onAccent,
+      surface: ground.surface,
+      onSurface: ground.textPrimary,
+      surfaceContainerHighest: ground.surfaceRaised,
+      onSurfaceVariant: ground.textSecondary,
+      error: ground.negative,
       onError: AppColors.textOnAccent,
-      outline: AppColors.divider,
-      outlineVariant: AppColors.divider,
+      outline: ground.divider,
+      outlineVariant: ground.divider,
     );
 
     return ThemeData(
       useMaterial3: true,
-      brightness: Brightness.dark,
+      brightness: ground.brightness,
       colorScheme: scheme,
-      scaffoldBackgroundColor: AppColors.canvas,
-      canvasColor: AppColors.canvas,
+      scaffoldBackgroundColor: ground.canvas,
+      canvasColor: ground.canvas,
       fontFamily: AppType.family,
       fontFamilyFallback: AppType.fallback,
 
@@ -51,20 +99,19 @@ abstract final class AppTheme {
       splashFactory: NoSplash.splashFactory,
       highlightColor: Colors.transparent,
       splashColor: Colors.transparent,
-      hoverColor: AppColors.hoverOverlay,
-      focusColor: AppColors.accentWash,
+      hoverColor: ground.hoverOverlay,
+      focusColor: accent.wash,
 
       visualDensity: VisualDensity.standard,
 
-      textTheme: _textTheme,
-      primaryTextTheme: _textTheme,
+      textTheme: _textThemeFor(ground),
+      primaryTextTheme: _textThemeFor(ground),
 
-      iconTheme: const IconThemeData(color: AppColors.textPrimary, size: 20),
-      primaryIconTheme:
-          const IconThemeData(color: AppColors.textPrimary, size: 20),
+      iconTheme: IconThemeData(color: ground.textPrimary, size: 20),
+      primaryIconTheme: IconThemeData(color: ground.textPrimary, size: 20),
 
-      dividerTheme: const DividerThemeData(
-        color: AppColors.divider,
+      dividerTheme: DividerThemeData(
+        color: ground.divider,
         thickness: 1,
         space: 1,
       ),
@@ -73,10 +120,10 @@ abstract final class AppTheme {
       // control should read as a line of progress, not as a piece of hardware.
       sliderTheme: SliderThemeData(
         trackHeight: 3,
-        activeTrackColor: AppColors.accent,
-        inactiveTrackColor: AppColors.surfaceRaised,
-        thumbColor: AppColors.textPrimary,
-        overlayColor: AppColors.accent.withValues(alpha: 0.14),
+        activeTrackColor: accent.base,
+        inactiveTrackColor: ground.surfaceRaised,
+        thumbColor: ground.textPrimary,
+        overlayColor: accent.base.withValues(alpha: 0.14),
         thumbShape: const RoundSliderThumbShape(
           enabledThumbRadius: 6,
           pressedElevation: 0,
@@ -87,47 +134,51 @@ abstract final class AppTheme {
         showValueIndicator: ShowValueIndicator.never,
       ),
 
-      progressIndicatorTheme: const ProgressIndicatorThemeData(
-        color: AppColors.accent,
-        linearTrackColor: AppColors.surfaceRaised,
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: accent.base,
+        linearTrackColor: ground.surfaceRaised,
         circularTrackColor: Colors.transparent,
         linearMinHeight: 2,
       ),
 
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.surfaceRaised,
-        hintStyle: AppType.body.copyWith(color: AppColors.textDisabled),
-        labelStyle: AppType.metadata,
+        fillColor: ground.surfaceRaised,
+        hintStyle: AppType.body.copyWith(color: ground.textDisabled),
+        labelStyle: AppType.metadata.copyWith(color: ground.textSecondary),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: AppSpace.md,
           vertical: AppSpace.sm,
         ),
-        border: _inputBorder(AppColors.divider),
-        enabledBorder: _inputBorder(AppColors.divider),
-        focusedBorder: _inputBorder(AppColors.accent, width: 1.5),
-        errorBorder: _inputBorder(AppColors.negative),
-        focusedErrorBorder: _inputBorder(AppColors.negative, width: 1.5),
+        border: _inputBorder(ground.divider),
+        enabledBorder: _inputBorder(ground.divider),
+        focusedBorder: _inputBorder(accent.base, width: 1.5),
+        errorBorder: _inputBorder(ground.negative),
+        focusedErrorBorder: _inputBorder(ground.negative, width: 1.5),
       ),
 
       filledButtonTheme: FilledButtonThemeData(
         style: ButtonStyle(
           backgroundColor: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.disabled)) {
-              return AppColors.surfaceRaised;
+              return ground.surfaceRaised;
             }
             if (states.contains(WidgetState.pressed)) {
-              return AppColors.accentPressed;
+              return accent.pressed;
             }
             if (states.contains(WidgetState.hovered)) {
-              return AppColors.accentHover;
+              return accent.hover;
             }
-            return AppColors.accent;
+            // The field, not the mark: a filled button is an area with words
+            // inside it, so its colour answers to its own text rather than to
+            // the page. `pressed` and `hover` above already step from the same
+            // place.
+            return accent.field;
           }),
           foregroundColor: WidgetStateProperty.resolveWith((states) =>
               states.contains(WidgetState.disabled)
-                  ? AppColors.textDisabled
-                  : AppColors.textOnAccent),
+                  ? ground.textDisabled
+                  : accent.onField),
           textStyle: WidgetStatePropertyAll(AppType.title),
           padding: const WidgetStatePropertyAll(
             EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.sm),
@@ -144,27 +195,27 @@ abstract final class AppTheme {
         style: ButtonStyle(
           foregroundColor: WidgetStateProperty.resolveWith((states) =>
               states.contains(WidgetState.disabled)
-                  ? AppColors.textDisabled
-                  : AppColors.textPrimary),
+                  ? ground.textDisabled
+                  : ground.textPrimary),
           textStyle: WidgetStatePropertyAll(AppType.title),
           shape: const WidgetStatePropertyAll(
             RoundedRectangleBorder(borderRadius: AppRadii.allSmall),
           ),
-          overlayColor: const WidgetStatePropertyAll(AppColors.hoverOverlay),
+          overlayColor: WidgetStatePropertyAll(ground.hoverOverlay),
         ),
       ),
 
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: ButtonStyle(
-          foregroundColor: const WidgetStatePropertyAll(AppColors.textPrimary),
+          foregroundColor: WidgetStatePropertyAll(ground.textPrimary),
           textStyle: WidgetStatePropertyAll(AppType.title),
-          side: const WidgetStatePropertyAll(
-            BorderSide(color: AppColors.divider),
+          side: WidgetStatePropertyAll(
+            BorderSide(color: ground.divider),
           ),
           shape: const WidgetStatePropertyAll(
             RoundedRectangleBorder(borderRadius: AppRadii.allSmall),
           ),
-          overlayColor: const WidgetStatePropertyAll(AppColors.hoverOverlay),
+          overlayColor: WidgetStatePropertyAll(ground.hoverOverlay),
         ),
       ),
 
@@ -172,48 +223,48 @@ abstract final class AppTheme {
         style: ButtonStyle(
           foregroundColor: WidgetStateProperty.resolveWith((states) =>
               states.contains(WidgetState.disabled)
-                  ? AppColors.textDisabled
-                  : AppColors.textPrimary),
-          overlayColor: const WidgetStatePropertyAll(AppColors.hoverOverlay),
+                  ? ground.textDisabled
+                  : ground.textPrimary),
+          overlayColor: WidgetStatePropertyAll(ground.hoverOverlay),
         ),
       ),
 
       // Desktop right-click menus. Square-ish, flat, no elevation tint —
       // Material's default menu is a floating rounded card with a purple-ish
       // surface overlay, which is exactly the look this product is avoiding.
-      menuTheme: const MenuThemeData(
+      menuTheme: MenuThemeData(
         style: MenuStyle(
-          backgroundColor: WidgetStatePropertyAll(AppColors.surfaceRaised),
-          surfaceTintColor: WidgetStatePropertyAll(Colors.transparent),
-          elevation: WidgetStatePropertyAll(0),
-          padding: WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: AppSpace.xxs)),
+          backgroundColor: WidgetStatePropertyAll(ground.surfaceRaised),
+          surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+          elevation: const WidgetStatePropertyAll(0),
+          padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: AppSpace.xxs)),
           shape: WidgetStatePropertyAll(
             RoundedRectangleBorder(
               borderRadius: AppRadii.allSmall,
-              side: BorderSide(color: AppColors.divider),
+              side: BorderSide(color: ground.divider),
             ),
           ),
         ),
       ),
 
       popupMenuTheme: PopupMenuThemeData(
-        color: AppColors.surfaceRaised,
+        color: ground.surfaceRaised,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        textStyle: AppType.body,
-        shape: const RoundedRectangleBorder(
+        textStyle: AppType.body.copyWith(color: ground.textPrimary),
+        shape: RoundedRectangleBorder(
           borderRadius: AppRadii.allSmall,
-          side: BorderSide(color: AppColors.divider),
+          side: BorderSide(color: ground.divider),
         ),
       ),
 
       tooltipTheme: TooltipThemeData(
-        decoration: const BoxDecoration(
-          color: AppColors.surfaceRaised,
+        decoration: BoxDecoration(
+          color: ground.surfaceRaised,
           borderRadius: AppRadii.allSmall,
-          border: Border.fromBorderSide(BorderSide(color: AppColors.divider)),
+          border: Border.fromBorderSide(BorderSide(color: ground.divider)),
         ),
-        textStyle: AppType.caption.copyWith(color: AppColors.textPrimary),
+        textStyle: AppType.caption.copyWith(color: ground.textPrimary),
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpace.xs,
           vertical: AppSpace.xxs,
@@ -222,35 +273,35 @@ abstract final class AppTheme {
       ),
 
       dialogTheme: DialogThemeData(
-        backgroundColor: AppColors.surface,
+        backgroundColor: ground.surface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        titleTextStyle: AppType.section,
-        contentTextStyle: AppType.body.copyWith(color: AppColors.textSecondary),
-        shape: const RoundedRectangleBorder(
+        titleTextStyle: AppType.section.copyWith(color: ground.textPrimary),
+        contentTextStyle: AppType.body.copyWith(color: ground.textSecondary),
+        shape: RoundedRectangleBorder(
           borderRadius: AppRadii.allMedium,
-          side: BorderSide(color: AppColors.divider),
+          side: BorderSide(color: ground.divider),
         ),
       ),
 
-      bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: AppColors.surface,
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: ground.surface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         modalElevation: 0,
         showDragHandle: false,
-        shape: RoundedRectangleBorder(borderRadius: AppRadii.topLarge),
+        shape: const RoundedRectangleBorder(borderRadius: AppRadii.topLarge),
       ),
 
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: AppColors.surfaceRaised,
-        contentTextStyle: AppType.body,
-        actionTextColor: AppColors.accent,
+        backgroundColor: ground.surfaceRaised,
+        contentTextStyle: AppType.body.copyWith(color: ground.textPrimary),
+        actionTextColor: accent.base,
         elevation: 0,
         behavior: SnackBarBehavior.floating,
-        shape: const RoundedRectangleBorder(
+        shape: RoundedRectangleBorder(
           borderRadius: AppRadii.allSmall,
-          side: BorderSide(color: AppColors.divider),
+          side: BorderSide(color: ground.divider),
         ),
       ),
 
@@ -259,41 +310,44 @@ abstract final class AppTheme {
         radius: const Radius.circular(AppRadii.pill),
         thumbColor: WidgetStateProperty.resolveWith((states) =>
             states.contains(WidgetState.hovered)
-                ? AppColors.textDisabled
-                : AppColors.divider),
+                ? ground.textDisabled
+                : ground.divider),
         crossAxisMargin: 2,
       ),
 
-      listTileTheme: const ListTileThemeData(
-        contentPadding: EdgeInsets.symmetric(horizontal: AppSpace.md),
+      listTileTheme: ListTileThemeData(
+        contentPadding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
         minVerticalPadding: AppSpace.xs,
-        iconColor: AppColors.textSecondary,
-        textColor: AppColors.textPrimary,
-        shape: RoundedRectangleBorder(borderRadius: AppRadii.allSmall),
+        iconColor: ground.textSecondary,
+        textColor: ground.textPrimary,
+        shape: const RoundedRectangleBorder(borderRadius: AppRadii.allSmall),
       ),
 
-      cardTheme: const CardThemeData(
-        color: AppColors.surface,
+      cardTheme: CardThemeData(
+        color: ground.surface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: AppRadii.allMedium,
-          side: BorderSide(color: AppColors.divider),
+          side: BorderSide(color: ground.divider),
         ),
       ),
 
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((states) =>
             states.contains(WidgetState.selected)
-                ? AppColors.textOnAccent
-                : AppColors.textSecondary),
+                ? accent.onField
+                : ground.textSecondary),
         trackColor: WidgetStateProperty.resolveWith((states) =>
             states.contains(WidgetState.selected)
-                ? AppColors.accent
-                : AppColors.surfaceRaised),
+                // A switch track is a filled pill with a thumb riding on it,
+                // so it takes the field for the same reason a filled button
+                // does.
+                ? accent.field
+                : ground.surfaceRaised),
         trackOutlineColor:
-            const WidgetStatePropertyAll(AppColors.divider),
+            WidgetStatePropertyAll(ground.divider),
       ),
 
       pageTransitionsTheme: const PageTransitionsTheme(
@@ -311,32 +365,60 @@ abstract final class AppTheme {
         },
       ),
 
-      extensions: const <ThemeExtension<dynamic>>[MusicTheme.dark],
+      // Both halves, or the extension quietly lies. `MusicTheme.of` defaults
+      // its ground to dark — which is right for the four hundred call sites
+      // that predate the light theme and wrong here, where the ground is a
+      // parameter three lines up. Forgetting it produces a `ColorScheme` that
+      // is correctly light and a `context.music` that is entirely dark: the
+      // page paints white and every widget that reads a slot paints near-black
+      // type on it.
+      extensions: <ThemeExtension<dynamic>>[
+        MusicTheme.of(accent, ground: ground),
+      ],
     );
   }
 
-  /// Material's slots, filled with our roles.
+  /// Material's slots, filled with our roles, inked for [ground].
   ///
   /// Mapping every slot matters more than it looks: anything that reaches for
   /// `Theme.of(context).textTheme` — a `ListTile`, a `Dialog`, a `SnackBar` —
   /// picks up the product's type from here rather than falling back to Roboto.
-  static final TextTheme _textTheme = TextTheme(
-    displayLarge: AppType.hero,
-    displayMedium: AppType.display,
-    displaySmall: AppType.display,
-    headlineLarge: AppType.heading,
-    headlineMedium: AppType.heading,
-    headlineSmall: AppType.section,
-    titleLarge: AppType.section,
-    titleMedium: AppType.title,
-    titleSmall: AppType.title,
-    bodyLarge: AppType.body,
-    bodyMedium: AppType.body,
-    bodySmall: AppType.metadata,
-    labelLarge: AppType.title,
-    labelMedium: AppType.utility,
-    labelSmall: AppType.caption,
-  );
+  ///
+  /// The colour is applied here rather than baked into [AppType], and this is
+  /// now the *only* place the type scale and the palette meet. It also does
+  /// more work than it looks like it does: `bodyMedium` is what `Material`
+  /// hands to `DefaultTextStyle`, which is what every plain `Text` in the app
+  /// inherits, so this line is why a colourless [AppType] style still comes out
+  /// the right colour on the right ground.
+  ///
+  /// Passing the styles through uncoloured and letting `ThemeData` fill them
+  /// from `Typography.white` / `Typography.black` would have very nearly
+  /// worked, and is the trap: those are pure `#FFFFFF` and `#000000`, and this
+  /// product's primary text is `#F7F7F5` on the dark ground for a reason — pure
+  /// white against near-black has a hard blue-ish glare at the sizes this
+  /// design sets.
+  static TextTheme _textThemeFor(GroundPalette ground) {
+    final primary = ground.textPrimary;
+    final secondary = ground.textSecondary;
+    final disabled = ground.textDisabled;
+    return TextTheme(
+      displayLarge: AppType.hero.copyWith(color: primary),
+      displayMedium: AppType.display.copyWith(color: primary),
+      displaySmall: AppType.display.copyWith(color: primary),
+      headlineLarge: AppType.heading.copyWith(color: primary),
+      headlineMedium: AppType.heading.copyWith(color: primary),
+      headlineSmall: AppType.section.copyWith(color: primary),
+      titleLarge: AppType.section.copyWith(color: primary),
+      titleMedium: AppType.title.copyWith(color: primary),
+      titleSmall: AppType.title.copyWith(color: primary),
+      bodyLarge: AppType.body.copyWith(color: primary),
+      bodyMedium: AppType.body.copyWith(color: primary),
+      bodySmall: AppType.metadata.copyWith(color: secondary),
+      labelLarge: AppType.title.copyWith(color: primary),
+      labelMedium: AppType.utility.copyWith(color: secondary),
+      labelSmall: AppType.caption.copyWith(color: disabled),
+    );
+  }
 
   static OutlineInputBorder _inputBorder(Color color, {double width = 1}) {
     return OutlineInputBorder(

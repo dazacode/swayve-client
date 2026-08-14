@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/theme/platform.dart';
 import '../../app/theme/tokens.dart';
+import '../../design/theme/music_theme.dart';
 import '../utils/haptics.dart';
 import 'common.dart';
 
@@ -73,7 +74,12 @@ Future<void> showAdaptiveMenu(
 
   return showModalBottomSheet<void>(
     context: context,
-    backgroundColor: AppColors.surface,
+    // Read from the calling context rather than the builder's: `backgroundColor`
+    // is a property of the route, settled once when the sheet is shown, so there
+    // is nowhere later to read it from. A sheet is short-lived enough that
+    // missing a ground change made while it is open is not worth restructuring
+    // this into a `StatefulBuilder` to catch.
+    backgroundColor: context.music.surface,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.lg)),
     ),
@@ -92,7 +98,9 @@ Future<void> showAdaptiveMenu(
               ),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Text(title, style: AppText.titleSm),
+                child: Text(title,
+                    style: AppText.titleSm
+                        .copyWith(color: sheetContext.music.textPrimary)),
               ),
             ),
           for (final action in actions)
@@ -101,17 +109,22 @@ Future<void> showAdaptiveMenu(
                   ? null
                   : Icon(
                       action.icon,
-                      color: action.isDestructive ? AppColors.danger : null,
+                      color: action.isDestructive
+                          ? sheetContext.music.negative
+                          : null,
                     ),
               title: Text(
                 action.label,
                 style: action.isDestructive
-                    ? AppText.body.copyWith(color: AppColors.danger)
-                    : AppText.body,
+                    ? AppText.body.copyWith(color: sheetContext.music.negative)
+                    : AppText.body
+                        .copyWith(color: sheetContext.music.textPrimary),
               ),
               subtitle: action.subtitle == null
                   ? null
-                  : Text(action.subtitle!, style: AppText.caption),
+                  : Text(action.subtitle!,
+                      style: AppText.caption.copyWith(
+                          color: sheetContext.music.textDisabled)),
               onTap: () {
                 Navigator.of(sheetContext).pop();
                 action.onPressed();
@@ -162,8 +175,12 @@ Future<bool> showAdaptiveConfirm(
     final result = await fluent.showDialog<bool>(
       context: context,
       builder: (dialogContext) => fluent.ContentDialog(
-        title: Text(title, style: AppText.titleMd),
-        content: Text(message, style: AppText.bodySm),
+        title: Text(title,
+            style: AppText.titleMd
+                .copyWith(color: dialogContext.music.textPrimary)),
+        content: Text(message,
+            style: AppText.bodySm
+                .copyWith(color: dialogContext.music.textSecondary)),
         actions: [
           fluent.Button(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -177,7 +194,7 @@ Future<bool> showAdaptiveConfirm(
               onPressed: () => Navigator.of(dialogContext).pop(true),
               child: Text(
                 confirmLabel,
-                style: const TextStyle(color: AppColors.danger),
+                style: TextStyle(color: dialogContext.music.negative),
               ),
             )
           else
@@ -206,7 +223,7 @@ Future<bool> showAdaptiveConfirm(
           child: Text(
             confirmLabel,
             style: isDestructive
-                ? const TextStyle(color: AppColors.danger)
+                ? TextStyle(color: dialogContext.music.negative)
                 : null,
           ),
         ),
@@ -231,7 +248,7 @@ class AdaptiveSpinner extends StatelessWidget {
         height: size,
         child: CupertinoActivityIndicator(
           radius: size / 2,
-          color: color ?? AppColors.textSecondary,
+          color: color ?? context.music.textSecondary,
         ),
       );
     }
@@ -241,7 +258,7 @@ class AdaptiveSpinner extends StatelessWidget {
         height: size,
         child: fluent.ProgressRing(
           strokeWidth: size <= 20 ? 2.5 : 3,
-          activeColor: color ?? AppColors.accent,
+          activeColor: color ?? Theme.of(context).colorScheme.primary,
         ),
       );
     }
@@ -250,7 +267,8 @@ class AdaptiveSpinner extends StatelessWidget {
       height: size,
       child: CircularProgressIndicator(
         strokeWidth: size <= 20 ? 2 : 2.5,
-        valueColor: AlwaysStoppedAnimation(color ?? AppColors.accent),
+        valueColor: AlwaysStoppedAnimation(
+            color ?? Theme.of(context).colorScheme.primary),
       ),
     );
   }
@@ -273,7 +291,7 @@ class AdaptiveSwitch extends StatelessWidget {
     if (AppPlatform.isCupertino) {
       return CupertinoSwitch(
         value: value,
-        activeTrackColor: AppColors.accent,
+        activeTrackColor: Theme.of(context).colorScheme.primary,
         onChanged: handle,
       );
     }
@@ -282,7 +300,7 @@ class AdaptiveSwitch extends StatelessWidget {
     }
     return Switch(
       value: value,
-      activeThumbColor: AppColors.accent,
+      activeThumbColor: Theme.of(context).colorScheme.primary,
       onChanged: handle,
     );
   }
@@ -314,10 +332,14 @@ class AdaptiveSwitchRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(title, style: AppText.titleSm),
+              Text(title,
+                  style: AppText.titleSm
+                      .copyWith(color: context.music.textPrimary)),
               if (subtitle != null) ...[
                 const SizedBox(height: AppSpacing.xxs),
-                Text(subtitle!, style: AppText.caption),
+                Text(subtitle!,
+                    style: AppText.caption
+                        .copyWith(color: context.music.textDisabled)),
               ],
             ],
           ),

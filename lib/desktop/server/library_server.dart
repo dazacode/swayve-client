@@ -41,14 +41,25 @@ class LibraryServer {
     required PairingManager pairing,
     required ServerStatus Function() statusProvider,
     TranscodeService? transcoder,
+    void Function()? onLikeChanged,
   })  : _db = database,
         _pairing = pairing,
         _statusProvider = statusProvider,
-        _transcoder = transcoder;
+        _transcoder = transcoder,
+        _onLikeChanged = onLikeChanged;
 
   final AppDatabase _db;
   final PairingManager _pairing;
   final ServerStatus Function() _statusProvider;
+
+  /// Told after a phone has changed a like, so the computer's own screens
+  /// follow and the library version moves.
+  ///
+  /// A callback rather than this class reaching for the desktop's
+  /// [LibraryStore]: the server's whole job is to answer HTTP with a database,
+  /// and it is constructed in tests with no interface behind it at all. Null
+  /// there, and nothing is worse for it.
+  final void Function()? _onLikeChanged;
 
   /// Produces smaller copies on request. Null in tests and on any build
   /// without an encoder, in which case every request is answered with the
@@ -111,6 +122,7 @@ class LibraryServer {
       ..get('/api/tracks/<id>/variant', _authed(_handleVariant))
       ..get('/api/tracks/<id>/audio', _authed(_handleAudio))
       ..get('/api/tracks/<id>/artwork', _authed(_handleArtwork))
+      ..post('/api/tracks/<id>/like', _authed(_handleLike))
       ..get(ApiRoutes.artists, _authed(_handleArtists))
       ..get('/api/artists/<key>/image', _authed(_handleArtistImage));
     return router;
@@ -241,6 +253,54 @@ class LibraryServer {
     final track = id == null ? null : _db.trackById(id);
     if (track == null) return _json({'error': 'not_found'}, status: 404);
     return _json(track.toWireJson(hasArtwork: track.artworkPath != null));
+  }
+
+  /// Records that a phone liked, or unliked, a song.
+  ///
+  /// The only route on which the phone is an author rather than a reader, and
+  /// deliberately the smallest one that could be: a flag, and a hash to attach
+  /// it to. The computer owns the library, so this writes into the same likes
+  /// overlay the desktop's own heart writes into and every paired phone hears
+  /// the result on its next refresh.
+  ///
+  /// The hash in the body wins over the id in the path when the id has stopped
+  /// meaning anything. A "Rebuild library" here between the phone's last sync
+  /// and this request renumbers every track, and a like arriving moments later
+  /// would otherwise be dropped with a 404 for a song that is plainly still
+  /// there. The bytes are the identity; the id is a convenience.
+  Future<Response> _handleLike(Request request, PairedDevice device) async {
+    final Map<String, Object?> json;
+    try {
+      json = jsonDecode(await request.readAsString()) as Map<String, Object?>;
+    } catch (_) {
+      return _json({'error': 'bad_request'}, status: 400);
+    }
+
+    final liked = json['liked'];
+    if (liked is! bool) return _json({'error': 'bad_request'}, status: 400);
+
+    final id = request.params['id'];
+    final byId = id == null ? null : _db.trackById(id);
+    final claimed = (json['hash'] as String?)?.trim();
+    final hash = byId?.hash ??
+        (claimed != null && _db.trackByHash(claimed) != null ? claimed : null);
+    if (hash == null) return _json({'error': 'not_found'}, status: 404);
+
+    // The phone's own clock, when it sent one. A like made on Tuesday and
+    // delivered on Friday belongs on Tuesday in the list, or the order of
+    // somebody's liked songs would depend on when their computer happened to
+    // be awake.
+    final likedAtMs = (json['likedAt'] as num?)?.toInt();
+    _db.setLiked(
+      hash,
+      liked,
+      at: likedAtMs == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(likedAtMs),
+    );
+    _onLikeChanged?.call();
+
+    return _json({'hash': hash, 'liked': liked});
   }
 
   /// Describes what would be sent, and produces it, without sending it.

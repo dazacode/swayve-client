@@ -67,31 +67,106 @@ class TrackListSliver extends StatelessWidget {
         final track = tracks[index];
         final isCurrent = currentId == track.id;
 
-        return MusicTrackRow(
+        return _Row(
           key: ValueKey(track.id),
           track: track,
+          tracks: tracks,
+          index: index,
           isCurrent: isCurrent,
           isPlaying: isCurrent && isPlaying,
           showArtwork: showArtwork,
-          index: numbered ? (track.trackNumber ?? index + 1) : null,
-          trailing: _TrackTrailing(track: track, mobile: mobile),
-          onTap: () => playAndShow(
-            context,
-            tracks,
-            startIndex: index,
-            queueTitle: queueTitle,
-          ),
-          onMore: () {
-            // The press is answered in the hand before the sheet arrives.
-            Haptics.press();
-            showTrackActions(context, track, queueTitle: queueTitle);
-          },
-          onContextMenu: () =>
-              showTrackActions(context, track, queueTitle: queueTitle),
-          onArtworkTap: () => _openAlbum(context, track),
-          onArtistTap: () => _openArtist(context, track),
+          numbered: numbered,
+          queueTitle: queueTitle,
+          mobile: mobile,
         );
       },
+    );
+  }
+}
+
+/// One row, and the one thing about it this list cannot answer from the track
+/// it was handed.
+///
+/// A widget of its own rather than a call to [MusicTrackRow] inside the item
+/// builder, because the like has to be *selected* and a selector registered in
+/// an item builder is not registered per row. `SliverChildBuilderDelegate` calls
+/// its builder with the sliver's own element, so a `context.select` in there
+/// watches on behalf of the whole list: one heart tapped would rebuild every
+/// row on screen, which is the cost this list already went to some trouble to
+/// avoid for playback. Here each row is its own element and watches for itself.
+///
+/// It watches [LibraryStore.likedTracks] rather than asking `isLiked` per row,
+/// and that is deliberate on both counts. The list is identity-stable across
+/// unrelated notifications — a play does not replace it — so the selector
+/// short-circuits without touching the library, where `isLiked` would walk
+/// every track in it once per visible row on every play. And the membership
+/// test is by hash rather than by id because that is what a like is keyed by:
+/// the same recording filed twice under different names is one like, and both
+/// copies of it wear a filled heart.
+class _Row extends StatelessWidget {
+  const _Row({
+    required this.track,
+    required this.tracks,
+    required this.index,
+    required this.isCurrent,
+    required this.isPlaying,
+    required this.showArtwork,
+    required this.numbered,
+    required this.queueTitle,
+    required this.mobile,
+    super.key,
+  });
+
+  final Track track;
+
+  /// The whole list, which is what a tap starts playing.
+  final List<Track> tracks;
+
+  final int index;
+  final bool isCurrent;
+  final bool isPlaying;
+  final bool showArtwork;
+  final bool numbered;
+  final String? queueTitle;
+  final MobileController? mobile;
+
+  @override
+  Widget build(BuildContext context) {
+    final liked = context
+        .select<LibraryStore, List<Track>>((s) => s.likedTracks)
+        .any((t) => t.hash == track.hash);
+
+    return MusicTrackRow(
+      track: track,
+      isCurrent: isCurrent,
+      isPlaying: isPlaying,
+      showArtwork: showArtwork,
+      index: numbered ? (track.trackNumber ?? index + 1) : null,
+      trailing: _TrackTrailing(track: track, mobile: mobile),
+      liked: liked,
+      onToggleLike: () {
+        // Answered in the hand, and answered on screen, before anything is
+        // sent anywhere. The store writes the like to this device first and
+        // tells the computer afterwards — see `LibraryStore.setLiked` — so
+        // there is nothing here to wait for and nothing to fail.
+        Haptics.toggle();
+        context.read<LibraryStore>().toggleLiked(track.id);
+      },
+      onTap: () => playAndShow(
+        context,
+        tracks,
+        startIndex: index,
+        queueTitle: queueTitle,
+      ),
+      onMore: () {
+        // The press is answered in the hand before the sheet arrives.
+        Haptics.press();
+        showTrackActions(context, track, queueTitle: queueTitle);
+      },
+      onContextMenu: () =>
+          showTrackActions(context, track, queueTitle: queueTitle),
+      onArtworkTap: () => _openAlbum(context, track),
+      onArtistTap: () => _openArtist(context, track),
     );
   }
 }
@@ -156,11 +231,18 @@ class _TrackTrailing extends StatelessWidget {
         ],
         Text(
           formatDuration(track.duration),
-          // `AppType.monoSmall` carries `textSecondary`, a fixed grey that is
-          // nearly invisible on an album page's own colour. Off a poster this
-          // resolves to exactly that grey.
+          // Resolved rather than read off the poster and left null when there
+          // isn't one. This used to pass `maybeOf(context)?.inkSoft` straight
+          // in, on the reasoning that a null colour would leave `monoSmall`'s
+          // own baked-in `textSecondary` in place — which was true right up
+          // until the type tokens stopped carrying a colour. Now a null there
+          // means "inherit", and what gets inherited is the ground's *primary*
+          // ink, so every duration in the product would have quietly come out
+          // at the weight of the song title beside it. [PosterSurface.inkSoftOf]
+          // says the same thing honestly: the poster's soft ink inside one, and
+          // the ground's secondary text colour on an ordinary page.
           style: AppType.monoSmall.copyWith(
-            color: PosterSurface.maybeOf(context)?.inkSoft,
+            color: PosterSurface.inkSoftOf(context),
           ),
         ),
       ],
@@ -188,11 +270,12 @@ class _SyncAffordance extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // On an album page the row sits on the record's own colour, where the
-    // canvas greys are invisible and amber and Signal Blue are two more hues
-    // arguing with the field. Inside a poster every state is drawn in the
+    // page's own greys are invisible and amber and Signal Blue are two more
+    // hues arguing with the field. Inside a poster every state is drawn in the
     // field's ink at a different weight; the word in the semantics label is
     // what carries the meaning either way (§50), so nothing is lost.
     final poster = PosterSurface.maybeOf(context);
+    final music = context.music;
 
     return switch (track.syncState) {
       // On device is the normal case, so it is the quietest mark in the row.
@@ -200,8 +283,7 @@ class _SyncAffordance extends StatelessWidget {
           Icon(
             Icons.check_rounded,
             size: 14,
-            color: poster?.ink.withValues(alpha: 0.45) ??
-                AppColors.textDisabled,
+            color: poster?.ink.withValues(alpha: 0.45) ?? music.textDisabled,
           ),
           Availability.onDevice,
         ),
@@ -210,13 +292,13 @@ class _SyncAffordance extends StatelessWidget {
       SyncState.failed => _button(
           context,
           icon: Icons.error_outline_rounded,
-          color: poster?.ink ?? AppColors.caution,
+          color: poster?.ink ?? music.caution,
           label: 'Transfer failed. Retry download',
         ),
       SyncState.remote => _button(
           context,
           icon: Icons.arrow_circle_down_rounded,
-          color: poster?.ink ?? AppColors.accent,
+          color: poster?.ink ?? music.accent,
           label: 'Download to this device',
         ),
     };
@@ -289,9 +371,14 @@ void showTrackActions(
   String? queueTitle,
 }) {
   final player = context.read<PlayerController>();
+  final library = context.read<LibraryStore>();
   final mobile = context.read<AppRole>().isMobile
       ? context.read<MobileController>()
       : null;
+
+  // Read once, as the menu is built. It is a menu: it opens, it is answered and
+  // it closes, and nothing else can change this answer while it is on screen.
+  final liked = library.isLiked(track.id);
 
   showAdaptiveMenu(
     context,
@@ -308,6 +395,16 @@ void showTrackActions(
         label: 'Play next',
         icon: Icons.queue_play_next_rounded,
         onPressed: () => player.playNext(track),
+      ),
+      // Between playback and the file, because that is what it is: not
+      // something the player does and not something the sync does. It is here
+      // as well as on the row because the row only shows a hollow heart under a
+      // pointer — on a phone this is how a song gets liked from a list at all —
+      // and because a row that has run out of width still has its menu.
+      AdaptiveAction(
+        label: liked ? 'Remove like' : 'Like',
+        icon: liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+        onPressed: () => library.toggleLiked(track.id),
       ),
       if (mobile != null && track.syncState != SyncState.downloaded)
         AdaptiveAction(

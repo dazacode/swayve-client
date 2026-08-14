@@ -71,7 +71,13 @@ class PlayerController extends ChangeNotifier {
     });
   }
 
+  /// just_audio's front end, which is not the same thing as just_audio's
+  /// player: on Windows and Android the engine underneath this object is
+  /// `sound_engine`, so that the signal chain has somewhere to run. Nothing in
+  /// this file can tell the difference, which is the point — the substitution
+  /// is made once, in `main()`, and the reasoning lives there.
   final AudioPlayer _player;
+
   final LibraryStore _library;
 
   /// Optional, so tests can build a controller without a database.

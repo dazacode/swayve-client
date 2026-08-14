@@ -119,14 +119,35 @@ abstract final class AppSizes {
   static const sidebarCollapsed = 72.0;
 
   /// The desktop transport strip.
-  static const playerBarHeight = 80.0;
+  ///
+  /// Grew from 80 when the strip took the composition every desktop player
+  /// uses: a 56pt cover, a 48pt play button and a scrubber with a figure at
+  /// each end. At 80 the play button had to shrink to 32 to fit beside the
+  /// scrubber, which left the one control everything else is arranged around
+  /// smaller than the skip buttons either side of it.
+  static const playerBarHeight = 96.0;
 
   /// The phone's mini player and tab bar.
-  static const miniPlayerHeight = 62.0;
+  ///
+  /// [miniPlayerHeight] is the height of the player *card* and nothing else.
+  /// The gaps that hold it off the screen edges and off the tab bar belong to
+  /// the shell and are written there, because they are a composition decision
+  /// rather than a size two independent layouts have to agree on. It grew from
+  /// 62 when the player stopped being a full-bleed strip: a card carries its
+  /// own padding, so the cover now needs 8pt of accent above and below it
+  /// rather than sitting flush in the strip's full height.
+  static const miniPlayerHeight = 74.0;
   static const tabBarHeight = 56.0;
 
   /// Artwork in a list row.
   static const rowArtwork = 44.0;
+
+  /// Artwork on the phone's player card.
+  ///
+  /// A step above [rowArtwork], and the step is the point: the card sits
+  /// directly under a list of 44pt rows, and at 44 it read as one more row that
+  /// happened to be coloured in rather than as the thing all of them lead to.
+  static const miniPlayerArtwork = 52.0;
 
   /// The smallest an artwork tile is allowed to get before the grid drops a
   /// column.

@@ -345,7 +345,7 @@ class _EditorShell extends StatelessWidget {
     final gutter = Layout.gutter(breakpoint);
 
     return Scaffold(
-      backgroundColor: AppColors.canvas,
+      backgroundColor: context.music.canvas,
       body: SafeArea(
         bottom: false,
         child: Column(
@@ -380,7 +380,8 @@ class _EditorShell extends StatelessWidget {
                         if (subtitle != null)
                           Text(
                             subtitle!,
-                            style: AppType.metadata,
+                            style: AppType.metadata
+                                .copyWith(color: context.music.textSecondary),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -524,6 +525,8 @@ class _AlbumFields extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final music = context.music;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -531,7 +534,7 @@ class _AlbumFields extends StatelessWidget {
         const SizedBox(height: AppSpace.xs),
         Text(
           'Applied to every song on it.',
-          style: AppType.metadata,
+          style: AppType.metadata.copyWith(color: music.textSecondary),
         ),
         const SizedBox(height: AppSpace.lg),
         Row(
@@ -606,7 +609,7 @@ class _AlbumFields extends StatelessWidget {
                       '${editedCount == 1 ? 'is' : 'are'} showing a '
                       'correction rather than '
                       '${editedCount == 1 ? 'its' : 'their'} own tags.',
-          style: AppType.metadata,
+          style: AppType.metadata.copyWith(color: music.textSecondary),
         ),
         if (onRevert != null) ...[
           const SizedBox(height: AppSpace.xs),
@@ -648,6 +651,7 @@ class _LookupSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final metadata = context.watch<MetadataService>();
+    final music = context.music;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -657,7 +661,7 @@ class _LookupSection extends StatelessWidget {
         Text(
           'MusicBrainz — the open music encyclopaedia. No account and no key, '
           'and nothing leaves this computer until you ask for it.',
-          style: AppType.metadata,
+          style: AppType.metadata.copyWith(color: music.textSecondary),
         ),
         const SizedBox(height: AppSpace.md),
         Row(
@@ -679,7 +683,7 @@ class _LookupSection extends StatelessWidget {
             Expanded(
               child: Text(
                 'Searches for "${album.name}" by ${album.artist}.',
-                style: AppType.metadata,
+                style: AppType.metadata.copyWith(color: music.textSecondary),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -706,7 +710,7 @@ class _LookupSection extends StatelessWidget {
             'to tell which one is yours — there '
             '${album.tracks.length == 1 ? 'is' : 'are'} '
             '${pluralize(album.tracks.length, 'song')} here.',
-            style: AppType.metadata,
+            style: AppType.metadata.copyWith(color: music.textSecondary),
           ),
           const SizedBox(height: AppSpace.md),
           const Divider(),
@@ -807,7 +811,8 @@ class _MatchRow extends StatelessWidget {
                     const SizedBox(height: AppSpace.xxs),
                     Text(
                       '${match.artist} · ${match.subtitle}',
-                      style: AppType.metadata,
+                      style: AppType.metadata
+                          .copyWith(color: context.music.textSecondary),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -816,7 +821,8 @@ class _MatchRow extends StatelessWidget {
                       Text(
                         'These details already match. Applying it would still '
                         'renumber and retitle the songs from this release.',
-                        style: AppType.metadata,
+                        style: AppType.metadata
+                            .copyWith(color: context.music.textSecondary),
                       )
                     else
                       ...changes,
@@ -857,10 +863,13 @@ class _ChangeLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final music = context.music;
     final current = mono ? AppType.monoSmall : AppType.metadata;
-    final proposed = mono
-        ? AppType.mono.copyWith(color: AppColors.textPrimary)
-        : AppType.body;
+    // The proposed half is the loud one, so it is stated at primary rather than
+    // left to inherit: `AppType.body` inherits primary already, and spelling
+    // the mono variant out keeps the two branches saying the same thing.
+    final proposed =
+        mono ? AppType.mono.copyWith(color: music.textPrimary) : AppType.body;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpace.xxs),
@@ -875,12 +884,11 @@ class _ChangeLine extends StatelessWidget {
                 children: [
                   TextSpan(
                     text: from.trim().isEmpty ? 'nothing' : from,
-                    style: current.copyWith(color: AppColors.textDisabled),
+                    style: current.copyWith(color: music.textDisabled),
                   ),
                   TextSpan(
                     text: '  →  ',
-                    style: AppType.metadata
-                        .copyWith(color: AppColors.textDisabled),
+                    style: AppType.metadata.copyWith(color: music.textDisabled),
                   ),
                   TextSpan(text: to, style: proposed),
                 ],
@@ -910,7 +918,7 @@ class _SongsHeader extends StatelessWidget {
         const SizedBox(height: AppSpace.xs),
         Text(
           'Clear a box to go back to what the file says.',
-          style: AppType.metadata,
+          style: AppType.metadata.copyWith(color: context.music.textSecondary),
         ),
         const SizedBox(height: AppSpace.lg),
         const Row(
@@ -954,6 +962,7 @@ class _TrackRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final source = edit;
+    final music = context.music;
 
     return Column(
       children: [
@@ -997,7 +1006,8 @@ class _TrackRow extends StatelessWidget {
                 width: _lengthWidth,
                 child: Text(
                   formatDuration(track.duration),
-                  style: AppType.monoSmall,
+                  style: AppType.monoSmall
+                      .copyWith(color: music.textSecondary),
                 ),
               ),
               const SizedBox(width: AppSpace.sm),
@@ -1007,7 +1017,7 @@ class _TrackRow extends StatelessWidget {
                     ? Text(
                         'FROM FILE',
                         style: AppType.utility
-                            .copyWith(color: AppColors.textDisabled),
+                            .copyWith(color: music.textDisabled),
                       )
                     : StatusLabel(
                         EditSource.label(source.source),

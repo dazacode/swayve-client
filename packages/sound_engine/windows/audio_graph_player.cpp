@@ -34,6 +34,7 @@ using winrt::Windows::Media::AudioBuffer;
 using winrt::Windows::Media::AudioBufferAccessMode;
 using winrt::Windows::Media::AudioFrame;
 using winrt::Windows::Media::Core::MediaSource;
+using winrt::Windows::Media::AudioProcessing;
 using winrt::Windows::Media::Render::AudioRenderCategory;
 
 const EncodableValue* ValueOrNull(const EncodableMap& map, const char* key) {
@@ -116,17 +117,17 @@ void CollectUris(const EncodableMap& source, std::vector<std::string>* out) {
 
 std::shared_ptr<AudioGraphPlayer> AudioGraphPlayer::Create(
     std::string id, flutter::BinaryMessenger* messenger,
-    EqualizerBank* equalizer) {
+    DspChain* chain) {
   // Not make_shared: the constructor is private, and this class must be owned
   // by a shared_ptr so a background load can keep it alive to its end.
   auto player = std::shared_ptr<AudioGraphPlayer>(
-      new AudioGraphPlayer(std::move(id), equalizer));
+      new AudioGraphPlayer(std::move(id), chain));
   player->Attach(messenger);
   return player;
 }
 
-AudioGraphPlayer::AudioGraphPlayer(std::string id, EqualizerBank* equalizer)
-    : id_(std::move(id)), equalizer_(equalizer) {}
+AudioGraphPlayer::AudioGraphPlayer(std::string id, DspChain* chain)
+    : id_(std::move(id)), chain_(chain) {}
 
 void AudioGraphPlayer::Attach(flutter::BinaryMessenger* messenger) {
   channel_ = std::make_unique<flutter::MethodChannel<EncodableValue>>(
@@ -204,16 +205,40 @@ double AudioGraphPlayer::SampleRate() const {
 
 // ---------------------------------------------------------------- the graph
 
-bool AudioGraphPlayer::EnsureGraphLocked() {
-  if (graph_ready_) return true;
-  if (disposed_.load()) return false;
-
+CreateAudioGraphResult AudioGraphPlayer::CreateGraph(bool raw) {
   AudioGraphSettings settings(AudioRenderCategory::Media);
   // A smaller quantum would cut latency, which no music player needs, at the
   // cost of waking the CPU more often — which a laptop on battery notices.
   settings.QuantumSizeSelectionMode(QuantumSizeSelectionMode::SystemDefault);
+  settings.DesiredRenderDeviceAudioProcessing(
+      raw ? AudioProcessing::Raw : AudioProcessing::Default);
+  return AudioGraph::CreateAsync(settings).get();
+}
 
-  const auto graph_result = AudioGraph::CreateAsync(settings).get();
+bool AudioGraphPlayer::EnsureGraphLocked() {
+  if (graph_ready_) return true;
+  if (disposed_.load()) return false;
+
+  // The raw signal path first, and the ordinary one only if Windows refuses.
+  //
+  // A default render path runs the endpoint's audio processing objects on the
+  // way out: whatever "enhancements", loudness equalisation, virtual surround
+  // and bass management the sound card's driver felt like installing. On a
+  // laptop those are often on by default and are exactly the sort of thing this
+  // app spends its effort not doing — there is little point designing filters
+  // to a decibal and then handing the result to somebody else's smiley curve.
+  //
+  // Raw is a request, not a guarantee. Plenty of endpoints have no raw path and
+  // will fail creation outright, which is why this falls back rather than
+  // insisting, and why `IsRawSignalPath()` reports what actually happened so
+  // the Sound screen can say which one is in use instead of claiming the good
+  // one unconditionally.
+  raw_signal_path_ = true;
+  auto graph_result = CreateGraph(/*raw=*/true);
+  if (graph_result.Status() != AudioGraphCreationStatus::Success) {
+    raw_signal_path_ = false;
+    graph_result = CreateGraph(/*raw=*/false);
+  }
   if (graph_result.Status() != AudioGraphCreationStatus::Success) return false;
   graph_ = graph_result.Graph();
 
@@ -290,7 +315,7 @@ void AudioGraphPlayer::ProcessQuantum() {
 
     std::memcpy(out_bytes, bytes, capacity);
     const int frames = static_cast<int>(capacity / sizeof(float)) / channels;
-    equalizer_->Process(reinterpret_cast<float*>(out_bytes), frames, channels);
+    chain_->Process(reinterpret_cast<float*>(out_bytes), frames, channels);
   }
   input.AddFrame(filtered);
 }
@@ -368,7 +393,7 @@ winrt::fire_and_forget AudioGraphPlayer::OpenAsync(
 
   // Filter memory belongs to the track that filled it; carrying it across a
   // discontinuity is how a click gets into the first buffer of a new song.
-  self->equalizer_->Reset();
+  self->chain_->Reset();
 
   if (position_us > 0) node.Seek(FromMicroseconds(position_us));
   if (self->playing_) {
@@ -396,7 +421,7 @@ void AudioGraphPlayer::SeekTo(int64_t position_us) {
   if (source_ == nullptr) return;
   source_.Seek(FromMicroseconds(position_us));
   reached_end_ = false;
-  equalizer_->Reset();
+  chain_->Reset();
 }
 
 // ------------------------------------------------------------------- events
@@ -466,7 +491,7 @@ void AudioGraphPlayer::Tick() {
         // Repeat one: the same track again, from the top.
         source_.Seek(TimeSpan(0));
         source_.Start();
-        equalizer_->Reset();
+        chain_->Reset();
       } else if (current_index_ + 1 < queue_.size()) {
         next_index = current_index_ + 1;
         generation = ++generation_;

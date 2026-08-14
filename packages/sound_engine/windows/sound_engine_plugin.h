@@ -13,7 +13,7 @@
 
 #include "audio_graph_player.h"
 #include "audio_output.h"
-#include "equalizer_bank.h"
+#include "dsp_chain.h"
 
 namespace sound_engine {
 
@@ -63,7 +63,11 @@ class SoundEnginePlugin : public flutter::Plugin {
   // to be designed for.
   double EngineSampleRate() const;
 
-  EqualizerBank equalizer_;
+  DspChain chain_;
+
+  // True when the graph is running on the endpoint's raw render path, with the
+  // sound card's own processing out of the way.
+  bool RawSignalPath() const;
   std::vector<std::shared_ptr<AudioGraphPlayer>> players_;
 
   std::unique_ptr<flutter::EventSink<flutter::EncodableValue>> route_sink_;

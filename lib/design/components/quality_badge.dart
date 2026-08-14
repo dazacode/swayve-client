@@ -2,7 +2,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../core/audio/audio_quality.dart';
 import '../theme/music_theme.dart';
-import '../tokens/app_colors.dart';
 import '../tokens/app_space.dart';
 import '../tokens/app_type.dart';
 
@@ -50,7 +49,8 @@ class QualityBadge extends StatelessWidget {
     // Lossless is the only tier that earns colour. Everything else is
     // information, not an achievement.
     final highlight = spec.tier.isLossless;
-    final color = highlight ? context.music.lossless : AppColors.textSecondary;
+    final color =
+        highlight ? context.music.lossless : context.music.textSecondary;
 
     return Semantics(
       label: 'Quality: ${spec.tier.label}',

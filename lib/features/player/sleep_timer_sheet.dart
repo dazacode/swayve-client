@@ -20,7 +20,7 @@ const _sleepOptions = <Duration>[
 void showSleepTimerSheet(BuildContext context, PlayerController player) {
   showModalBottomSheet<void>(
     context: context,
-    backgroundColor: AppColors.surface,
+    backgroundColor: context.music.surface,
     shape: const RoundedRectangleBorder(borderRadius: AppRadii.topLarge),
     builder: (sheetContext) {
       final active = player.sleepAt != null;
@@ -68,12 +68,15 @@ void showSleepTimerSheet(BuildContext context, PlayerController player) {
               },
             ),
             if (active) ...[
-              const Divider(height: AppSpace.md, color: AppColors.divider),
+              Divider(
+                height: AppSpace.md,
+                color: sheetContext.music.divider,
+              ),
               _TimerOption(
                 label: 'Turn off timer',
                 detail: 'Currently stops in '
                     '${formatDuration(player.sleepRemaining!)}',
-                tone: AppColors.negative,
+                tone: sheetContext.music.negative,
                 onTap: () => choose(null),
               ),
             ],
@@ -145,7 +148,11 @@ class _TimerOptionState extends State<_TimerOption> {
                   style: AppType.body.copyWith(color: widget.tone),
                 ),
                 if (widget.detail != null)
-                  Text(widget.detail!, style: AppType.metadata),
+                  Text(
+                    widget.detail!,
+                    style: AppType.metadata
+                        .copyWith(color: music.textSecondary),
+                  ),
               ],
             ),
           ),

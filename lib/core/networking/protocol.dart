@@ -18,7 +18,29 @@ library;
 /// asking an old computer gets a 404, treats it as "this library has no artist
 /// details", and carries on with the music. Neither is a reason to make
 /// anybody install anything, so [kMinCompatibleProtocol] stays where it is.
-const int kProtocolVersion = 3;
+///
+/// 4 added liked songs. Additive in both of the ways that matter. Downwards:
+/// the computer's library payload gained a `liked` key, and a phone too old to
+/// look for it reads the same library it always did. Upwards: the phone gained
+/// one new route to send a like back on, and a computer too old to have it
+/// answers 404 — which the phone treats as "this computer doesn't keep likes",
+/// stores the like locally anyway, and carries on syncing music. That is the
+/// deliberate degradation, and it is why the version does not have to move:
+/// nothing an old peer does is *wrong*, it is only smaller. A sync that failed
+/// because a heart could not be delivered would be an app that stopped
+/// transferring music over a single bit, which is not a trade worth making.
+///
+/// [kMinCompatibleProtocol] therefore stays at 1, as it has through every bump
+/// so far. It moves when an old peer genuinely cannot work, and an old peer
+/// that simply keeps its likes on the phone is working.
+const int kProtocolVersion = 4;
+
+/// The protocol from which a peer can be told about a like.
+///
+/// Named rather than written as a bare `4` at the two places that check it,
+/// because those checks are the whole compatibility story for this feature and
+/// a literal there would be unreadable the moment the version moves again.
+const int kLikesProtocol = 4;
 
 /// The oldest peer this build will still talk to.
 ///
@@ -128,6 +150,18 @@ abstract final class ApiRoutes {
   /// happens — which is also where the phone can say the computer is busy
   /// converting rather than appearing to have stalled.
   static String trackVariant(String id) => '/api/tracks/$id/variant';
+
+  /// Says whether this phone likes a song, so the computer can record it.
+  ///
+  /// A POST rather than a PUT on the track: this does not replace the track,
+  /// and the body is one flag plus the hash that identifies the audio. The
+  /// hash is sent as well as the id because ids are the identity the computer
+  /// throws away — a "Rebuild library" between the phone's last sync and this
+  /// request leaves the id meaningless while the hash still finds the song.
+  ///
+  /// Answered with 404 by any computer built before protocol
+  /// [kLikesProtocol], which is exactly what the phone needs to hear.
+  static String trackLike(String id) => '/api/tracks/$id/like';
 
   /// Every artist the computer has details for: names, biographies, and the
   /// attribution that has to travel with both.

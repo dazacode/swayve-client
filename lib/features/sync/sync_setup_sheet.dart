@@ -128,8 +128,8 @@ class _SyncSetupSheetState extends State<_SyncSetupSheet> {
             child: Container(
               width: 36,
               height: 4,
-              decoration: const BoxDecoration(
-                color: AppColors.dividerStrong,
+              decoration: BoxDecoration(
+                color: context.music.dividerStrong,
                 borderRadius: AppRadii.allPill,
               ),
             ),
@@ -144,7 +144,7 @@ class _SyncSetupSheetState extends State<_SyncSetupSheet> {
               count: pending.length,
               bytes: projected,
             ),
-            style: AppType.body.copyWith(color: AppColors.textSecondary),
+            style: AppType.body.copyWith(color: context.music.textSecondary),
           ),
           const SizedBox(height: AppSpace.xl),
           _QualitySection(
@@ -200,7 +200,7 @@ class _SyncSetupSheetState extends State<_SyncSetupSheet> {
           Text(
             'All of this lives in Downloads afterwards, and a sync can be '
             'stopped at any time without losing what has already arrived.',
-            style: AppType.caption,
+            style: AppType.caption.copyWith(color: context.music.textDisabled),
             textAlign: TextAlign.center,
           ),
         ],
@@ -303,19 +303,24 @@ class _ChoiceRow extends StatelessWidget {
                     title,
                     style: AppType.title.copyWith(
                       color: enabled
-                          ? AppColors.textPrimary
-                          : AppColors.textDisabled,
+                          ? context.music.textPrimary
+                          : context.music.textDisabled,
                     ),
                   ),
                   const SizedBox(height: AppSpace.xxs),
                   Text(
                     detail,
                     style: AppType.metadata
-                        .copyWith(color: AppColors.textSecondary),
+                        .copyWith(color: context.music.textSecondary),
                   ),
                   if (note != null) ...[
                     const SizedBox(height: AppSpace.xs),
-                    Text(note!, style: AppType.caption),
+                    Text(
+                      note!,
+                      style: AppType.caption.copyWith(
+                        color: context.music.textDisabled,
+                      ),
+                    ),
                   ],
                 ],
               ),
@@ -329,8 +334,9 @@ class _ChoiceRow extends StatelessWidget {
               child: Icon(
                 AppIcons.forward,
                 size: 20,
-                color:
-                    enabled ? AppColors.textSecondary : AppColors.textDisabled,
+                color: enabled
+                    ? context.music.textSecondary
+                    : context.music.textDisabled,
               ),
             ),
           ],
@@ -361,7 +367,7 @@ class _QualitySection extends StatelessWidget {
         const SizedBox(height: AppSpace.xxs),
         Text(
           'Your PC keeps the originals either way.',
-          style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+          style: AppType.metadata.copyWith(color: context.music.textSecondary),
         ),
         const SizedBox(height: AppSpace.xs),
         for (final option in SyncProfile.values)
@@ -410,8 +416,9 @@ class _ProfileRow extends StatelessWidget {
                       ? Icons.radio_button_checked_rounded
                       : Icons.radio_button_off_rounded,
                   size: 20,
-                  color:
-                      selected ? AppColors.accent : AppColors.textDisabled,
+                  color: selected
+                      ? context.music.accent
+                      : context.music.textDisabled,
                 ),
               ),
               const SizedBox(width: AppSpace.sm),
@@ -429,14 +436,19 @@ class _ProfileRow extends StatelessWidget {
                           '≈ ${formatBytes(projected)}',
                           style: AppType.monoSmall.copyWith(
                             color: selected
-                                ? AppColors.accent
-                                : AppColors.textSecondary,
+                                ? context.music.accent
+                                : context.music.textSecondary,
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: AppSpace.xxs),
-                    Text(profile.summary, style: AppType.caption),
+                    Text(
+                      profile.summary,
+                      style: AppType.caption.copyWith(
+                        color: context.music.textDisabled,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -465,7 +477,7 @@ class _LimitSection extends StatelessWidget {
         const SizedBox(height: AppSpace.xxs),
         Text(
           'The most of this phone the music may ever use.',
-          style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+          style: AppType.metadata.copyWith(color: context.music.textSecondary),
         ),
         const SizedBox(height: AppSpace.md),
         Wrap(
@@ -529,16 +541,19 @@ class _LimitChip extends StatelessWidget {
             vertical: AppSpace.xs,
           ),
           decoration: BoxDecoration(
-            color: selected ? AppColors.accentWash : AppColors.surface,
+            color:
+                selected ? context.music.accentWash : context.music.surface,
             borderRadius: AppRadii.allPill,
             border: Border.all(
-              color: selected ? AppColors.accent : AppColors.divider,
+              color: selected ? context.music.accent : context.music.divider,
             ),
           ),
           child: Text(
             label,
             style: AppType.utility.copyWith(
-              color: selected ? AppColors.accent : AppColors.textSecondary,
+              color: selected
+                  ? context.music.accent
+                  : context.music.textSecondary,
             ),
           ),
         ),

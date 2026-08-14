@@ -6,7 +6,7 @@ import UIKit
 ///
 /// Three jobs, all of them things only the platform can answer:
 ///
-/// * run the equaliser coefficients Dart designed, inside the playback path;
+/// * run the signal chain Dart designed, inside the playback path;
 /// * say what the audio is coming out of, and what it's called;
 /// * ask the hardware to run at the recording's own sample rate.
 public class SoundEnginePlugin: NSObject, FlutterPlugin {
@@ -63,29 +63,44 @@ public class SoundEnginePlugin: NSObject, FlutterPlugin {
       result([
         "available": true,
         "engine": "AVFoundation audio tap",
-        "maxBands": FilterBank.maxBands,
+        "maxBands": DspChain.maxBands,
+        // The tap sits in the playback path with the samples in hand, so every
+        // stage of the chain runs here rather than only the ones an operating
+        // system's own effect happens to offer.
+        "runsChain": true,
+        "precisionBits": 64,
         "sampleRate": currentSampleRate(),
       ])
 
     case "setEnabled":
       let arguments = call.arguments as? [String: Any]
-      tap.bank.isEnabled = (arguments?["enabled"] as? Bool) ?? false
+      tap.chain.isEnabled = (arguments?["enabled"] as? Bool) ?? false
       tap.attachToKnownItems()
       result(nil)
 
-    case "setCurve":
-      guard let arguments = call.arguments as? [String: Any],
-            let rows = arguments["coefficients"] as? [[Double]] else {
+    case "setChain":
+      guard let arguments = call.arguments as? [String: Any] else {
         result(FlutterError(code: "bad_arguments",
-                            message: "setCurve needs coefficients",
+                            message: "setChain needs a program",
                             details: nil))
         return
       }
-      tap.bank.setCoefficients(
-        rows.flatMap { $0 },
-        preampDb: (arguments["preampDb"] as? Double) ?? 0
+      let coefficients = doubles(arguments["coefficients"])
+      guard !coefficients.isEmpty else {
+        result(FlutterError(code: "bad_arguments",
+                            message: "setChain needs coefficients",
+                            details: nil))
+        return
+      }
+      tap.chain.setProgram(
+        coefficients: coefficients,
+        bandCount: (arguments["bandCount"] as? Int) ?? 0,
+        gain: (arguments["gain"] as? Double) ?? 1,
+        crossfeed: doubles(arguments["crossfeed"]),
+        limiter: doubles(arguments["limiter"]),
+        bypass: (arguments["bypass"] as? Bool) ?? false
       )
-      // A curve edit is also the moment to catch any item the notification
+      // A chain edit is also the moment to catch any item the notification
       // missed, which is what keeps opportunistic discovery honest.
       tap.attachToKnownItems()
       result(nil)
@@ -104,6 +119,31 @@ public class SoundEnginePlugin: NSObject, FlutterPlugin {
     default:
       result(FlutterMethodNotImplemented)
     }
+  }
+
+  /// Reads one of the chain program's runs of doubles.
+  ///
+  /// Dart sends these as `Float64List`, which the standard codec delivers here
+  /// as a `FlutterStandardTypedData` — a block of bytes, not a list. The array
+  /// branch is not dead defensiveness: a list literal of doubles crosses as a
+  /// boxed `NSArray`, and a program that arrived that way and was silently
+  /// dropped would leave the equaliser sitting flat with no error anywhere to
+  /// explain it.
+  private func doubles(_ value: Any?) -> [Double] {
+    if let typed = value as? FlutterStandardTypedData {
+      let data = typed.data
+      let count = data.count / MemoryLayout<Double>.size
+      guard count > 0 else { return [] }
+      var result = [Double](repeating: 0, count: count)
+      // Copied rather than reinterpreted in place: the bytes sit at whatever
+      // offset the message put them at, and loading a Double from an address
+      // that is not eight-byte aligned is undefined behaviour rather than a
+      // slow read.
+      result.withUnsafeMutableBytes { data.copyBytes(to: $0) }
+      return result
+    }
+    if let list = value as? [Double] { return list }
+    return []
   }
 
   /// Asks the session to run at [rate] and reports what it settled on.

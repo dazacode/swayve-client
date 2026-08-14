@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import '../theme/music_theme.dart';
 import '../theme/poster_palette.dart';
-import '../tokens/app_colors.dart';
 import '../tokens/app_space.dart';
 import '../tokens/app_type.dart';
 
@@ -44,7 +44,7 @@ class UtilityLabel extends StatelessWidget {
     // `textSecondary`, which is a fixed grey and lands anywhere between
     // invisible and off-key on a field taken from a record.
     final labelColor =
-        color ?? PosterSurface.maybeOf(context)?.inkSoft ?? AppColors.textSecondary;
+        color ?? PosterSurface.inkSoftOf(context);
 
     // The trailing half is derived rather than fixed.
     //
@@ -224,7 +224,9 @@ class _ActionState extends State<_Action> {
             child: Text(
               widget.label.toUpperCase(),
               style: AppType.utility.copyWith(
-                color: _hovered ? AppColors.textPrimary : AppColors.textSecondary,
+                color: _hovered
+                    ? context.music.textPrimary
+                    : context.music.textSecondary,
               ),
             ),
           ),

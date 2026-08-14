@@ -1,7 +1,6 @@
 import 'package:flutter/widgets.dart';
 
 import '../theme/music_theme.dart';
-import '../tokens/app_colors.dart';
 import '../tokens/app_space.dart';
 import '../tokens/app_type.dart';
 
@@ -49,11 +48,11 @@ class StatusLabel extends StatelessWidget {
   Color _color(BuildContext context) {
     final music = context.music;
     return switch (tone) {
-      StatusTone.neutral => AppColors.textSecondary,
+      StatusTone.neutral => music.textSecondary,
       StatusTone.positive => music.onDevice,
       StatusTone.active => music.syncing,
-      StatusTone.caution => AppColors.caution,
-      StatusTone.negative => AppColors.negative,
+      StatusTone.caution => music.caution,
+      StatusTone.negative => music.negative,
     };
   }
 

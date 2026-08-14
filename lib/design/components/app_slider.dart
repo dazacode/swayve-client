@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/theme/platform.dart';
-import '../tokens/app_colors.dart';
+import '../theme/music_theme.dart';
 
 /// A horizontal drag slider — the seek bar and the volume control.
 ///
@@ -27,9 +27,9 @@ class AppSlider extends StatefulWidget {
     this.max = 1,
     this.trackHeight = 3,
     this.thumbRadius = 5,
-    this.activeColor = AppColors.accent,
-    this.inactiveColor = AppColors.surfaceRaised,
-    this.thumbColor = AppColors.textPrimary,
+    this.activeColor,
+    this.inactiveColor,
+    this.thumbColor,
     this.semanticLabel,
     super.key,
   });
@@ -45,9 +45,24 @@ class AppSlider extends StatefulWidget {
 
   final double trackHeight;
   final double thumbRadius;
-  final Color activeColor;
-  final Color inactiveColor;
-  final Color thumbColor;
+
+  /// The filled part of the track. Null takes the live accent, which is what
+  /// a seek bar wants — it is playback, and playback is what the accent means.
+  /// A volume slider passes a grey explicitly, because how loud this machine
+  /// is playing is a setting rather than the music.
+  final Color? activeColor;
+
+  /// The empty part of the track, and the thumb.
+  ///
+  /// Both are nullable and resolved against the theme in `build` rather than
+  /// defaulted to a constant in the constructor, which is what they used to be.
+  /// A default argument has to be a compile-time constant, and the ground is no
+  /// longer one — a slider whose empty track was frozen at `#1B1B1B` would draw
+  /// a near-black bar across a white page. Null now means "whatever this ground
+  /// says", which is what every caller in the product actually wanted; not one
+  /// of them ever passed either of these.
+  final Color? inactiveColor;
+  final Color? thumbColor;
 
   /// Read before the value, e.g. "Volume". Matches `Slider.semanticFormatterCallback`'s
   /// absence: without one, only the percentage is announced.
@@ -79,14 +94,19 @@ class _AppSliderState extends State<AppSlider> {
 
   @override
   Widget build(BuildContext context) {
+    final music = context.music;
+    final active = widget.activeColor ?? music.accent;
+    final inactive = widget.inactiveColor ?? music.surfaceRaised;
+    final thumb = widget.thumbColor ?? music.textPrimary;
+
     if (!AppPlatform.isWindowsDevice) {
       return SliderTheme(
         data: SliderTheme.of(context).copyWith(
           trackHeight: widget.trackHeight,
-          activeTrackColor: widget.activeColor,
-          inactiveTrackColor: widget.inactiveColor,
-          thumbColor: widget.thumbColor,
-          overlayColor: widget.activeColor.withValues(alpha: 0.12),
+          activeTrackColor: active,
+          inactiveTrackColor: inactive,
+          thumbColor: thumb,
+          overlayColor: active.withValues(alpha: 0.12),
           thumbShape: RoundSliderThumbShape(
             enabledThumbRadius: widget.thumbRadius,
             elevation: 0,
@@ -166,7 +186,7 @@ class _AppSliderState extends State<AppSlider> {
                     Container(
                       height: widget.trackHeight,
                       decoration: BoxDecoration(
-                        color: widget.inactiveColor,
+                        color: inactive,
                         borderRadius:
                             BorderRadius.circular(widget.trackHeight / 2),
                       ),
@@ -175,9 +195,7 @@ class _AppSliderState extends State<AppSlider> {
                       width: (width * fraction).clamp(0, width),
                       height: widget.trackHeight,
                       decoration: BoxDecoration(
-                        color: _enabled
-                            ? widget.activeColor
-                            : AppColors.textDisabled,
+                        color: _enabled ? active : music.textDisabled,
                         borderRadius:
                             BorderRadius.circular(widget.trackHeight / 2),
                       ),
@@ -192,16 +210,14 @@ class _AppSliderState extends State<AppSlider> {
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: widget.activeColor.withValues(alpha: 0.16),
+                          color: active.withValues(alpha: 0.16),
                         ),
                         child: Container(
                           width: thumbDiameter,
                           height: thumbDiameter,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: _enabled
-                                ? widget.thumbColor
-                                : AppColors.textDisabled,
+                            color: _enabled ? thumb : music.textDisabled,
                           ),
                         ),
                       ),

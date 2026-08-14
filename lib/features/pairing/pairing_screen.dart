@@ -124,7 +124,7 @@ class _PairingScreenState extends State<PairingScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.canvas,
+      backgroundColor: context.music.canvas,
       body: SafeArea(
         child: Column(
           children: [
@@ -172,8 +172,9 @@ class _PairingScreenState extends State<PairingScreen> {
                           ? 'Code read. Connecting…'
                           : 'On your PC, open Music Sync → Sync → Pair phone, '
                               'then point your camera at the code.',
-                      style:
-                          AppType.body.copyWith(color: AppColors.textSecondary),
+                      style: AppType.body.copyWith(
+                        color: context.music.textSecondary,
+                      ),
                       textAlign: TextAlign.center,
                     ),
                   ] else
@@ -262,7 +263,7 @@ class _ScannerFrame extends StatelessWidget {
               // in words, not in the enum name the plugin happens to use. The
               // code itself is one tap away for anyone diagnosing it.
               errorBuilder: (context, error) => Container(
-                color: AppColors.surface,
+                color: context.music.surface,
                 alignment: Alignment.center,
                 padding: const EdgeInsets.all(AppSpace.lg),
                 child: _CameraUnavailable(code: error.errorCode.name),
@@ -272,13 +273,19 @@ class _ScannerFrame extends StatelessWidget {
               child: Container(
                 decoration: BoxDecoration(
                   borderRadius: AppRadii.allLarge,
-                  border: Border.all(color: AppColors.accent, width: 2),
+                  border: Border.all(color: context.music.accent, width: 2),
                 ),
               ),
             ),
             if (busy)
+              // The one region on this screen the ground does not control: a
+              // live camera pointed at whatever happens to be in front of it.
+              // The scrim is what lets the spinner and the ground's own type
+              // survive being put on top of that, which is why it follows the
+              // ground rather than being black in both — on the light ground
+              // it pushes the preview towards white so dark ink still reads.
               Container(
-                color: AppColors.scrim,
+                color: context.music.scrim,
                 alignment: Alignment.center,
                 child: const CircularProgressIndicator(),
               ),
@@ -308,7 +315,7 @@ class _CameraUnavailable extends StatelessWidget {
           'This phone would not open its camera. Check that Music Sync is '
           'allowed to use it, or connect by entering the details manually '
           'below.',
-          style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+          style: AppType.metadata.copyWith(color: context.music.textSecondary),
         ),
         const SizedBox(height: AppSpace.sm),
         _Advanced(
@@ -343,7 +350,7 @@ class _PairedNotice extends StatelessWidget {
           const SizedBox(height: AppSpace.sm),
           Text(
             'This phone is paired with it. Your music can come across now.',
-            style: AppType.body.copyWith(color: AppColors.textSecondary),
+            style: AppType.body.copyWith(color: context.music.textSecondary),
           ),
         ],
       ),
@@ -364,7 +371,7 @@ class _NoCameraNotice extends StatelessWidget {
         Text(
           'This device has no camera to scan with. Pick your PC below, or '
           'enter its details by hand.',
-          style: AppType.body.copyWith(color: AppColors.textSecondary),
+          style: AppType.body.copyWith(color: context.music.textSecondary),
         ),
       ],
     );
@@ -386,7 +393,7 @@ class _ProblemNotice extends StatelessWidget {
         const SizedBox(height: AppSpace.xs),
         Text(
           message,
-          style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+          style: AppType.metadata.copyWith(color: context.music.textSecondary),
         ),
       ],
     );
@@ -427,13 +434,17 @@ class _DiscoveredSection extends StatelessWidget {
         if (busy && servers.isEmpty)
           Text(
             'Looking for your PC…',
-            style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+            style: AppType.metadata.copyWith(
+              color: context.music.textSecondary,
+            ),
           )
         else if (servers.isEmpty)
           Text(
             'No computers answered. Make sure Music Sync is open on your PC '
             'and both are on the same Wi‑Fi.',
-            style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+            style: AppType.metadata.copyWith(
+              color: context.music.textSecondary,
+            ),
           )
         else
           for (final server in servers)
@@ -458,8 +469,8 @@ class _ComputerRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
         child: Row(
           children: [
-            const Icon(Icons.computer_rounded,
-                size: 20, color: AppColors.textSecondary),
+            Icon(Icons.computer_rounded,
+                size: 20, color: context.music.textSecondary),
             const SizedBox(width: AppSpace.sm),
             Expanded(
               child: Column(
@@ -480,8 +491,8 @@ class _ComputerRow extends StatelessWidget {
                 ],
               ),
             ),
-            const Icon(Icons.chevron_right_rounded,
-                size: 20, color: AppColors.textDisabled),
+            Icon(Icons.chevron_right_rounded,
+                size: 20, color: context.music.textDisabled),
           ],
         ),
       ),
@@ -595,7 +606,9 @@ class _ManualEntrySheetState extends State<_ManualEntrySheet> {
             Text(
               'On your PC, open Music Sync → Sync → Pair phone. The six '
               'characters shown there are the pairing code.',
-              style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+              style: AppType.metadata.copyWith(
+                color: context.music.textSecondary,
+              ),
             ),
             const SizedBox(height: AppSpace.lg),
             TextField(
@@ -705,10 +718,10 @@ class _AdvancedState extends State<_Advanced> {
                     turns: _isOpen ? 0.25 : 0,
                     duration: AppMotion.of(context, AppMotion.fast),
                     curve: AppMotion.curve,
-                    child: const Icon(
+                    child: Icon(
                       Icons.chevron_right_rounded,
                       size: 16,
-                      color: AppColors.textDisabled,
+                      color: context.music.textDisabled,
                     ),
                   ),
                 ],
@@ -752,14 +765,18 @@ class _DetailRow extends StatelessWidget {
           Expanded(
             child: Text(
               label,
-              style: AppType.metadata.copyWith(color: AppColors.textSecondary),
+              style: AppType.metadata.copyWith(
+                color: context.music.textSecondary,
+              ),
             ),
           ),
           const SizedBox(width: AppSpace.md),
           Flexible(
             child: SelectableText(
               value,
-              style: AppType.monoSmall,
+              style: AppType.monoSmall.copyWith(
+                color: context.music.textSecondary,
+              ),
               textAlign: TextAlign.right,
             ),
           ),

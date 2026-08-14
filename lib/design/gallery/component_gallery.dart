@@ -37,7 +37,7 @@ class ComponentGallery extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.canvas,
+      backgroundColor: context.music.canvas,
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(AppSpace.lg),
@@ -112,12 +112,17 @@ class _TypeSection extends StatelessWidget {
         const Text('Section — a run of content', style: AppType.section),
         const Text('Title — a song in a row', style: AppType.title),
         const Text('Body — running text and control labels', style: AppType.body),
-        const Text('Metadata — the second line of a row', style: AppType.metadata),
-        const Text('Caption — supporting only', style: AppType.caption),
+        Text('Metadata — the second line of a row',
+            style: AppType.metadata
+                .copyWith(color: context.music.textSecondary)),
+        Text('Caption — supporting only',
+            style:
+                AppType.caption.copyWith(color: context.music.textDisabled)),
         const SizedBox(height: AppSpace.xs),
         const UtilityLabel('Utility label', trailing: '12'),
         const SizedBox(height: AppSpace.xs),
-        const Text('FLAC / 24-BIT / 96 KHZ', style: AppType.mono),
+        Text('FLAC / 24-BIT / 96 KHZ',
+            style: AppType.mono.copyWith(color: context.music.textSecondary)),
       ],
     );
   }
@@ -128,6 +133,7 @@ class _ColorSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final music = context.music;
     return _Section(
       'Colour',
       'One accent. Signal Blue means "this is the live thing" and nothing else.',
@@ -135,16 +141,21 @@ class _ColorSection extends StatelessWidget {
         Wrap(
           spacing: AppSpace.sm,
           runSpacing: AppSpace.sm,
-          children: const [
-            _Swatch('canvas', AppColors.canvas),
-            _Swatch('surface', AppColors.surface),
-            _Swatch('surfaceRaised', AppColors.surfaceRaised),
-            _Swatch('divider', AppColors.divider),
-            _Swatch('accent', AppColors.accent),
-            _Swatch('accentPressed', AppColors.accentPressed),
-            _Swatch('positive', AppColors.positive),
-            _Swatch('caution', AppColors.caution),
-            _Swatch('negative', AppColors.negative),
+          // The *live* palette rather than the constants. The gallery is the
+          // one screen whose entire job is to show what the design system is
+          // currently doing, so a swatch grid frozen on the dark defaults would
+          // be the single most misleading thing in the product — it would say
+          // "canvas is #090909" while standing on a white page.
+          children: [
+            _Swatch('canvas', music.canvas),
+            _Swatch('surface', music.surface),
+            _Swatch('surfaceRaised', music.surfaceRaised),
+            _Swatch('divider', music.divider),
+            _Swatch('accent', music.accent),
+            _Swatch('accentPressed', music.accentPressed),
+            _Swatch('positive', music.positive),
+            _Swatch('caution', music.caution),
+            _Swatch('negative', music.negative),
           ],
         ),
       ],
@@ -349,6 +360,25 @@ class _TrackRowSection extends StatelessWidget {
           onTap: () {},
         ),
         const SizedBox(height: AppSpace.md),
+        // Both states, side by side, because only one of them is visible
+        // without a pointer on the row — and the hollow one being invisible on
+        // a phone is a decision rather than an omission.
+        const UtilityLabel('Liked', trailing: 'filled always shows'),
+        const SizedBox(height: AppSpace.xs),
+        MusicTrackRow(
+          track: _track(title: 'Reincarnated'),
+          liked: true,
+          onToggleLike: () {},
+          onTap: () {},
+          onMore: () {},
+        ),
+        MusicTrackRow(
+          track: _track(title: 'TV Off'),
+          onToggleLike: () {},
+          onTap: () {},
+          onMore: () {},
+        ),
+        const SizedBox(height: AppSpace.md),
         const UtilityLabel('In an album', trailing: 'no artwork'),
         const SizedBox(height: AppSpace.xs),
         MusicTrackRow(
@@ -483,6 +513,14 @@ class _PosterSection extends StatelessWidget {
                 width: 150,
                 height: 150,
                 child: PosterField(
+                  // These swatches are the catalogue's own worked example of a
+                  // *bounded* poster — a 150pt square with page on all four
+                  // sides — so they take the hairline every bounded field
+                  // takes. Without it the light ground's yellows and cyans meet
+                  // the page at about 1.3:1 and the swatch grid stops having
+                  // edges, which is a poor advertisement for a component whose
+                  // whole subject is colour.
+                  bounded: true,
                   fallback: PosterPalette.fromTint(
                     HSLColor.fromAHSL(1, hue, 0.5, 0.3).toColor(),
                   ),
@@ -568,7 +606,9 @@ class _Section extends StatelessWidget {
       children: [
         SectionHeader(title: title),
         const SizedBox(height: AppSpace.xxs),
-        Text(note, style: AppType.metadata),
+        Text(note,
+            style: AppType.metadata
+                .copyWith(color: context.music.textSecondary)),
         const SizedBox(height: AppSpace.md),
         ...children,
         const SizedBox(height: AppSpace.xxl),
@@ -613,11 +653,15 @@ class _Swatch extends StatelessWidget {
           decoration: BoxDecoration(
             color: color,
             borderRadius: AppRadii.allSmall,
-            border: Border.all(color: AppColors.divider),
+            border: Border.all(color: context.music.divider),
           ),
         ),
         const SizedBox(height: AppSpace.xxs),
-        SizedBox(width: 96, child: Text(name, style: AppType.caption)),
+        SizedBox(
+            width: 96,
+            child: Text(name,
+                style: AppType.caption
+                    .copyWith(color: context.music.textDisabled))),
       ],
     );
   }
@@ -638,12 +682,14 @@ class _ShapeDemo extends StatelessWidget {
           width: 72,
           height: 72,
           decoration: BoxDecoration(
-            color: AppColors.surfaceRaised,
+            color: context.music.surfaceRaised,
             borderRadius: shape.radius(72),
           ),
         ),
         const SizedBox(height: AppSpace.xxs),
-        Text(label, style: AppType.caption),
+        Text(label,
+            style: AppType.caption
+                .copyWith(color: context.music.textDisabled)),
       ],
     );
   }

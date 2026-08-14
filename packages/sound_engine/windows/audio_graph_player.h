@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-#include "equalizer_bank.h"
+#include "dsp_chain.h"
 
 namespace sound_engine {
 
@@ -46,7 +46,7 @@ class AudioGraphPlayer : public std::enable_shared_from_this<AudioGraphPlayer> {
  public:
   static std::shared_ptr<AudioGraphPlayer> Create(
       std::string id, flutter::BinaryMessenger* messenger,
-      EqualizerBank* equalizer);
+      DspChain* chain);
 
   ~AudioGraphPlayer();
 
@@ -64,9 +64,19 @@ class AudioGraphPlayer : public std::enable_shared_from_this<AudioGraphPlayer> {
   // The rate the graph is running at, so Dart can design filters to match.
   double SampleRate() const;
 
+  // True when Windows granted the raw render path, so the endpoint's own
+  // processing is out of the way. False when it refused and the graph fell back
+  // to the ordinary one — a difference the Sound screen reports rather than
+  // glosses over.
+  bool IsRawSignalPath() const { return raw_signal_path_; }
+
  private:
-  AudioGraphPlayer(std::string id, EqualizerBank* equalizer);
+  AudioGraphPlayer(std::string id, DspChain* chain);
   void Attach(flutter::BinaryMessenger* messenger);
+
+  // Builds a graph on the raw render path or the ordinary one.
+  static winrt::Windows::Media::Audio::CreateAudioGraphResult CreateGraph(
+      bool raw);
 
   void HandleMethodCall(
       const flutter::MethodCall<flutter::EncodableValue>& call,
@@ -95,7 +105,7 @@ class AudioGraphPlayer : public std::enable_shared_from_this<AudioGraphPlayer> {
   int64_t DurationMicroseconds() const;
 
   std::string id_;
-  EqualizerBank* equalizer_;
+  DspChain* chain_;
 
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
   std::unique_ptr<flutter::EventChannel<flutter::EncodableValue>> event_channel_;
@@ -117,6 +127,7 @@ class AudioGraphPlayer : public std::enable_shared_from_this<AudioGraphPlayer> {
   size_t current_index_ = 0;
 
   bool graph_ready_ = false;
+  bool raw_signal_path_ = false;
   bool playing_ = false;
   bool loading_ = false;
   bool track_ended_ = false;

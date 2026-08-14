@@ -2,7 +2,7 @@ import AVFoundation
 import Foundation
 import MediaToolbox
 
-/// Puts the filters into AVFoundation's playback path.
+/// Puts the signal chain into AVFoundation's playback path.
 ///
 /// The player doing the playing belongs to `just_audio`, and its plugin keeps
 /// it private — so there is no object to ask for an effect slot. What is public
@@ -12,10 +12,10 @@ import MediaToolbox
 /// That is the whole trick, and it is all public API. The cost is that
 /// discovery is opportunistic rather than guaranteed, so `attachToKnownItems()`
 /// is called again whenever Dart touches the engine — on a track change, a
-/// route change or a curve edit — and re-attaching an item that already has the
+/// route change or a chain edit — and re-attaching an item that already has the
 /// tap is free.
 final class EqualizerTap {
-  let bank = FilterBank()
+  let chain = DspChain()
 
   /// Items seen so far, held weakly: an item that has finished playing should
   /// be free to go, and holding one alive would keep its whole asset in memory.
@@ -102,7 +102,7 @@ final class EqualizerTap {
   }
 
   fileprivate func formatChanged(sampleRate: Double, channels: Int) {
-    bank.prepare(channels: channels)
+    chain.prepare(channels: channels)
     guard sampleRate != processingSampleRate else { return }
     processingSampleRate = sampleRate
     // Hop to the main thread: this arrives on AVFoundation's own, and the
@@ -159,23 +159,23 @@ private func tapProcess(tap: MTAudioProcessingTap,
   let owner = Unmanaged<EqualizerTap>
     .fromOpaque(MTAudioProcessingTapGetStorage(tap))
     .takeUnretainedValue()
-  let bank = owner.bank
-  guard bank.isEnabled else { return }
+  let chain = owner.chain
+  guard chain.isEnabled else { return }
 
   let buffers = UnsafeMutableAudioBufferListPointer(bufferListInOut)
 
-  // AVFoundation hands taps non-interleaved float, one buffer per channel,
-  // which is the easy case: each buffer is a channel and can be filtered on
-  // its own. Interleaved audio would need a stride, and is handled by simply
-  // leaving it alone rather than corrupting it.
-  for (index, buffer) in buffers.enumerated() {
-    guard buffer.mNumberChannels == 1,
-          let data = buffer.mData else { continue }
-    let frames = Int(buffer.mDataByteSize) / MemoryLayout<Float>.size
-    bank.process(
-      channel: index,
-      samples: data.assumingMemoryBound(to: Float.self),
-      frameCount: min(frames, Int(numberFramesOut.pointee))
-    )
+  // The whole list goes down in one call. Crossfeed reads both ears to write
+  // either one and the limiter's gain is shared between them, so a loop that
+  // handed over a channel at a time could not run the second half of the chain
+  // at all.
+  //
+  // The frame count is the shortest buffer, not the reported one: every
+  // channel is walked by the same loop, and a count that overran even one of
+  // them would be a write into somebody else's memory.
+  var frames = Int(numberFramesOut.pointee)
+  for buffer in buffers where buffer.mNumberChannels == 1 {
+    frames = min(frames, Int(buffer.mDataByteSize) / MemoryLayout<Float>.size)
   }
+
+  chain.process(buffers: buffers, frameCount: frames)
 }

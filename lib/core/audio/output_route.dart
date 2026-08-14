@@ -13,6 +13,7 @@
 /// this app is built to exploit.
 library;
 
+import 'dsp_chain.dart';
 import 'equalizer.dart';
 
 /// The kinds of output worth telling apart.
@@ -266,3 +267,34 @@ EqCurve defaultCurveFor(OutputKind kind) {
       return EqCurve.flat;
   }
 }
+
+/// The whole chain each kind of output starts on, before anybody has listened.
+///
+/// The curve comes from [defaultCurveFor]. What this adds is the crossfeed, and
+/// it is off everywhere — deliberately, even on the outputs where it helps
+/// most. Crossfeed is the one stage in the chain that changes the *shape* of a
+/// record rather than its tone, and turning it on for somebody who has not
+/// asked for it would be this app deciding how their albums are staged. The
+/// listening test asks; until then, nothing.
+SoundChain defaultChainFor(OutputKind kind) =>
+    SoundChain(curve: defaultCurveFor(kind));
+
+/// True when crossfeed is worth offering at all for this output.
+///
+/// It is a correction for the hard wall headphones put between the ears, so it
+/// only means anything on something worn on the head. Offering it for a car
+/// stereo or a laptop speaker — where the room already does the blending, far
+/// more convincingly than a filter can — would be an option that can only make
+/// things worse.
+bool crossfeedApplies(OutputKind kind) => switch (kind) {
+      OutputKind.wired ||
+      OutputKind.airPods ||
+      OutputKind.bluetooth ||
+      OutputKind.usbDac =>
+        true,
+      OutputKind.speaker ||
+      OutputKind.car ||
+      OutputKind.wireless ||
+      OutputKind.unknown =>
+        false,
+    };
