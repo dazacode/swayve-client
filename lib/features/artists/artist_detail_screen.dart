@@ -65,21 +65,24 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
     );
 
     if (artist == null) {
-      return const Scaffold(
-        backgroundColor: AppColors.canvas,
-        body: SafeArea(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              PosterBackButton(),
-              Expanded(
-                child: EmptyState(
-                  headline: 'ARTIST\nGONE.',
-                  message: 'They were removed from your library.',
-                ),
+      // No picture to read a colour from, so the field is pinned to
+      // [PosterPalette.neutral] rather than resolved — the same poster shell
+      // as every other state of this screen, just with nothing to tint it.
+      return PosterScaffold(
+        artworkPath: null,
+        seed: widget.artistKey,
+        fallback: PosterPalette.neutral,
+        body: const Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PosterBackButton(),
+            Expanded(
+              child: EmptyState(
+                headline: 'ARTIST\nGONE.',
+                message: 'They were removed from your library.',
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       );
     }
@@ -88,73 +91,68 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
     final gutter = Layout.gutter(Layout.of(context));
     final headingPadding = EdgeInsets.symmetric(horizontal: gutter);
 
-    return Scaffold(
-      backgroundColor: AppColors.canvas,
-      body: PosterField(
-        artworkPath: artist.artworkPath,
-        seed: artist.key,
-        child: SafeArea(
-          bottom: false,
-          child: CustomScrollView(
-            slivers: [
-              const SliverToBoxAdapter(child: PosterBackButton()),
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  gutter,
-                  AppSpace.md,
-                  gutter,
-                  AppSpace.xl,
-                ),
-                sliver: SliverToBoxAdapter(child: _ArtistPoster(artist: artist)),
-              ),
-
-              if (albums.length > 1) ...[
-                SliverPadding(
-                  padding: headingPadding,
-                  sliver: SliverToBoxAdapter(
-                    child: _PosterHeading(
-                      title: 'Albums',
-                      count: albums.length,
-                    ),
-                  ),
-                ),
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: AppSpace.md),
-                    child: _PosterAlbumStrip(
-                      albums: albums,
-                      padding: headingPadding,
-                    ),
-                  ),
-                ),
-                const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xxl)),
-              ],
-
-              SliverPadding(
-                padding: headingPadding,
-                sliver: SliverToBoxAdapter(
-                  child: _PosterHeading(
-                    title: 'Songs',
-                    count: artist.tracks.length,
-                  ),
-                ),
-              ),
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  gutter - AppSpace.xs,
-                  AppSpace.md,
-                  gutter - AppSpace.xs,
-                  listBottomPadding(context, extra: AppSizes.miniPlayerHeight)
-                      .bottom,
-                ),
-                sliver: TrackListSliver(
-                  tracks: artist.tracks,
-                  queueTitle: artist.name,
-                ),
-              ),
-            ],
+    return PosterScaffold(
+      artworkPath: artist.artworkPath,
+      seed: artist.key,
+      safeAreaBottom: false,
+      body: CustomScrollView(
+        slivers: [
+          const SliverToBoxAdapter(child: PosterBackButton()),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              gutter,
+              AppSpace.md,
+              gutter,
+              AppSpace.xl,
+            ),
+            sliver: SliverToBoxAdapter(child: _ArtistPoster(artist: artist)),
           ),
-        ),
+
+          if (albums.length > 1) ...[
+            SliverPadding(
+              padding: headingPadding,
+              sliver: SliverToBoxAdapter(
+                child: _PosterHeading(
+                  title: 'Albums',
+                  count: albums.length,
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(top: AppSpace.md),
+                child: _PosterAlbumStrip(
+                  albums: albums,
+                  padding: headingPadding,
+                ),
+              ),
+            ),
+            const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xxl)),
+          ],
+
+          SliverPadding(
+            padding: headingPadding,
+            sliver: SliverToBoxAdapter(
+              child: _PosterHeading(
+                title: 'Songs',
+                count: artist.tracks.length,
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              gutter - AppSpace.xs,
+              AppSpace.md,
+              gutter - AppSpace.xs,
+              listBottomPadding(context, extra: AppSizes.miniPlayerHeight)
+                  .bottom,
+            ),
+            sliver: TrackListSliver(
+              tracks: artist.tracks,
+              queueTitle: artist.name,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -170,9 +168,6 @@ class _ArtistPoster extends StatelessWidget {
 
   final Artist artist;
 
-  /// Past this the circle stops being a portrait and becomes a moon.
-  static const _maxPortrait = 320.0;
-
   @override
   Widget build(BuildContext context) {
     final wide = Layout.of(context).isAtLeastExpanded;
@@ -180,11 +175,15 @@ class _ArtistPoster extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         // Measured rather than taken from the window: on the desktop this
-        // column sits inside a sidebar and a max-width clamp.
+        // column sits inside a sidebar and a max-width clamp. The ceiling —
+        // past which the circle stops being a portrait and becomes a moon —
+        // comes from [HeroArtwork.portrait], shared with every other screen's
+        // hero image.
         final available = constraints.maxWidth;
         final portrait = wide
-            ? (available * 0.3).clamp(180.0, _maxPortrait)
-            : (available * 0.62).clamp(150.0, _maxPortrait);
+            ? (available * 0.3).clamp(180.0, HeroArtwork.portrait.ceiling)
+            : (available * 0.62)
+                .clamp(HeroArtwork.portrait.floor, HeroArtwork.portrait.ceiling);
 
         // Circular, always, at every size (§5).
         final art = MusicArtwork(
@@ -346,48 +345,25 @@ class _PosterHeading extends StatelessWidget {
 
 /// The artist's records, along the field.
 ///
-/// [MediaShelf] and [AlbumTile] would be the components for this, and both set
-/// their captions in the canvas text colours. This is the same shelf — lazy,
-/// with the trailing tile deliberately cut to say the row scrolls — with the
-/// type in the poster's ink.
+/// [MediaShelf] does the layout — lazy, with the trailing tile deliberately
+/// cut to say the row scrolls — exactly as it does everywhere else; only the
+/// tile itself differs, because [AlbumTile] sets its caption in the canvas
+/// text colours and this needs the poster's ink instead.
 class _PosterAlbumStrip extends StatelessWidget {
   const _PosterAlbumStrip({required this.albums, required this.padding});
 
   final List<Album> albums;
   final EdgeInsets padding;
 
-  /// How many covers are visible at once. The fraction is what reveals the cut
-  /// tile at the edge.
-  static const _visibleTiles = 2.3;
-
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final available = constraints.maxWidth - padding.horizontal;
-        final tile = (available / _visibleTiles).clamp(112.0, 168.0);
-
-        // The strip has to declare a height before its children are laid out,
-        // so the caption block is computed rather than measured — and scaled by
-        // the text scaler, which is what stops it being clipped for anyone
-        // running large type.
-        final height = tile + MediaTileLabel.heightFor(context);
-
-        return SizedBox(
-          height: height,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: padding,
-            itemCount: albums.length,
-            clipBehavior: Clip.none,
-            separatorBuilder: (_, _) => const SizedBox(width: AppSpace.sm),
-            itemBuilder: (context, index) => _PosterAlbumTile(
-              album: albums[index],
-              size: tile,
-            ),
-          ),
-        );
-      },
+    return MediaShelf(
+      itemCount: albums.length,
+      padding: padding,
+      itemBuilder: (context, index, width) => _PosterAlbumTile(
+        album: albums[index],
+        size: width,
+      ),
     );
   }
 }

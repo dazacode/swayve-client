@@ -41,68 +41,64 @@ class AlbumDetailScreen extends StatelessWidget {
         context.select<LibraryStore, Album?>((s) => s.albumByKey(albumKey));
 
     if (album == null) {
-      return const Scaffold(
-        backgroundColor: AppColors.canvas,
-        body: SafeArea(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              PosterBackButton(),
-              Expanded(
-                child: EmptyState(
-                  headline: 'ALBUM\nGONE.',
-                  message: 'It was removed from your library.',
-                ),
+      // No artwork to read a colour from, so the field is pinned to
+      // [PosterPalette.neutral] rather than resolved — the same poster shell
+      // as every other state of this screen, just with nothing to tint it.
+      return PosterScaffold(
+        artworkPath: null,
+        seed: albumKey,
+        fallback: PosterPalette.neutral,
+        body: const Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PosterBackButton(),
+            Expanded(
+              child: EmptyState(
+                headline: 'ALBUM\nGONE.',
+                message: 'It was removed from your library.',
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       );
     }
 
     final gutter = Layout.gutter(Layout.of(context));
 
-    return Scaffold(
-      // Behind the field rather than instead of it: the poster paints edge to
-      // edge, and this is only what shows during the route transition.
-      backgroundColor: AppColors.canvas,
-      body: PosterField(
-        artworkPath: album.artworkPath,
-        seed: album.key,
-        child: SafeArea(
-          bottom: false,
-          child: CustomScrollView(
-            slivers: [
-              const SliverToBoxAdapter(child: PosterBackButton()),
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  gutter,
-                  AppSpace.md,
-                  gutter,
-                  AppSpace.xl,
-                ),
-                sliver: SliverToBoxAdapter(child: _AlbumPoster(album: album)),
-              ),
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  gutter - AppSpace.xs,
-                  0,
-                  gutter - AppSpace.xs,
-                  listBottomPadding(context, extra: AppSizes.miniPlayerHeight)
-                      .bottom,
-                ),
-                // Inside one album every row would carry the same cover, so the
-                // artwork goes and the track number takes its place (§4).
-                sliver: TrackListSliver(
-                  tracks: album.tracks,
-                  queueTitle: album.name,
-                  showArtwork: false,
-                  numbered: true,
-                ),
-              ),
-            ],
+    return PosterScaffold(
+      artworkPath: album.artworkPath,
+      seed: album.key,
+      safeAreaBottom: false,
+      body: CustomScrollView(
+        slivers: [
+          const SliverToBoxAdapter(child: PosterBackButton()),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              gutter,
+              AppSpace.md,
+              gutter,
+              AppSpace.xl,
+            ),
+            sliver: SliverToBoxAdapter(child: _AlbumPoster(album: album)),
           ),
-        ),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              gutter - AppSpace.xs,
+              0,
+              gutter - AppSpace.xs,
+              listBottomPadding(context, extra: AppSizes.miniPlayerHeight)
+                  .bottom,
+            ),
+            // Inside one album every row would carry the same cover, so the
+            // artwork goes and the track number takes its place (§4).
+            sliver: TrackListSliver(
+              tracks: album.tracks,
+              queueTitle: album.name,
+              showArtwork: false,
+              numbered: true,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -118,10 +114,6 @@ class _AlbumPoster extends StatelessWidget {
 
   final Album album;
 
-  /// The cover never grows past this, however much room there is. Past about
-  /// this size it stops being a record sleeve and starts being a wall.
-  static const _maxCover = 420.0;
-
   @override
   Widget build(BuildContext context) {
     final wide = Layout.of(context).isAtLeastExpanded;
@@ -131,10 +123,19 @@ class _AlbumPoster extends StatelessWidget {
         // Measured, not taken from the window: on the desktop this column sits
         // inside a sidebar and a max-width clamp, and the window's width is not
         // the width the cover has.
+        //
+        // The ceiling — past which the cover stops being a record sleeve and
+        // starts being a wall — comes from [HeroArtwork.cover], shared with
+        // every other screen's hero image. The floor is raised above the
+        // shared default in wide mode: paired with a whole info column beside
+        // it, a cover shrinking to the ordinary floor reads as an
+        // afterthought next to the text rather than the half of the
+        // composition it is.
         final available = constraints.maxWidth;
         final cover = wide
-            ? (available * 0.42).clamp(240.0, _maxCover)
-            : (available * 0.9).clamp(200.0, _maxCover);
+            ? (available * 0.42).clamp(240.0, HeroArtwork.cover.ceiling)
+            : (available * 0.9)
+                .clamp(HeroArtwork.cover.floor, HeroArtwork.cover.ceiling);
 
         final art = MusicArtwork(
           size: cover,
