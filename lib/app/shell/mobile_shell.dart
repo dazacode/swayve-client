@@ -131,12 +131,26 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
       // The mini player sits directly above the tabs, inside the same slot, so
       // the Scaffold treats the whole block as one piece of chrome and the
       // pages never run underneath either half of it.
-      bottomNavigationBar: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const MiniPlayer(),
-          _TabBar(index: _index, onSelect: _select),
-        ],
+      //
+      // Left and right are handled once here, for the block as a whole: in
+      // landscape a notch or sensor housing sits on a side edge, not just the
+      // bottom, and the mini player has no safe-area handling of its own —
+      // without this its artwork and buttons would run flush under it. Bottom
+      // stays false; `_TabBar`'s own `SafeArea(top: false)` below already
+      // reserves the home-indicator strip, and it composes safely with this
+      // one because a `SafeArea` zeroes out the padding it consumes for
+      // whatever is nested inside it, so the same inset is never applied
+      // twice.
+      bottomNavigationBar: SafeArea(
+        top: false,
+        bottom: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const MiniPlayer(),
+            _TabBar(index: _index, onSelect: _select),
+          ],
+        ),
       ),
     );
   }
