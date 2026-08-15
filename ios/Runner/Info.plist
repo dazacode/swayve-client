@@ -76,6 +76,32 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Swayve uses the camera once, to scan the pairing code shown on your computer.</string>
+	<!-- Lets the Files/document picker recognise a .swayveplugin bundle as its
+	     own type rather than an unrecognised file. Without this, the picker
+	     needs a non-empty uniformTypeIdentifiers list to even open (see
+	     lib/features/settings/plugins_settings_screen.dart), and iOS has no
+	     built-in UTI for a custom extension it has never seen declared. -->
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>dev.seanmusic.musicSync.swayveplugin</string>
+			<key>UTTypeDescription</key>
+			<string>Swayve Plugin</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.archive</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>swayveplugin</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

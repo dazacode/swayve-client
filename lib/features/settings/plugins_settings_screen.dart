@@ -167,7 +167,16 @@ Future<void> _importPlugin(BuildContext context) async {
   try {
     picked = await openFile(
       acceptedTypeGroups: const [
-        XTypeGroup(label: 'Swayve plugin', extensions: ['swayveplugin']),
+        XTypeGroup(
+          label: 'Swayve plugin',
+          extensions: ['swayveplugin'],
+          // iOS's document picker works off UTIs, not extensions — without
+          // one it refuses to open at all rather than just showing every
+          // file. The identifier matches the UTExportedTypeDeclarations
+          // entry in ios/Runner/Info.plist; other platforms ignore this and
+          // filter on `extensions` instead.
+          uniformTypeIdentifiers: ['dev.seanmusic.musicSync.swayveplugin'],
+        ),
       ],
     );
   } catch (error) {
