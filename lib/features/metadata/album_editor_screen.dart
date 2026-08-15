@@ -278,19 +278,46 @@ class _AlbumEditorScreenState extends State<AlbumEditorScreen> {
     if (error != null) showAppMessage(context, error, isError: true);
   }
 
+  /// Checks the release against the audio before offering to apply it.
+  ///
+  /// The dialog this replaces described what *kind* of fields would change and
+  /// showed not one value, because the search result it was built from carries
+  /// no track listing — so the twelve titles about to land on twelve files were
+  /// invisible until after they had landed. Worse, it said the songs would be
+  /// "matched in playing order", which was true and was the bug: playing order
+  /// comes from the track numbers, and a rip that lost its titles lost those in
+  /// the same accident.
+  ///
+  /// Now the listing is fetched first and matched against the files' own
+  /// durations, and the dialog reports what that found. A release the audio
+  /// contradicts can be turned down before anything is written.
   Future<void> _apply(Album album, ReleaseMatch match) async {
+    final metadata = context.read<MetadataService>();
+
+    final aligned = await metadata.alignRelease(album, match);
+    if (!mounted) return;
+
     final confirmed = await showAdaptiveConfirm(
       context,
       title: 'Use "${match.title}"?',
-      message: 'Titles, track numbers, the album name, the artist and the year '
-          'are taken from this release and matched to your songs in playing '
-          'order. Nothing is written to your files, and you can revert it.',
-      confirmLabel: 'Apply',
+      message: '${aligned.summary}\n\n'
+          '${aligned.isTrustworthy ? 'The album name, artist, year and cover '
+              'come from this release, and each song takes the title of the '
+              'one it was matched to.' : 'The album name, artist, year and '
+              'cover will be updated, but no song will be renamed — nothing '
+              'here lines up well enough to write over what you have.'}\n\n'
+          'Nothing is written to your files, and you can revert it.',
+      confirmLabel: aligned.isTrustworthy ? 'Apply' : 'Update album details',
     );
     if (!confirmed || !mounted) return;
 
-    final metadata = context.read<MetadataService>();
-    final outcome = await metadata.applyRelease(album: album, release: match);
+    final outcome = await metadata.applyRelease(
+      album: album,
+      release: match,
+      // The pairing that was just described is the one that gets written,
+      // rather than a second run that could in principle answer differently.
+      alignment: aligned,
+    );
     if (!mounted) return;
 
     setState(() {

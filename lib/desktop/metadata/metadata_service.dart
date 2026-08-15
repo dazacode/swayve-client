@@ -19,6 +19,7 @@ import '../../core/services/app_paths.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/file_hash.dart';
 import 'musicbrainz.dart';
+import 'track_alignment.dart';
 
 /// The fields an edit can set, as a plain bundle the UI fills in.
 ///
@@ -48,7 +49,12 @@ class MetadataDraft {
 }
 
 /// How an album-wide lookup turned out.
-typedef ApplyOutcome = ({int tracksChanged, bool artworkChanged, String? note});
+typedef ApplyOutcome = ({
+  int tracksChanged,
+  bool artworkChanged,
+  String? note,
+  AlignmentResult? alignment,
+});
 
 /// Edits the library's metadata without touching a single audio file.
 ///
@@ -300,17 +306,45 @@ class MetadataService extends ChangeNotifier {
     }
   }
 
-  /// Writes [release] over [album]'s metadata.
+  /// Works out what [release] would do to [album] without writing anything.
   ///
-  /// Tracks are paired **in playing order**, not by title: the whole reason
-  /// someone reaches for this is that the titles are wrong. A release with a
-  /// different number of tracks is still applied as far as it goes, and says
-  /// so, because a bonus track at the end should not block fixing the eleven
-  /// before it.
+  /// Separated from [applyRelease] so the answer can be looked at first. The
+  /// pairing is the part worth looking at: which file turns out to be which
+  /// song, and on what evidence.
+  Future<AlignmentResult> alignRelease(
+    Album album,
+    ReleaseMatch release,
+  ) async {
+    final full =
+        release.tracks.isEmpty ? await _client.release(release.id) : release;
+    return alignTracks([...album.tracks]..sort(_byPosition), full.tracks);
+  }
+
+  /// Writes [release] over [album]'s metadata, for the songs it can prove.
+  ///
+  /// **Files are matched by what the files say, not by their position.** The
+  /// old rule here paired `ours[i]` with `theirs[i]` after sorting our side by
+  /// its own track numbers — which is circular, because a rip that lost its
+  /// titles lost its numbering in the same accident, and that is precisely the
+  /// library this feature exists for. See [alignTracks]: durations come off the
+  /// audio itself and are the one thing no tagger can have got wrong.
+  ///
+  /// **Album-level facts are written for every song; track-level facts only for
+  /// the songs that were actually identified.** A file nothing on the release
+  /// matches keeps its title. That is the difference between fixing eleven
+  /// songs and damaging twelve, and it is why a rip missing track four no
+  /// longer renames everything after the gap.
+  ///
+  /// [acceptUnverified] is the deliberate override, for when somebody has
+  /// looked at the pairing and wants it anyway — a release that carries no
+  /// track lengths, say. It defaults to false: the point of this method is that
+  /// it does not guess.
   Future<ApplyOutcome> applyRelease({
     required Album album,
     required ReleaseMatch release,
     bool includeArtwork = true,
+    bool acceptUnverified = false,
+    AlignmentResult? alignment,
   }) async {
     _busy = true;
     _error = null;
@@ -321,20 +355,32 @@ class MetadataService extends ChangeNotifier {
           release.tracks.isEmpty ? await _client.release(release.id) : release;
 
       final ours = [...album.tracks]..sort(_byPosition);
-      final theirs = full.tracks;
+
+      // Reuse the pairing that was reviewed, when there was one, so what gets
+      // written is exactly what was on screen rather than a second run that
+      // could in principle answer differently.
+      final aligned = alignment ?? alignTracks(ours, full.tracks);
+
+      // Nothing was proved, and nobody has said to go ahead anyway. The album's
+      // own details are still worth writing — they do not depend on which file
+      // is which — but no song is renamed on a guess.
+      final trustTitles = aligned.isTrustworthy || acceptUnverified;
 
       String? artworkPath;
       if (includeArtwork) {
         artworkPath = await _fetchArtwork(release.id, full);
       }
 
-      final pairs = ours.length < theirs.length ? ours.length : theirs.length;
+      final byId = {
+        for (final pairing in aligned.pairings) pairing.track.id: pairing,
+      };
       final edits = <TrackEdit>[];
+      var renamed = 0;
 
-      for (var i = 0; i < ours.length; i++) {
-        final track = ours[i];
+      for (final track in ours) {
         final existing = _db.editFor(track.hash) ?? TrackEdit(hash: track.hash);
-        final match = i < pairs ? theirs[i] : null;
+        final match = trustTitles ? byId[track.id]?.match : null;
+        if (match != null) renamed++;
 
         edits.add(existing.copyWith(
           // Album-level facts apply to every track, including any this
@@ -343,7 +389,7 @@ class MetadataService extends ChangeNotifier {
           albumArtist: full.artist,
           year: full.year,
           artworkPath: artworkPath,
-          // Track-level facts only where there is a track to take them from.
+          // Track-level facts only where there is a song we can name.
           title: match?.title,
           artist: match?.artist.isNotEmpty == true ? match!.artist : null,
           trackNumber: match?.position,
@@ -355,20 +401,20 @@ class MetadataService extends ChangeNotifier {
       _db.saveEdits(edits);
       _refresh();
 
-      final note = ours.length == theirs.length
-          ? null
-          : 'This release lists ${theirs.length} tracks and the album here has '
-              '${ours.length}. The first $pairs were matched in order; the rest '
-              'kept their titles.';
-
       return (
         tracksChanged: edits.length,
         artworkChanged: artworkPath != null,
-        note: note,
+        note: _applyNote(aligned, renamed: renamed, trusted: trustTitles),
+        alignment: aligned,
       );
     } on MusicBrainzException catch (error) {
       _error = error.message;
-      return (tracksChanged: 0, artworkChanged: false, note: error.message);
+      return (
+        tracksChanged: 0,
+        artworkChanged: false,
+        note: error.message,
+        alignment: null,
+      );
     } finally {
       _busy = false;
       notifyListeners();
@@ -396,6 +442,31 @@ class MetadataService extends ChangeNotifier {
       // rest of the correction, which is the part that was asked for.
       return null;
     }
+  }
+
+  /// What actually happened, in a sentence somebody can act on.
+  ///
+  /// The old note only ever mentioned a difference in track counts, which meant
+  /// the most damaging case of all — the same count paired the wrong way round
+  /// — reported nothing whatsoever.
+  static String? _applyNote(
+    AlignmentResult aligned, {
+    required int renamed,
+    required bool trusted,
+  }) {
+    if (!trusted) {
+      return '${aligned.summary} The album details were updated, but no song '
+          'was renamed — nothing here is certain enough to write over what you '
+          'already have.';
+    }
+    if (aligned.confidence == AlignmentConfidence.certain) return null;
+
+    final unnamed = aligned.pairings.length - renamed;
+    if (unnamed == 0) return aligned.summary;
+    return '${aligned.summary} '
+        '${unnamed == 1 ? 'One song' : '$unnamed songs'} kept '
+        '${unnamed == 1 ? 'its' : 'their'} existing '
+        '${unnamed == 1 ? 'title' : 'titles'}.';
   }
 
   static int _byPosition(Track a, Track b) {

@@ -37,6 +37,7 @@ import '../../core/utils/formatting.dart';
 import 'library_health.dart';
 import 'metadata_service.dart';
 import 'musicbrainz.dart';
+import 'track_alignment.dart';
 
 /// The gap every request waits behind.
 ///
@@ -246,16 +247,25 @@ class TaggingProposal {
     final release = listing;
     if (release == null) return result;
 
-    // Paired in playing order, not by title — the same rule
-    // [MetadataService.applyRelease] uses, and for the same reason: the titles
-    // are the thing that is wrong, so they cannot also be the thing that
-    // matches. Mirrored rather than shared because that ordering is private to
-    // the service; if the two ever drift, this preview stops describing what
-    // the apply actually does.
+    // The same alignment the apply will use, called rather than mirrored.
+    //
+    // This used to be a private copy of the service's positional pairing, with
+    // a comment observing that a copy will drift and take the preview's honesty
+    // with it. It drifted the moment the service started matching on the
+    // files' own durations, and a preview describing a different pairing from
+    // the one about to be written is worse than no preview: it is a promise
+    // about somebody's library that the next step does not keep.
     final ours = [...unit.tracks]..sort(_byPosition);
-    for (var i = 0; i < ours.length; i++) {
-      final track = ours[i];
-      final theirs = i < release.tracks.length ? release.tracks[i] : null;
+    final aligned = alignTracks(ours, release.tracks);
+    final matchFor = {
+      for (final pairing in aligned.pairings) pairing.track.id: pairing.match,
+    };
+
+    for (final track in ours) {
+      // Null where the audio could not be matched to anything on the release,
+      // which is exactly the case the apply leaves alone — so the preview shows
+      // the album-level changes for it and no rename, which is what happens.
+      final theirs = matchFor[track.id];
       result[track] = [
         ..._diff('album', track.album, release.title),
         ..._diff('albumArtist', track.albumArtist, release.artist),
