@@ -110,14 +110,43 @@ class PosterField extends StatefulWidget {
 class _PosterFieldState extends State<PosterField> {
   late PosterPalette _palette = _seed();
 
+  /// Where the current fade started.
+  ///
+  /// Held because the fade now interpolates whole palettes rather than one
+  /// colour, and an interpolation needs both ends. Seeded to the first palette
+  /// so the opening frame is a fade from itself — that is, no fade at all.
+  late PosterPalette _from = _palette;
+
+  /// Begins a fade towards [next], from whatever is on screen right now.
+  void _fadeTo(PosterPalette next) {
+    if (next == _palette) return;
+    setState(() {
+      _from = _palette;
+      _palette = next;
+    });
+  }
+
+  /// Whether the system has asked for reinforced contrast.
+  ///
+  /// Read here rather than inside [PosterPalette] because it is a `MediaQuery`
+  /// fact, and the palette is a pure function that has no context to ask. Until
+  /// this existed the poster register was the only surface in the product that
+  /// ignored the setting: `AccentPalette` has moved its floor from 4.6 to 7 for
+  /// as long as the light ground has existed, while a record's page — one of
+  /// the three screens somebody actually reads — stayed where it was.
+  bool _highContrast = false;
+
   PosterPalette _seed() {
-    final cached = PosterPalette.cached(widget.artworkPath);
+    final cached = PosterPalette.cached(
+      widget.artworkPath,
+      highContrast: _highContrast,
+    );
     if (cached != null) return cached;
     if (widget.fallback != null) return widget.fallback!;
 
     final path = widget.artworkPath;
     return (path == null || path.isEmpty)
-        ? PosterPalette.seeded(widget.seed)
+        ? PosterPalette.seeded(widget.seed, highContrast: _highContrast)
         : PosterPalette.neutral;
   }
 
@@ -128,10 +157,28 @@ class _PosterFieldState extends State<PosterField> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Runs before the first build, so the opening frame is already at the
+    // right floor rather than being corrected a frame later.
+    final wanted = MediaQuery.highContrastOf(context);
+    if (wanted == _highContrast) return;
+    _highContrast = wanted;
+    // Deliberately a cut rather than a fade. Somebody toggling the system
+    // setting is asking to see the difference, and cross-fading between two
+    // legibility floors would show them a third of a second of neither.
+    setState(() {
+      _palette = _seed();
+      _from = _palette;
+    });
+    _resolve();
+  }
+
+  @override
   void didUpdateWidget(PosterField oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.artworkPath == widget.artworkPath) return;
-    setState(() => _palette = _seed());
+    _fadeTo(_seed());
     _resolve();
   }
 
@@ -143,12 +190,19 @@ class _PosterFieldState extends State<PosterField> {
     // precisely what that parameter exists to prevent.
     if ((path == null || path.isEmpty) && widget.fallback != null) return;
 
-    final resolved = await PosterPalette.resolve(path, seed: widget.seed);
+    final wanted = _highContrast;
+    final resolved = await PosterPalette.resolve(
+      path,
+      seed: widget.seed,
+      highContrast: wanted,
+    );
     // The track can change while a cover is being decoded, and landing a stale
-    // colour on the new record is worse than never having resolved at all.
-    if (!mounted || path != widget.artworkPath) return;
-    if (resolved == _palette) return;
-    setState(() => _palette = resolved);
+    // colour on the new record is worse than never having resolved at all. The
+    // same goes for the setting moving mid-decode.
+    if (!mounted || path != widget.artworkPath || wanted != _highContrast) {
+      return;
+    }
+    _fadeTo(resolved);
   }
 
   /// How far the hairline is stepped back from the ink it is made of.
@@ -173,42 +227,72 @@ class _PosterFieldState extends State<PosterField> {
   /// It is the path Now Playing repaints on every accent change, and giving it
   /// a clip and a decoration it cannot use would be a cost paid by the screen
   /// that needs this least.
-  Widget _paint(Color field, Widget child) {
-    if (!widget.bounded) return ColoredBox(color: field, child: child);
+  Widget _paint(PosterPalette palette, Widget child) {
+    if (!widget.bounded) {
+      return ColoredBox(color: palette.field, child: child);
+    }
 
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: field,
+        color: palette.field,
         borderRadius: widget.borderRadius,
       ),
       foregroundDecoration: BoxDecoration(
         borderRadius: widget.borderRadius,
         border: Border.all(
-          color: _palette.ink.withValues(alpha: _edgeAlpha),
+          color: palette.ink.withValues(alpha: _edgeAlpha),
         ),
       ),
       child: child,
     );
   }
 
+  /// The whole palette travels with the fade, not just the field.
+  ///
+  /// This used to tween a `Color` and hand the *new* palette straight to
+  /// [PosterSurface] and the `DefaultTextStyle` below — which are built once,
+  /// outside the builder, and therefore land on the first frame. So on any
+  /// change where the better ink flips black to white, the type was the wrong
+  /// colour for the field underneath it for the whole 320ms of the cross-fade.
+  /// Going from a pale sleeve to a dark one meant a third of a second of near
+  /// white type on a near white field.
+  ///
+  /// Driving a `double` and rebuilding the palette per frame through
+  /// [PosterPalette.lerp] fixes it, and costs one interpolation and one
+  /// contrast comparison a frame on a widget that is already repainting its
+  /// whole background. The children are still passed through `child:` so they
+  /// are not rebuilt — only the surface around them is.
+  ///
+  /// Under reduce-motion `AppMotion.of` collapses the duration to zero, the
+  /// builder runs once at `t = 1`, and the ink resolves against the final field
+  /// immediately. That is the correct behaviour rather than a special case.
   @override
   Widget build(BuildContext context) {
-    return TweenAnimationBuilder<Color?>(
-      tween: ColorTween(end: _palette.field),
+    return TweenAnimationBuilder<double>(
+      // Keyed on the destination so a new record restarts the fade rather than
+      // continuing the previous one from wherever it had got to.
+      key: ValueKey(_palette.field.toARGB32()),
+      tween: Tween<double>(begin: 0, end: 1),
       duration: AppMotion.of(context, AppMotion.expressive),
       curve: AppMotion.curve,
-      builder: (context, field, child) => _paint(field ?? _palette.field, child!),
-      child: PosterSurface(
-        palette: _palette,
-        // The ink is pushed into the default text style as well as the
-        // inherited surface, so a plain `Text` inside a poster is legible
-        // without every caller remembering to colour it.
-        child: DefaultTextStyle.merge(
-          style: TextStyle(color: _palette.ink),
-          child: widget.child,
-        ),
-      ),
+      builder: (context, t, child) {
+        final palette = PosterPalette.lerp(_from, _palette, t);
+        return _paint(
+          palette,
+          PosterSurface(
+            palette: palette,
+            // The ink is pushed into the default text style as well as the
+            // inherited surface, so a plain `Text` inside a poster is legible
+            // without every caller remembering to colour it.
+            child: DefaultTextStyle.merge(
+              style: TextStyle(color: palette.ink),
+              child: child!,
+            ),
+          ),
+        );
+      },
+      child: widget.child,
     );
   }
 }

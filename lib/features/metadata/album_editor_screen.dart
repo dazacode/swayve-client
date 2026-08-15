@@ -256,9 +256,9 @@ class _AlbumEditorScreenState extends State<AlbumEditorScreen> {
         context,
         title: 'Look this album up online?',
         message: 'This sends the album and artist name to MusicBrainz, the '
-            'open music encyclopaedia. It is the only part of this app that '
-            'reaches the internet for your library, it sends nothing else, and '
-            'it stays off until you turn it on here.',
+            'open music encyclopaedia — nothing else, and nothing about you. '
+            'It stays off until you turn it on, and you can turn it back off '
+            'in Settings.',
         confirmLabel: 'Turn on and search',
       );
       if (!agreed || !mounted) return;

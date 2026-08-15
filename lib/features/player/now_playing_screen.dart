@@ -717,6 +717,12 @@ class _SeekLineState extends State<_SeekLine> {
   @override
   Widget build(BuildContext context) {
     final ink = PosterSurface.inkOf(context);
+    // The unplayed half of the line. It used to be `ink` at 0.24 alpha, which
+    // composites to roughly 1.3:1 on a mid-value field — a seek bar whose
+    // remaining time you could not see. `inkFaint` is walked to the 3:1 floor
+    // WCAG sets for something that is not text, against this record's own
+    // field.
+    final inkFaint = PosterSurface.inkFaintOf(context);
 
     return StreamBuilder<Duration>(
       stream: widget.player.positionStream,
@@ -800,7 +806,7 @@ class _SeekLineState extends State<_SeekLine> {
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          ColoredBox(color: ink.withValues(alpha: 0.24)),
+                          ColoredBox(color: inkFaint),
                           FractionallySizedBox(
                             alignment: Alignment.centerLeft,
                             widthFactor: fraction,

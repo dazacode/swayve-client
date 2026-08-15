@@ -27,6 +27,8 @@ class PosterPalette {
     required this.field,
     required this.ink,
     required this.inkSoft,
+    required this.inkFaint,
+    this.highContrast = false,
   });
 
   /// The flat background. Saturated, mid-light, and used full-bleed.
@@ -39,7 +41,30 @@ class PosterPalette {
   /// Secondary text on the field: the same ink, stepped back. Derived rather
   /// than fixed so it follows the ink onto a dark field as readily as a light
   /// one.
+  ///
+  /// Opaque and *measured*, not an alpha taken on faith. It used to be
+  /// `ink.withValues(alpha: 0.76)` with a comment observing that the previous
+  /// figure "lands near 3:1" — an observation nothing in the suite checked, on
+  /// the colour that sets the artist line under every track title. It is now
+  /// walked until it genuinely clears the body-text floor against its own
+  /// field, which also means it survives [lerp] like every other slot.
   final Color inkSoft;
+
+  /// Rules, disabled marks, and the unplayed half of a progress line.
+  ///
+  /// Floored at 3:1 — the WCAG threshold for something that is not text — and
+  /// no lower. The seek bar's inactive track was `ink` at 0.24 alpha, which
+  /// composites to about 1.3:1 on a mid-value field: a control that told you
+  /// how long the song was by being invisible.
+  final Color inkFaint;
+
+  /// Whether these colours were walked to the reinforced floors.
+  ///
+  /// Carried rather than inferred, so [lerp] can hand it on without trying to
+  /// deduce from the colours which floor produced them — the two ends of a
+  /// fade are always resolved under the same setting, because the setting
+  /// changing is what rebuilt both of them.
+  final bool highContrast;
 
   /// The neutral poster, for a monochrome sleeve or no artwork at all.
   ///
@@ -64,6 +89,7 @@ class PosterPalette {
     field: Color(0xFF1F1F1F),
     ink: AppColors.textPrimary,
     inkSoft: AppColors.textSecondary,
+    inkFaint: AppColors.textDisabled,
   );
 
   /// A poster whose colour is a deterministic hash of [seed].
@@ -71,11 +97,25 @@ class PosterPalette {
   /// This is what a release with no artwork gets — never [neutral] — so a
   /// song with a missing cover still reads as *that song's* colour rather
   /// than as an inert grey box indistinguishable from every other one.
-  static PosterPalette seeded(String seed) =>
-      fromTint(ArtworkPalette.seedColor(seed));
+  static PosterPalette seeded(String seed, {bool highContrast = false}) =>
+      fromTint(ArtworkPalette.seedColor(seed), highContrast: highContrast);
 
   /// Builds a poster from a tint produced by [ArtworkPalette].
-  static PosterPalette fromTint(Color? tint) {
+  ///
+  /// [highContrast] raises every floor in here, and it exists because this
+  /// class used to have no idea the setting was there. [AccentPalette] has
+  /// answered it since the light ground landed — 4.6:1 ordinarily, 7:1
+  /// reinforced — while the poster held one constant and ignored the system
+  /// switch entirely. That left the three screens somebody actually looks at
+  /// (a record, an artist, Now Playing) as the only surfaces in the product
+  /// that did not respond to it.
+  ///
+  /// The cost is real and is the same trade `AccentPalette` already documents:
+  /// at a 7:1 floor a saturated field walks a long way and comes out close to
+  /// white or black with a cast of the record's colour left in it. Somebody
+  /// who asked their operating system for high contrast did not ask for the
+  /// yellow.
+  static PosterPalette fromTint(Color? tint, {bool highContrast = false}) {
     if (tint == null) return neutral;
 
     final hsl = HSLColor.fromColor(tint);
@@ -96,18 +136,70 @@ class PosterPalette {
       hsl.hue,
       (hsl.saturation * 1.5).clamp(0.62, 0.92),
       _lightnessFor(hsl.hue),
+      highContrast: highContrast,
     );
 
+    return _fromField(field, highContrast: highContrast);
+  }
+
+  /// Derives the three inks for a field that has already been settled.
+  ///
+  /// Split out of [fromTint] because [lerp] needs exactly this and nothing
+  /// else: mid-fade there is no tint to work from, only a colour that is
+  /// halfway between two records.
+  static PosterPalette _fromField(Color field, {required bool highContrast}) {
     final ink = _inkFor(field);
+    final textFloor = highContrast ? _minContrastHighContrast : _minContrast;
+
     return PosterPalette(
       field: field,
       ink: ink,
-      // 0.76, not 0.66. Dark ink stepped back on a light field stays
-      // comfortable, but *white* ink at the same alpha over a mid-dark field
-      // lands near 3:1 — fine for a caption, thin for the artist line under
-      // every track title. The higher figure costs a little of the step
-      // between primary and secondary and buys back the legibility.
-      inkSoft: ink.withValues(alpha: 0.76),
+      highContrast: highContrast,
+      // Walked down from full strength rather than up from a guess, so the
+      // answer is the *quietest* step back that still clears the floor. The
+      // old 0.76 was a good guess and on most fields it survives this
+      // unchanged; on the mid-dark ones it was the wrong side of the line.
+      inkSoft: _steppedInk(ink, field, textFloor),
+      inkFaint: _steppedInk(ink, field, _minContrastNonText),
+    );
+  }
+
+  /// Blends [ink] into [field] as far as it will go while still clearing
+  /// [floor].
+  ///
+  /// Opaque out, not an alpha. A composite that is measured once here cannot
+  /// drift when it is painted over something slightly different, and it can be
+  /// interpolated — an alpha cannot, which is how a translucent slot ends up
+  /// cutting while every colour around it fades.
+  static Color _steppedInk(Color ink, Color field, double floor) {
+    var chosen = ink;
+    // Downwards from opaque in twentieths. The first value that fails is one
+    // step past the answer, so the previous one is kept.
+    for (var alpha = 0.95; alpha >= 0.30; alpha -= 0.05) {
+      final candidate = Color.alphaBlend(ink.withValues(alpha: alpha), field);
+      if (contrastRatio(candidate, field) < floor) break;
+      chosen = candidate;
+    }
+    return chosen;
+  }
+
+  /// The palette halfway between two records.
+  ///
+  /// The interesting part is that [ink] is **not** interpolated. Black to white
+  /// passes through mid-grey, which measures about 1.5:1 against either end's
+  /// field — so for a third of a second on every track change the type on a
+  /// poster would be genuinely unreadable. Instead the ink is *chosen for the
+  /// field that is actually on screen* at each step. It flips exactly once, at
+  /// the crossover, and is the better of the two inks at every other moment.
+  ///
+  /// The alternative — fading through the ground's canvas — guarantees
+  /// legibility and flashes the page black or white on every track change,
+  /// which is the flicker `PosterScaffold`'s own background exists to prevent.
+  static PosterPalette lerp(PosterPalette a, PosterPalette b, double t) {
+    if (identical(a, b)) return a;
+    return _fromField(
+      Color.lerp(a.field, b.field, t) ?? b.field,
+      highContrast: b.highContrast,
     );
   }
 
@@ -115,9 +207,10 @@ class PosterPalette {
   ///
   /// Synchronous and null when nothing has been computed yet, so a screen can
   /// paint the right field on its first frame when returning to it.
-  static PosterPalette? cached(String? artworkPath) {
+  static PosterPalette? cached(String? artworkPath,
+      {bool highContrast = false}) {
     final tint = ArtworkPalette.cached(artworkPath);
-    return tint == null ? null : fromTint(tint);
+    return tint == null ? null : fromTint(tint, highContrast: highContrast);
   }
 
   /// Resolves the poster for [artworkPath], decoding the cover if this is the
@@ -128,9 +221,9 @@ class PosterPalette {
   /// missing cover is not the same fact as a genuinely monochrome one, and
   /// only the latter should read as grey.
   static Future<PosterPalette> resolve(String? artworkPath,
-      {String seed = ''}) async {
+      {String seed = '', bool highContrast = false}) async {
     final tint = await ArtworkPalette.resolve(artworkPath, seed: seed);
-    return fromTint(tint);
+    return fromTint(tint, highContrast: highContrast);
   }
 
   /// The two inks, and the only two.
@@ -147,6 +240,17 @@ class PosterPalette {
   /// rounding never lands a shipped colour a hundredth under the line.
   static const _minContrast = 4.6;
 
+  /// The same, for somebody who asked their system for high contrast. Matches
+  /// `AccentPalette`'s reinforced floor exactly — one setting cannot mean two
+  /// numbers in one product.
+  static const _minContrastHighContrast = 7.0;
+
+  /// The floor for anything that is not text: rules, disabled marks, the
+  /// unplayed half of a seek line. WCAG's non-text threshold, and it does not
+  /// move with the reinforced setting for the same reason a hairline does not
+  /// become a border — it is a boundary, not a message.
+  static const _minContrastNonText = 3.0;
+
   /// A field of this hue that its own ink can actually be read on.
   ///
   /// The lightness ramp below is a good first guess and not a guarantee — mid
@@ -159,7 +263,13 @@ class PosterPalette {
   /// each step strictly improves and the loop cannot oscillate. Steps are 3% of
   /// lightness; in practice one or two are ever needed, and the colour that
   /// comes out is still recognisably the record's.
-  static Color _legibleField(double hue, double saturation, double lightness) {
+  static Color _legibleField(
+    double hue,
+    double saturation,
+    double lightness, {
+    required bool highContrast,
+  }) {
+    final floor = highContrast ? _minContrastHighContrast : _minContrast;
     var value = lightness;
     var field = HSLColor.fromAHSL(1, hue, saturation, value).toColor();
 
@@ -170,8 +280,11 @@ class PosterPalette {
     final goLighter =
         contrastRatio(_inkDark, field) > contrastRatio(_inkLight, field);
 
-    for (var step = 0; step < 16; step++) {
-      if (_bestContrast(field) >= _minContrast) break;
+    // Twenty-four steps rather than sixteen: the reinforced floor is a longer
+    // walk, and a loop that runs out before it clears would ship the one colour
+    // this method exists to prevent.
+    for (var step = 0; step < 24; step++) {
+      if (_bestContrast(field) >= floor) break;
       value = goLighter
           ? math.min(value + 0.03, 0.94)
           : math.max(value - 0.03, 0.08);
@@ -220,10 +333,12 @@ class PosterPalette {
       other is PosterPalette &&
       other.field == field &&
       other.ink == ink &&
-      other.inkSoft == inkSoft;
+      other.inkSoft == inkSoft &&
+      other.inkFaint == inkFaint &&
+      other.highContrast == highContrast;
 
   @override
-  int get hashCode => Object.hash(field, ink, inkSoft);
+  int get hashCode => Object.hash(field, ink, inkSoft, inkFaint, highContrast);
 }
 
 /// Carries the current [PosterPalette] down to whatever is drawn on it.
@@ -260,6 +375,14 @@ class PosterSurface extends InheritedWidget {
 
   static Color inkSoftOf(BuildContext context) =>
       maybeOf(context)?.inkSoft ?? context.music.textSecondary;
+
+  /// The faint ink: rules, disabled marks, the unplayed half of a seek line.
+  ///
+  /// Off a poster this resolves to the ground's own disabled colour, which is
+  /// already measured against the canvas — so a widget can ask for it without
+  /// knowing whether it is standing on a record's field or on an ordinary page.
+  static Color inkFaintOf(BuildContext context) =>
+      maybeOf(context)?.inkFaint ?? context.music.textDisabled;
 
   @override
   bool updateShouldNotify(PosterSurface oldWidget) =>

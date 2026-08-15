@@ -159,14 +159,34 @@ Color? _pickTint(Uint8List rgba) {
 
   var best = -1;
   var bestWeight = 0.0;
+  var chromaticWeight = 0.0;
   for (var i = 0; i < buckets; i++) {
+    chromaticWeight += weights[i];
     if (weights[i] > bestWeight) {
       bestWeight = weights[i];
       best = i;
     }
   }
 
-  if (best == -1) {
+  // Is this record actually coloured, or is it a black-and-white sleeve with
+  // something small and bright on it?
+  //
+  // This used to ask whether there was *any* chromatic weight at all, which is
+  // a question almost every real cover answers yes to. One saturated logo, one
+  // red parental-advisory sticker, one coloured barcode — a handful of pixels
+  // out of a thousand — and the whole interface took that hue: the page, the
+  // accent, the mini player, the sidebar. A monochrome record would come out
+  // orange because of the sticker in the corner.
+  //
+  // Proportion is the honest test. Below an eighth of the tonal weight the
+  // colour is an incident on the sleeve rather than the sleeve's colour, and
+  // the record is treated as the greyscale thing a person would call it.
+  const monochromeShare = 0.12;
+  final tonalWeight = chromaticWeight + greyWeight;
+  final monochrome =
+      tonalWeight <= 0 || chromaticWeight / tonalWeight < monochromeShare;
+
+  if (best == -1 || monochrome) {
     if (greyWeight <= 0) return null;
     // A monochrome sleeve gets a neutral wash rather than an invented hue.
     final lightness = (greyLightness / greyWeight).clamp(0.18, 0.42);

@@ -343,6 +343,7 @@ void main() {
               field: Color(0xFFF2D024),
               ink: Color(0xFF0A0A0A),
               inkSoft: Color(0xAA0A0A0A),
+              inkFaint: Color(0x770A0A0A),
             ),
             child: Text('Go Ghost'),
           ),

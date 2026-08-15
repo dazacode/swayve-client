@@ -408,4 +408,100 @@ void main() {
       expect(signal.field, AppColors.accent);
     });
   });
+
+  group('the poster answers the switch too', () {
+    /// Pumps a [PosterField] under a `MediaQuery` and hands back the palette it
+    /// actually resolved, read from inside the field where `PosterSurface` can
+    /// be found.
+    Future<PosterPalette> pumpPoster(
+      WidgetTester tester, {
+      required bool highContrast,
+      String seed = 'a record with a colour',
+    }) async {
+      late PosterPalette resolved;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark(),
+          home: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(highContrast: highContrast),
+              child: PosterField(
+                // No artwork, so the colour is the deterministic hash of the
+                // seed — a real field, and the same one both times, which is
+                // what makes the two runs comparable.
+                seed: seed,
+                child: Builder(builder: (context) {
+                  resolved = PosterSurface.maybeOf(context)!;
+                  return const SizedBox();
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return resolved;
+    }
+
+    testWidgets('a record page reaches 7:1 when the system asks',
+        (tester) async {
+      // This is the gap the poster shipped with. `AccentPalette` has moved its
+      // floor from 4.6 to 7 for as long as the light ground has existed, and
+      // `PosterPalette` held one constant — so the album page, the artist page
+      // and Now Playing were the only surfaces in the product that ignored the
+      // setting, and nothing in this suite noticed.
+      final poster = await pumpPoster(tester, highContrast: true);
+
+      expect(poster.highContrast, isTrue);
+      expect(contrastRatio(poster.ink, poster.field), greaterThanOrEqualTo(7));
+      expect(
+        contrastRatio(poster.inkSoft, poster.field),
+        greaterThanOrEqualTo(7),
+      );
+    });
+
+    testWidgets('and stays at the ordinary floor when it does not',
+        (tester) async {
+      final poster = await pumpPoster(tester, highContrast: false);
+
+      expect(poster.highContrast, isFalse);
+      expect(
+        contrastRatio(poster.ink, poster.field),
+        greaterThanOrEqualTo(4.6),
+      );
+    });
+
+    testWidgets('the reinforced field is a different colour', (tester) async {
+      // Over a handful of records rather than one, because a field that
+      // already clears 7:1 is *supposed* to stay where it is — the walk stops
+      // as soon as it is legible. Asserting movement on a single seed would
+      // fail whenever that seed happened to be a dark one, which is the test
+      // being flaky rather than the code being wrong.
+      final seeds = [
+        'a record with a colour',
+        'another record',
+        'third',
+        'fourth',
+        'fifth',
+      ];
+
+      var moved = 0;
+      for (final seed in seeds) {
+        final plain = await pumpPoster(tester, highContrast: false, seed: seed);
+        final reinforced =
+            await pumpPoster(tester, highContrast: true, seed: seed);
+        // Whatever else is true, the reinforced one must clear the high floor.
+        expect(
+          contrastRatio(reinforced.ink, reinforced.field),
+          greaterThanOrEqualTo(7),
+          reason: seed,
+        );
+        if (reinforced.field != plain.field) moved++;
+      }
+
+      expect(moved, greaterThan(0),
+          reason: 'the flag reaches the palette but changes no colour, which '
+              'is what a build that threaded it nowhere would also do');
+    });
+  });
 }
