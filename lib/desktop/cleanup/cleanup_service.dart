@@ -301,23 +301,47 @@ class CleanupService {
     return p.isWithin(canonicalRoot, canonicalPath);
   }
 
-  /// The real location of [path], when there is something there to ask.
+  /// The real location of [path], whether or not anything is there yet.
   ///
-  /// A path that does not exist yet — a restore target, a move destination —
-  /// answers for itself, which is correct: it cannot be a link to anywhere.
+  /// A path that exists answers for itself. A path that does not — a restore
+  /// target, a move destination — is answered by its deepest ancestor that
+  /// does, with the remainder put back on the end. That second half used to be
+  /// "return the path as written", and it was wrong twice.
+  ///
+  /// It was wrong about safety, which is what this method exists for. A
+  /// destination inside a symlinked folder is a destination outside the
+  /// sandbox: with `music/backup` linked to `C:\Windows`, the unwritten file
+  /// `music/backup/kernel32.dll` spelled its way past the guard because
+  /// nothing was there to resolve. Every existing component on the way is now
+  /// resolved, so the link is followed before the judgement is made.
+  ///
+  /// And it was wrong about ordinary paths on any system where the temporary
+  /// or home directory is itself a link — macOS puts `/var` behind
+  /// `/private/var`. The root exists, so it resolved; an unwritten path
+  /// underneath it did not, so the two were compared in different namespaces
+  /// and *nothing* was ever inside the sandbox. On Windows, where these
+  /// folders are real directories, it happened to agree.
   static String _resolveLinks(String path) {
     try {
       final type = FileSystemEntity.typeSync(path, followLinks: false);
-      if (type == FileSystemEntityType.notFound) return path;
-      final entity = type == FileSystemEntityType.directory
-          ? Directory(path)
-          : File(path);
-      return entity.resolveSymbolicLinksSync();
+      if (type != FileSystemEntityType.notFound) {
+        final entity = type == FileSystemEntityType.directory
+            ? Directory(path)
+            : File(path);
+        return entity.resolveSymbolicLinksSync();
+      }
     } catch (_) {
       // Unreadable, or a broken link. Fall back to the literal path, which
       // `canonicalize` will still strip of `..` before it is judged.
       return path;
     }
+
+    // Nothing there. Walk up to something that is.
+    final absolute = p.absolute(p.normalize(path));
+    final parent = p.dirname(absolute);
+    // `dirname` of a root is the root, which is where the recursion stops.
+    if (parent == absolute) return absolute;
+    return p.join(_resolveLinks(parent), p.basename(absolute));
   }
 
   /// Refuses anything outside the sandbox. The guard the whole feature rests on.

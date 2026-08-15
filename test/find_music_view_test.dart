@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:music_sync/design/design.dart';
 import 'package:music_sync/desktop/intake/music_place.dart';
 import 'package:music_sync/features/setup/find_music_view.dart';
+import 'package:path/path.dart' as p;
 
 /// The screen that answers "where is your music?" on somebody's behalf.
 ///
@@ -174,22 +175,24 @@ void main() {
 
     testWidgets('the last two segments title the row, so two Music folders '
         'are told apart', (tester) async {
+      // Built with the platform's own separator rather than written out as
+      // Windows literals. `MusicPlace.shortName` splits on it, so a hard-coded
+      // `C:\Users\norin\Music` is one long segment on a POSIX machine — the
+      // trimming never happens, and the test measures the fixture rather than
+      // the behaviour.
+      final deep = p.join(p.separator, 'Users', 'norin', 'Music');
+      final shallow = p.join(p.separator, 'Music');
+
       await pump(
         tester,
-        view(
-          hasSwept: true,
-          places: [
-            place(r'C:\Users\norin\Music'),
-            place(r'D:\Music'),
-          ],
-        ),
+        view(hasSwept: true, places: [place(deep), place(shallow)]),
       );
 
-      // A path with nothing to trim keeps all of itself: `D:\Music` is
+      // A path with nothing to trim keeps all of itself: two segments is
       // already as short as it gets, and cutting it to `Music` would throw
       // away the only part that distinguishes it from the row above.
-      expect(find.text(r'norin\Music'), findsOneWidget);
-      expect(find.text(r'D:\Music'), findsOneWidget);
+      expect(find.text(p.join('norin', 'Music')), findsOneWidget);
+      expect(find.text(shallow), findsOneWidget);
     });
   });
 

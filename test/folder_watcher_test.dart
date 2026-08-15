@@ -16,7 +16,13 @@ void main() {
     folder = Directory.systemTemp.createTempSync('musicsync_watch_');
     scans = 0;
     watcher = FolderWatcher(
-      quietPeriod: const Duration(milliseconds: 80),
+      // Far below the three seconds the app runs with, so the suite stays
+      // quick — but comfortably above the latency the platform's own change
+      // notifications are coalesced at. macOS delivers FSEvents in batches of
+      // its own choosing, and at 80ms a burst of twenty files arrived either
+      // side of the quiet period and asked for two scans. That is the platform
+      // behaving normally, not the debounce failing.
+      quietPeriod: const Duration(milliseconds: 400),
       onChanged: () async => scans++,
     );
   });
@@ -27,8 +33,11 @@ void main() {
   });
 
   /// Long enough for the watcher to have settled and fired if it were going to.
+  ///
+  /// Three times the quiet period: one to collect the burst, one to expire, and
+  /// one spare for a loaded CI runner.
   Future<void> settle() =>
-      Future<void>.delayed(const Duration(milliseconds: 400));
+      Future<void>.delayed(const Duration(milliseconds: 1200));
 
   /// Starts watching and waits for the watcher to actually be listening.
   ///

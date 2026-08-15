@@ -431,13 +431,22 @@ void main() {
       expect(setup.destination, isNot(p.join(systemRoot, 'Swayve')));
     });
 
+    // The next two describe a filesystem with more than one root, which is a
+    // Windows shape. On a single-root system `D:\Music` is not a drive — it is
+    // a folder that happens to be called `D:` — so every place sweeps up under
+    // the same root as the home directory and the answer is correctly the one
+    // the test above already checks. There is nothing left for these to assert
+    // there that that test does not assert better.
+    final onlyOnWindows =
+        Platform.isWindows ? null : 'needs a filesystem with more than one root';
+
     test('the root of any other drive is exactly right', () async {
       final setup = fresh([on(r'D:\Music', bytes: 90000)]);
       addTearDown(setup.dispose);
       await sweepFully(setup);
 
       expect(setup.destination, p.join(r'D:\', 'Swayve'));
-    });
+    }, skip: onlyOnWindows);
 
     test('the drive holding the most music wins, so moves are renames',
         () async {
@@ -449,7 +458,7 @@ void main() {
       await sweepFully(setup);
 
       expect(setup.destination, p.join(r'D:\', 'Swayve'));
-    });
+    }, skip: onlyOnWindows);
 
     test('a folder already chosen is never second-guessed', () async {
       await desktop.adoptSandbox(vault.path);
