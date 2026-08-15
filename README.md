@@ -1008,20 +1008,25 @@ fails *loudly and correctly*, instead of looking like a network fault.
 
 ### Releases
 
-`.github/workflows/release.yml` publishes on a tag:
+Tag, push, then run the release workflow — it lives in
+[`swayve-ci`](https://github.com/dazacode/swayve-ci), a separate public repo,
+because this one is private and Actions minutes there are billed:
 
 ```bash
 git tag v1.1.0 && git push origin v1.1.0
+gh workflow run Release --repo dazacode/swayve-ci -f version=v1.1.0
 ```
 
 It builds all three, injects the tag as `MUSICSYNC_VERSION` so the app and the
 release can't disagree about what version it is, and attaches the IPA, the
 three APKs (one per CPU architecture — `arm64-v8a` covers essentially every
-phone still in use) and the Windows zip to a GitHub Release.
+phone still in use) and the Windows zip to a GitHub Release — created on
+*this* repo, since that's where the app's own update check looks.
 
-`build-android.yml`, `build-ios.yml` and `build-windows.yml` build the same
-things on every push, which is how a break on the platform you are *not*
-looking at gets caught.
+`build-android.yml`, `build-ios.yml` and `build-windows.yml`, also in
+`swayve-ci`, build the same things — run manually, since a push here doesn't
+reach across to a different repo's workflows on its own. See `BUILDING.md` and
+`swayve-ci`'s README for the full mechanism.
 
 Settings can check that release feed. It is **off by default** and sends no
 identifiers — an anonymous GET for a public repository's latest release, the

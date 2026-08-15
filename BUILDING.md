@@ -85,13 +85,23 @@ the iOS SDK) only runs on macOS. There is no flag, no cross-compiler, no
 workaround — Flutter itself will refuse.
 
 The way around it is to borrow a Mac. This repo does that with a **free GitHub
-Actions macOS runner**.
+Actions macOS runner** — except the runner lives in a separate repository,
+[`swayve-ci`](https://github.com/dazacode/swayve-ci), not here.
+
+### Why a separate repo
+
+This repo is private, and GitHub bills Actions minutes on private repos.
+`swayve-ci` is public, where the same minutes are free — a macOS runner is the
+most expensive kind there is. It checks this repo out with a token scoped to
+read-only access here, builds exactly as described below, and uploads the
+result as its own artifact. See `swayve-ci`'s README for the full mechanism.
 
 ### How it works
 
-`.github/workflows/build-ios.yml` runs on every push to `main`, and on demand:
+`build-ios.yml` in `swayve-ci`, run manually against this repo's `main` (or
+any ref):
 
-1. Checks out the repo on a `macos-26` runner — the app icon is an Icon
+1. Checks out `swayve-client` on a `macos-26` runner — the app icon is an Icon
    Composer bundle (`ios/Runner/AppIcon.icon`), and only Xcode 26's asset
    catalog compiler reads that format. On anything older the Liquid Glass icon
    is skipped without complaint and the flat PNGs ship instead
@@ -104,17 +114,14 @@ Actions macOS runner**.
 
 ### Getting your IPA
 
-1. Push to `main` (or open **Actions → Build iOS IPA → Run workflow**)
-2. Wait for the run — roughly 8–15 minutes on a cold cache
-3. Open the finished run, scroll to **Artifacts**
-4. Download **`Swayve-unsigned-ipa`**
-
-Or with the CLI:
+Pushes to this repo no longer trigger a build on their own — trigger
+`swayve-ci`'s workflow afterward, either from **Actions → Build iOS IPA → Run
+workflow** on `dazacode/swayve-ci`, or with the CLI:
 
 ```powershell
-gh workflow run "Build iOS IPA"
-gh run watch                        # follow it live
-gh run download --name Swayve-unsigned-ipa
+gh workflow run "Build iOS IPA" --repo dazacode/swayve-ci -f ref=main
+gh run watch --repo dazacode/swayve-ci      # follow it live
+gh run download --repo dazacode/swayve-ci --name Swayve-unsigned-ipa
 ```
 
 ### Installing an unsigned IPA
@@ -251,9 +258,10 @@ every modern phone. Drop it on the device and install it (you'll need "install
 unknown apps" enabled).
 
 Unlike iOS, **no signing service, developer account or expiry** is involved — a
-debug-signed release APK installs and stays installed. `.github/workflows/
-build-android.yml` builds the same thing on every push, and the release
-workflow attaches all three ABIs to the GitHub Release.
+debug-signed release APK installs and stays installed. `build-android.yml` in
+[`swayve-ci`](https://github.com/dazacode/swayve-ci) builds the same thing —
+run manually, same as the iOS workflow above — and the release workflow there
+attaches all three ABIs to the GitHub Release on this repo.
 
 ### Where the native code lives
 
