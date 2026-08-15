@@ -57,21 +57,35 @@ class LibraryStore extends ChangeNotifier {
   /// check, and every listing is the whole library again.
   bool Function(Track track)? _isHidden;
 
+  /// Songs kept out of the browsing lists by a standing choice, not by a fact.
+  ///
+  /// The difference from [_isHidden] is what the "show music from libraries
+  /// that are away" switch is allowed to do. That switch answers a question
+  /// about *availability* — list the songs nothing can play right now — and it
+  /// has no business overruling somebody who has said they do not want a whole
+  /// library in their lists. So this rule survives it, and [_isHidden] does
+  /// not.
+  ///
+  /// Null on the computer, like its neighbour, and for the same reason.
+  bool Function(Track track)? _isExcluded;
+
   /// Whether hidden songs are currently being listed anyway.
   bool _showHidden = false;
 
-  /// Replaces the visibility rule and re-derives every listing under it.
+  /// Replaces the visibility rules and re-derives every listing under them.
   ///
   /// Called whenever the answer could have moved: the setting is toggled, a
-  /// computer is connected or lost, a device is paired or forgotten. Cheap
-  /// enough to call freely — it is one pass over the library and the same
+  /// computer is connected or lost, a device is paired, hidden or forgotten.
+  /// Cheap enough to call freely — it is one pass over the library and the same
   /// grouping [reload] already does — and deliberately does *not* re-read the
   /// database, because nothing on disk has changed.
   void applyVisibility({
     bool Function(Track track)? isHidden,
+    bool Function(Track track)? isExcluded,
     bool showHidden = false,
   }) {
     _isHidden = isHidden;
+    _isExcluded = isExcluded;
     _showHidden = showHidden;
     _rederive();
     notifyListeners();
@@ -94,7 +108,8 @@ class LibraryStore extends ChangeNotifier {
   /// [tracks].
   List<Track> get allTracks => _allTracks;
 
-  /// How many songs are being kept out of the listings.
+  /// How many songs are being kept out of the listings because nothing can
+  /// play them right now.
   ///
   /// Zero on the computer and zero whenever the switch is on. Non-zero is what
   /// the phone's library says out loud rather than quietly dropping the rows —
@@ -103,7 +118,22 @@ class LibraryStore extends ChangeNotifier {
   ///
   /// It moves as computers wake and sleep, because what it counts is what
   /// cannot be played rather than what is not stored here.
-  int get hiddenCount => _allTracks.length - _tracks.length;
+  ///
+  /// Counted during [_rederive] rather than as `_allTracks.length -
+  /// _tracks.length`, which stopped being the same number the moment a second
+  /// reason to keep a song back existed: that subtraction would fold songs from
+  /// a hidden library into the figure behind "N songs in libraries that are
+  /// away", and offer a switch that does not bring them back.
+  int get hiddenCount => _awayCount;
+  int _awayCount = 0;
+
+  /// How many songs are being kept out of the listings because their library is
+  /// hidden.
+  ///
+  /// The way back from this figure is to un-hide that library, which is why it
+  /// is counted apart from [hiddenCount] rather than added to it.
+  int get hiddenLibraryTrackCount => _excludedCount;
+  int _excludedCount = 0;
 
   List<Album> get albums => _albums;
   List<Artist> get artists => _artists;
@@ -251,22 +281,47 @@ class LibraryStore extends ChangeNotifier {
   /// counting every play twice.
   void _rederive() {
     final hidden = _isHidden;
-    _tracks = hidden == null || _showHidden
-        ? [..._allTracks]
-        // A liked song is never filtered out, whatever the rule says.
-        //
-        // The rule is about what can be played this second; a like is a
-        // statement that this song is part of somebody's collection, and the
-        // two must not be allowed to cancel each other out. Liking a track from
-        // a friend's library and watching it disappear when they shut their
-        // laptop would make the heart feel like it had not saved anything —
-        // which is the fastest way to teach somebody never to like remote music
-        // again.
-        //
-        // It stays listed and it stays inert: the row still draws dimmed, still
-        // says which library holds it, and still explains itself on a tap. What
-        // changes is only that it is *there* to say so.
-        : _allTracks.where((t) => t.liked || !hidden(t)).toList();
+    final excluded = _isExcluded;
+
+    // Rebuilt in one pass, counting as it goes, because the two reasons a song
+    // can be kept back have to stay tellable apart afterwards — each has its
+    // own way back and its own sentence in the interface.
+    var away = 0;
+    var tidiedAway = 0;
+    final visible = <Track>[];
+    for (final track in _allTracks) {
+      // A liked song is never filtered out, for either reason.
+      //
+      // The rules are about what can be played this second and about which
+      // shelves somebody wants to browse; a like is a statement that this song
+      // is part of their collection, and none of the three may cancel the
+      // others out. Liking a track from a friend's library and watching it
+      // disappear when they shut their laptop — or when you tidied their
+      // library out of Explore — would make the heart feel like it had not
+      // saved anything, which is the fastest way to teach somebody never to
+      // like remote music again.
+      //
+      // It stays listed and it stays honest: the row still draws dimmed when
+      // it cannot play, still says which library holds it, and still explains
+      // itself on a tap. What changes is only that it is *there* to say so.
+      if (track.liked) {
+        visible.add(track);
+        continue;
+      }
+      if (excluded != null && excluded(track)) {
+        tidiedAway++;
+        continue;
+      }
+      if (hidden != null && !_showHidden && hidden(track)) {
+        away++;
+        continue;
+      }
+      visible.add(track);
+    }
+
+    _tracks = visible;
+    _awayCount = away;
+    _excludedCount = tidiedAway;
     _downloadedCount =
         _allTracks.where((t) => t.syncState == SyncState.downloaded).length;
     _albums = groupIntoAlbums(_tracks);

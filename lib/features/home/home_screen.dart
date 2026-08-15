@@ -1241,17 +1241,31 @@ class _MobileMasthead extends StatelessWidget {
     // The other half of the number — songs arriving on this phone — is the
     // store's, and [HomeScreen] watches the store whole, so a download landing
     // rebuilds this line through the parent and the figure below is re-read.
+    //
+    // `hidden` is the fourth term for the same reason the other three are
+    // there: hiding a library takes its songs out of "Available now", and
+    // hiding writes nothing but that flag — same id, same link, same expiry —
+    // so a signature without it would leave this line quoting a figure the
+    // controller had already stopped agreeing with.
     final _ = context.select<MobileController, String>(
       (mobile) => [
         for (final device in mobile.devices)
           '${device.id}/${mobile.linkFor(device.id).name}/'
-              '${device.grant.hasExpired()}',
+              '${device.grant.hasExpired()}/${device.hidden}',
       ].join('|'),
     );
     // Read, not watched: the subscription above is what decides when this
-    // rebuilds, and the figure is derived from the same controller in the same
-    // frame.
-    final available = context.read<MobileController>().availableTrackCount;
+    // rebuilds, and the figures are derived from the same controller in the
+    // same frame.
+    //
+    // `hiddenLibraries` composes a fresh list on every call, which is exactly
+    // why it is read here and never selected — returned from a selector it
+    // would compare unequal to its own previous answer and rebuild this
+    // masthead on every notification of a sync. Read once per rebuild, beside
+    // a figure that already walks the whole track table, it costs nothing.
+    final mobile = context.read<MobileController>();
+    final available = mobile.availableTrackCount;
+    final hiddenLibraries = mobile.hiddenLibraries.length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1283,6 +1297,36 @@ class _MobileMasthead extends StatelessWidget {
             UtilityLabel('Available now', trailing: '$available'),
           ],
         ),
+        if (hiddenLibraries > 0) ...[
+          const SizedBox(height: AppSpace.xs),
+          // Why a figure on this page moved, said in the same words Explore
+          // says it in.
+          //
+          // "Available now" is counted with hidden libraries left out, which is
+          // the right way to count it — a library somebody has deliberately
+          // taken out of their lists is not part of what they are browsing. But
+          // it means the number visibly falls the moment one is hidden, and a
+          // number that drops with nothing to account for it is read as a
+          // number that is wrong rather than as a number that changed.
+          //
+          // One line, and only the reconciliation. What hiding does *not* do —
+          // the downloads stay, the likes stay, the library stays connected —
+          // belongs where somebody hides something, which is Explore; repeating
+          // it on every screen that happens to show a count would turn a quiet
+          // fact into a disclaimer nobody finishes reading.
+          //
+          // Neutral ink and no [StatusLabel]. A hidden library is a choice
+          // somebody made, not a state anything is in — it is never `caution`
+          // and never `negative`, and drawing it as either would say a library
+          // that is sitting there connected and serving audio had gone wrong.
+          Text(
+            '${pluralize(hiddenLibraries, 'library', 'libraries')} hidden, '
+            'and not counted in these figures.',
+            style: AppType.caption.copyWith(
+              color: context.music.textDisabled,
+            ),
+          ),
+        ],
       ],
     );
   }

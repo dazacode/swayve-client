@@ -746,11 +746,18 @@ class _Devices extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final devices = mobile.devices;
+    final anyHidden = devices.any((device) => device.hidden);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SectionHeader(
+          // Every pairing, hidden ones included, which is the difference
+          // between this list and Explore's. Explore is a place to find music
+          // and a hidden library is deliberately not in it; this is the
+          // register of what this phone is connected to, and a register that
+          // quietly dropped an entry would be the exact failure hiding must
+          // never become. So they are listed in place and marked instead.
           title: 'Your libraries',
           count: devices.length,
           actionLabel: mobile.isBusy ? null : 'Check all',
@@ -771,6 +778,15 @@ class _Devices extends StatelessWidget {
           'being downloaded first.',
           style: AppType.caption.copyWith(color: context.music.textDisabled),
         ),
+        if (anyHidden) ...[
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            'A library marked Hidden is still connected and still serves its '
+            'music. Hiding only keeps its songs out of the lists you browse, '
+            'and its downloads and likes stay on this phone.',
+            style: AppType.caption.copyWith(color: context.music.textDisabled),
+          ),
+        ],
         const SizedBox(height: AppSpace.md),
         Align(
           alignment: Alignment.centerLeft,
@@ -859,6 +875,7 @@ class _DeviceRow extends StatelessWidget {
       button: true,
       selected: isActive,
       label: '${device.name}, $label'
+          '${library.hidden ? ', hidden from browsing' : ''}'
           '${grantNote == null ? '' : ', $grantNote'}'
           '${lastConnected == null ? '' : ', $lastConnected'}'
           '${isActive ? ', syncing with this one' : ''}',
@@ -903,6 +920,25 @@ class _DeviceRow extends StatelessWidget {
                             'Syncing',
                             style: AppType.caption.copyWith(
                               color: music.textDisabled,
+                            ),
+                          ),
+                        ],
+                        // The mark that keeps this list truthful. This screen
+                        // lists every pairing including the hidden ones, so
+                        // without a word here a hidden library would look
+                        // exactly like one that is simply not turning up in
+                        // Explore for reasons nobody could name.
+                        //
+                        // A step brighter than the "Syncing" mark beside it,
+                        // and deliberately so: which library the sync panels
+                        // describe is a detail of this screen, where being
+                        // hidden changes what every other screen shows.
+                        if (library.hidden) ...[
+                          const SizedBox(width: AppSpace.xs),
+                          Text(
+                            'Hidden',
+                            style: AppType.caption.copyWith(
+                              color: music.textSecondary,
                             ),
                           ),
                         ],
@@ -966,6 +1002,7 @@ class _DeviceRow extends StatelessWidget {
       context,
       title: device.name,
       message: [
+        if (library.hidden) 'Hidden',
         library.statusLabel,
         if (!connected && seen != null)
           'Last connected ${formatRelativeTime(seen).toLowerCase()}',
@@ -996,6 +1033,28 @@ class _DeviceRow extends StatelessWidget {
             icon: Icons.sync_rounded,
             onPressed: () => mobile.setActiveDevice(device.id),
           ),
+        // Sits above Disconnect and reads nothing like it, which is the point
+        // of it being here at all: the two are next to each other in somebody's
+        // head — "I want less of this library" — and only one of them takes
+        // anything away. This writes one flag and is offered without a
+        // confirmation because it can be undone in a second; the one under it
+        // ends a pairing and asks first.
+        AdaptiveAction(
+          label: library.hidden
+              ? 'Show ${device.name}'
+              : 'Hide ${device.name}',
+          subtitle: library.hidden
+              ? 'Puts its songs back into the lists you browse.'
+              : 'Takes its songs out of the lists you browse. It stays '
+                  'connected and keeps syncing, and anything you downloaded '
+                  'or liked from it stays on this phone.',
+          icon: library.hidden
+              ? Icons.visibility_rounded
+              : Icons.visibility_off_rounded,
+          onPressed: () => library.hidden
+              ? showLibrary(context, mobile, library)
+              : hideLibrary(context, mobile, library),
+        ),
         AdaptiveAction(
           label: 'Disconnect',
           subtitle: 'Its downloaded songs stay on this phone and keep playing.',

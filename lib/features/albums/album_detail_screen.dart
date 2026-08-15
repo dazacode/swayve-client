@@ -314,6 +314,36 @@ class _AlbumActions extends StatelessWidget {
           // state (§9); on a poster it is set in the ink.
           UtilityLabel(Availability.onDevice, color: ink),
         ],
+        // The mirror of the download above, in the same object and the same
+        // place, because an album that can be brought here and not sent back is
+        // a one-way door dressed as a button. Offered whenever *any* of the
+        // record is held rather than only when all of it is: a half-downloaded
+        // album is the ordinary state of one somebody stopped listening to, and
+        // it is exactly the case where both offers want to be on screen at once
+        // — "finish this" above, "let it go" below.
+        //
+        // Drawn as [PosterTextAction] rather than as something redder. Removing
+        // a download is a deliberate act on a file, not a failure and not an
+        // error state; the record's own ink is what every other secondary
+        // action on this page is set in, and the confirmation is where the
+        // weight of it belongs.
+        if (mobile != null && album.downloadedCount > 0) ...[
+          const SizedBox(height: AppSpace.sm),
+          PosterTextAction(
+            icon: Icons.delete_outline_rounded,
+            label: 'Remove album downloads '
+                '(${pluralize(album.downloadedCount, 'song')})',
+            onPressed: mobile.isBusy
+                ? null
+                : () => confirmRemoveDownloads(
+                      context,
+                      mobile: mobile,
+                      tracks: album.tracks,
+                      title: 'Remove downloads from "${album.name}"?',
+                      confirmLabel: 'Remove downloads',
+                    ),
+          ),
+        ],
         // The computer owns the library, so it is the only side that can
         // correct it. A phone showing this button would be offering to edit
         // something it only has a copy of.

@@ -97,6 +97,40 @@ true the moment somebody leaves the room. It is `TrackAvailability`
 (`onDevice` / `streamable` / `unavailable`) and it is computed by
 `MobileController.standingFor`.
 
+### Hidden is a fifth thing, and it is not availability
+
+A library can be **hidden**: its music comes out of the browsing lists without
+anything being disconnected. Three libraries at once is three shelves of
+somebody else's music mixed into yours, and hiding is how you put two of them
+away.
+
+The distinction that has to survive every future change:
+
+| | offline | hidden |
+|---|---|---|
+| what it is | something that happened *to* a library | a decision made *about* one |
+| set by | the world | the person holding the phone |
+| the way back | reconnect | un-hide |
+| can its songs play? | no | **yes** — they stream, and downloads play offline |
+
+So hiding never touches `isReachable`, `canStream`, `canDownload` or
+`standingFor`. A hidden library reached through a liked song plays exactly as it
+did before. Never draw a hidden library as unavailable, and never grey out music
+that works.
+
+Hiding does not reach into what somebody saved:
+
+- **Liked** songs from a hidden library stay in Liked.
+- **Downloaded** songs from a hidden library stay in On Device and stay playable.
+
+Mechanically this is a second predicate on the store — `isExcluded` — held apart
+from `isHidden` for one reason: the "list music from libraries that are away"
+switch answers a question about *availability*, and must not be able to overrule
+somebody who said they did not want a whole library in their lists. The two
+counts are reported separately for the same reason (`hiddenCount` versus
+`hiddenLibraryTrackCount`): each has a different way back, and one figure
+covering both would offer a switch that does not work.
+
 ### The rule that ties them together
 
 > **A liked song is never hidden for being out of reach.**
@@ -126,11 +160,12 @@ does not regroup the whole library.
 
 ## 3. Storage
 
-Schema version **9**. `devices` is the library registry:
+Schema version **10**. `devices` is the library registry:
 
 ```
 id, name, token, host, port, paired_at, last_seen,
-kind, allow_streaming, allow_download, access_expires_at, track_count
+kind, allow_streaming, allow_download, access_expires_at, track_count,
+hidden
 ```
 
 `PairedDevice` is the credential half — an address, a token, and the terms the
@@ -142,6 +177,25 @@ Two upsert subtleties worth not breaking:
 - `track_count` is only overwritten by a larger-than-zero value. Re-pairing
   reissues a token before any sync has run, and would otherwise zero the count.
 - `origin_device_id` is `COALESCE`d, so a track never loses its source.
+- `hidden` is never touched by an upsert. Reconnecting to a library says nothing
+  about whether somebody wants it in their lists, and un-hiding it behind their
+  back would undo a deliberate choice at the moment they were doing something
+  else.
+
+## 3a. Deleting a download
+
+Deleting a download turns a *file on this phone* back into a *song in a
+library*: `sync_state` goes to `remote`, `local_path` is cleared, and the row,
+the like and the source all survive. If that library is connected the song
+streams as normal; if it is not, the song reads as offline until it is
+connected again and re-downloaded.
+
+That last case is the whole risk in the feature, and it is why
+`MobileController.strandedBy(tracks)` exists — it counts how many of a set
+nothing would be able to play afterwards. Every confirmation that removes
+downloads says that number out loud *before* the tap, and says something much
+lighter when it is zero, because a warning shown every time is a warning nobody
+reads.
 
 The v9 migration defaults every existing pairing to `myComputer` with
 `LibraryGrant.full`. That is not a neutral guess — until sharing existed, a

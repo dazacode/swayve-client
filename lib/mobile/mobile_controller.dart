@@ -222,6 +222,7 @@ class MobileController extends ChangeNotifier {
       link: linkFor(device.id),
       addedAt: device.pairedAt,
       lastConnectedAt: device.lastSeen,
+      hidden: device.hidden,
     );
   }
 
@@ -236,9 +237,48 @@ class MobileController extends ChangeNotifier {
     return device == null ? null : libraryForDevice(device);
   }
 
-  /// Libraries that can serve music this second, this phone included.
-  List<MusicLibrary> get reachableLibraries =>
-      libraries.where((l) => l.isReachable).toList();
+  /// The libraries whose music is currently being listed.
+  ///
+  /// This phone is always among them; it is the one source there is no sense
+  /// in hiding, and nothing offers to.
+  List<MusicLibrary> get visibleLibraries =>
+      libraries.where((l) => !l.hidden).toList();
+
+  /// The libraries somebody has tidied out of the way.
+  ///
+  /// Kept as a list rather than a count because they have to stay reachable in
+  /// the interface: a library that could be hidden and then not found again
+  /// would be a pairing quietly lost, which is the one thing this must never
+  /// feel like.
+  List<MusicLibrary> get hiddenLibraries =>
+      libraries.where((l) => l.hidden).toList();
+
+  /// Whether [track]'s music is being kept out of the lists by choice.
+  ///
+  /// Deliberately not part of [standingFor]. That method answers whether a song
+  /// can be played, and a hidden library's songs can — they stream, and the
+  /// ones already downloaded play with everything switched off. Folding hiding
+  /// into it would grey out music that works.
+  bool _isHiddenLibraryTrack(Track track) {
+    final origin = track.originDeviceId;
+    if (origin == null) return false;
+    return registeredDevice(origin)?.hidden ?? false;
+  }
+
+  /// Hides a library's music, or puts it back.
+  ///
+  /// Cheap and instantly reversible, which is why nothing here asks for
+  /// confirmation: it writes one flag, re-derives the listings, and every song
+  /// it took out of them is still on its machine and still on this phone.
+  Future<void> setLibraryHidden(String deviceId, bool hidden) async {
+    final device = registeredDevice(deviceId);
+    if (device == null || device.hidden == hidden) return;
+
+    _db.setDeviceHidden(deviceId, hidden);
+    _replaceDevice(device.copyWith(hidden: hidden));
+    _applyVisibility();
+    notifyListeners();
+  }
 
   /// How many songs this player can play right now, from anywhere.
   ///
@@ -246,12 +286,23 @@ class MobileController extends ChangeNotifier {
   /// missing. It is a statement about reach rather than about failure, and it
   /// moves as machines wake and sleep — which is a property of libraries that
   /// live on other computers, not a fault.
-  int get availableTrackCount =>
-      _library.allTracks.where((t) => standingFor(t).isPlayable).length;
+  /// Counted over what is actually listed. A hidden library's songs can be
+  /// played — hiding does not change that — but they are not among the music
+  /// somebody can go and find, and a figure that counted them would be
+  /// answering a question nobody asked.
+  int get availableTrackCount => _library.allTracks
+      .where((t) => !_isHiddenLibraryTrack(t) && standingFor(t).isPlayable)
+      .length;
 
   /// How many separate libraries are currently answering, this phone aside.
+  ///
+  /// Hidden ones are not counted. They are still connected and still serving —
+  /// nothing about hiding disconnects anything — but this figure sits beside
+  /// "available now" in a sentence about what is within reach, and a library
+  /// deliberately taken out of the lists is not within reach in the sense that
+  /// sentence means.
   int get connectedLibraryCount =>
-      _devices.where((d) => isReachable(d.id)).length;
+      _devices.where((d) => !d.hidden && isReachable(d.id)).length;
 
   /// How many libraries this player can reach right now, this phone included.
   ///
@@ -385,7 +436,16 @@ class MobileController extends ChangeNotifier {
   /// any of those things happened.
   void _applyVisibility() {
     _library.applyVisibility(
+      // Two different reasons a song stays out of the lists, kept apart all the
+      // way down. One is a fact — nothing can play this right now — and the
+      // "show music from libraries that are away" switch is the answer to it.
+      // The other is a choice somebody made about a whole library, and the way
+      // back from it is to un-hide that library. Passing them as one predicate
+      // would let that switch overrule the choice, which is how you end up
+      // hiding a library and watching its songs reappear because of a setting
+      // about something else entirely.
       isHidden: (track) => standingFor(track).isHidden,
+      isExcluded: _isHiddenLibraryTrack,
       showHidden: showHiddenTracks,
     );
   }
@@ -1723,10 +1783,67 @@ class MobileController extends ChangeNotifier {
     );
   }
 
-  Future<void> removeDownload(Track track) async {
-    await _engine.removeDownloads([track]);
+  /// Deletes the audio for [tracks] and answers with the bytes reclaimed.
+  ///
+  /// The row survives — this is the difference between deleting a download and
+  /// forgetting a song. What was a file on this phone becomes a song in a
+  /// library again, which is to say it plays if that library is awake and says
+  /// so plainly if it is not. Getting it back is a download, and the sync
+  /// screen's own plan is refreshed here so it knows that immediately.
+  Future<int> removeDownloads(List<Track> tracks) async {
+    final held = tracks.where((t) => t.syncState == SyncState.downloaded).toList();
+    if (held.isEmpty) return 0;
+    final freed = await _engine.removeDownloads(held);
+    await _refreshPlan();
     notifyListeners();
+    return freed;
   }
+
+  /// Everything downloaded from one library.
+  List<Track> downloadsFrom(String libraryId) {
+    if (libraryId == MusicLibrary.thisDeviceId) return _library.downloadedTracks;
+    return _library.downloadedTracks
+        .where((t) => t.originDeviceId == libraryId)
+        .toList();
+  }
+
+  /// Whether deleting [track]'s audio would be hard to undo.
+  ///
+  /// The question is **can this come back onto the phone**, not can it still be
+  /// heard, and the difference is the whole reason this is written out rather
+  /// than reusing [_canStream]. Three situations answer no, and only one of
+  /// them is "the machine is asleep":
+  ///
+  /// * the library is unreachable, or has been forgotten entirely;
+  /// * its grant has lapsed, so it is awake and answering and will still refuse;
+  /// * it lends but does not give — streaming allowed, downloading not — so the
+  ///   copy on this phone is the only one there will ever be.
+  ///
+  /// Asking about streaming instead would get two of those backwards: it would
+  /// call a lapsed-grant library "not connected" when it is sitting on the same
+  /// Wi‑Fi, and it would call a lend-only library's downloads recoverable when
+  /// nothing can ever fetch them again.
+  bool isStranded(Track track) {
+    if (track.syncState != SyncState.downloaded) return false;
+    final device = deviceForTrack(track);
+    if (device == null) return true;
+    return !isReachable(device.id) || !device.grant.allowsDownloadNow();
+  }
+
+  /// How many of [tracks] could not be fetched back after being deleted.
+  ///
+  /// The number a confirmation has to say out loud. Deleting a download is
+  /// ordinarily reversible in a second — the library is right there and the
+  /// song comes back — but for these, the copy on this phone is the only one
+  /// within reach and pressing delete is the moment that stops being true.
+  /// Saying so before the fact is the whole difference between an informed
+  /// choice and a surprise.
+  int strandedBy(List<Track> tracks) => tracks.where(isStranded).length;
+
+  /// The bytes [tracks] are holding on this phone.
+  int heldBytes(List<Track> tracks) => tracks
+      .where((t) => t.syncState == SyncState.downloaded)
+      .fold(0, (total, t) => total + t.heldSize);
 
   void setAutoSync(bool value) {
     _db.setBoolSetting(SettingKeys.autoSync, value);

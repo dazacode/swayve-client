@@ -40,7 +40,7 @@ import 'explore_screen.dart';
 /// *listed* records instead. They are ways through to an album page, and an
 /// album page resolves its key against the same listings — so offering a cover
 /// that leads to "ALBUM GONE" would be worse than not offering it.
-class LibraryDetailScreen extends StatelessWidget {
+class LibraryDetailScreen extends StatefulWidget {
   const LibraryDetailScreen({required this.library, super.key});
 
   /// The library as Explore knew it at the moment it was tapped.
@@ -53,15 +53,36 @@ class LibraryDetailScreen extends StatelessWidget {
   final MusicLibrary library;
 
   @override
+  State<LibraryDetailScreen> createState() => _LibraryDetailScreenState();
+}
+
+/// Stateful for one reason, and it is not interaction: this page holds the
+/// filtered lists between builds. See [_resolveContents].
+class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
+  // The three lists the page draws, and what produced them.
+  List<Track>? _tracksFrom;
+  List<Album>? _albumsFrom;
+  List<Artist>? _artistsFrom;
+  String? _contentsFor;
+
+  List<Track> _tracks = const [];
+  List<Album> _albums = const [];
+  List<Artist> _artists = const [];
+
+  @override
   Widget build(BuildContext context) {
     // Watched rather than selected. This page is *about* a link state, so the
     // notifications a selector would be filtering out are exactly the ones it
     // exists to show — and the song rows below watch the same controller for
     // their own sync marks regardless.
+    //
+    // What that costs is paid for below rather than avoided: a sync notifies
+    // several times a second, so everything derived here has to be either cheap
+    // or held.
     final mobile = context.watch<MobileController>();
     final live = mobile.libraries.firstWhere(
-      (candidate) => candidate.id == library.id,
-      orElse: () => library,
+      (candidate) => candidate.id == widget.library.id,
+      orElse: () => widget.library,
     );
 
     // The lists themselves, not the store. `registerPlay` replaces a row in
@@ -73,17 +94,10 @@ class LibraryDetailScreen extends StatelessWidget {
     final listedArtists =
         context.select<LibraryStore, List<Artist>>((s) => s.artists);
 
-    // What "belongs to this library" means, in one place. On this phone it is
-    // holding the file; anywhere else it is the stamp the sync put on the row.
-    bool belongs(Track track) => live.isOnThisDevice
-        ? track.isPlayableOffline
-        : track.originDeviceId == live.id;
-
-    final tracks = all.where(belongs).toList()..sort(compareTracksByTitle);
-    final albums =
-        listedAlbums.where((a) => a.tracks.any(belongs)).toList();
-    final artists =
-        listedArtists.where((a) => a.tracks.any(belongs)).toList();
+    _resolveContents(live, all, listedAlbums, listedArtists);
+    final tracks = _tracks;
+    final albums = _albums;
+    final artists = _artists;
 
     final gutter = Layout.gutter(Layout.of(context));
     final headerPadding = EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.xs);
@@ -105,28 +119,45 @@ class LibraryDetailScreen extends StatelessWidget {
           icon: AppIcons.back,
           onPressed: () => Navigator.of(context).maybePop(),
         ),
-        actions: tracks.isEmpty
-            ? const []
-            : [
-                TransportButton(
-                  icon: Icons.shuffle_rounded,
-                  semanticLabel: 'Shuffle ${live.name}',
-                  onPressed: () => playAndShow(
-                    context,
-                    tracks,
-                    queueTitle: live.name,
-                    shuffle: true,
-                  ),
-                ),
-                // The one filled circle on the screen, exactly as everywhere
-                // else a collection can be started.
-                PlayButton(
-                  isPlaying: false,
-                  size: PlayButton.small,
-                  onPressed: () =>
-                      playAndShow(context, tracks, queueTitle: live.name),
-                ),
-              ],
+        actions: [
+          // The overflow comes first, and stays whether or not there is
+          // anything to play. What it holds is about the library rather than
+          // about its songs — a library whose mirror is still empty can be
+          // hidden, and one that is asleep is exactly when somebody goes
+          // looking for the downloads it left behind.
+          //
+          // This phone's own page is the one that can run out of items, and it
+          // is asked with a number rather than with a list: [MusicLibrary]'s
+          // count for this device *is* the downloaded count, so `> 0` is the
+          // same answer as `downloadsFrom(...).isNotEmpty` without building the
+          // list on every notification the sync makes.
+          if (!live.isOnThisDevice || live.trackCount > 0)
+            TransportButton(
+              icon: AppIcons.more,
+              semanticLabel: 'More for ${live.name}',
+              onPressed: () => _menu(context, mobile, live),
+            ),
+          if (tracks.isNotEmpty) ...[
+            TransportButton(
+              icon: Icons.shuffle_rounded,
+              semanticLabel: 'Shuffle ${live.name}',
+              onPressed: () => playAndShow(
+                context,
+                tracks,
+                queueTitle: live.name,
+                shuffle: true,
+              ),
+            ),
+            // The one filled circle on the screen, exactly as everywhere
+            // else a collection can be started.
+            PlayButton(
+              isPlaying: false,
+              size: PlayButton.small,
+              onPressed: () =>
+                  playAndShow(context, tracks, queueTitle: live.name),
+            ),
+          ],
+        ],
         padBody: false,
         body: CustomScrollView(
           slivers: [
@@ -236,6 +267,139 @@ class LibraryDetailScreen extends StatelessWidget {
       ),
     );
   }
+
+  /// Everything that can be done to this library rather than to its music.
+  ///
+  /// A sheet rather than two buttons in the bar, because these are the two
+  /// least frequent things anybody does on this page and the bar's other seats
+  /// belong to shuffle and play. Both are also the kind of act that wants a
+  /// sentence beside it — one to promise what it will not touch, the other to
+  /// warn about what it will — and a sheet has room for the sentence where an
+  /// icon does not.
+  Future<void> _menu(
+    BuildContext context,
+    MobileController mobile,
+    MusicLibrary live,
+  ) async {
+    // Asked when the sheet opens, not when the page draws. Both of the items
+    // below are about what this phone is holding from here, and neither of them
+    // exists until somebody has pressed the overflow — where `build` runs
+    // several times a second during a sync and was walking the downloaded list
+    // each time to answer a question nobody had asked yet.
+    final downloads = mobile.downloadsFrom(live.id);
+
+    await showAdaptiveMenu(
+      context,
+      title: live.name,
+      message: [
+        if (live.hidden) 'Hidden',
+        live.statusLabel,
+        pluralize(live.trackCount, 'song'),
+      ].join(' · '),
+      actions: [
+        // Never for this phone: the one library that cannot be taken out of
+        // the lists, because it is the lists.
+        if (!live.isOnThisDevice)
+          AdaptiveAction(
+            label: live.hidden
+                ? 'Show ${live.name}'
+                : 'Hide ${live.name}',
+            subtitle: live.hidden
+                ? 'Puts its songs back into the lists you browse.'
+                : 'Takes its songs out of the lists you browse. It stays '
+                    'connected, and anything you downloaded or liked from it '
+                    'stays on this phone.',
+            icon: live.hidden
+                ? Icons.visibility_rounded
+                : Icons.visibility_off_rounded,
+            onPressed: () => live.hidden
+                ? showLibrary(context, mobile, live)
+                : hideLibrary(context, mobile, live),
+          ),
+        // Absent rather than disabled when there is nothing here. "Remove 0
+        // songs" is not an offer, and a greyed row invites a tap that answers
+        // nothing.
+        if (downloads.isNotEmpty)
+          AdaptiveAction(
+            label: 'Remove downloads from ${live.name}',
+            subtitle: '${pluralize(downloads.length, 'song')} · '
+                '${formatBytes(mobile.heldBytes(downloads))}',
+            icon: Icons.delete_outline_rounded,
+            isDestructive: true,
+            // The app's one removal confirmation, not a fourth wording of it.
+            // This page used to write its own, which is how it ended up saying
+            // "None of them can be got back" over a single song and describing
+            // every stranded library as "not connected" — a library whose grant
+            // has lapsed is awake, on the same Wi‑Fi, and would still refuse.
+            // [confirmRemoveDownloads] counts the bytes, counts what would be
+            // stranded, picks the light or the heavy register, and reports what
+            // came back.
+            //
+            // Named rather than described, on this phone's own page as much as
+            // on anybody else's (§9). "Remove downloads from Sean's iPhone?"
+            // names the place these files are being taken off, which is the
+            // question being asked; a generic title would be the one screen in
+            // the app that knew a name and did not use it.
+            onPressed: () => confirmRemoveDownloads(
+              context,
+              mobile: mobile,
+              tracks: downloads,
+              title: 'Remove downloads from ${live.name}?',
+              confirmLabel: 'Remove downloads',
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// The three lists this page draws, filtered to one library and held between
+  /// builds.
+  ///
+  /// The page watches the controller on purpose — it is *about* a link state —
+  /// and a sync notifies several times a second. Everything here used to run at
+  /// that rate: a `where` and a `sort` over the whole track table, and behind
+  /// each of the two shelves a scan of every listed album and artist that walks
+  /// their tracks again.
+  ///
+  /// None of the three can change without [LibraryStore] re-deriving its lists,
+  /// and a re-derive replaces them — so the identity of what came in is the
+  /// whole cache key. It is the memoisation `_ExploreScreenState` uses for its
+  /// search results and its genre facets, for the same reason: `registerPlay`
+  /// leaves these lists identical, so starting a song from this page does not
+  /// re-filter the library that offered it.
+  ///
+  /// The library's id is in the key as well. It cannot move for a given page
+  /// today, but a state reused for a different library with the same three
+  /// source lists would otherwise draw the previous one's songs, and that is a
+  /// bug worth one string comparison per build to make impossible.
+  void _resolveContents(
+    MusicLibrary live,
+    List<Track> all,
+    List<Album> listedAlbums,
+    List<Artist> listedArtists,
+  ) {
+    if (_contentsFor == live.id &&
+        identical(_tracksFrom, all) &&
+        identical(_albumsFrom, listedAlbums) &&
+        identical(_artistsFrom, listedArtists)) {
+      return;
+    }
+
+    // What "belongs to this library" means, in one place. On this phone it is
+    // holding the file; anywhere else it is the stamp the sync put on the row.
+    bool belongs(Track track) => live.isOnThisDevice
+        ? track.isPlayableOffline
+        : track.originDeviceId == live.id;
+
+    _tracks = all.where(belongs).toList()..sort(compareTracksByTitle);
+    _albums = listedAlbums.where((a) => a.tracks.any(belongs)).toList();
+    _artists = listedArtists.where((a) => a.tracks.any(belongs)).toList();
+
+    _tracksFrom = all;
+    _albumsFrom = listedAlbums;
+    _artistsFrom = listedArtists;
+    _contentsFor = live.id;
+  }
 }
 
 /// Where this library stands: the word for its state, what it permits, and —
@@ -264,6 +428,36 @@ class _Standing extends StatelessWidget {
       children: [
         Row(
           children: [
+            // Said first and said as a word, because it is the thing about
+            // this page that would otherwise be invisible: a hidden library
+            // looks identical to any other one when you have opened it
+            // directly, which is exactly how somebody ends up wondering why
+            // its music is not turning up anywhere else.
+            //
+            // Neutral, and never [StatusTone.caution]. Hidden is a choice
+            // somebody made rather than a condition the library is in, and the
+            // word immediately after it is still the library's real state —
+            // Connected, Offline, Access ended — so neither one is standing in
+            // for the other.
+            //
+            // Flexible for the same reason the two beside it are: this row can
+            // hold three phrases at once on a narrow phone, and the one that
+            // cannot shrink is the one that pushes the rest off the edge.
+            if (library.hidden) ...[
+              const Flexible(
+                child: StatusLabel(
+                  'Hidden',
+                  tone: StatusTone.neutral,
+                  showDot: false,
+                ),
+              ),
+              const SizedBox(width: AppSpace.xs),
+              Text(
+                '·',
+                style: AppType.caption.copyWith(color: music.textDisabled),
+              ),
+              const SizedBox(width: AppSpace.xs),
+            ],
             Flexible(
               child: StatusLabel(
                 library.statusLabel,
@@ -291,6 +485,28 @@ class _Standing extends StatelessWidget {
           Text(
             terms,
             style: AppType.metadata.copyWith(color: music.textSecondary),
+          ),
+        ],
+        // What hiding did, and what it left alone, on the page most likely to
+        // be reached by somebody looking for music that has gone quiet
+        // everywhere else. The way back is a button rather than a line of
+        // text, because this is the page a hidden library is easiest to find
+        // from and the fix should not need a second journey.
+        if (library.hidden) ...[
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            'Its songs are kept out of the lists you browse. Nothing was '
+            'disconnected: everything you downloaded or liked from here '
+            'stayed on this phone, and its songs still play when you reach '
+            'one.',
+            style: AppType.metadata.copyWith(color: music.textSecondary),
+          ),
+          const SizedBox(height: AppSpace.md),
+          AppButton(
+            label: 'Show ${library.name}',
+            variant: AppButtonVariant.secondary,
+            icon: Icons.visibility_rounded,
+            onPressed: () => showLibrary(context, mobile, library),
           ),
         ],
         // Offered only when there is a machine to go looking for. This phone's

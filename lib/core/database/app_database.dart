@@ -21,7 +21,7 @@ class AppDatabase {
 
   final Database _db;
 
-  static const _schemaVersion = 9;
+  static const _schemaVersion = 10;
 
   static AppDatabase open(String path) {
     final db = sqlite3.open(path);
@@ -117,7 +117,8 @@ class AppDatabase {
           allow_streaming   INTEGER NOT NULL DEFAULT 1,
           allow_download    INTEGER NOT NULL DEFAULT 1,
           access_expires_at INTEGER,
-          track_count       INTEGER NOT NULL DEFAULT 0
+          track_count       INTEGER NOT NULL DEFAULT 0,
+          hidden            INTEGER NOT NULL DEFAULT 0
         )
       ''')
       ..execute(_createEditsTable)
@@ -280,6 +281,20 @@ class AppDatabase {
         '  SELECT COUNT(*) FROM tracks WHERE tracks.origin_device_id = devices.id'
         ') WHERE track_count = 0',
       );
+    }
+
+    if (from < 10) {
+      // Whether a library is currently being listed at all.
+      //
+      // Nothing existing is hidden, which is the only defensible default: a
+      // phone that came back from an update with one of its libraries missing
+      // from every list would look like it had lost a pairing rather than like
+      // it had gained a switch.
+      if (!_hasColumn('devices', 'hidden')) {
+        _db.execute(
+          'ALTER TABLE devices ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0',
+        );
+      }
     }
   }
 
@@ -1344,8 +1359,9 @@ class AppDatabase {
 
   void upsertDevice(PairedDevice device) => _db.execute(
         'INSERT INTO devices (id, name, token, host, port, paired_at, last_seen, '
-        'kind, allow_streaming, allow_download, access_expires_at, track_count) '
-        'VALUES (?,?,?,?,?,?,?,?,?,?,?,?) '
+        'kind, allow_streaming, allow_download, access_expires_at, track_count, '
+        'hidden) '
+        'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) '
         'ON CONFLICT(id) DO UPDATE SET name = excluded.name, token = excluded.token, '
         'host = excluded.host, port = excluded.port, last_seen = excluded.last_seen, '
         'kind = excluded.kind, allow_streaming = excluded.allow_streaming, '
@@ -1356,7 +1372,12 @@ class AppDatabase {
         // sync has run, and `excluded.track_count` at that moment is whatever
         // the caller happened to know — which for the pairing path is nothing.
         'track_count = CASE WHEN excluded.track_count > 0 '
-        'THEN excluded.track_count ELSE devices.track_count END',
+        'THEN excluded.track_count ELSE devices.track_count END, '
+        // Left alone by a re-pairing, deliberately. Reconnecting to a library
+        // is not a statement about whether you want it in your lists, and
+        // un-hiding one behind somebody's back would undo a choice they made
+        // on purpose.
+        'hidden = devices.hidden',
         [
           device.id,
           device.name,
@@ -1370,6 +1391,7 @@ class AppDatabase {
           device.grant.allowDownload ? 1 : 0,
           device.grant.expiresAt?.millisecondsSinceEpoch,
           device.trackCount,
+          device.hidden ? 1 : 0,
         ],
       );
 
@@ -1385,6 +1407,16 @@ class AppDatabase {
   void setDeviceTrackCount(String id, int count) => _db.execute(
         'UPDATE devices SET track_count = ? WHERE id = ?',
         [count, id],
+      );
+
+  /// Takes a library out of the browsing lists, or puts it back.
+  ///
+  /// Its own statement rather than part of [upsertDevice], because this is the
+  /// one field on a library that the person holding the phone sets — everything
+  /// else there is something the far end said about itself.
+  void setDeviceHidden(String id, bool hidden) => _db.execute(
+        'UPDATE devices SET hidden = ? WHERE id = ?',
+        [hidden ? 1 : 0, id],
       );
 
   /// Replaces what a library is permitted to do.
@@ -1504,6 +1536,7 @@ class AppDatabase {
           },
         ),
         trackCount: (_override(row, 'track_count') as int?) ?? 0,
+        hidden: (_override(row, 'hidden') as int?) == 1,
       );
 }
 

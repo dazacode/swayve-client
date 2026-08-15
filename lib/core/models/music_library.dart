@@ -180,6 +180,7 @@ class MusicLibrary {
     this.link = LinkState.offline,
     this.addedAt,
     this.lastConnectedAt,
+    this.hidden = false,
   });
 
   /// The id the phone's own library answers to.
@@ -234,6 +235,21 @@ class MusicLibrary {
 
   /// When it was last answering. What "Last connected 2 hours ago" reads.
   final DateTime? lastConnectedAt;
+
+  /// Whether this library's music is being kept out of the browsing lists.
+  ///
+  /// Not a kind of unavailability, and the two must never be folded together.
+  /// Offline is something that happened *to* a library — the machine went to
+  /// sleep, and the music comes back when it wakes. Hidden is a decision made
+  /// *about* one: it is still reachable, its songs still stream, anything
+  /// downloaded from it still plays, and what changed is only how much of
+  /// somebody else's shelf is mixed into the lists you browse.
+  ///
+  /// Which is why hiding never touches [isReachable], [canStream] or
+  /// [canDownload]. A hidden library reached through a liked song plays exactly
+  /// as it did before it was hidden, and a hidden library that then goes to
+  /// sleep is described as offline, because that is what it is.
+  final bool hidden;
 
   /// Whether music can be played from here right now.
   bool get isReachable =>
@@ -290,6 +306,7 @@ class MusicLibrary {
     LinkState? link,
     DateTime? addedAt,
     DateTime? lastConnectedAt,
+    bool? hidden,
   }) {
     return MusicLibrary(
       id: id,
@@ -300,6 +317,7 @@ class MusicLibrary {
       link: link ?? this.link,
       addedAt: addedAt ?? this.addedAt,
       lastConnectedAt: lastConnectedAt ?? this.lastConnectedAt,
+      hidden: hidden ?? this.hidden,
     );
   }
 }

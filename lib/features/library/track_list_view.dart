@@ -698,6 +698,184 @@ Future<void> showUnavailableTrack(
   );
 }
 
+// --------------------------------------------------------- removing downloads
+//
+// Everything below is the reverse of downloading, and it lives here rather than
+// on the page that mostly uses it because three screens perform it — the whole
+// of On device, one library's worth of it from that page's overflow, and one
+// album — and the sentence that matters is the one about songs whose library is
+// away. A warning written three times is a warning that ends up saying three
+// different things, and the third one is always the one somebody reads.
+//
+// None of it is reachable from the desktop. Every caller sits inside a branch
+// that has already established there is a `MobileController` to hand, which is
+// the arrangement that keeps this out of the Windows build's way (§7).
+
+/// The plain fact about the songs that will have nowhere left to play.
+///
+/// Deleting a download is ordinarily reversible in about a second: the library
+/// is in the next room, the row never went anywhere, and the audio comes back
+/// on a tap. The exception is the whole reason this feature needs a
+/// confirmation at all — for a song whose library is asleep, out of range or no
+/// longer paired, the copy on this phone is the only one within reach, and
+/// pressing remove is the moment that stops being true.
+///
+/// Said as a fact rather than as an alarm. Availability is the ordinary
+/// condition of music kept on other people's machines (§11), so this names the
+/// library, states what stays, and states what it will take to hear the song
+/// again — and stops there. Nothing here is phrased as a loss or an error.
+///
+/// The library is named when exactly one of them is responsible, which is the
+/// usual case and by far the most useful: "Alex's Library, which is not
+/// connected" tells somebody what to go and switch on, and "libraries that are
+/// not connected" tells them to go looking. A song whose pairing this phone has
+/// forgotten has no name to give, so it falls into the general phrasing rather
+/// than inventing one.
+String _strandingNote(
+  MobileController mobile,
+  List<Track> held,
+  int stranded,
+) {
+  final library = _loneStrandedLibrary(mobile, held);
+
+  // "All 12 are", "12 of them are", "It is" — which of the three depends on
+  // whether the stranded songs are the whole of what is being removed. A
+  // confirmation that says "12 of them" when 12 is all of them reads as though
+  // some were spared.
+  final subject = stranded == held.length
+      ? (stranded == 1 ? 'It is' : 'All $stranded are')
+      : (stranded == 1 ? 'One of them is' : '$stranded of them are');
+
+  // Said as "cannot be downloaded again right now" rather than "is not
+  // connected", because being asleep is only one of the three ways a library
+  // answers no — see [MobileController.isStranded]. A library whose access has
+  // lapsed is sitting on the same Wi‑Fi and would still refuse, and naming the
+  // reason as a connection would send somebody to check their router over a
+  // grant that ran out.
+  final source = library == null
+      ? 'from libraries that cannot send them again right now'
+      : 'from $library, which cannot send ${stranded == 1 ? 'it' : 'them'} '
+          'again right now';
+
+  final them = stranded == 1 ? 'it' : 'them';
+  final back = library == null
+      ? 'those libraries can send again'
+      : '$library can send again';
+
+  // That these songs stay in the library is the sentence above this one, and
+  // saying it twice in four lines is how a dialog stops being read. This half
+  // is only the part that is different: what it will take to get them back.
+  return '$subject $source. Getting $them onto this phone again means waiting '
+      'until $back.';
+}
+
+/// The one library every stranded song came from, or null if there are several.
+///
+/// Asked of [MobileController.deviceForTrack] rather than
+/// [MobileController.libraryFor], and the difference is not cosmetic: every
+/// song here is downloaded, so `libraryFor` correctly answers *this phone* for
+/// all of them and would name the wrong thing every time. What is wanted is
+/// where the song would have to come back from.
+///
+/// A song whose pairing has been forgotten answers null and takes the whole
+/// note with it, because "Alex's Library and one other place" is not a sentence
+/// worth writing to save a reader two words.
+String? _loneStrandedLibrary(MobileController mobile, List<Track> held) {
+  String? only;
+  for (final track in held) {
+    // One track, one question. This used to ask `strandedBy([track])`, which
+    // built a single-element list and a `where` chain for every downloaded song
+    // on the phone — thousands of allocations to answer a question that is
+    // three comparisons.
+    if (!mobile.isStranded(track)) continue;
+    final name = mobile.deviceForTrack(track)?.name;
+    if (name == null) return null;
+    if (only == null) {
+      only = name;
+    } else if (only != name) {
+      return null;
+    }
+  }
+  return only;
+}
+
+/// What a confirmation says, in the two registers this action has.
+///
+/// The asymmetry is the point. When every song is from a library that is right
+/// here, removing the downloads costs seconds and the dialog says so in one
+/// sentence; when some of them are not, the dialog spends a paragraph on it.
+/// Using the heavy wording for both would train people to press through it,
+/// which is exactly how the sentence that matters stops being read.
+String _removalMessage(
+  MobileController mobile,
+  List<Track> held,
+  int stranded,
+) {
+  final freed = 'Frees ${formatBytes(mobile.heldBytes(held))}.';
+  final stays = held.length == 1 ? 'The song stays' : 'Every song stays';
+
+  if (stranded == 0) {
+    return held.length == 1
+        ? '$freed $stays in your library, and the library it came from can '
+            'send it again — downloading it back takes seconds.'
+        : '$freed $stays in your library, and every library they came from can '
+            'send them again — downloading them back takes seconds.';
+  }
+
+  return '$freed $stays in your library.\n\n'
+      '${_strandingNote(mobile, held, stranded)}';
+}
+
+/// Asks before deleting downloaded audio, deletes it, and says what came back.
+///
+/// What is being confirmed is not a deletion in the ordinary sense, and the
+/// wording works hard not to imply that it is: the row survives, the like
+/// survives, the library that owns the song is untouched. What goes is the copy
+/// of the audio held on this phone. That is what makes the space figure the
+/// honest headline — it is the entire reason anybody is here — and what makes
+/// [_strandingNote] the only genuinely irreversible-feeling part.
+///
+/// [remove] exists for the one caller that has a better route than
+/// [MobileController.removeDownloads]: clearing the whole phone goes through
+/// `removeAllDownloads`, which is the same operation stated once instead of
+/// handed a list of everything. It answers with bytes either way, which is what
+/// the message afterwards is made of.
+///
+/// The message afterwards is not optional. A destructive action that reports
+/// nothing looks like an action that did nothing, and the next thing somebody
+/// does is press it again.
+Future<void> confirmRemoveDownloads(
+  BuildContext context, {
+  required MobileController mobile,
+  required List<Track> tracks,
+  required String title,
+  required String confirmLabel,
+  Future<int> Function()? remove,
+}) async {
+  // Filtered here as well as inside the controller, because the count, the
+  // size and the stranded figure all have to describe the same set of songs
+  // that is about to be deleted — an album half of which is downloaded would
+  // otherwise offer to free the space of the half that is not here.
+  final held =
+      tracks.where((t) => t.syncState == SyncState.downloaded).toList();
+  if (held.isEmpty) return;
+
+  final stranded = mobile.strandedBy(held);
+
+  final confirmed = await showAdaptiveConfirm(
+    context,
+    title: title,
+    message: _removalMessage(mobile, held, stranded),
+    confirmLabel: confirmLabel,
+    isDestructive: true,
+  );
+  if (!confirmed || !context.mounted) return;
+
+  final freed = await (remove?.call() ?? mobile.removeDownloads(held));
+  if (!context.mounted) return;
+  showAppMessage(context, 'Freed ${formatBytes(freed)}.');
+}
+
 /// Everything that can be done to one song.
 ///
 /// Shared by every list so that a song behaves the same whether it was reached
@@ -806,15 +984,20 @@ void showTrackActions(
             showAppMessage(context, 'Downloading "${track.title}"…');
           },
         ),
+      // The reverse of the item above it, and it has to tell the same truth the
+      // bulk paths tell. A song being removed from a library that is right here
+      // comes back on one tap and the menu says so in a clause; a song whose
+      // library is away is about to stop being playable, and that is worth the
+      // sentence and the second press.
+      //
+      // The second press is not decoration. An iOS action sheet draws the
+      // label and throws the subtitle away — see [showAdaptiveMenu] — so on the
+      // platform this app mostly ships to, a warning written only into the
+      // subtitle is a warning nobody ever sees. The confirmation carries it on
+      // every platform, and it is raised *only* for the stranded case so that
+      // the ordinary one stays the single tap it has always been.
       if (mobile != null && track.syncState == SyncState.downloaded)
-        AdaptiveAction(
-          label: 'Remove download',
-          subtitle: 'Frees space. It stays in your library and can be '
-              'downloaded again.',
-          icon: Icons.delete_outline_rounded,
-          isDestructive: true,
-          onPressed: () => mobile.removeDownload(track),
-        ),
+        _removeDownloadAction(context, mobile, track),
       // Only on the computer. It owns the library and the files, so it is the
       // only place a correction can be made — and the only place the change
       // has anywhere to travel from.
@@ -826,5 +1009,68 @@ void showTrackActions(
           onPressed: () => AppNavigator.openTrackEditor(context, track),
         ),
     ],
+  );
+}
+
+/// **Remove download**, for one song.
+///
+/// The per-song end of the same idea the page-wide and album-wide actions
+/// carry, and it says the same thing in one line that they say in a paragraph:
+/// the song is not being deleted, the file is. What differs is only how much
+/// warning the case deserves.
+///
+/// The size is named rather than described. "Frees space" is the sentence
+/// somebody reads when they are looking for a reason to keep going and learns
+/// nothing from; "Frees 4.2 MB" is the answer to the question that brought them
+/// into this menu, and it is the same figure the confirmation and the message
+/// afterwards will quote, so the three cannot disagree.
+AdaptiveAction _removeDownloadAction(
+  BuildContext context,
+  MobileController mobile,
+  Track track,
+) {
+  final stranded = mobile.isStranded(track);
+  final freed = formatBytes(mobile.heldBytes([track]));
+  final library = mobile.deviceForTrack(track)?.name;
+
+  return AdaptiveAction(
+    label: 'Remove download',
+    // Drawn on Material and dropped by Apple's action sheet, which is why the
+    // stranded case does not rely on it alone.
+    //
+    // "Cannot send it again right now" rather than "is not connected", for the
+    // reason spelled out in [_strandingNote]: asleep is only one of the ways a
+    // library refuses, and naming the wrong one sends somebody to check a
+    // network that is working.
+    subtitle: stranded
+        ? 'Frees $freed. It stays in your library, and '
+            '${library ?? 'its library'} cannot send it again right now — '
+            'getting it back means waiting until it can.'
+        : 'Frees $freed. It stays in your library and can be downloaded again.',
+    icon: Icons.delete_outline_rounded,
+    isDestructive: true,
+    onPressed: () async {
+      if (stranded) {
+        // The heavy path, and the only one that asks twice. Routed through the
+        // shared confirmation rather than a second wording of the same warning
+        // — one song's worth of it is still the same fact.
+        await confirmRemoveDownloads(
+          context,
+          mobile: mobile,
+          tracks: [track],
+          title: 'Remove download of "${track.title}"?',
+          confirmLabel: 'Remove download',
+        );
+        return;
+      }
+
+      // The light path: the library is right here, the audio is a tap away
+      // again, and a dialog in front of that would be a dialog people learn to
+      // dismiss. It still reports, because an action that says nothing looks
+      // like an action that did nothing.
+      final bytes = await mobile.removeDownloads([track]);
+      if (!context.mounted) return;
+      showAppMessage(context, 'Freed ${formatBytes(bytes)}.');
+    },
   );
 }

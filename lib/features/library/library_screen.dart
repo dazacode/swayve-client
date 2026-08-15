@@ -193,6 +193,19 @@ class _LibraryScreenState extends State<LibraryScreen> {
     // that is the premise the whole tab is built on — so both screens now ask
     // the controller rather than each doing their own arithmetic.
     final reachable = mobile.reachableLibraryCount;
+    // How many libraries have been put away, so the masthead can account for
+    // the two figures above having been counted without them.
+    //
+    // Off the controller and not out of the [LibraryStore] selector above. That
+    // selector's whole trick is that every term in its record is identity-
+    // stable across a notification that is not a like; `hiddenLibraries`
+    // composes a fresh list on every call, so a list — or a length derived from
+    // one inside the selector body — would make the record compare unequal to
+    // itself and rebuild this screen on every tick of a sync. Read from the
+    // watched controller instead, where the rebuild is already decided and one
+    // more pass over the devices table costs nothing beside the
+    // whole-track-table walk `availableTrackCount` just did.
+    final hiddenLibraries = mobile.hiddenLibraries.length;
 
     return SafeArea(
       bottom: false,
@@ -230,6 +243,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 onDevice: downloaded,
                 available: available,
                 libraries: reachable,
+                hiddenLibraries: hiddenLibraries,
               ),
             ),
           ),
@@ -519,6 +533,7 @@ class _Masthead extends StatelessWidget {
     required this.onDevice,
     required this.available,
     required this.libraries,
+    required this.hiddenLibraries,
   });
 
   final int onDevice;
@@ -527,6 +542,17 @@ class _Masthead extends StatelessWidget {
   /// Libraries answering right now, this phone included — the same figure
   /// Explore's "across N libraries" sentence counts.
   final int libraries;
+
+  /// How many libraries have been hidden.
+  ///
+  /// Two of the three figures above are counted with hidden libraries left out,
+  /// which is the right way to count them — a library somebody has deliberately
+  /// taken out of their lists is not part of what they are browsing. What it
+  /// costs is that both visibly fall the moment one is hidden, and a number that
+  /// drops with nothing to account for it is read as a number that is wrong
+  /// rather than as one that changed. So the masthead says which of its own
+  /// terms it has left out.
+  final int hiddenLibraries;
 
   @override
   Widget build(BuildContext context) {
@@ -566,6 +592,30 @@ class _Masthead extends StatelessWidget {
               UtilityLabel('Libraries', trailing: '$libraries'),
           ],
         ),
+        if (hiddenLibraries > 0) ...[
+          const SizedBox(height: AppSpace.xs),
+          // One line, and only the reconciliation — said in the same words
+          // Explore and Home say it in, because it is the same sentence about
+          // the same three figures and one measurement wearing three phrasings
+          // reads as three different facts (§45).
+          //
+          // What hiding does *not* do — the songs still play, the downloads are
+          // still on this phone, the likes are still liked — is said in full on
+          // Explore, where somebody hides things. Repeating it under every count
+          // in the product would turn a quiet fact into a disclaimer.
+          //
+          // Neutral ink, and no [StatusLabel]. Hidden is a choice somebody made
+          // about a library, not a state the library is in: it is never
+          // `caution` and never `negative`, and drawing it as either would
+          // report a connected, serving library as a fault.
+          Text(
+            '${pluralize(hiddenLibraries, 'library', 'libraries')} hidden, '
+            'and not counted in these figures.',
+            style: AppType.caption.copyWith(
+              color: context.music.textDisabled,
+            ),
+          ),
+        ],
       ],
     );
   }

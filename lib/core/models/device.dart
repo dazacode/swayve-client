@@ -20,6 +20,7 @@ class PairedDevice {
     this.kind = LibraryKind.myComputer,
     this.grant = LibraryGrant.full,
     this.trackCount = 0,
+    this.hidden = false,
   });
 
   /// Stable identifier generated once per install.
@@ -54,6 +55,18 @@ class PairedDevice {
   /// sync would read as empty rather than as unread.
   final int trackCount;
 
+  /// Whether this library's music is kept out of the browsing lists.
+  ///
+  /// A tidying choice, not a disconnection: the pairing is intact, the token
+  /// still works, and anything already downloaded from here still plays. What
+  /// it changes is how much of somebody else's shelf is mixed into yours when
+  /// you are looking for something of your own.
+  ///
+  /// Stored rather than held in memory because the reason for hiding a library
+  /// — there are three of them and two are noise most of the time — does not
+  /// stop being true when the app is closed.
+  final bool hidden;
+
   Uri baseUri({String? overrideHost, int? overridePort}) {
     return Uri(
       scheme: 'http',
@@ -71,6 +84,7 @@ class PairedDevice {
     LibraryKind? kind,
     LibraryGrant? grant,
     int? trackCount,
+    bool? hidden,
   }) {
     return PairedDevice(
       id: id,
@@ -83,6 +97,7 @@ class PairedDevice {
       kind: kind ?? this.kind,
       grant: grant ?? this.grant,
       trackCount: trackCount ?? this.trackCount,
+      hidden: hidden ?? this.hidden,
     );
   }
 }

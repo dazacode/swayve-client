@@ -26,6 +26,10 @@ import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
 import '../../design/design.dart';
 import '../../desktop/desktop_controller.dart';
 import '../../mobile/mobile_controller.dart';
+// For [confirmRemoveDownloads] — the app's one removal confirmation, which
+// lives beside the song list because that is where the other three callers of
+// it are.
+import '../library/track_list_view.dart';
 import '../setup/setup_screen.dart';
 
 // ---------------------------------------------------------------------------
@@ -1259,12 +1263,17 @@ class _LibrarySection extends StatelessWidget {
     // "across 2 libraries" on the next.
     final reach = mobile.reachableLibraryCount;
 
-    // Everything the phone knows about that nothing can currently serve. Not
-    // the same number as `hiddenCount`, which is what the listings are holding
-    // back — a liked song from a sleeping library stays on screen and is
-    // counted here, because this row is about reach and that one is about
-    // what is drawn.
-    final away = library.trackCount - available;
+    // The two reasons a song is not in the lists, counted apart — because the
+    // way back from each is different and this section offers only one of them.
+    //
+    // `away` used to be `trackCount - available`, which was wrong the moment a
+    // library could be hidden: `availableTrackCount` excludes hidden libraries
+    // too, so hiding a *connected* library with five hundred songs moved five
+    // hundred songs into the row below and parked them directly above a switch
+    // that cannot bring back a single one of them. Reading the store's own
+    // counter instead keeps this row meaning what the switch under it does.
+    final away = library.hiddenCount;
+    final tidiedAway = library.hiddenLibraryTrackCount;
     final showing = mobile.showHiddenTracks;
 
     return SettingsSection(
@@ -1297,6 +1306,17 @@ class _LibrarySection extends StatelessWidget {
           value: showing,
           onChanged: mobile.setShowHiddenTracks,
         ),
+        // Said separately, and deliberately below the switch rather than above
+        // it: these songs are out of the lists because somebody put a whole
+        // library away, and the way back is to show that library again — not
+        // anything on this screen. Folding them into the row above would offer
+        // a switch that does nothing for them.
+        if (tidiedAway > 0)
+          SettingsRow(
+            label: 'In hidden libraries',
+            value: pluralize(tidiedAway, 'song'),
+            subtitle: 'Show the library in Explore to list these again.',
+          ),
       ],
       // The second sentence is not a hedge. Liked music is never dropped from a
       // listing, whatever this switch says, so "off" cannot honestly promise
@@ -1590,24 +1610,32 @@ class _RemoveSection extends StatelessWidget {
     );
   }
 
+  /// Clears every download, through the app's one removal confirmation.
+  ///
+  /// Written here once and then deleted again: this screen used to compose its
+  /// own dialog, which is how the same act came to have three titles and two
+  /// ways of reporting the space it freed — "1.2 GB freed." here against
+  /// "Freed 1.2 GB." everywhere else. Worse, its own wording promised that
+  /// everything could be downloaded again "whenever you want", which is true of
+  /// a library on the same Wi‑Fi and false of one that is asleep, lapsed, or
+  /// lends without giving.
+  ///
+  /// [confirmRemoveDownloads] knows all of that, counts what could not be
+  /// fetched back, and says so in the register the case deserves. The only
+  /// thing this call site still owns is the route to the deletion itself:
+  /// clearing the whole phone goes through `removeAllDownloads`, which states
+  /// the operation once rather than handing it a list of everything.
   Future<void> _confirmRemoveAll(BuildContext context) async {
     final library = context.read<LibraryStore>();
-    final count = library.downloadedCount;
-    final size = formatBytes(library.storageUsedBytes);
 
-    final confirmed = await showAdaptiveConfirm(
+    await confirmRemoveDownloads(
       context,
-      title: 'Remove ${pluralize(count, 'song')}?',
-      message: 'Frees $size on this phone. The songs stay in the libraries they '
-          'came from, so you can download them again whenever you want.',
-      confirmLabel: 'Remove',
-      isDestructive: true,
+      mobile: mobile,
+      tracks: library.downloadedTracks,
+      title: 'Remove all downloads?',
+      confirmLabel: 'Remove all',
+      remove: mobile.removeAllDownloads,
     );
-    if (!confirmed || !context.mounted) return;
-
-    final freed = await mobile.removeAllDownloads();
-    if (!context.mounted) return;
-    showAppMessage(context, '${formatBytes(freed)} freed.');
   }
 
   Future<void> _confirmUnpair(BuildContext context) async {

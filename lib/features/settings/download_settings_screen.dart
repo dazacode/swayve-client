@@ -8,10 +8,11 @@ import '../../core/utils/formatting.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
-import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
 import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
 import '../../mobile/storage/storage_manager.dart';
+// For [confirmRemoveDownloads] — the app's one removal confirmation.
+import '../library/track_list_view.dart';
 import 'settings_screen.dart';
 
 /// How much of the library comes to this phone, and how much room it may take.
@@ -207,42 +208,48 @@ class _FreeUpBlock extends StatelessWidget {
         SettingsNote(
           '${pluralize(plan.tracks.length, 'song')} would be removed to get '
           'back under the limit, freeing ${formatBytes(plan.bytes)}. They stay '
-          'in your library and can be downloaded again.',
+          'in your library.',
         ),
         const SizedBox(height: AppSpace.md),
         SettingsActions([
           SettingsAction(
             label: 'Free up ${formatBytes(plan.bytes)}',
-            onPressed: () => _confirm(context, mobile, plan.tracks.length),
+            onPressed: () => _confirm(context, mobile, plan.tracks),
           ),
         ]),
       ],
     );
   }
 
+  /// Clears the least recently played downloads, through the app's one removal
+  /// confirmation.
+  ///
+  /// This used to write its own, and its own promised that everything here
+  /// "can be downloaded again at any time" — which is true of a library on the
+  /// same Wi‑Fi and false of one that is asleep, whose access has lapsed, or
+  /// which lends without giving. An eviction picks by *when a song was last
+  /// played*, and the songs nobody has played for months are disproportionately
+  /// the ones from a library nobody has been near for months, so this is the
+  /// flow most likely to quietly strand something.
+  ///
+  /// The plan's own track list is handed over rather than a count, which is
+  /// what lets the shared confirmation say how many of them could not be
+  /// fetched back. [MobileController.freeUpSpace] still performs the removal —
+  /// it re-plans against the budget, which is the operation this screen is
+  /// about — and answers with the same bytes.
   Future<void> _confirm(
     BuildContext context,
     MobileController mobile,
-    int count,
+    List<Track> going,
   ) async {
-    final confirmed = await showAdaptiveConfirm(
+    await confirmRemoveDownloads(
       context,
-      title: 'Remove ${pluralize(count, 'song')}?',
-      // "The libraries they came from", plural and unnamed: a clean-up spans
-      // whatever the phone has downloaded, which on a player paired with more
-      // than one library is not a single machine to name — and none of them is
-      // assumed to be this person's own (§9).
-      message: 'The ones played longest ago are removed from this phone. '
-          'Nothing is deleted from the libraries they came from, and you can '
-          'download them again at any time.',
+      mobile: mobile,
+      tracks: going,
+      title: 'Remove ${pluralize(going.length, 'song')}?',
       confirmLabel: 'Remove',
-      isDestructive: true,
+      remove: mobile.freeUpSpace,
     );
-    if (!confirmed) return;
-
-    final freed = await mobile.freeUpSpace();
-    if (!context.mounted) return;
-    showAppMessage(context, '${formatBytes(freed)} freed.');
   }
 }
 

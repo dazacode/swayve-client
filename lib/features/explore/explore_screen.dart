@@ -1,5 +1,10 @@
 import 'dart:async';
 
+// One symbol, and it is not reachable any other way. `CustomSemanticsAction`
+// lives in the semantics library and neither `package:flutter/widgets.dart`
+// nor `material_ui` re-exports it, so the narrow import is the price of
+// putting a rotor action on a row — see [LibraryRow.build].
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -10,10 +15,12 @@ import '../../core/models/music_library.dart';
 import '../../core/models/track.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
+import '../../core/utils/haptics.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_input.dart';
 import '../../core/widgets/app_page.dart';
+import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
 import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
 import '../library/like_actions.dart';
@@ -252,8 +259,14 @@ class _ExploreScreenState extends State<ExploreScreen> {
         // a cached count rather than a walk.
         '${mobile.thisDeviceLibrary.trackCount}',
         for (final device in mobile.devices)
+          // `hidden` is in here for the same reason `link` is: it decides
+          // which side of the list a row is drawn on, and it is the one field
+          // of the five that this screen itself changes. Left out, hiding a
+          // library would write the flag, re-derive the listings and leave the
+          // row it was invoked from sitting exactly where it was.
           '${device.id}/${device.name}/${device.trackCount}/'
-              '${mobile.linkFor(device.id).name}/${device.grant.hasExpired()}',
+              '${mobile.linkFor(device.id).name}/${device.grant.hasExpired()}/'
+              '${device.hidden}',
       ].join('|'),
     );
     // Read, not watched: the subscription above is what decides when this
@@ -270,6 +283,32 @@ class _ExploreScreenState extends State<ExploreScreen> {
     final results = hasQuery ? _search(source) : const SearchResults.empty();
     final showRecents = !hasQuery && _focus.hasFocus && _recents.isNotEmpty;
     final gutter = Layout.gutter(Layout.of(context));
+
+    // Composed once and then split, rather than asked for three times.
+    // `MobileController.libraries` builds a fresh [MusicLibrary] per pairing on
+    // every call, and for a library that has not yet said how big it is that
+    // composition counts its songs out of the whole track table — so asking
+    // `visibleLibraries`, then `hiddenLibraries`, then `libraries` again inside
+    // [_groupBySource] was three walks of the same ground per build, on the one
+    // screen in the app that rebuilds on every keystroke.
+    //
+    // Reading it once is also what keeps the frame honest: the rows, the muted
+    // group under them and the sentence that explains why the figures moved are
+    // all describing one moment rather than three.
+    final libraries = mobile.libraries;
+    final visible = <MusicLibrary>[];
+    final hidden = <MusicLibrary>[];
+    for (final library in libraries) {
+      (library.hidden ? hidden : visible).add(library);
+    }
+
+    // Assembled here rather than in the empty state, which would otherwise be
+    // four nested conditionals deep in a widget tree.
+    final noMatches = 'Nothing you can reach right now matches '
+        '"${_query.trim()}".';
+    final noMatchesMessage = hidden.isEmpty
+        ? noMatches
+        : '$noMatches ${_hiddenSentence(hidden.length, what: 'searched')}';
 
     return SafeArea(
       bottom: false,
@@ -315,13 +354,30 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 ? (results.isEmpty
                     ? EmptyState(
                         headline: 'NO\nMATCHES.',
-                        message: 'Nothing you can reach right now matches '
-                            '"${_query.trim()}".',
+                        // A search that came up empty while a library is
+                        // hidden has two possible explanations and the screen
+                        // knows which ones apply, so it says the second one out
+                        // loud. Offered only here and not under every search:
+                        // a result set with matches in it is not being
+                        // explained by anything.
+                        message: noMatchesMessage,
+                        actionLabel: hidden.isEmpty
+                            ? null
+                            : hidden.length == 1
+                                ? 'Show ${hidden.single.name}'
+                                : 'Show hidden libraries',
+                        onAction: hidden.isEmpty
+                            ? null
+                            : () => _showAll(hidden, mobile),
                       )
                     : _Results(
                         results: results,
                         filter: _filter,
-                        groups: _groupBySource(results.tracks, mobile),
+                        groups: _groupBySource(
+                          results.tracks,
+                          mobile,
+                          libraries,
+                        ),
                       ))
                 : showRecents
                     ? _RecentSearches(
@@ -334,15 +390,62 @@ class _ExploreScreenState extends State<ExploreScreen> {
                         // frame this screen builds describes one consistent
                         // moment: the rows, the reach line under them and the
                         // signature watched above all come from the same read.
-                        libraries: mobile.libraries,
+                        libraries: visible,
+                        hidden: hidden,
                         thisDevice: mobile.thisDeviceLibrary,
                         availableCount: mobile.availableTrackCount,
                         reachableCount: mobile.reachableLibraryCount,
                         genres: _genresOf(source),
+                        // The controller itself, for the two actions the rows
+                        // carry. The figures above are still snapshots taken in
+                        // this frame — what this adds is somewhere for a tap to
+                        // land, not a second source of truth for what is drawn.
+                        mobile: mobile,
                       ),
           ),
         ],
       ),
+    );
+  }
+
+  /// The one clause that explains a thin result set, when hiding is what made
+  /// it thin.
+  ///
+  /// Written as a statement of fact rather than as an apology: nothing has
+  /// failed, somebody tidied a shelf away and the search honoured it. The
+  /// libraries themselves are still connected and their songs still play — the
+  /// only thing that changed is what this box is willing to look through.
+  /// [what] finishes the clause, because the same fact has to land in two
+  /// different places: a search that found nothing, and a browse view with no
+  /// shelves on it. "Not searched" would be a lie on the second and "not
+  /// listed" a half-truth on the first.
+  static String _hiddenSentence(int count, {required String what}) =>
+      '${pluralize(count, 'library', 'libraries')} '
+      '${count == 1 ? 'is' : 'are'} hidden, so '
+      '${count == 1 ? 'its' : 'their'} songs are not $what.';
+
+  /// Puts every hidden library back at once.
+  ///
+  /// Offered only from the two places somebody has just been shown an empty
+  /// list — one tap to undo the thing that emptied it. Hiding one at a time is
+  /// deliberate; unhiding all of them is not the same asymmetry it looks like,
+  /// because this direction only ever adds music back.
+  Future<void> _showAll(
+    List<MusicLibrary> hidden,
+    MobileController mobile,
+  ) async {
+    if (hidden.isEmpty) return;
+    Haptics.toggle();
+    for (final library in hidden) {
+      await mobile.setLibraryHidden(library.id, false);
+    }
+    if (!mounted) return;
+    showAppMessage(
+      context,
+      hidden.length == 1
+          ? '${hidden.single.name} is back in your lists.'
+          : '${pluralize(hidden.length, 'library', 'libraries')} back in your '
+              'lists.',
     );
   }
 
@@ -352,15 +455,20 @@ class _ExploreScreenState extends State<ExploreScreen> {
   /// `MobileController.libraryFor` per row, and the difference is not stylistic:
   /// composing a [MusicLibrary] counts that library's songs out of the mirror,
   /// so asking sixty times would walk the whole track table sixty times on
-  /// every keystroke. The names are read once, from the same list the rows
-  /// above are drawn from.
+  /// every keystroke.
+  ///
+  /// [libraries] is handed in rather than fetched, and that is the same
+  /// argument one level up: composing the list is itself the expensive thing,
+  /// and [build] has already done it for the rows. Taking it as a parameter
+  /// makes the promise literal — these headings name the sources in the order
+  /// the list above draws them, because it is that list.
   List<_SourceGroup> _groupBySource(
     List<Track> tracks,
     MobileController mobile,
+    List<MusicLibrary> libraries,
   ) {
     if (tracks.isEmpty) return const [];
 
-    final libraries = mobile.libraries;
     final names = {for (final library in libraries) library.id: library.name};
     final order = {
       for (var i = 0; i < libraries.length; i++) libraries[i].id: i,
@@ -481,13 +589,26 @@ class _FilterBar extends StatelessWidget {
 class _Browse extends StatelessWidget {
   const _Browse({
     required this.libraries,
+    required this.hidden,
     required this.thisDevice,
     required this.availableCount,
     required this.reachableCount,
     required this.genres,
+    required this.mobile,
   });
 
+  /// The libraries whose music is in the lists below. Hidden ones are not
+  /// among them — that is what hiding one does — and they are listed again,
+  /// quietly, at the foot of the section.
   final List<MusicLibrary> libraries;
+
+  /// The libraries somebody has tidied out of the way.
+  ///
+  /// Never allowed to be simply absent. A library that could be hidden and then
+  /// not found again is a pairing quietly lost, and "where did my friend's
+  /// music go" is a question this screen has to be able to answer without
+  /// anybody going to Settings to look for it.
+  final List<MusicLibrary> hidden;
 
   /// This phone's own music. Always the first entry in [libraries] as well —
   /// held separately so the reach block below can count it without indexing
@@ -503,6 +624,15 @@ class _Browse extends StatelessWidget {
   final int reachableCount;
 
   final List<({String label, int count})> genres;
+
+  /// Where a hide or a show lands. Everything drawn is a snapshot passed in
+  /// above; this is only what the rows act on.
+  final MobileController mobile;
+
+  /// Why the shelves below might have nothing on them, in the same words the
+  /// search's own empty state uses.
+  String get _hiddenNote =>
+      _ExploreScreenState._hiddenSentence(hidden.length, what: 'listed here');
 
   @override
   Widget build(BuildContext context) {
@@ -541,6 +671,20 @@ class _Browse extends StatelessWidget {
                 key: ValueKey(library.id),
                 library: library,
                 onTap: () => AppNavigator.openLibraryDetail(context, library),
+                // Never for this phone. It is the one source that cannot go
+                // away, and an app that offered to take your own downloads out
+                // of your own lists would be offering to break itself.
+                //
+                // Both directions, though this list only ever holds visible
+                // libraries today. The row decides which way to word itself
+                // from `library.hidden`, so the callback has to be able to go
+                // the other way — anything less would put a "Show" item on a
+                // menu that hides.
+                onHide: library.isOnThisDevice
+                    ? null
+                    : () => library.hidden
+                        ? showLibrary(context, mobile, library)
+                        : hideLibrary(context, mobile, library),
               );
             },
           ),
@@ -549,6 +693,57 @@ class _Browse extends StatelessWidget {
           padding: rowPadding,
           sliver: const SliverToBoxAdapter(child: _ConnectRow()),
         ),
+        if (hidden.isNotEmpty) ...[
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              gutter,
+              AppSpace.lg,
+              gutter,
+              AppSpace.xs,
+            ),
+            sliver: SliverToBoxAdapter(
+              child: SectionHeader(
+                title: 'Hidden',
+                count: hidden.length,
+                expressive: false,
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: rowPadding,
+            sliver: SliverList.builder(
+              itemCount: hidden.length,
+              itemBuilder: (context, index) {
+                final library = hidden[index];
+                return _HiddenLibraryRow(
+                  key: ValueKey('hidden:${library.id}'),
+                  library: library,
+                  // The same destination a visible row goes to. A hidden
+                  // library is still a library — it has a name, a size, a
+                  // state, songs and downloads — and a row whose only possible
+                  // outcome was un-hiding it was the one entry in this screen
+                  // that could not be opened.
+                  onOpen: () => AppNavigator.openLibraryDetail(context, library),
+                  onShow: () => showLibrary(context, mobile, library),
+                );
+              },
+            ),
+          ),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(gutter, AppSpace.xs, gutter, 0),
+            sliver: SliverToBoxAdapter(
+              // The sentence this whole feature turns on, put where somebody
+              // is looking at the consequence of having used it.
+              child: Text(
+                'Hidden libraries stay connected and their songs still play. '
+                'Anything downloaded or liked from them is still yours.',
+                style: AppType.caption.copyWith(
+                  color: context.music.textDisabled,
+                ),
+              ),
+            ),
+          ),
+        ],
         SliverPadding(
           padding: EdgeInsets.fromLTRB(gutter, AppSpace.md, gutter, 0),
           sliver: SliverToBoxAdapter(
@@ -559,9 +754,34 @@ class _Browse extends StatelessWidget {
               // One library means this phone on its own, and "across 1 library"
               // is a sentence about nothing.
               showReach: libraries.length > 1,
+              // Both of the figures above exclude hidden libraries, so somebody
+              // who has just hidden one watches a total drop. Naming the reason
+              // is the difference between an explained number and a wrong one.
+              hiddenCount: hidden.length,
             ),
           ),
         ),
+        // Nothing to browse *and* something hidden. The two shelves below and
+        // the genre rows under them are all drawn from the listed music, so
+        // when every one of them is empty the reason may well be the group
+        // above — and a screen that goes quiet without saying why reads as a
+        // screen with nothing on it.
+        if (recent.isEmpty &&
+            artists.isEmpty &&
+            genres.isEmpty &&
+            hidden.isNotEmpty)
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(gutter, AppSpace.lg, gutter, 0),
+            sliver: SliverToBoxAdapter(
+              child: Text(
+                'There is nothing to browse yet. $_hiddenNote '
+                'Show one to bring its music back.',
+                style: AppType.metadata.copyWith(
+                  color: context.music.textSecondary,
+                ),
+              ),
+            ),
+          ),
         if (recent.isNotEmpty) ...[
           _sectionGap,
           SliverPadding(
@@ -671,11 +891,34 @@ class LibraryRow extends StatelessWidget {
   const LibraryRow({
     required this.library,
     required this.onTap,
+    this.onHide,
     super.key,
   });
 
   final MusicLibrary library;
   final VoidCallback onTap;
+
+  /// Changes whether this library's music is in the browsing lists. Null where
+  /// there is nothing to offer — this phone's own row, which can never be
+  /// hidden.
+  ///
+  /// Named for the direction it is nearly always going, but it is the whole
+  /// switch rather than one throw of it: the menu below words itself from
+  /// [MusicLibrary.hidden], so a caller that hands this row a hidden library
+  /// has to hand it the callback that puts the library back. The row is public
+  /// and the two other screens carrying this action already branch that way;
+  /// hard-coding one direction here is how a row ends up offering "Hide" for
+  /// something that is already hidden.
+  ///
+  /// Reached by a long press rather than by a control on the row, and that is
+  /// the platform's answer rather than a way of saving 24pt. A trailing button
+  /// beside the chevron would put a second target inside a row whose whole job
+  /// is to be tapped, on a screen where the primary act is *opening* a library;
+  /// iOS has one gesture for "what else can I do with this thing", and it is
+  /// this one. Nothing depends on somebody discovering it: the library's own
+  /// page carries the same action in its overflow, and the muted Hidden group
+  /// at the foot of the list is how anything comes back.
+  final VoidCallback? onHide;
 
   static const _tile = AppSizes.rowArtwork;
 
@@ -710,11 +953,42 @@ class LibraryRow extends StatelessWidget {
 
     return Semantics(
       button: true,
-      label: '${library.name}, ${library.statusLabel}, $count',
+      // The hint is not padding. A row that announces itself as a button and
+      // says nothing else reads as a row with exactly one thing behind it, and
+      // the whole of hiding lives behind a gesture nobody can see.
+      label: '${library.name}, ${library.statusLabel}, $count'
+          '${onHide == null ? '' : '. More actions available'}',
       onTap: onTap,
+      // Kept, and not sufficient on its own. TalkBack does surface
+      // `SemanticsAction.longPress` as an action, so this is what an Android
+      // reader finds — but Flutter's iOS bridge has no mapping for it, and iOS
+      // is where this app mostly ships. Left in rather than replaced, because
+      // dropping it would take the action away from the platform that does
+      // understand it in order to give it to the one that does not.
+      onLongPress: onHide == null ? null : () => _menu(context),
+      // The half VoiceOver can reach. Custom actions land in the rotor, which
+      // is the platform's own answer to "what else can I do with this thing" —
+      // the same question the long press asks for a thumb.
+      //
+      // It opens the sheet rather than hiding on the spot, so that both
+      // accessibility paths arrive where the sighted one does. The sheet's
+      // subtitle is the sentence that makes this safe to agree to — that the
+      // library stays connected and its downloads and likes stay put — and a
+      // rotor entry that skipped it would be the one route in the app where
+      // that promise is never read.
+      customSemanticsActions: onHide == null
+          ? null
+          : {
+              CustomSemanticsAction(
+                label: library.hidden
+                    ? 'Show ${library.name}'
+                    : 'Hide ${library.name}',
+              ): () => _menu(context),
+            },
       excludeSemantics: true,
       child: GestureDetector(
         onTap: onTap,
+        onLongPress: onHide == null ? null : () => _menu(context),
         behavior: HitTestBehavior.opaque,
         child: ConstrainedBox(
           constraints: const BoxConstraints(
@@ -801,6 +1075,331 @@ class LibraryRow extends StatelessWidget {
       ),
     );
   }
+
+  /// What else can be done with this library, on a long press.
+  ///
+  /// The subtitle is doing the most important work on this screen. Somebody
+  /// about to hide a friend's library is, at that moment, wondering whether the
+  /// four albums they downloaded from it are about to go with it — and the
+  /// answer is no, in the sentence they read before they decide. That is why
+  /// this is a menu rather than a bare toggle, and equally why there is no
+  /// confirmation dialog behind it: the sentence has already been read, the
+  /// act writes one flag, and the undo is waiting the second it lands.
+  ///
+  /// Worded from [MusicLibrary.hidden] rather than from where the row happens
+  /// to be used. The library's own page and the sync screen's row both branch
+  /// this way for the same action, and this row is public — so the wording
+  /// belongs to the library's state, not to the one list that draws it today.
+  Future<void> _menu(BuildContext context) async {
+    final toggle = onHide;
+    if (toggle == null) return;
+    Haptics.press();
+
+    final hidden = library.hidden;
+
+    await showAdaptiveMenu(
+      context,
+      title: library.name,
+      // Said first, and said as a word, for the same reason the library's own
+      // page says it: hidden is the one thing about a library that is
+      // invisible from the library itself, and the state beside it is still
+      // its real one — Connected, Offline — so neither stands in for the other.
+      message: [
+        if (hidden) 'Hidden',
+        library.statusLabel,
+        pluralize(library.trackCount, 'song'),
+      ].join(' · '),
+      actions: [
+        AdaptiveAction(
+          label: hidden ? 'Show ${library.name}' : 'Hide ${library.name}',
+          subtitle: hidden
+              ? 'Puts its songs back into the lists you browse.'
+              : 'Takes its songs out of the lists you browse. It stays '
+                  'connected, and anything you downloaded or liked from it '
+                  'stays on this phone.',
+          icon:
+              hidden ? Icons.visibility_rounded : Icons.visibility_off_rounded,
+          onPressed: toggle,
+        ),
+      ],
+    );
+  }
+}
+
+/// One library somebody has tidied out of the way, in the muted group at the
+/// foot of the list.
+///
+/// Quiet, and deliberately not dim in the way an unreachable row is dim. Those
+/// two states look alike and mean opposite things: an offline library cannot
+/// serve music, and a hidden one can — it is answering, its songs stream, and
+/// the copies already on this phone play with or without it. So the row carries
+/// its real state as well as the word "Hidden", and neither of them is drawn in
+/// [StatusTone.caution]. Nothing is wrong here; somebody made a choice.
+///
+/// Tapping it opens it, exactly as tapping a visible row does, and **Show** is
+/// a control of its own at the end of the row.
+///
+/// It used to be the other way round — the whole row was the un-hide — and the
+/// cost of that was a page. A hidden library had no way in at all: it could not
+/// be browsed, its songs could not be shuffled, and its downloads could not be
+/// cleared from the one screen that is about it. Half of
+/// `LibraryDetailScreen` was written for this state and was unreachable unless
+/// somebody hid a library while standing on its page.
+///
+/// So tap opens and the explicit control unhides, which is also the rule
+/// everywhere else in this list: a row is a way in, and what else can be done
+/// with the thing is offered beside it. The way back is still one press and
+/// still costs less than hiding did.
+class _HiddenLibraryRow extends StatelessWidget {
+  const _HiddenLibraryRow({
+    required this.library,
+    required this.onOpen,
+    required this.onShow,
+    super.key,
+  });
+
+  final MusicLibrary library;
+
+  /// Opens the library's own page — the same destination a visible row has.
+  final VoidCallback onOpen;
+
+  /// Puts it back into the browsing lists.
+  final VoidCallback onShow;
+
+  @override
+  Widget build(BuildContext context) {
+    final music = context.music;
+    final count = pluralize(library.trackCount, 'song');
+
+    // Two nodes rather than one, and the split is forced: `excludeSemantics`
+    // swallows whatever is inside it, so a Show button drawn within this node
+    // would not exist for a screen reader at all. The row describes itself and
+    // the button describes itself, which is the same arrangement a search
+    // result uses for its heart.
+    final body = Semantics(
+      button: true,
+      label: '${library.name}, hidden, ${library.statusLabel}, $count',
+      onTap: onOpen,
+      excludeSemantics: true,
+      child: Row(
+        children: [
+          Icon(
+            LibraryRow.iconFor(library),
+            size: 18,
+            color: music.textDisabled,
+          ),
+          const SizedBox(width: AppSpace.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  library.name,
+                  style: AppType.body.copyWith(color: music.textSecondary),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: AppSpace.xxs),
+                Row(
+                  children: [
+                    // Neutral, and without the dot. A hidden library is not a
+                    // degraded one, and a second coloured mark in this group
+                    // would be arguing with the group's whole point — that it
+                    // is quiet.
+                    const StatusLabel(
+                      'Hidden',
+                      tone: StatusTone.neutral,
+                      showDot: false,
+                    ),
+                    const SizedBox(width: AppSpace.xs),
+                    // Its actual standing, still said out loud. This is the
+                    // line that stops a hidden library reading as an
+                    // unavailable one.
+                    Flexible(
+                      child: Text(
+                        '· ${library.statusLabel} · $count',
+                        style: AppType.caption.copyWith(
+                          color: music.textDisabled,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return GestureDetector(
+      onTap: onOpen,
+      behavior: HitTestBehavior.opaque,
+      // The row's semantics are [body]'s. Left in, this detector would wrap the
+      // labelled node in a second tappable one with nothing to say.
+      excludeFromSemantics: true,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpace.xs),
+          child: Row(
+            children: [
+              Expanded(child: body),
+              const SizedBox(width: AppSpace.xxs),
+              _ShowButton(library: library, onPressed: onShow),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The one control on a hidden row: the way back.
+///
+/// A word rather than an icon, because "show" is the whole affordance and an
+/// eye glyph on its own would be a guess about which direction it goes. Drawn
+/// in the accent, which this group otherwise has none of — that is deliberate
+/// now that the row around it is tappable for something else. Two targets sit
+/// side by side and only one of them is this, so the one that is has to be
+/// visibly separable from the label beside it rather than reading as one more
+/// piece of quiet metadata.
+///
+/// The full touch minimum, given to a word about four characters wide. It is
+/// the smallest thing on this screen and the only way out of a state somebody
+/// may have entered by accident.
+class _ShowButton extends StatelessWidget {
+  const _ShowButton({required this.library, required this.onPressed});
+
+  final MusicLibrary library;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      // Named, never just "Show". A reader arriving at this node has moved on
+      // from the row's own label, and "Show" on its own is a verb with no
+      // object (§9).
+      label: 'Show ${library.name}',
+      excludeSemantics: true,
+      // No haptic here. [showLibrary] answers in the hand itself, and two of
+      // them for one press is a stutter rather than an acknowledgement.
+      child: GestureDetector(
+        onTap: onPressed,
+        behavior: HitTestBehavior.opaque,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minWidth: AppSizes.minTouchTarget,
+            minHeight: AppSizes.minTouchTarget,
+          ),
+          // Shrink-wrapped in both directions so the constraints above are what
+          // decide the size. Without the factors this sits in a row of
+          // unbounded height and asks for all of it.
+          child: Center(
+            widthFactor: 1.0,
+            heightFactor: 1.0,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
+              child: Text(
+                'SHOW',
+                style: AppType.utility.copyWith(color: context.music.accent),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Hides [library], says what that did *not* do, and offers the way straight
+/// back.
+///
+/// Lives here, beside [LibraryRow], for the reason that row's own statics do:
+/// three screens can hide a library and all three have to describe it in the
+/// same words. A second copy of this sentence written on the sync screen is how
+/// one screen ends up promising that downloads stay while another quietly does
+/// not mention it.
+///
+/// No confirmation. [MobileController.setLibraryHidden] writes one flag and
+/// re-derives the listings; nothing is deleted, nothing is disconnected, and
+/// the undo below is live before the sheet has finished closing. A dialog in
+/// front of that would be asking somebody to agree to something reversible.
+Future<void> hideLibrary(
+  BuildContext context,
+  MobileController mobile,
+  MusicLibrary library,
+) async {
+  // The phone is not a thing that can be hidden. Guarded here as well as at
+  // every call site, because this is the function a fourth screen will reach
+  // for and the guard should not be a thing it has to remember.
+  if (library.isOnThisDevice) return;
+
+  Haptics.toggle();
+  await mobile.setLibraryHidden(library.id, true);
+  if (!context.mounted) return;
+
+  _showUndoMessage(
+    context,
+    '${library.name} is hidden. Its downloads and likes stay on this phone.',
+    label: 'Undo',
+    onPressed: () => mobile.setLibraryHidden(library.id, false),
+  );
+}
+
+/// Puts [library] back into the browsing lists.
+///
+/// No undo offered on this side, and that is not an oversight: the thing that
+/// just happened is a library reappearing, and the way to reverse it is the
+/// long press that is now available on the row it reappeared in.
+Future<void> showLibrary(
+  BuildContext context,
+  MobileController mobile,
+  MusicLibrary library,
+) async {
+  Haptics.toggle();
+  await mobile.setLibraryHidden(library.id, false);
+  if (!context.mounted) return;
+  showAppMessage(context, '${library.name} is back in your lists.');
+}
+
+/// The app's own transient message, with one thing to press.
+///
+/// `showAppMessage` is the house style and takes no action, which is exactly
+/// the wrong shape for the one message in this feature that needs one: hiding
+/// is offered without a confirmation *because* it is instantly reversible, and
+/// a notice that says so without providing the way back is only half the
+/// argument. Built on the same `ScaffoldMessenger` that function uses, so the
+/// two look like the same object, and falls back to it wherever there is no
+/// messenger to talk to.
+///
+/// Six seconds rather than four. A message somebody is expected to read and
+/// then decide about needs longer than one they only read.
+void _showUndoMessage(
+  BuildContext context,
+  String message, {
+  required String label,
+  required VoidCallback onPressed,
+}) {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (messenger == null) {
+    showAppMessage(context, message);
+    return;
+  }
+
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(message),
+        duration: const Duration(seconds: 6),
+        action: SnackBarAction(label: label, onPressed: onPressed),
+      ),
+    );
 }
 
 /// The way to add a source, at the end of the run of sources.
@@ -874,6 +1473,7 @@ class _Reach extends StatelessWidget {
     required this.availableCount,
     required this.reachableCount,
     required this.showReach,
+    required this.hiddenCount,
   });
 
   final MusicLibrary thisDevice;
@@ -884,6 +1484,16 @@ class _Reach extends StatelessWidget {
   final int reachableCount;
 
   final bool showReach;
+
+  /// How many libraries have been hidden.
+  ///
+  /// Both figures above are counted with hidden libraries left out, which is
+  /// the right way to count them — a library deliberately taken out of the
+  /// lists is not part of what somebody is browsing. But it means the totals
+  /// visibly fall the moment one is hidden, and a number that drops without
+  /// explanation is read as a number that is wrong. So the block says which of
+  /// its own terms it is leaving out.
+  final int hiddenCount;
 
   @override
   Widget build(BuildContext context) {
@@ -905,6 +1515,19 @@ class _Reach extends StatelessWidget {
             label: 'Available now',
             value: '${pluralize(availableCount, 'song')} across '
                 '${pluralize(reachableCount, 'library', 'libraries')}',
+          ),
+        ],
+        if (hiddenCount > 0) ...[
+          const SizedBox(height: AppSpace.xs),
+          // Only the reconciliation. What hiding does *not* do is said in full
+          // by the group directly above this block, and saying it twice in
+          // four lines would make it sound like a disclaimer.
+          Text(
+            '${pluralize(hiddenCount, 'library', 'libraries')} hidden, and '
+            'not counted in these figures.',
+            style: AppType.caption.copyWith(
+              color: context.music.textDisabled,
+            ),
           ),
         ],
       ],
