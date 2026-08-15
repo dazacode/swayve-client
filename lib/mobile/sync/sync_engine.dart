@@ -73,8 +73,35 @@ class SyncEngine {
     String? deviceId,
     bool pruneArtistProfiles = true,
   }) async {
-    final remote = await client.library();
+    return mergeLibrary(
+      await client.library(),
+      artworkFrom: client,
+      profile: profile,
+      deviceId: deviceId,
+      pruneArtistProfiles: pruneArtistProfiles,
+    );
+  }
 
+  /// Merges an already-fetched [remote] library and reports what it means.
+  ///
+  /// Split out of [refreshMetadata] so the destructive half — deciding which
+  /// of this phone's rows a computer has stopped advertising — can be run
+  /// against a payload written by hand. That decision reads every row when a
+  /// phone is paired with a single computer, and it now has to leave a second
+  /// kind of library alone; proving it does should not require standing up a
+  /// server.
+  ///
+  /// [artworkFrom] is the client the covers are fetched through, or null to
+  /// skip that step and the artist profiles with it — which is what a test
+  /// merging a hand-written payload wants, and what nothing in the app ever
+  /// passes.
+  Future<SyncPlan> mergeLibrary(
+    RemoteLibrary remote, {
+    LibraryClient? artworkFrom,
+    SyncProfile profile = SyncProfile.original,
+    String? deviceId,
+    bool pruneArtistProfiles = true,
+  }) async {
     final localTracks = _db.allTracks();
     final downloadedByHash = <String, Track>{};
     for (final track in localTracks) {
@@ -153,7 +180,16 @@ class SyncEngine {
     // a desktop holds two libraries in one table, and every song belonging to
     // the machine that is not answering right now would otherwise look exactly
     // like a song that had been deleted from the one that is.
+    //
+    // Music from a plugin is never a candidate, whichever computer is talking.
+    // The `deviceId == null` case above means "this phone has one library and
+    // it is this one" — which was true before plugins put a second kind of
+    // library in the same table, and would now have a phone paired with a
+    // single computer treat every song YouTube Music ever supplied as a song
+    // that computer had deleted. A computer is not in a position to have an
+    // opinion about a plugin's catalogue.
     final orphaned = localTracks
+        .where((t) => !t.isPluginTrack)
         .where((t) => deviceId == null || t.originDeviceId == deviceId)
         .where((t) => !remoteIds.contains(t.id))
         .where((t) => !remoteIds.contains(t.hash))
@@ -165,12 +201,20 @@ class SyncEngine {
           : SettingKeys.libraryVersionFor(deviceId),
       remote.version,
     );
-    await _syncArtwork(client, remote.tracks);
-    await _syncArtistProfiles(client, prune: pruneArtistProfiles);
+    if (artworkFrom != null) {
+      await _syncArtwork(artworkFrom, remote.tracks);
+      await _syncArtistProfiles(artworkFrom, prune: pruneArtistProfiles);
+    }
     _library.reload();
 
+    // What this sync could go and fetch. Plugin music is left out for the same
+    // reason it is left out of the orphan check above: it does not come from a
+    // computer, so it cannot be part of a run that talks to one — and a plan
+    // that counted it would tell somebody their library was 200 songs behind
+    // and then fetch 180.
     final missing = _db
         .allTracks()
+        .where((t) => !t.isPluginTrack)
         .where((t) => t.syncState != SyncState.downloaded)
         .toList()
       ..sort((a, b) {
@@ -199,6 +243,13 @@ class SyncEngine {
   ) {
     return tracks.where((track) {
       if (track.syncState != SyncState.downloaded) return false;
+      // Nothing a plugin supplied. A quality profile describes a conversion a
+      // computer performs on a file it owns, and a service that hands over one
+      // rendition has no other for this app to prefer — so a plugin download
+      // is never "at the wrong quality", it is simply what there was. Counted,
+      // it would put a plugin's whole downloaded catalogue behind an offer to
+      // re-fetch it at a setting that means nothing to it.
+      if (track.isPluginTrack) return false;
       final stored = SyncProfile.fromId(
         track.localProfile ?? SyncProfile.original.id,
       );

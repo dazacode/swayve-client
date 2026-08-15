@@ -374,13 +374,19 @@ class LibraryServer {
   }
 
   Response _handleLibrary(Request request, PairedDevice device) {
-    final tracks = _db.allTracks();
     return _json({
       'version': _statusProvider().libraryVersion,
       'protocol': kProtocolVersion,
       'tracks': [
-        for (final track in tracks)
-          track.toWireJson(hasArtwork: track.artworkPath != null),
+        // What this computer holds, which is not the same as every row in its
+        // table. A plugin installed on the desktop puts its catalogue in the
+        // same table, and those songs are not this machine's to serve: it has
+        // no file to send, and a phone that asked for one would get a 404 for
+        // music it had been told was there. The phone reaches that plugin's
+        // catalogue by installing the plugin, not by syncing.
+        for (final track in _db.allTracks())
+          if (!track.isPluginTrack)
+            track.toWireJson(hasArtwork: track.artworkPath != null),
       ],
     });
   }
@@ -388,7 +394,11 @@ class LibraryServer {
   Response _handleTrack(Request request, PairedDevice device) {
     final id = request.params['id'];
     final track = id == null ? null : _db.trackById(id);
-    if (track == null) return _json({'error': 'not_found'}, status: 404);
+    // A plugin's song reads as absent for the same reason it is left out of
+    // the listing above: this computer does not hold it.
+    if (track == null || track.isPluginTrack) {
+      return _json({'error': 'not_found'}, status: 404);
+    }
     return _json(track.toWireJson(hasArtwork: track.artworkPath != null));
   }
 

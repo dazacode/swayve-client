@@ -36,13 +36,28 @@ class PluginBundleException implements Exception {
 /// Owns every installed plugin: the database record, and — while it is
 /// enabled — the running `SwayvePlugin` instance and its `PluginHostContext`.
 class PluginManager extends ChangeNotifier {
-  PluginManager({required AppDatabase database, required AppPaths paths})
-    : _db = database,
-      _paths = paths,
-      _installed = database.plugins();
+  PluginManager({
+    required AppDatabase database,
+    required AppPaths paths,
+    Map<String, SwayvePluginFactory>? factories,
+  }) : _db = database,
+       _paths = paths,
+       _factories = factories ?? kCompiledPluginFactories,
+       _installed = database.plugins();
 
   final AppDatabase _db;
   final AppPaths _paths;
+
+  /// What this build knows how to instantiate, by plugin id.
+  ///
+  /// Defaults to the compiled catalogue and is injectable for one reason: a
+  /// test that wants to prove the *host's* behaviour — that a plugin's tracks
+  /// become a library, that disabling one evicts its rows, that a search fans
+  /// out and isolates a failure — needs a plugin that answers predictably and
+  /// touches no network. Every real plugin reaches its own service by
+  /// definition, so without this seam those tests would either be flaky or
+  /// would not exist.
+  final Map<String, SwayvePluginFactory> _factories;
 
   List<InstalledPlugin> _installed;
 
@@ -70,6 +85,85 @@ class PluginManager extends ChangeNotifier {
 
   /// Whether [id] currently has a running instance.
   bool isActive(String id) => _activePlugins.containsKey(id);
+
+  /// The host context behind [id]'s running instance, or null when it has
+  /// none.
+  ///
+  /// This is the reader the registration lists on `PluginHostContext` were
+  /// always waiting for — `PluginCatalog` asks through here for the providers
+  /// a plugin registered during `initialize`. Exposed as the context rather
+  /// than as nine provider getters so that adding a tenth capability to the
+  /// SDK is not also a change to this class.
+  ///
+  /// Deliberately not the `SwayvePlugin` itself. Nothing outside this file has
+  /// any business calling `initialize` or `dispose` on a running plugin, and
+  /// the lifecycle stays this class's alone.
+  PluginHostContext? contextFor(String id) => _activeContexts[id];
+
+  /// Every plugin that is running right now, paired with its context.
+  ///
+  /// In [installed] order, so a fan-out over plugins produces results in the
+  /// same order the settings screen lists them and two runs of one search
+  /// cannot come back differently arranged.
+  List<({InstalledPlugin plugin, PluginHostContext context})> get active => [
+    for (final record in _installed)
+      if (_activeContexts[record.id] case final context?)
+        (plugin: record, context: context),
+  ];
+
+  /// Called after a plugin stops running, so whatever the host cached on its
+  /// behalf can be cleared out.
+  ///
+  /// A hook rather than a direct call into the catalogue, for the reason
+  /// `LibraryStore.likeSink` is one: this class owns the plugin lifecycle and
+  /// has no business knowing which parts of the app happen to keep something
+  /// keyed by a plugin id. It fires for disabling and for deleting alike —
+  /// both leave a plugin with no running instance, and cached rows for a
+  /// plugin that cannot answer are rows nothing can play.
+  ///
+  /// [deleted] tells the two apart for anything that wants to keep a disabled
+  /// plugin's storage but not a deleted one's.
+  void Function(String pluginId, {required bool deleted})? onDeactivated;
+
+  /// Starts every plugin that was left enabled, after a cold launch.
+  ///
+  /// Without this an installed, enabled plugin is a database row and nothing
+  /// else: [importFromFile] and [setEnabled] are the only things that ever
+  /// called `_activate`, so a plugin worked until the app was closed and then
+  /// quietly stopped answering while still reading as switched on. Everything
+  /// downstream — search, playback, the library it supplies — depends on there
+  /// being a running instance, and there was none.
+  ///
+  /// Failures leave the record enabled. A plugin that could not start today
+  /// because the network was down, or because this build no longer has
+  /// compiled code for it, has not been uninstalled — and rewriting the row on
+  /// its behalf would turn a bad launch into a setting somebody has to find
+  /// and put back. What it does do is report the first failure through
+  /// [error], so the settings screen can say which one.
+  ///
+  /// Runs one plugin at a time rather than all at once. `initialize` has an
+  /// eight-second budget of its own and a handful of plugins racing each other
+  /// through startup is how one slow one makes the others look slow too.
+  Future<void> restore() async {
+    final enabled = _installed.where((p) => p.enabled).toList();
+    if (enabled.isEmpty) return;
+
+    _busy = true;
+    notifyListeners();
+    try {
+      for (final record in enabled) {
+        if (_activePlugins.containsKey(record.id)) continue;
+        await _activate(
+          id: record.id,
+          name: record.name,
+          grantedPermissions: _permissionsOf(record),
+        );
+      }
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
 
   /// Verifies the bundle at [filePath] and returns its manifest, with no
   /// side effects — nothing is persisted and nothing is activated.
@@ -151,6 +245,7 @@ class PluginManager extends ChangeNotifier {
         if (!activated) return;
       } else {
         await _deactivate(id);
+        onDeactivated?.call(id, deleted: false);
       }
       _db.setPluginEnabled(id, enabled);
       _installed = _db.plugins();
@@ -171,6 +266,7 @@ class PluginManager extends ChangeNotifier {
     notifyListeners();
     try {
       await _deactivate(id);
+      onDeactivated?.call(id, deleted: true);
       _db.deletePlugin(id);
       final dir = _paths.pluginDir(id);
       if (dir.existsSync()) {
@@ -207,7 +303,7 @@ class PluginManager extends ChangeNotifier {
     required String name,
     required Set<SwayvePermission> grantedPermissions,
   }) async {
-    final factory = kCompiledPluginFactories[id];
+    final factory = _factories[id];
     if (factory == null) {
       _error =
           'This build of Swayve does not include a compiled '

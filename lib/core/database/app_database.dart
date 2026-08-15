@@ -24,7 +24,7 @@ class AppDatabase {
 
   final Database _db;
 
-  static const _schemaVersion = 12;
+  static const _schemaVersion = 13;
 
   static AppDatabase open(String path) {
     final db = sqlite3.open(path);
@@ -92,7 +92,8 @@ class AppDatabase {
         local_bitrate     INTEGER,
         local_channels    INTEGER,
         local_profile     TEXT,
-        local_size        INTEGER
+        local_size        INTEGER,
+        media_id          TEXT
       )
     ''');
     _db
@@ -319,6 +320,19 @@ class AppDatabase {
       // switched on. A dedicated table rather than a `settings` blob, same
       // reasoning as `devices` — this is a list of records, not one value.
       _db.execute(_createPluginsTable);
+    }
+
+    if (from < 13) {
+      // What a plugin calls this item, for the rows a plugin supplied.
+      //
+      // Guarded the same way `origin_device_id` is, and for the same reason
+      // spelled out there: `ADD COLUMN` has no `IF NOT EXISTS`, and this method
+      // does not run in a transaction, so a process killed between the alter
+      // and the `PRAGMA user_version` that follows it would otherwise come back
+      // to a database that has the column and still claims to be at version 12.
+      if (!_hasColumn('tracks', 'media_id')) {
+        _db.execute('ALTER TABLE tracks ADD COLUMN media_id TEXT');
+      }
     }
   }
 
@@ -678,8 +692,9 @@ class AppDatabase {
         date_added, last_modified, sync_state, last_played, play_count,
         codec, sample_rate, bit_depth, bitrate, channels,
         local_codec, local_sample_rate, local_bit_depth, local_bitrate,
-        local_channels, local_profile, local_size
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        local_channels, local_profile, local_size,
+        media_id
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET
         hash = excluded.hash,
         title = excluded.title,
@@ -714,7 +729,12 @@ class AppDatabase {
         local_bitrate = excluded.local_bitrate,
         local_channels = excluded.local_channels,
         local_profile = excluded.local_profile,
-        local_size = excluded.local_size
+        local_size = excluded.local_size,
+        -- Coalesced for the same reason `origin_device_id` is, and rather more
+        -- sharply: a plugin row re-upserted by anything that rebuilt a `Track`
+        -- without carrying this field would lose the only handle the plugin can
+        -- be asked about it with, and the song would go quietly unplayable.
+        media_id = COALESCE(excluded.media_id, tracks.media_id)
     ''');
     try {
       _db.execute('BEGIN');
@@ -757,6 +777,7 @@ class AppDatabase {
           track.localSpec?.channels,
           track.localProfile,
           track.localSize,
+          track.mediaId,
         ]);
       }
       _db.execute('COMMIT');
@@ -786,6 +807,40 @@ class AppDatabase {
   }
 
   void clearTracks() => _db.execute('DELETE FROM tracks');
+
+  /// Every song a given library supplied.
+  ///
+  /// Written as a query rather than a filter over [allTracks] because the two
+  /// callers want it at moments when walking the whole table would be the
+  /// expensive part: a plugin being switched off, and a plugin library counting
+  /// itself for a row in Explore.
+  List<Track> tracksFromOrigin(String originDeviceId) => _db
+      .select('$_selectTracks WHERE t.origin_device_id = ?', [originDeviceId])
+      .map(_rowToTrack)
+      .toList();
+
+  /// How many songs a given library supplied, without building any of them.
+  int trackCountForOrigin(String originDeviceId) => _db.select(
+        'SELECT COUNT(*) AS c FROM tracks WHERE origin_device_id = ?',
+        [originDeviceId],
+      ).first['c'] as int;
+
+  /// Forgets every row a given library supplied.
+  ///
+  /// One statement rather than [deleteTracks] over a list of ids, because the
+  /// caller — a plugin being disabled or deleted — has the origin and would
+  /// otherwise have to read the whole library back to turn it into ids.
+  ///
+  /// Deliberately leaves `track_likes` alone, exactly as [deleteTracks] does:
+  /// likes are keyed by content hash and outlive any one row. Re-enabling a
+  /// plugin re-mints the same hashes — see `plugin_track_mapper.dart` — so the
+  /// hearts come back with the music.
+  int deleteTracksFromOrigin(String originDeviceId) {
+    _db.execute('DELETE FROM tracks WHERE origin_device_id = ?', [
+      originDeviceId,
+    ]);
+    return _db.updatedRows;
+  }
 
   void updateSyncState(
     String id,
@@ -1717,6 +1772,11 @@ class AppDatabase {
           final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
           _ => null,
         },
+        // Guarded like `origin_device_id` above, and additionally because this
+        // column arrived at schema 13: a row read through a query written
+        // before it existed should read as "not from a plugin", which is what
+        // every row in an upgrading database is.
+        mediaId: _override(row, 'media_id') as String?,
       );
 
   PairedDevice _rowToDevice(Row row) => PairedDevice(

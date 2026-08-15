@@ -1,0 +1,217 @@
+/// A plugin that answers from a script instead of from a service.
+///
+/// Every real plugin reaches its own network by definition, so a test that
+/// wants to prove the *host's* behaviour — that a plugin's tracks become a
+/// library, that disabling one takes its rows with it, that a search fans out
+/// and isolates one source's failure — cannot use one. This is the plugin
+/// those tests use: it registers the same provider interfaces a real one does,
+/// returns exactly what the test put in it, and opens nothing.
+library;
+
+import 'dart:async';
+
+import 'package:music_sync/core/database/app_database.dart';
+import 'package:music_sync/core/models/installed_plugin.dart';
+import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
+
+/// Builds the manifest JSON a fake plugin's database row carries.
+///
+/// The `media` block is what the host reads to decide whether a plugin's music
+/// can be streamed and whether it can be kept, so it is the part most tests
+/// vary.
+Map<String, Object?> fakeManifestJson({
+  required String id,
+  required String name,
+  bool streamable = true,
+  bool downloadable = false,
+}) => <String, Object?>{
+  'schemaVersion': 1,
+  'id': id,
+  'name': name,
+  'version': '1.0.0',
+  'swayvePluginApi': 1,
+  'minimumSwayveVersion': '0.1.0',
+  'runtime': 'compiled',
+  'platforms': <String>['android', 'ios', 'windows'],
+  'capabilities': <String>['search', 'streaming'],
+  'permissions': <String>['network'],
+  'entrypoint': 'fake',
+  'media': <String, Object?>{
+    'streamable': streamable,
+    'downloadable': downloadable,
+    'offlineCache': false,
+  },
+};
+
+/// Writes an installed, enabled plugin row straight into [db].
+///
+/// Faster and clearer than importing a bundle: what these tests are about
+/// begins *after* a plugin is installed, and going through the bundle reader
+/// to get there would be testing the importer again.
+InstalledPlugin installFakePlugin(
+  AppDatabase db, {
+  required String id,
+  required String name,
+  bool streamable = true,
+  bool downloadable = false,
+  bool enabled = true,
+}) {
+  final record = InstalledPlugin(
+    id: id,
+    name: name,
+    version: '1.0.0',
+    manifestJson: fakeManifestJson(
+      id: id,
+      name: name,
+      streamable: streamable,
+      downloadable: downloadable,
+    ),
+    enabled: enabled,
+    installedAt: DateTime(2026, 1, 1),
+  );
+  db.upsertPlugin(record);
+  return record;
+}
+
+/// A search provider that answers from a fixed list, or throws.
+final class FakeSearchProvider implements SwayveSearchProvider {
+  FakeSearchProvider({
+    this.tracks = const <SwayveTrack>[],
+    this.failure,
+    this.partial = false,
+    this.delay,
+  });
+
+  /// What every query comes back with.
+  List<SwayveTrack> tracks;
+
+  /// Thrown instead of answering, when set. Proves a broken plugin does not
+  /// sink a search that other plugins answered.
+  Object? failure;
+
+  /// Whether the answer claims to be incomplete.
+  bool partial;
+
+  /// Held before answering, so a test can prove a slow source does not block
+  /// the ones beside it.
+  Duration? delay;
+
+  /// Every query this provider has been asked.
+  final List<SwayveSearchQuery> queries = <SwayveSearchQuery>[];
+
+  @override
+  Future<SwayveSearchResult> search(
+    SwayveSearchQuery query, {
+    SwayveCancellationToken? cancel,
+  }) async {
+    queries.add(query);
+    if (delay != null) await Future<void>.delayed(delay!);
+    final Object? thrown = failure;
+    if (thrown != null) throw thrown;
+    return SwayveSearchResult(tracks: tracks, partial: partial);
+  }
+}
+
+/// A stream provider that answers from a fixed source, or throws.
+final class FakeStreamProvider implements SwayveStreamProvider {
+  FakeStreamProvider({this.source, this.failure});
+
+  /// What every resolution comes back with.
+  SwayvePlayableSource? source;
+
+  /// Thrown instead of answering, when set.
+  Object? failure;
+
+  /// How many times a resolution has been asked for. What a test watches to
+  /// prove the catalogue caches.
+  int resolutions = 0;
+
+  /// The hints of the most recent resolution.
+  SwayvePlaybackHints? lastHints;
+
+  @override
+  Future<SwayvePlayableSource> resolvePlayback(
+    SwayveMediaId id, {
+    SwayvePlaybackHints hints = SwayvePlaybackHints.defaults,
+    SwayveCancellationToken? cancel,
+  }) async {
+    resolutions++;
+    lastHints = hints;
+    final Object? thrown = failure;
+    if (thrown != null) throw thrown;
+    return source ??
+        SwayvePlayableSource.directUrl(
+          Uri.parse('https://fake.example/${id.value}.m4a'),
+        );
+  }
+}
+
+/// A plugin that registers whatever providers a test hands it.
+final class FakePlugin implements SwayvePlugin {
+  FakePlugin({this.search, this.stream});
+
+  /// Registered when non-null.
+  final FakeSearchProvider? search;
+  final FakeStreamProvider? stream;
+
+  /// The most recently built instance for each plugin id.
+  ///
+  /// `PluginManager` builds the plugin itself, from a factory, so a test has
+  /// no other way to reach the instance it is about to interrogate.
+  static final Map<String, FakePlugin> built = <String, FakePlugin>{};
+
+  /// A factory map suitable for `PluginManager(factories: …)`.
+  ///
+  /// [make] is called once per activation, so a plugin disabled and re-enabled
+  /// gets a fresh instance — exactly as a compiled one does.
+  static Map<String, SwayvePluginFactory> factories(
+    Map<String, FakePlugin Function()> make,
+  ) => <String, SwayvePluginFactory>{
+    for (final MapEntry<String, FakePlugin Function()> entry in make.entries)
+      entry.key: () {
+        final FakePlugin plugin = entry.value();
+        built[entry.key] = plugin;
+        return plugin;
+      },
+  };
+
+  @override
+  SwayvePluginIdentity get identity => const SwayvePluginIdentity(
+    id: 'fake',
+    name: 'Fake',
+    version: Version(1, 0, 0),
+    capabilities: <SwayveCapability>{
+      SwayveCapability.search,
+      SwayveCapability.streaming,
+    },
+    permissions: <SwayvePermission>{SwayvePermission.network},
+  );
+
+  @override
+  Future<void> initialize(SwayvePluginContext context) async {
+    if (search != null) context.registerSearchProvider(search!);
+    if (stream != null) context.registerStreamProvider(stream!);
+  }
+
+  @override
+  Future<void> dispose() async {}
+}
+
+/// One track, as a plugin would describe it.
+SwayveTrack fakePluginTrack({
+  required String pluginId,
+  required String value,
+  String title = 'A Song',
+  String artist = 'An Artist',
+  String? album = 'A Record',
+  Duration duration = const Duration(minutes: 3),
+  Uri? artwork,
+}) => SwayveTrack(
+  id: SwayveMediaId(pluginId, value),
+  title: title,
+  artists: <SwayveArtistRef>[SwayveArtistRef(name: artist)],
+  album: album == null ? null : SwayveAlbumRef(title: album),
+  duration: duration,
+  artwork: artwork == null ? null : SwayveImageRef(uri: artwork),
+  availability: SwayveAvailability.streamOnly,
+);

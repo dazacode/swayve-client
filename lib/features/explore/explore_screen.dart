@@ -13,6 +13,7 @@ import '../../core/database/app_database.dart';
 import '../../core/models/collections.dart';
 import '../../core/models/music_library.dart';
 import '../../core/models/track.dart';
+import '../../core/plugins/plugin_catalog.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/utils/haptics.dart';
@@ -105,6 +106,20 @@ class _ExploreScreenState extends State<ExploreScreen> {
   List<Track>? _genresFrom;
   List<({String label, int count})> _genres = const [];
 
+  // What the plugins are doing about the current query.
+  //
+  // Their *results* are deliberately not held here. A plugin's tracks go into
+  // the library, so the search below finds them the same way it finds anything
+  // else — which is the whole point of treating a plugin as a library and is
+  // what keeps this screen from having to merge two result sets and rank the
+  // join. What is left is the part the merged list cannot tell you by looking
+  // at it: whether anybody is still answering, and whether what arrived is all
+  // there was.
+  String? _askedPlugins;
+  bool _pluginsAnswering = false;
+  List<PluginFailure> _pluginFailures = const [];
+  bool _pluginsPartial = false;
+
   @override
   void initState() {
     super.initState();
@@ -161,12 +176,12 @@ class _ExploreScreenState extends State<ExploreScreen> {
   void _onChanged(String value) {
     _pending?.cancel();
     if (value.trim().isEmpty) {
-      setState(() => _query = value);
+      _setQuery(value);
       return;
     }
     _pending = Timer(_settle, () {
       if (!mounted || _query == value) return;
-      setState(() => _query = value);
+      _setQuery(value);
     });
   }
 
@@ -176,14 +191,66 @@ class _ExploreScreenState extends State<ExploreScreen> {
     _controller.text = term;
     _controller.selection =
         TextSelection.collapsed(offset: _controller.text.length);
-    setState(() => _query = term);
+    _setQuery(term);
     _remember(term);
   }
 
   void _submit(String value) {
     _pending?.cancel();
-    setState(() => _query = value);
+    _setQuery(value);
     _remember(value);
+  }
+
+  /// The one place the query moves, so the plugins are asked exactly once per
+  /// settled search rather than once per rebuild.
+  void _setQuery(String value) {
+    setState(() => _query = value);
+    _askPlugins(value);
+  }
+
+  /// Asks every installed plugin about [value], and lets the answer arrive
+  /// through the library.
+  ///
+  /// Nothing here merges results. The catalogue writes what it finds into the
+  /// track table, [LibraryStore] notifies, the selector in [build] sees a new
+  /// list and the ordinary search re-runs over it — so plugin songs are ranked
+  /// beside local ones by the same code, group under their source by the same
+  /// method, and carry the same rows with the same hearts. A screen that
+  /// stitched two result sets together would have had to reproduce every one
+  /// of those.
+  Future<void> _askPlugins(String value) async {
+    final term = value.trim();
+    if (term.isEmpty) {
+      setState(() {
+        _askedPlugins = null;
+        _pluginsAnswering = false;
+        _pluginFailures = const [];
+        _pluginsPartial = false;
+      });
+      return;
+    }
+    if (_askedPlugins == term) return;
+
+    final catalog = context.read<PluginCatalog>();
+    setState(() {
+      _askedPlugins = term;
+      _pluginsAnswering = true;
+      _pluginFailures = const [];
+      _pluginsPartial = false;
+    });
+
+    final outcome = await catalog.search(term);
+
+    // The query moved on while they were answering. Their results are already
+    // in the library either way — they are worth having — but this screen's
+    // "still looking" line and its failures belong to whatever is being typed
+    // now.
+    if (!mounted || _askedPlugins != term) return;
+    setState(() {
+      _pluginsAnswering = false;
+      _pluginFailures = outcome.failures;
+      _pluginsPartial = outcome.partial;
+    });
   }
 
   SearchResults _search(List<Track> source) {
@@ -349,27 +416,46 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 onSelect: (next) => setState(() => _filter = next),
               ),
             ),
+          if (hasQuery &&
+              (_pluginsAnswering || _pluginFailures.isNotEmpty || _pluginsPartial))
+            Padding(
+              padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.md),
+              child: _PluginSearchNote(
+                answering: _pluginsAnswering,
+                failures: _pluginFailures,
+                partial: _pluginsPartial,
+              ),
+            ),
           Expanded(
             child: hasQuery
                 ? (results.isEmpty
-                    ? EmptyState(
-                        headline: 'NO\nMATCHES.',
-                        // A search that came up empty while a library is
-                        // hidden has two possible explanations and the screen
-                        // knows which ones apply, so it says the second one out
-                        // loud. Offered only here and not under every search:
-                        // a result set with matches in it is not being
-                        // explained by anything.
-                        message: noMatchesMessage,
-                        actionLabel: hidden.isEmpty
-                            ? null
-                            : hidden.length == 1
-                                ? 'Show ${hidden.single.name}'
-                                : 'Show hidden libraries',
-                        onAction: hidden.isEmpty
-                            ? null
-                            : () => _showAll(hidden, mobile),
-                      )
+                    // Nothing found *yet*. A search box that says "NO MATCHES"
+                    // while a service is still being asked is telling somebody
+                    // their query failed a second before it succeeds, and the
+                    // headline is set at display scale — it is the loudest
+                    // thing this screen ever says. The note above already
+                    // reports who is still answering, so this state simply
+                    // waits rather than adding a second spinner to look at.
+                    ? (_pluginsAnswering
+                        ? const SizedBox.shrink()
+                        : EmptyState(
+                            headline: 'NO\nMATCHES.',
+                            // A search that came up empty while a library is
+                            // hidden has two possible explanations and the
+                            // screen knows which ones apply, so it says the
+                            // second one out loud. Offered only here and not
+                            // under every search: a result set with matches in
+                            // it is not being explained by anything.
+                            message: noMatchesMessage,
+                            actionLabel: hidden.isEmpty
+                                ? null
+                                : hidden.length == 1
+                                    ? 'Show ${hidden.single.name}'
+                                    : 'Show hidden libraries',
+                            onAction: hidden.isEmpty
+                                ? null
+                                : () => _showAll(hidden, mobile),
+                          ))
                     : _Results(
                         results: results,
                         filter: _filter,
@@ -510,6 +596,72 @@ class _ExploreScreenState extends State<ExploreScreen> {
 
 /// The bucket for songs whose computer this phone no longer knows.
 const _unknownSource = '';
+
+/// What the sources out on the internet are doing, while and after they are
+/// asked.
+///
+/// One quiet line above the results rather than a state of its own, and that
+/// is the whole design of it. Local music is already on screen the instant
+/// somebody stops typing; a service takes a round trip. A screen that waited
+/// for the slowest source before showing anything would make the fast half
+/// feel as slow as the slow half, and one that said nothing would leave
+/// somebody reading a short list wondering whether it was the whole answer.
+///
+/// The failure wording names the source. "Something went wrong" is not
+/// something anybody can act on, and the action here is real and specific:
+/// whether to wait, retry, or go and look at the plugin.
+class _PluginSearchNote extends StatelessWidget {
+  const _PluginSearchNote({
+    required this.answering,
+    required this.failures,
+    required this.partial,
+  });
+
+  final bool answering;
+  final List<PluginFailure> failures;
+
+  /// Whether what came back was less than there was, without anything having
+  /// failed outright — a service that answered from two of its three indexes,
+  /// or truncated on its own deadline. The SDK carries it as a flag precisely
+  /// so the host does not have to present a short list as a complete one.
+  final bool partial;
+
+  @override
+  Widget build(BuildContext context) {
+    final music = context.music;
+
+    if (answering) {
+      return Row(
+        children: [
+          const AdaptiveSpinner(size: 12),
+          const SizedBox(width: AppSpace.xs),
+          Expanded(
+            child: Text(
+              'Searching your other libraries…',
+              style: AppType.caption.copyWith(color: music.textSecondary),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      );
+    }
+
+    final message = failures.isEmpty
+        ? 'Some results may be missing.'
+        : failures
+            .map((f) => '${f.pluginName}: ${f.message}')
+            .join(' ');
+
+    return Semantics(
+      liveRegion: true,
+      child: Text(
+        message,
+        style: AppType.caption.copyWith(color: music.textDisabled),
+      ),
+    );
+  }
+}
 
 /// One run of song results, and the library they came from.
 class _SourceGroup {
@@ -928,6 +1080,12 @@ class LibraryRow extends StatelessWidget {
         LibraryKind.thisDevice => Icons.smartphone_rounded,
         LibraryKind.myComputer => Icons.computer_rounded,
         LibraryKind.sharedLibrary => Icons.person_rounded,
+        // A globe rather than a puzzle piece. The other three name a *place*
+        // the music is — in your hand, in the next room, at somebody's house —
+        // and the place this music is happens to be the internet. A plugin
+        // glyph would name the mechanism instead, which is the one thing about
+        // this row nobody chooses music by.
+        LibraryKind.pluginSource => Icons.public_rounded,
       };
 
   /// How the state should read.

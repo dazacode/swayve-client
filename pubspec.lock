@@ -925,8 +925,8 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/swayve_plugin_registry"
-      ref: "50cfbf19f17b421a73cf322aa3aac558274744cf"
-      resolved-ref: "50cfbf19f17b421a73cf322aa3aac558274744cf"
+      ref: ed2fa6da6deccd3573fa9a81ba64d4800da29709
+      resolved-ref: ed2fa6da6deccd3573fa9a81ba64d4800da29709
       url: "https://github.com/dazacode/swayve-plugins.git"
     source: git
     version: "0.1.0"
@@ -934,8 +934,8 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/swayve_plugin_sdk"
-      ref: "50cfbf19f17b421a73cf322aa3aac558274744cf"
-      resolved-ref: "50cfbf19f17b421a73cf322aa3aac558274744cf"
+      ref: ed2fa6da6deccd3573fa9a81ba64d4800da29709
+      resolved-ref: ed2fa6da6deccd3573fa9a81ba64d4800da29709
       url: "https://github.com/dazacode/swayve-plugins.git"
     source: git
     version: "0.1.0"
@@ -1084,7 +1084,7 @@ packages:
     source: hosted
     version: "4.14.1"
   webview_flutter_android:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: webview_flutter_android
       sha256: b98656fa4461f8cc05c48a778b4d4883e60ec63e1778348f363f9bb9a477745d
@@ -1100,7 +1100,7 @@ packages:
     source: hosted
     version: "2.15.1"
   webview_flutter_wkwebview:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: webview_flutter_wkwebview
       sha256: c879dd64b87c452aa84381b244d5469da57ba7e8cca6884c7b1e0d406372c12d
@@ -1127,8 +1127,8 @@ packages:
     dependency: transitive
     description:
       path: "plugins/youtube_music"
-      ref: "50cfbf19f17b421a73cf322aa3aac558274744cf"
-      resolved-ref: "50cfbf19f17b421a73cf322aa3aac558274744cf"
+      ref: ed2fa6da6deccd3573fa9a81ba64d4800da29709
+      resolved-ref: ed2fa6da6deccd3573fa9a81ba64d4800da29709
       url: "https://github.com/dazacode/swayve-plugins.git"
     source: git
     version: "0.1.0"

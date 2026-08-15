@@ -78,18 +78,43 @@ class PluginHostContext
     swayveVersion: Version.tryParse(kAppVersion) ?? const Version(0, 0, 0),
     swayvePluginApi: kSwayvePluginApiVersion,
     platform: _currentPlatform(),
-    // No embed surface is wired up this pass — an honest empty set
-    // rather than a promise nothing here can keep.
-    supportedEmbeds: const {},
+    supportedEmbeds: supportedEmbedsHere(),
     locale: Platform.localeName,
   );
+
+  /// The embed kinds this build can actually put on screen.
+  ///
+  /// `webview_flutter` ships an implementation for Android and iOS and for
+  /// nothing else, so those two are the honest answer and the desktops get an
+  /// empty set. That distinction is not cosmetic: the SDK asks a plugin to
+  /// check this *before* returning a `webEmbed`, and a host that over-claimed
+  /// would turn a clear capability mismatch into a track that fails at
+  /// playback time with nothing to explain it.
+  ///
+  /// [SwayveWebEmbedKind.iframe] is never offered. An iframe is the web
+  /// build's answer and this app has no web build; claiming it would be a
+  /// promise about a surface that does not exist here.
+  ///
+  /// A function rather than a constant because it is a fact about the platform
+  /// this copy is running on, and a `const` set would have to be one answer
+  /// for all of them.
+  static Set<SwayveWebEmbedKind> supportedEmbedsHere() =>
+      Platform.isAndroid || Platform.isIOS
+      ? const {SwayveWebEmbedKind.inAppWebView}
+      : const {};
 
   // ---------------------------------------------------------- registration
   //
   // Only valid during `initialize`, per the SDK contract; `PluginManager`
   // discards the context (and everything registered on it) the moment the
-  // plugin is disabled or deleted. Nothing here is read by any UI yet — a
-  // future Explore-integration pass is what gives these lists a reader.
+  // plugin is disabled or deleted.
+  //
+  // `PluginCatalog` is what reads these, reaching them through
+  // `PluginManager.contextFor`. They are plain public lists rather than
+  // getters returning copies because a plugin only ever writes them during
+  // `initialize` — after that the context is handed nowhere a plugin can
+  // reach it again, and defensive copying on every search would be work done
+  // against a caller that does not exist.
 
   final List<SwayveSearchProvider> registeredSearchProviders = [];
   final List<SwayveCatalogProvider> registeredCatalogProviders = [];
@@ -384,11 +409,22 @@ class _EmptySettingsView implements SwayveSettingsView {
 
 // ------------------------------------------------------------------- webview
 
-/// No web view surface is wired up this pass. `youtube_music` never calls
-/// this — it has no `authentication` capability, and its stream provider only
-/// checks `SwayveHostInfo.supportedEmbeds`, which this host reports as empty
-/// — so this is an honest capability declaration, not a stand-in for a
-/// working implementation.
+/// No *interactive* web view is wired up, and this is not the same gap that
+/// [PluginHostContext.supportedEmbedsHere] fills.
+///
+/// Two different surfaces wear the same word in the SDK. `supportedEmbeds` is
+/// about rendering a page the host controls, to play something it cannot
+/// decode — that one exists now, and `video_view.dart` is where it is drawn.
+/// This one is `presentForResult`: hand the user a sign-in page belonging to
+/// somebody else's service, watch the URLs go by, and give the plugin back the
+/// one it was waiting for. It is the `authentication` capability's surface,
+/// nothing renders it, and no plugin this build ships asks for it —
+/// `youtube_music` declares no `authentication` capability.
+///
+/// So this stays an honest refusal rather than becoming a second use of the
+/// player's web view. A sign-in flow needs a chrome, a cancel, a way to read
+/// the address it is really talking to, and a redirect matcher; the playback
+/// surface needs none of those and must never grow them by accident.
 class _UnsupportedWebViewController implements SwayveWebViewController {
   const _UnsupportedWebViewController();
 

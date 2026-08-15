@@ -3,9 +3,13 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
+    show SwayvePluginException, SwayveWebEmbed;
 
 import '../../app/router.dart';
 import '../../core/models/track.dart';
+import '../../core/plugins/plugin_catalog.dart';
+import '../../core/plugins/plugin_host_context.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
@@ -17,6 +21,7 @@ import '../../mobile/mobile_controller.dart';
 import 'queue_sheet.dart';
 import 'seek_hold.dart';
 import 'sleep_timer_sheet.dart';
+import 'video_view.dart';
 
 /// The full-screen player, set as a poster.
 ///
@@ -36,7 +41,7 @@ import 'sleep_timer_sheet.dart';
 /// the artist line, the title, the progress line, the transport and the footer
 /// all start on the same vertical rule; the disc and the title are the two
 /// elements allowed to leave the page on the right.
-class NowPlayingScreen extends StatelessWidget {
+class NowPlayingScreen extends StatefulWidget {
   const NowPlayingScreen({super.key});
 
   /// The widest the poster column is allowed to grow.
@@ -80,6 +85,129 @@ class NowPlayingScreen extends StatelessWidget {
   static const double _air = 72;
 
   @override
+  State<NowPlayingScreen> createState() => _NowPlayingScreenState();
+}
+
+class _NowPlayingScreenState extends State<NowPlayingScreen> {
+  /// The embed being watched, or null when this is an ordinary player.
+  ///
+  /// The embed itself rather than a bare flag, because "video mode is on" and
+  /// "there is a page to render" are the same fact and keeping them as two
+  /// would let them disagree — a mode that is on with nothing behind it is a
+  /// blank rectangle where the record used to be.
+  SwayveWebEmbed? _embed;
+
+  /// The song [_embed] belongs to.
+  ///
+  /// Watched so that skipping to the next song while the video is up either
+  /// follows along or drops back to the record, rather than leaving one song's
+  /// video playing over another song's title.
+  String? _embedFor;
+
+  bool _resolving = false;
+  String? _videoError;
+
+  @override
+  void dispose() {
+    _clearVideo();
+    super.dispose();
+  }
+
+  /// Whether this song could be watched rather than only heard.
+  ///
+  /// Two questions, and both are cheap. It has to have come from a plugin —
+  /// nothing in the music folder has a video — and this platform has to have
+  /// somewhere to render one, which is the same answer the host gives the
+  /// plugins themselves. Whether the plugin actually holds a video for this
+  /// particular song is not knowable without asking it, so the button is
+  /// offered and the answer arrives when it is pressed.
+  bool _couldWatch(Track track) =>
+      track.isPluginTrack &&
+      PluginHostContext.supportedEmbedsHere().isNotEmpty;
+
+  Future<void> _toggleVideo(Track track) async {
+    if (_embed != null) {
+      Haptics.toggle();
+      setState(_clearVideo);
+      return;
+    }
+
+    Haptics.toggle();
+    setState(() {
+      _resolving = true;
+      _videoError = null;
+    });
+
+    try {
+      final source = await context.read<PluginCatalog>().resolve(
+        track,
+        video: true,
+      );
+      final embed = source.embed;
+      if (!mounted) return;
+      if (embed == null) {
+        setState(() {
+          _resolving = false;
+          _videoError = 'There is no video for this song.';
+        });
+        return;
+      }
+
+      // The audio stops before the page starts, never after. Two things
+      // playing the same song a second apart is the one outcome nobody could
+      // mistake for anything but a bug.
+      await context.read<PlayerController>().pause();
+      if (!mounted) return;
+      setState(() {
+        _resolving = false;
+        _embed = embed;
+        _embedFor = track.id;
+      });
+    } on SwayvePluginException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _resolving = false;
+        // The plugin's own sentence. `SwayvePluginException.message` is
+        // written to be read, and rewriting it here would replace something
+        // specific about this service with something generic about videos.
+        _videoError = error.message;
+      });
+    }
+  }
+
+  /// Drops out of video mode.
+  ///
+  /// Audio is deliberately left paused rather than started again. The embed
+  /// reports no position this app can read — see `video_view.dart` for why a
+  /// generic host cannot drive a specific service's player — so resuming would
+  /// mean starting the song from wherever the *audio* had been paused, which
+  /// is almost certainly not where the video got to. Leaving it paused makes
+  /// the next press of play a decision somebody made, instead of a jump
+  /// backwards they did not ask for.
+  void _clearVideo() {
+    _embed = null;
+    _embedFor = null;
+    _videoError = null;
+  }
+
+  /// The video to draw for [track], or null when the record belongs there.
+  ///
+  /// Guarded on the song rather than trusted, because the song can change
+  /// underneath this screen without anybody touching the toggle: the queue
+  /// runs on, or somebody flicks the record sideways. A video left up from the
+  /// previous track would be the wrong song playing over the right song's
+  /// title, which is worse than dropping back to the record.
+  ///
+  /// Reading it rather than reacting to it keeps the check in one place. The
+  /// next build after a skip finds the ids disagree and draws the record; the
+  /// embed is discarded on the way past.
+  SwayveWebEmbed? _embedForCurrent(Track track) {
+    if (_embed == null) return null;
+    if (_embedFor != track.id) return null;
+    return _embed;
+  }
+
+  @override
   Widget build(BuildContext context) {
     // The controller instance never changes; only what it reports does. Reading
     // it keeps this build out of the notify path, and each piece below listens
@@ -118,7 +246,7 @@ class NowPlayingScreen extends StatelessWidget {
     final wide = breakpoint.isAtLeastExpanded;
     final column = wide
         ? math.min(media.width, Layout.maxContentWidth(breakpoint))
-        : math.min(media.width, _column);
+        : math.min(media.width, NowPlayingScreen._column);
 
     return PosterScaffold(
       artworkPath: track.artworkPath,
@@ -134,6 +262,12 @@ class NowPlayingScreen extends StatelessWidget {
                 gutter: gutter,
                 onClose: () => Navigator.of(context).maybePop(),
                 onMore: () => _showTrackMenu(context, player, track),
+                // Offered only where there is something to watch. On the
+                // desktops, and for every song that came off a disk or a
+                // paired computer, the running head is exactly what it was.
+                onWatch: _couldWatch(track) ? () => _toggleVideo(track) : null,
+                watching: _embed != null,
+                resolving: _resolving,
               ),
               Expanded(
                 child: wide
@@ -142,6 +276,8 @@ class NowPlayingScreen extends StatelessWidget {
                         track: track,
                         gutter: gutter,
                         width: media.width,
+                        embed: _embedForCurrent(track),
+                        videoError: _videoError,
                       )
                     : LayoutBuilder(
                         builder: (context, constraints) {
@@ -167,8 +303,8 @@ class NowPlayingScreen extends StatelessWidget {
                           // than [_belowTheRecordFloor].
                           final belowTheRecord =
                               (constraints.maxHeight * 0.5).clamp(
-                            _belowTheRecordFloor,
-                            _belowTheRecordCeiling,
+                            NowPlayingScreen._belowTheRecordFloor,
+                            NowPlayingScreen._belowTheRecordCeiling,
                           );
 
                           // Sized here rather than from the screen, because
@@ -177,7 +313,7 @@ class NowPlayingScreen extends StatelessWidget {
                           // the home indicator have taken their share.
                           final disc = math.max(
                             math.min(
-                              constraints.maxHeight - belowTheRecord - _air,
+                              constraints.maxHeight - belowTheRecord - NowPlayingScreen._air,
                               discCap,
                             ),
                             discFloor,
@@ -204,6 +340,8 @@ class NowPlayingScreen extends StatelessWidget {
                                   column: column,
                                   disc: disc,
                                   width: media.width,
+                                  embed: _embedForCurrent(track),
+                                  videoError: _videoError,
                                 ),
                               ),
                             ),
@@ -273,6 +411,8 @@ class _Poster extends StatelessWidget {
     required this.column,
     required this.disc,
     required this.width,
+    required this.embed,
+    required this.videoError,
   });
 
   final PlayerController player;
@@ -285,16 +425,38 @@ class _Poster extends StatelessWidget {
   /// column, or a phone in a tablet-sized window would get tablet type.
   final double width;
 
+  /// The video, when the video is what is being shown.
+  final SwayveWebEmbed? embed;
+
+  /// Why there is no video, when one was asked for and did not arrive.
+  final String? videoError;
+
   @override
   Widget build(BuildContext context) {
+    final watching = embed != null;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: AppSpace.md),
-        Padding(
-          padding: EdgeInsets.only(left: gutter),
-          child: _Record(player: player, track: track, size: disc),
-        ),
+        // The video takes the record's place rather than sitting somewhere
+        // else on the page. It is the same thing in the composition — the one
+        // large object the layout is built around — and putting it anywhere
+        // else would leave a poster with two focal points and neither of them
+        // dominant.
+        //
+        // Both gutters, unlike the record, which is deliberately cropped by
+        // the right edge. A crop reads as a photographed object; a cropped
+        // video reads as a video that does not fit.
+        watching
+            ? Padding(
+                padding: EdgeInsets.symmetric(horizontal: gutter),
+                child: _VideoStage(embed: embed!),
+              )
+            : Padding(
+                padding: EdgeInsets.only(left: gutter),
+                child: _Record(player: player, track: track, size: disc),
+              ),
         const Spacer(flex: 4),
         Padding(
           // No right gutter: the title is allowed to reach the edge of the
@@ -303,15 +465,28 @@ class _Poster extends StatelessWidget {
           child: _Headline(track: track, width: width),
         ),
         const Spacer(flex: 3),
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: gutter),
-          child: _SeekLine(player: player, width: column - gutter * 2),
-        ),
-        const SizedBox(height: AppSpace.xl),
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: gutter),
-          child: const _Transport(),
-        ),
+        // While the video is up, the app's own transport is not what is
+        // playing — the embedded player is, with its own controls, because a
+        // host with no knowledge of any particular service cannot drive one.
+        // See `video_view.dart`. A scrubber and a play button that moved
+        // nothing would be the worst kind of interface: present, familiar,
+        // and lying.
+        if (watching)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: gutter),
+            child: const _WatchingNote(),
+          )
+        else ...[
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: gutter),
+            child: _SeekLine(player: player, width: column - gutter * 2),
+          ),
+          const SizedBox(height: AppSpace.xl),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: gutter),
+            child: const _Transport(),
+          ),
+        ],
         const SizedBox(height: AppSpace.sm),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: gutter),
@@ -319,10 +494,54 @@ class _Poster extends StatelessWidget {
         ),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: gutter),
-          child: const _PlaybackError(),
+          child: _PlaybackError(videoError: videoError),
         ),
         const SizedBox(height: AppSpace.md),
       ],
+    );
+  }
+}
+
+/// The video, held at the shape a video is.
+///
+/// 16:9 rather than the square the record occupies. A music video letterboxed
+/// into a square to keep the layout still would be showing less of the thing
+/// somebody just asked to see, which is the wrong trade — the page has a
+/// [Spacer] under it that absorbs the difference.
+class _VideoStage extends StatelessWidget {
+  const _VideoStage({required this.embed});
+
+  final SwayveWebEmbed embed;
+
+  @override
+  Widget build(BuildContext context) {
+    return AspectRatio(
+      aspectRatio: 16 / 9,
+      child: PluginVideoView(embed: embed),
+    );
+  }
+}
+
+/// What is happening while the video is on screen.
+///
+/// One line where the scrubber and the transport were. It says where the
+/// controls went rather than apologising for their absence: they are in the
+/// player on screen, which is the service's own, and that is a fact about how
+/// this works rather than a limitation to be sorry about.
+class _WatchingNote extends StatelessWidget {
+  const _WatchingNote();
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      liveRegion: true,
+      child: Text(
+        'Playing in the video above. Use its own controls, or switch back to '
+        'the record to use the player.',
+        style: AppType.metadata.copyWith(
+          color: PosterSurface.inkSoftOf(context),
+        ),
+      ),
     );
   }
 }
@@ -346,6 +565,8 @@ class _WidePoster extends StatelessWidget {
     required this.track,
     required this.gutter,
     required this.width,
+    required this.embed,
+    required this.videoError,
   });
 
   final PlayerController player;
@@ -355,6 +576,19 @@ class _WidePoster extends StatelessWidget {
   /// The screen width, which is what the type ramp is tuned against — see the
   /// same field on [_Poster].
   final double width;
+
+  /// The video, when the video is what is being shown.
+  ///
+  /// Reachable on a wide window in principle and never in practice today: the
+  /// only platforms with a web view to render into are the two phones, and
+  /// this composition is for a window past [Breakpoint.expanded]. It is
+  /// carried anyway because a tablet is both of those things at once, and a
+  /// spread that quietly ignored the toggle in its own running head would be
+  /// the one place the button did nothing.
+  final SwayveWebEmbed? embed;
+
+  /// Why there is no video, when one was asked for and did not arrive.
+  final String? videoError;
 
   /// The gap between the disc column and the text column.
   static const _discSpan = AppSpace.xxl;
@@ -403,7 +637,9 @@ class _WidePoster extends StatelessWidget {
                 // overflow into.
                 SizedBox(
                   width: disc,
-                  child: _Record(player: player, track: track, size: disc),
+                  child: embed == null
+                      ? _Record(player: player, track: track, size: disc)
+                      : _VideoStage(embed: embed!),
                 ),
                 const SizedBox(width: _discSpan),
                 Expanded(
@@ -413,12 +649,19 @@ class _WidePoster extends StatelessWidget {
                     children: [
                       _Headline(track: track, width: width),
                       const SizedBox(height: AppSpace.lg),
-                      _SeekLine(player: player, width: infoWidth),
-                      const SizedBox(height: AppSpace.xl),
-                      const _Transport(),
+                      // The same substitution the page composition makes, and
+                      // for the same reason: the embed is what is playing, and
+                      // a scrubber beside it would be a control over nothing.
+                      if (embed != null)
+                        const _WatchingNote()
+                      else ...[
+                        _SeekLine(player: player, width: infoWidth),
+                        const SizedBox(height: AppSpace.xl),
+                        const _Transport(),
+                      ],
                       const SizedBox(height: AppSpace.sm),
                       _Marginalia(player: player, track: track),
-                      const _PlaybackError(),
+                      _PlaybackError(videoError: videoError),
                     ],
                   ),
                 ),
@@ -440,11 +683,31 @@ class _Masthead extends StatelessWidget {
     required this.gutter,
     required this.onClose,
     required this.onMore,
+    required this.onWatch,
+    required this.watching,
+    required this.resolving,
   });
 
   final double gutter;
   final VoidCallback onClose;
   final VoidCallback onMore;
+
+  /// Switches between the record and the music video. Null when this song has
+  /// no video to switch to — which is every song that came off a disk or a
+  /// paired computer, and every song at all on a platform with no web view.
+  ///
+  /// The running head is where it goes because that is the only line on this
+  /// page that is *about* the page rather than about the song. The transport
+  /// is for playing; the overflow is for what else can be done with this
+  /// record; this is a change of view, and it belongs beside the control that
+  /// closes the view entirely.
+  final VoidCallback? onWatch;
+
+  /// Whether the video is what is currently on screen.
+  final bool watching;
+
+  /// Whether the plugin is being asked for one right now.
+  final bool resolving;
 
   @override
   Widget build(BuildContext context) {
@@ -474,6 +737,29 @@ class _Masthead extends StatelessWidget {
               ),
             ),
           ),
+          if (onWatch != null)
+            _Glyph(
+              // Two glyphs rather than one that lights up, because unlike
+              // shuffle and repeat these are two different things rather than
+              // one thing on and off: a record and a screen. The dot the other
+              // mode switches wear would be saying "on" about a button whose
+              // picture has already changed.
+              icon: watching
+                  ? Icons.album_rounded
+                  : Icons.smart_display_rounded,
+              semanticLabel:
+                  watching ? 'Show the record' : 'Watch the music video',
+              iconSize: 22,
+              quiet: true,
+              // The glyph is replaced by a ring while the plugin is being
+              // asked, exactly as the play button does while the engine
+              // buffers — the answer takes a round trip and a button that
+              // looked untouched for a second would read as one that missed
+              // the tap.
+              loading: resolving,
+              toggled: watching,
+              onPressed: resolving ? null : onWatch,
+            ),
           _Glyph(
             icon: AppIcons.more,
             semanticLabel: 'More actions',
@@ -1206,12 +1492,22 @@ class _SleepCountdownState extends State<_SleepCountdown> {
 /// surface floating on a poster, which is the one thing the register does not
 /// allow.
 class _PlaybackError extends StatelessWidget {
-  const _PlaybackError();
+  const _PlaybackError({this.videoError});
+
+  /// Why the music video did not open, when one was asked for.
+  ///
+  /// Reported through the same block as a playback failure because it is the
+  /// same kind of news — something was asked for and did not happen — and a
+  /// second differently-shaped notice on a page this spare would read as two
+  /// unrelated faults. It takes precedence over the engine's own error while
+  /// it is set: it is the more recent thing somebody did.
+  final String? videoError;
 
   @override
   Widget build(BuildContext context) {
-    final message =
+    final playback =
         context.select<PlayerController, String?>((p) => p.lastError);
+    final message = videoError ?? playback;
     if (message == null) return const SizedBox.shrink();
 
     final ink = PosterSurface.inkOf(context);
@@ -1227,7 +1523,7 @@ class _PlaybackError extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            'PLAYBACK FAILED',
+            videoError == null ? 'PLAYBACK FAILED' : 'NO VIDEO',
             style: AppType.utility.copyWith(color: ink),
           ),
           const SizedBox(height: AppSpace.xs),

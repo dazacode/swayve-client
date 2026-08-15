@@ -79,7 +79,7 @@ dependencies:
     git:
       url: https://github.com/dazacode/swayve-plugins.git
       path: packages/swayve_plugin_sdk
-      ref: 50cfbf19f17b421a73cf322aa3aac558274744cf
+      ref: ed2fa6da6deccd3573fa9a81ba64d4800da29709
   # The first-party plugin catalogue, in one dependency. This app never
   # depends on an individual plugin package like `youtube_music` directly —
   # see lib/core/plugins/compiled_plugins.dart for why.
@@ -87,7 +87,7 @@ dependencies:
     git:
       url: https://github.com/dazacode/swayve-plugins.git
       path: packages/swayve_plugin_registry
-      ref: 50cfbf19f17b421a73cf322aa3aac558274744cf
+      ref: ed2fa6da6deccd3573fa9a81ba64d4800da29709
   just_audio: ^0.10.6
   just_audio_background: ^0.0.1-beta.17
   # Already pulled in by just_audio; named here because the sound settings use
@@ -125,6 +125,22 @@ dependencies:
   # view. iOS has SFSafariViewController conventions this doesn't fit, so it
   # keeps launching outward there.
   webview_flutter: ^4.14.1
+
+  # The two platform implementations, named directly rather than left
+  # transitive. `webview_flutter`'s own surface has no way to say "play video
+  # inline, without a tap first" — inline playback and the gesture requirement
+  # are WebKit and Android settings, reached through each implementation's own
+  # creation params. A music video that took over the whole screen the moment
+  # it started, or that needed a second tap after the one that asked for it,
+  # would be the difference between a view and a detour.
+  #
+  # Declaring them is what the plugin's own documentation asks for when a
+  # platform-specific feature is used: they are already in the tree as
+  # transitive dependencies of `webview_flutter`, and importing a package the
+  # pubspec does not name is how a resolve that drops one turns into a
+  # compile error nobody can explain.
+  webview_flutter_android: ^4.14.0
+  webview_flutter_wkwebview: ^3.26.0
 
   # No dynamic_color. Android 12 and later hand out a wallpaper-derived palette,
   # and this app deliberately does not take it: Signal Blue is the product's

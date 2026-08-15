@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart' show SwayvePluginException;
 
 import '../core/database/app_database.dart';
+import '../core/plugins/plugin_catalog.dart';
 import '../core/plugins/plugin_manager.dart';
 import '../core/services/accent_controller.dart';
 import '../core/services/app_paths.dart';
@@ -40,6 +42,8 @@ class SwayveApp extends StatelessWidget {
     required this.sound,
     required this.accent,
     required this.theme,
+    required this.plugins,
+    required this.catalog,
     this.desktop,
     this.mobile,
     this.metadata,
@@ -57,6 +61,13 @@ class SwayveApp extends StatelessWidget {
 
   /// Which ground it is standing on — light, dark, or whatever the system says.
   final ThemeController theme;
+
+  /// The installed plugins and their lifecycle.
+  final PluginManager plugins;
+
+  /// What those plugins know, as libraries this app can list and play from.
+  final PluginCatalog catalog;
+
   final DesktopController? desktop;
   final MobileController? mobile;
 
@@ -95,10 +106,14 @@ class SwayveApp extends StatelessWidget {
         // Plugin management is available on both shells — unlike the artist
         // service above, nothing about importing or running a plugin is
         // desktop-only.
-        ChangeNotifierProvider<PluginManager>(
-          create: (_) =>
-              PluginManager(database: database, paths: AppPaths.instance),
-        ),
+        //
+        // Built in `main()` rather than here, unlike everything else that used
+        // to be created at this line. `MobileController` takes the catalogue
+        // as a constructor argument — a plugin is one of the libraries it
+        // composes — and a provider created inside the tree comes into
+        // existence after that controller does.
+        ChangeNotifierProvider<PluginManager>.value(value: plugins),
+        ChangeNotifierProvider<PluginCatalog>.value(value: catalog),
       ],
       // Two values can change the theme, and this selects exactly those two.
       // Watching either controller wholesale would rebuild `MaterialApp` on
@@ -259,18 +274,63 @@ class SwayveApp extends StatelessWidget {
     );
   }
 
-  /// Lets the player fall back to streaming from a connected computer for songs
-  /// that aren't stored on this device. Local files always win.
+  /// Lets the player fall back to streaming for songs that aren't stored on
+  /// this device. Local files always win.
   ///
-  /// Resolved against the song's *own* computer rather than whichever one the
-  /// Sync screen happens to be pointed at. A phone paired with a laptop and a
-  /// desktop can be near either of them, and asking the wrong one for a track
-  /// it has never held would answer 404 for music that is sitting there ready
-  /// on the other machine.
+  /// Two kinds of elsewhere, and the branch between them lives here because
+  /// this is the one place that already knows about both. A computer's music
+  /// is resolved against the song's *own* computer rather than whichever one
+  /// the Sync screen happens to be pointed at — a phone paired with a laptop
+  /// and a desktop can be near either of them, and asking the wrong one for a
+  /// track it has never held would answer 404 for music that is sitting there
+  /// ready on the other machine. A plugin's music is resolved by asking the
+  /// plugin, which may take a round trip and may hand back something that
+  /// expires.
+  ///
+  /// The player itself learns neither. It is handed one function that answers
+  /// "where do I fetch this", and a second that answers "is this worth putting
+  /// in a queue" without touching the network at all — which is the same
+  /// answer every row on screen is already drawing itself from, so a song the
+  /// library shows as playable and a song the player agrees to start cannot
+  /// drift apart.
   void _connectPlayerToNetwork() {
     final controller = mobile;
     if (controller == null) return;
-    player.remoteResolver = controller.streamUriFor;
+
+    player.playabilityCheck = (track) => controller.standingFor(track).isPlayable;
+
+    player.remoteResolver = (track) async {
+      if (!track.isPluginTrack) {
+        final uri = controller.streamUriFor(track);
+        return uri == null ? null : ResolvedSource(uri: uri);
+      }
+
+      try {
+        final source = await catalog.resolve(track, video: false);
+        final uri = source.uri;
+        // A web embed is a page to render, not audio to decode. Null here is
+        // the honest answer for the audio engine — the player leaves the song
+        // out of the queue rather than opening a source that cannot make
+        // sound — and the music-video view is where such a track is played.
+        if (uri == null) return null;
+        return ResolvedSource(
+          uri: uri,
+          headers: source.headers,
+          expiresAt: source.expiresIn == null
+              ? null
+              : DateTime.now().add(source.expiresIn!),
+        );
+      } on SwayvePluginException {
+        // Already described where it matters: the row says the plugin cannot
+        // serve this, and the player treats a null as "nothing can play it",
+        // which is exactly what has happened.
+        return null;
+      }
+    };
+
+    // A source that turned out to be dead is dropped from the catalogue's own
+    // cache too, or the retry would be handed back the same address.
+    player.onSourceFailed = catalog.invalidate;
   }
 }
 
@@ -404,6 +464,14 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
     final sound = context.read<SoundController>();
     final ready = sound.init();
 
+    // Plugins that were left switched on are started again. Without this an
+    // enabled plugin is a database row and nothing else after a cold launch —
+    // it reads as on in Settings, supplies no search results and plays
+    // nothing. Alongside the library rather than before it, for the same
+    // reason the sound engine is: a plugin that is slow to start must not hold
+    // up a library that is already on disk.
+    final pluginsReady = context.read<PluginManager>().restore();
+
     try {
       if (widget.role.isDesktop) {
         await context.read<DesktopController>().init();
@@ -415,7 +483,7 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
       showAppMessage(context, 'Startup problem: $error', isError: true);
     }
 
-    await ready;
+    await Future.wait([ready, pluginsReady]);
     if (!mounted) return;
     await _offerTheListeningTest(sound);
   }

@@ -59,6 +59,7 @@ class Track {
     this.localProfile,
     this.localSize,
     this.likedAt,
+    this.mediaId,
   });
 
   /// Stable identifier. Survives file renames because the scanner re-uses the
@@ -170,9 +171,55 @@ class Track {
   /// them stamped with the minute the sync ran.
   final DateTime? likedAt;
 
+  /// The plugin's own name for this item, when a plugin is where it came from.
+  ///
+  /// Stored as the SDK's canonical `swayve://<pluginId>/<value>` form, which is
+  /// the one shape that round-trips exactly for any value a provider might mint
+  /// — see `SwayveMediaId.uri`. Null for every song that came off a disk or off
+  /// a paired computer, which is nearly all of them.
+  ///
+  /// It is here rather than folded into [id] because the two answer different
+  /// questions. [id] is what this device files the row under; this is what the
+  /// plugin has to be handed back to resolve playback, fetch artwork or look up
+  /// lyrics. They happen to be spelled the same today — see
+  /// `plugin_track_mapper.dart` — and a future plugin that needs its own id
+  /// space must not have to fight that coincidence.
+  ///
+  /// Deliberately absent from [toWireJson]: plugin music is not the computer's
+  /// to serve, and a phone that sent it would be advertising a library the
+  /// desktop cannot open.
+  final String? mediaId;
+
   /// Whether somebody has said they like this song. What a heart draws itself
   /// from.
   bool get liked => likedAt != null;
+
+  /// Whether this song came from a plugin rather than from a disk or a paired
+  /// computer.
+  bool get isPluginTrack => mediaId != null;
+
+  /// Which plugin holds it, or null when no plugin does.
+  ///
+  /// Read off [originDeviceId], which carries `plugin:<id>` for these rows —
+  /// the same field that names a paired computer for everything else, because
+  /// it is the same question: whose music is this.
+  String? get pluginId {
+    final origin = originDeviceId;
+    if (origin == null || !origin.startsWith(pluginOriginPrefix)) return null;
+    return origin.substring(pluginOriginPrefix.length);
+  }
+
+  /// What an [originDeviceId] belonging to a plugin starts with.
+  ///
+  /// A prefix rather than a separate column, because "which library holds this"
+  /// already has a home and a plugin is a library. Reverse-DNS plugin ids
+  /// contain no colon, so the prefix can never be ambiguous, and a paired
+  /// device id is a UUID, which cannot start with one either.
+  static const pluginOriginPrefix = 'plugin:';
+
+  /// The [originDeviceId] a track from [pluginId] carries.
+  static String originForPlugin(String pluginId) =>
+      '$pluginOriginPrefix$pluginId';
 
   /// The spec that describes what this device would play — the local copy if
   /// there is one, otherwise the source.
@@ -246,6 +293,7 @@ class Track {
     String? localProfile,
     int? localSize,
     DateTime? likedAt,
+    String? mediaId,
     bool clearLocalPath = false,
     bool clearArtworkPath = false,
     bool clearLocalSpec = false,
@@ -282,6 +330,7 @@ class Track {
       // "leave it alone" — the same problem [TrackEdit.copyWith] solves the
       // same way.
       likedAt: clearLiked ? null : (likedAt ?? this.likedAt),
+      mediaId: mediaId ?? this.mediaId,
     );
   }
 

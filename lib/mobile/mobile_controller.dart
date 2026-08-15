@@ -14,6 +14,8 @@ import '../core/models/track_availability.dart';
 import '../core/networking/discovery.dart';
 import '../core/networking/protocol.dart';
 import '../core/networking/subnet_scanner.dart';
+import '../core/plugins/plugin_catalog.dart';
+import '../core/plugins/plugin_downloader.dart';
 import '../core/services/app_paths.dart';
 import '../core/services/background_time.dart';
 import '../core/services/device_identity.dart';
@@ -39,9 +41,13 @@ class MobileController extends ChangeNotifier {
     required LibraryStore library,
     required AppPaths paths,
     required DeviceIdentity identity,
+    PluginCatalog? plugins,
+    PluginDownloader? pluginDownloader,
   })  : _db = database,
         _library = library,
         _identity = identity,
+        _plugins = plugins,
+        _pluginDownloader = pluginDownloader,
         _engine = SyncEngine(database: database, library: library, paths: paths),
         storage = StorageManager(
           database: database,
@@ -66,6 +72,19 @@ class MobileController extends ChangeNotifier {
   final LibraryStore _library;
   DeviceIdentity _identity;
   final SyncEngine _engine;
+
+  /// The installed plugins, seen as libraries.
+  ///
+  /// Optional so that every test building a controller without one keeps
+  /// working, and so that the desktop — which has no `MobileController` at all
+  /// — is not the only shape this class can be missing something in. Null
+  /// reads as "no plugins", which is what the overwhelming majority of installs
+  /// are.
+  final PluginCatalog? _plugins;
+
+  /// Fetches a plugin's audio onto this phone. Null when there is no
+  /// catalogue to fetch from.
+  final PluginDownloader? _pluginDownloader;
 
   /// The size limit on downloaded music, and what it removes to hold it.
   ///
@@ -189,9 +208,18 @@ class MobileController extends ChangeNotifier {
   /// This phone comes first and always exists, because it is the only entry
   /// that cannot be taken away — and because a list of sources that omits the
   /// music you are actually holding describes the wrong product.
+  /// This phone, then the computers, then the plugins.
+  ///
+  /// The plugins come last for the same reason this phone comes first: the
+  /// order is how close the music is to the person holding the device. What is
+  /// on the phone plays with everything switched off, what is on a computer in
+  /// the house plays over the network, and what is behind a plugin is out on
+  /// the internet somewhere. Nothing else about them differs — they are
+  /// [MusicLibrary]s like the others and every screen treats them as such.
   List<MusicLibrary> get libraries => [
         thisDeviceLibrary,
         for (final device in _devices) libraryForDevice(device),
+        ...?_plugins?.libraries,
       ];
 
   /// The phone's own downloaded music, as a library.
@@ -234,6 +262,17 @@ class MobileController extends ChangeNotifier {
   /// the sync state.
   MusicLibrary? libraryFor(Track track) {
     if (track.isPlayableOffline) return thisDeviceLibrary;
+    final pluginId = track.pluginId;
+    if (pluginId != null) {
+      final origin = Track.originForPlugin(pluginId);
+      for (final library in _plugins?.libraries ?? const <MusicLibrary>[]) {
+        if (library.id == origin) return library;
+      }
+      // A song from a plugin that has since been switched off. Null is the
+      // same answer a song from a forgotten computer gets, and the interface
+      // already has a word for it.
+      return null;
+    }
     final device = deviceForTrack(track);
     return device == null ? null : libraryForDevice(device);
   }
@@ -334,6 +373,16 @@ class MobileController extends ChangeNotifier {
   /// interrogating one.
   bool canDownload(Track track) {
     if (track.isPlayableOffline) return false;
+    if (track.isPluginTrack) {
+      // The same three questions, asked of a plugin. It has to be running —
+      // which is this kind of library's whole notion of reachable, there being
+      // no machine to be asleep — and its manifest has to permit copies. A
+      // plugin that streams and refuses downloads is the ordinary case for a
+      // music service, and it is exactly the shape a shared library already
+      // has, so every row in the app already knows how to draw it.
+      final plugin = _plugins?.pluginFor(track);
+      return plugin != null && plugin.isDownloadable;
+    }
     final device = deviceForTrack(track);
     if (device == null) return false;
     return isReachable(device.id) && device.grant.allowsDownloadNow();
@@ -370,6 +419,27 @@ class MobileController extends ChangeNotifier {
   /// to disagree with each other.
   TrackStanding standingFor(Track track) {
     if (track.isPlayableOffline) return TrackStanding.here;
+
+    if (track.isPluginTrack) {
+      final plugin = _plugins?.pluginFor(track);
+      if (plugin == null) {
+        // The plugin is switched off or gone. Unreachable, and there is no
+        // name to offer — the same answer, and the same silence, as a song
+        // belonging to a computer this phone has forgotten.
+        return const TrackStanding(TrackAvailability.unavailable);
+      }
+      return TrackStanding(
+        // Permitted as well as present, exactly as a paired library's songs
+        // are. A plugin whose manifest declares nothing streamable is one
+        // whose songs are listed and cannot be started, which is a real state
+        // — the example plugin ships that way — and drawing it as playable
+        // would promise sound nothing can produce.
+        plugin.isStreamable
+            ? TrackAvailability.streamable
+            : TrackAvailability.unavailable,
+        deviceName: plugin.name,
+      );
+    }
 
     final device = deviceForTrack(track);
     if (device == null) {
@@ -1500,7 +1570,7 @@ class MobileController extends ChangeNotifier {
       // describes every computer — and concatenating them would list the songs
       // of the first computer once per computer.
       missing.addAll(
-        _library.allTracks.where((t) => t.syncState != SyncState.downloaded),
+        _library.syncableTracks.where((t) => t.syncState != SyncState.downloaded),
       );
       // Album order, the same order the engine's own plan came back in, so a
       // sync fetches a record at a time rather than jumping about the library.
@@ -1556,12 +1626,54 @@ class MobileController extends ChangeNotifier {
   }
 
   /// Downloads a specific selection — one song, or a whole album.
+  ///
+  /// The one entry point every download affordance in the app already calls,
+  /// which is why the split between a paired computer's music and a plugin's
+  /// happens here rather than at the twenty places that ask. A selection may
+  /// legitimately contain both — Liked Songs is exactly that — so it is a
+  /// partition, not a branch.
   Future<void> downloadTracks(List<Track> tracks) async {
-    if (tracks.isEmpty || _devices.isEmpty) return;
+    if (tracks.isEmpty) return;
 
-    _engine.beginRun();
-    _stopping = false;
-    await _downloadAcross(tracks);
+    final fromPlugins = <Track>[];
+    final fromComputers = <Track>[];
+    for (final track in tracks) {
+      (track.isPluginTrack ? fromPlugins : fromComputers).add(track);
+    }
+
+    // Started first and not awaited alongside the sync run, because the two are
+    // different machines' bandwidth and there is no reason for one to wait on
+    // the other. The plugin side reports itself through the rows it moves;
+    // the computer side owns the progress bar on the Sync screen, which is why
+    // that half keeps `_engine.beginRun`.
+    final plugins = fromPlugins.isEmpty || _pluginDownloader == null
+        ? null
+        : _downloadFromPlugins(fromPlugins);
+
+    if (fromComputers.isNotEmpty && _devices.isNotEmpty) {
+      _engine.beginRun();
+      _stopping = false;
+      await _downloadAcross(fromComputers);
+    }
+    await plugins;
+  }
+
+  /// Fetches the plugin half of a selection.
+  ///
+  /// Deliberately outside the sync run and its progress reporting. A sync is a
+  /// conversation with one computer that this app can measure precisely — it
+  /// knows the file sizes before it starts — and a plugin download is a fetch
+  /// from a service that has promised nothing about how big anything is.
+  /// Folding the second into the first would put a percentage on screen that
+  /// was quietly a guess.
+  Future<void> _downloadFromPlugins(List<Track> tracks) async {
+    final downloader = _pluginDownloader;
+    if (downloader == null) return;
+    await downloader.download(tracks);
+    final failure = downloader.lastError;
+    if (failure != null) _error = failure;
+    _applyVisibility();
+    notifyListeners();
   }
 
   /// Fetches [tracks] from whichever computers hold them.
@@ -1708,7 +1820,7 @@ class MobileController extends ChangeNotifier {
       );
       // Recompute what's left so the badge and the sync screen agree.
       _plan = SyncPlan(
-        missing: _library.allTracks
+        missing: _library.syncableTracks
             .where((t) => t.syncState != SyncState.downloaded)
             .toList(),
         orphaned: _plan?.orphaned ?? const [],
@@ -1900,7 +2012,7 @@ class MobileController extends ChangeNotifier {
   /// Recomputes what is still missing after downloads were removed.
   Future<void> _refreshPlan() async {
     _plan = SyncPlan(
-      missing: _library.allTracks
+      missing: _library.syncableTracks
           .where((t) => t.syncState != SyncState.downloaded)
           .toList(),
       orphaned: _plan?.orphaned ?? const [],

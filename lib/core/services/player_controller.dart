@@ -10,11 +10,64 @@ import '../models/track.dart';
 import 'library_store.dart';
 import 'queue_order.dart';
 
-/// Resolves a streaming URL for a track that isn't downloaded yet.
+/// Where a track that isn't downloaded yet can be fetched from, right now.
 ///
-/// Returns null when the computer isn't reachable, which is the normal case
-/// away from home — the player then refuses to start rather than hanging.
-typedef RemoteAudioResolver = Uri? Function(Track track);
+/// More than a URL because a plugin's source is more than one: a service can
+/// require headers to serve the bytes at all, and can hand back an address
+/// that stops working after a few hours. Both facts have to travel with the
+/// address or they are not facts anybody can act on.
+class ResolvedSource {
+  const ResolvedSource({
+    required this.uri,
+    this.headers = const {},
+    this.expiresAt,
+  });
+
+  final Uri uri;
+
+  /// Sent with every request for [uri], and nothing else is.
+  ///
+  /// The SDK is explicit that these are sufficient on their own — the host
+  /// replays exactly what it was given and adds no cookies or credentials of
+  /// its own — so an empty map means the address needs nothing, not that
+  /// nobody thought about it.
+  final Map<String, String> headers;
+
+  /// When this address stops working, or null when nothing said it would.
+  ///
+  /// Null is the ordinary case: a file on a paired computer is served for as
+  /// long as the computer is awake, and there is no moment to plan for.
+  final DateTime? expiresAt;
+
+  bool get isStale {
+    final at = expiresAt;
+    return at != null && !DateTime.now().isBefore(at);
+  }
+}
+
+/// Finds out where a track that isn't downloaded yet can be fetched from.
+///
+/// Returns null when nothing can serve it, which is the normal case away from
+/// home — the player then refuses to start rather than hanging.
+///
+/// Asynchronous because one of the two things behind it is: a paired computer
+/// is a lookup in a table this device already holds, but a plugin has to ask
+/// its own service, and the answer can need a round trip and can expire.
+typedef RemoteAudioResolver = Future<ResolvedSource?> Function(Track track);
+
+/// Whether a track could be played at all, answered without asking the
+/// network.
+///
+/// Separate from [RemoteAudioResolver] because the two are asked at completely
+/// different rates. This one runs over every track handed to [PlayerController.playAll]
+/// — a whole album, a whole library on shuffle — purely to decide what belongs
+/// in the queue, and it has to be a field read. Resolving is what happens to
+/// the handful that survive.
+///
+/// It is the same answer every row on screen already draws itself from, so a
+/// song the library shows as playable and a song the player agrees to start
+/// cannot drift apart.
+typedef PlayabilityCheck = bool Function(Track track);
 
 /// What happens when the queue runs out.
 enum PlayerRepeat {
@@ -66,6 +119,12 @@ class PlayerController extends ChangeNotifier {
     });
 
     _errorSubscription = _player.errorStream.listen((error) {
+      // A streamed source that fails is very often a source that expired
+      // earlier than whoever handed it over said it would, and the fix for
+      // that is to ask again rather than to tell somebody playback failed.
+      // Tried once per song per queue, so a genuinely dead address reports
+      // itself rather than looping.
+      if (_retryCurrentSource()) return;
       _lastError = _describePlaybackError(error);
       notifyListeners();
     });
@@ -120,8 +179,28 @@ class PlayerController extends ChangeNotifier {
   /// Incremented per load so a superseded load can't publish its result.
   int _loadGeneration = 0;
 
-  /// Set by the app wiring so the player can stream from a connected computer.
+  /// Set by the app wiring so the player can stream from a connected computer
+  /// or from a plugin's service.
   RemoteAudioResolver? remoteResolver;
+
+  /// Set by the app wiring so the player can tell which songs belong in a
+  /// queue without asking anything over the network. See [PlayabilityCheck].
+  PlayabilityCheck? playabilityCheck;
+
+  /// Where each track in the queue is being fetched from.
+  ///
+  /// Keyed by track id and held across queue edits, which is what stops
+  /// turning shuffle on from re-resolving twenty songs that were resolved
+  /// forty seconds ago.
+  final Map<String, ResolvedSource> _resolved = {};
+
+  /// Told when a source turned out not to work, so whatever produced it can
+  /// stop handing back the same dead address.
+  ///
+  /// A hook rather than a call into the plugin catalogue, for the reason
+  /// `LibraryStore.likeSink` is one: this class plays audio and has no
+  /// business knowing where a URL came from.
+  void Function(Track track)? onSourceFailed;
 
   // ------------------------------------------------------------------ state
 
@@ -327,6 +406,7 @@ class PlayerController extends ChangeNotifier {
 
     final generation = ++_loadGeneration;
     _loading = true;
+    _retried.clear();
     _natural = playable;
     _queue = running;
     _index = resolvedIndex;
@@ -335,6 +415,18 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
 
     try {
+      // Before the sources are built, not while they are being built. A
+      // plugin's address has to be asked for over the network, and
+      // `AudioSource.uri` wants a URI in hand — so the whole queue's
+      // addresses are found first, in parallel, and the engine is handed a
+      // list it can open immediately.
+      //
+      // The generation guard below already covers this await: a second tap
+      // while twenty addresses are being looked up bumps the counter, and this
+      // load publishes nothing.
+      await _resolveAll(running);
+      if (generation != _loadGeneration) return;
+
       final loading = _player.setAudioSources(
         [for (final track in running) _sourceFor(track)],
         initialIndex: resolvedIndex,
@@ -593,6 +685,11 @@ class PlayerController extends ChangeNotifier {
     _natural = const [];
     _index = 0;
     _queueTitle = null;
+    // The addresses go with the queue. Several of them expire, and a stopped
+    // player is exactly the state that can sit for an hour before anything
+    // happens next.
+    _resolved.clear();
+    _retried.clear();
     notifyListeners();
   }
 
@@ -625,6 +722,14 @@ class PlayerController extends ChangeNotifier {
     _index = index;
     notifyListeners();
     try {
+      // Almost always a no-op: everything here was resolved when the queue was
+      // built, and this method exists for shuffling, reordering and removing,
+      // none of which change where the audio lives. It earns its place for
+      // [playNext], which puts a song into a running queue that has never been
+      // looked up.
+      await _resolveAll(tracks);
+      if (generation != _loadGeneration) return;
+
       await _player.setAudioSources(
         [for (final track in tracks) _sourceFor(track)],
         initialIndex: index,
@@ -659,11 +764,98 @@ class PlayerController extends ChangeNotifier {
 
   bool _canPlay(Track track) {
     if (track.isPlayableOffline) return true;
-    return remoteResolver?.call(track) != null;
+    return playabilityCheck?.call(track) ?? false;
   }
 
+  /// Finds an address for every track in [tracks] that needs one.
+  ///
+  /// All at once rather than one after another. A queue of plugin tracks is a
+  /// queue of network lookups, and doing them in sequence would put the whole
+  /// album's round trips in front of the first note.
+  ///
+  /// Anything already resolved and still valid is left alone, which is what
+  /// makes turning shuffle on or dragging the queue about free: those rebuild
+  /// the sources but change nothing about where the audio lives.
+  ///
+  /// A track whose address cannot be found is left out of the map rather than
+  /// failing the load. [_sourceFor] then falls back, and the one song that
+  /// could not be reached is the one song that does not play — which is a far
+  /// better outcome than a queue that refuses to start.
+  Future<void> _resolveAll(List<Track> tracks) async {
+    final resolver = remoteResolver;
+    if (resolver == null) return;
+
+    final pending = <Track>[];
+    for (final track in tracks) {
+      if (track.isPlayableOffline) continue;
+      final held = _resolved[track.id];
+      if (held != null && !held.isStale) continue;
+      pending.add(track);
+    }
+    if (pending.isEmpty) return;
+
+    await Future.wait([
+      for (final track in pending)
+        resolver(track)
+            .then((source) {
+              if (source != null) _resolved[track.id] = source;
+            })
+            .catchError((Object _) {
+              // Deliberately swallowed. The resolver's own failures are
+              // already described in the library — a plugin that cannot answer
+              // says so on the row — and a thrown exception here would take
+              // the rest of the queue down with the one song it was about.
+              _resolved.remove(track.id);
+            }),
+    ]);
+  }
+
+  /// Asks again for the current song's address, once.
+  ///
+  /// Returns true when a retry was started, which is the caller's signal to
+  /// say nothing yet: an expired URL that is about to be replaced is not
+  /// something worth putting an error message on screen about.
+  ///
+  /// Only ever for a streamed song. A local file that will not play is a file
+  /// that is corrupt or gone, and asking for it a second time answers nothing.
+  bool _retryCurrentSource() {
+    final track = current;
+    if (track == null) return false;
+    if (track.isPlayableOffline) return false;
+    if (_resolved[track.id] == null) return false;
+    if (!_retried.add(track.id)) return false;
+
+    _resolved.remove(track.id);
+    onSourceFailed?.call(track);
+
+    unawaited(() async {
+      final generation = _loadGeneration;
+      await _resolveAll([track]);
+      if (generation != _loadGeneration) return;
+      if (_resolved[track.id] == null) {
+        // The second answer was no better than the first. Now it is worth
+        // saying so.
+        _lastError = 'This song could not be reached. It may have moved, or '
+            'the service holding it may be unavailable right now.';
+        notifyListeners();
+        return;
+      }
+      await _replaceQueue(_queue, _index);
+      _requestPlay();
+    }());
+    return true;
+  }
+
+  /// Songs whose address has already been asked for a second time.
+  ///
+  /// Cleared with every new queue, so the same song started again tomorrow
+  /// gets its retry back. Holding it across queues would mean one bad evening
+  /// permanently costing a song its second chance.
+  final Set<String> _retried = {};
+
   /// Local file first, always. Streaming exists only so a song can be heard
-  /// before it finishes syncing.
+  /// before it finishes syncing, or because the library it belongs to is one
+  /// nothing can be kept from.
   AudioSource _sourceFor(Track track) {
     final tag = MediaItem(
       id: track.id,
@@ -679,8 +871,17 @@ class PlayerController extends ChangeNotifier {
       return AudioSource.file(local, tag: tag);
     }
 
-    final remote = remoteResolver?.call(track);
-    if (remote != null) return AudioSource.uri(remote, tag: tag);
+    final remote = _resolved[track.id];
+    if (remote != null) {
+      return AudioSource.uri(
+        remote.uri,
+        // Empty is the common case and costs nothing; a plugin's service that
+        // requires a user agent or a referer is the case this exists for, and
+        // the SDK promises these are sufficient on their own.
+        headers: remote.headers.isEmpty ? null : remote.headers,
+        tag: tag,
+      );
+    }
 
     // Should be unreachable — playAll filters these out — but a missing file
     // must not crash the player.

@@ -1,4 +1,5 @@
 import 'sync_status.dart';
+import 'track.dart';
 
 /// What kind of thing is serving the music.
 ///
@@ -23,7 +24,22 @@ enum LibraryKind {
   myComputer,
 
   /// A library somebody else has given this player access to.
-  sharedLibrary;
+  sharedLibrary,
+
+  /// A service reached through an installed plugin.
+  ///
+  /// The fourth case rather than a flag on the other three, because it differs
+  /// from all of them in the same way they differ from each other: whose music
+  /// it is. It is not this phone's, not a machine in the house, and not a
+  /// person who let you in — it is a catalogue somebody else runs, reached
+  /// through a plugin the user chose to install, and what it permits is the
+  /// plugin manifest's answer rather than a grant negotiated over the network.
+  ///
+  /// Everything else about it is deliberately ordinary. It has a name, a size,
+  /// a state and a grant; its songs stream, are listed, are liked and — where
+  /// the manifest allows it — are downloaded, through exactly the machinery
+  /// every other library's songs already go through.
+  pluginSource;
 
   /// Whether music from here can go missing when a machine sleeps.
   ///
@@ -33,11 +49,20 @@ enum LibraryKind {
   bool get isAlwaysReachable => this == LibraryKind.thisDevice;
 
   /// Whether this library is somebody else's.
+  ///
+  /// A plugin's catalogue is not counted here, and the distinction is worth
+  /// keeping: this asks whether a *person* let you in, which is the question
+  /// behind every sentence in the app that names them. A streaming service is
+  /// somebody else's in the legal sense and nobody's in the social one.
   bool get isSomeoneElses => this == LibraryKind.sharedLibrary;
+
+  /// Whether this library is a plugin's catalogue.
+  bool get isPlugin => this == LibraryKind.pluginSource;
 
   static LibraryKind fromName(String? name) => switch (name) {
         'thisDevice' => LibraryKind.thisDevice,
         'sharedLibrary' => LibraryKind.sharedLibrary,
+        'pluginSource' => LibraryKind.pluginSource,
         // Anything unrecognised — including a row written before this column
         // existed — is a computer this person owns, because until sharing
         // existed that is the only thing a pairing could have been.
@@ -190,6 +215,36 @@ class MusicLibrary {
   /// looks it up in the devices table, and nothing should be able to.
   static const thisDeviceId = 'this-device';
 
+  /// A plugin's catalogue, as a library like any other.
+  ///
+  /// [id] is [Track.originForPlugin], the same string its songs carry — which
+  /// is what lets Explore's source grouping, the library detail page and the
+  /// download machinery find it without any of them learning that plugins
+  /// exist.
+  ///
+  /// Always [LinkState.connected]: an enabled plugin is reachable by
+  /// definition — there is no machine to be asleep — and whether any given
+  /// request succeeds is a fact about the network, which every library in this
+  /// list already discovers the same way. What the plugin *permits* is a
+  /// separate question and is carried on [grant], read off its manifest.
+  factory MusicLibrary.forPlugin({
+    required String pluginId,
+    required String name,
+    required int trackCount,
+    required LibraryGrant grant,
+    DateTime? addedAt,
+  }) {
+    return MusicLibrary(
+      id: Track.originForPlugin(pluginId),
+      name: name,
+      kind: LibraryKind.pluginSource,
+      grant: grant,
+      trackCount: trackCount,
+      link: LinkState.connected,
+      addedAt: addedAt,
+    );
+  }
+
   /// The phone's own downloaded music, as a library like any other.
   ///
   /// Exists so that Explore can list one uniform set of sources instead of a
@@ -257,6 +312,14 @@ class MusicLibrary {
 
   /// Whether this is the phone's own music.
   bool get isOnThisDevice => kind == LibraryKind.thisDevice;
+
+  /// Whether this library is a plugin's catalogue.
+  bool get isPluginLibrary => kind.isPlugin;
+
+  /// The plugin behind this library, or null when no plugin is.
+  String? get pluginId => kind.isPlugin
+      ? id.substring(Track.pluginOriginPrefix.length)
+      : null;
 
   /// Whether the phone is currently looking for it.
   bool get isSearching => link == LinkState.searching;

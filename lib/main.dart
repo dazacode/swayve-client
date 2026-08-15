@@ -7,6 +7,9 @@ import 'package:sound_engine/sound_engine.dart';
 
 import 'app/app.dart';
 import 'core/database/app_database.dart';
+import 'core/plugins/plugin_catalog.dart';
+import 'core/plugins/plugin_downloader.dart';
+import 'core/plugins/plugin_manager.dart';
 import 'core/services/accent_controller.dart';
 import 'core/services/theme_controller.dart';
 import 'core/services/app_paths.dart';
@@ -100,6 +103,22 @@ Future<void> main() async {
 
     final library = LibraryStore(database)..reload();
     final player = PlayerController(library: library, database: database);
+
+    // The plugins, built here rather than inside the widget tree because
+    // `MobileController` takes the catalogue as a constructor argument — a
+    // plugin is one of the libraries it composes, and a controller that
+    // acquired its libraries after the first frame would draw Explore once
+    // without them.
+    //
+    // Both roles get them. Importing and running a plugin is not a phone-only
+    // idea, and the desktop's Settings offers the same screen.
+    final plugins = PluginManager(database: database, paths: paths);
+    final catalog = PluginCatalog(
+      plugins: plugins,
+      database: database,
+      library: library,
+      paths: paths,
+    );
     // Probing the native effect and the current output both touch platform
     // channels, so the object is built here and initialised after first frame
     // along with the rest of the startup work.
@@ -139,6 +158,8 @@ Future<void> main() async {
         sound: sound,
         accent: accent,
         theme: theme,
+        plugins: plugins,
+        catalog: catalog,
         desktop: role.isDesktop
             ? DesktopController(
                 database: database,
@@ -160,6 +181,13 @@ Future<void> main() async {
                 library: library,
                 paths: paths,
                 identity: identity,
+                plugins: catalog,
+                pluginDownloader: PluginDownloader(
+                  catalog: catalog,
+                  database: database,
+                  library: library,
+                  paths: paths,
+                ),
               )
             : null,
       ),

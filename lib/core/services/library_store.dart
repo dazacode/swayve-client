@@ -105,8 +105,23 @@ class LibraryStore extends ChangeNotifier {
   ///
   /// For the sync, the storage screen and anything else that has to reason
   /// about music this device does not hold. A screen that lists songs wants
-  /// [tracks].
+  /// [tracks]; anything planning a transfer with a computer wants
+  /// [syncableTracks].
   List<Track> get allTracks => _allTracks;
+
+  /// Every song a paired computer could be asked for.
+  ///
+  /// The whole library minus what came from a plugin. Syncing is a
+  /// conversation with a machine that holds files, and a plugin's catalogue is
+  /// neither — a plan built over the unfiltered list would count a hundred
+  /// streamed songs as "still to download", offer to fetch them from a laptop
+  /// that has never heard of them, and then report a hundred failures.
+  ///
+  /// Held rather than filtered on demand for the reason [likedTracks] is: the
+  /// sync screen selects it, and a getter composing a fresh list would compare
+  /// unequal to its own previous answer on every notification.
+  List<Track> get syncableTracks => _syncableTracks;
+  List<Track> _syncableTracks = const [];
 
   /// How many songs are being kept out of the listings because nothing can
   /// play them right now.
@@ -327,6 +342,7 @@ class LibraryStore extends ChangeNotifier {
     _tracks = visible;
     _awayCount = away;
     _excludedCount = tidiedAway;
+    _syncableTracks = _allTracks.where((t) => !t.isPluginTrack).toList();
     _downloadedCount =
         _allTracks.where((t) => t.syncState == SyncState.downloaded).length;
     _albums = groupIntoAlbums(_tracks);
