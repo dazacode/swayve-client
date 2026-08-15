@@ -154,6 +154,11 @@ class LibraryStore extends ChangeNotifier {
   /// statements about the collection, not about the current filter.
   int get trackCount => _allTracks.length;
 
+  /// How many distinct albums the library holds, hidden ones included — the
+  /// same grouping [groupIntoAlbums] would produce, without building the
+  /// albums themselves for a screen that only wants the count.
+  int get albumCount => _allTracks.map((t) => t.albumKey).toSet().length;
+
   /// How many songs this device is showing. What a list's own heading counts.
   int get visibleCount => _tracks.length;
 

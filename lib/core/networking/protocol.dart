@@ -176,6 +176,13 @@ abstract final class ApiRoutes {
   static const library = '/api/library';
   static const libraryVersion = '/api/library/version';
 
+  /// Whether a Library Card's invite would still work, and what it's an
+  /// invite *to* — read before anyone has agreed to anything.
+  static String invite(String id) => '/api/invite/$id';
+
+  /// The same invite, spent.
+  static String inviteRedeem(String id) => '/api/invite/$id/redeem';
+
   static String track(String id) => '/api/tracks/$id';
   static String trackAudio(String id) => '/api/tracks/$id/audio';
   static String trackArtwork(String id) => '/api/tracks/$id/artwork';

@@ -10,10 +10,12 @@ import '../../core/app_info.dart';
 import '../../core/audio/sync_profile.dart';
 import '../../core/database/app_database.dart';
 import '../../core/models/device.dart';
+import '../../core/models/invite.dart';
 import '../../core/models/track.dart';
 import '../../core/networking/protocol.dart';
 import '../../core/utils/file_hash.dart';
 import '../transcode/transcode_service.dart';
+import 'invite_manager.dart';
 import 'pairing_manager.dart';
 
 /// Result of trying to bring the LAN server up.
@@ -40,16 +42,25 @@ class LibraryServer {
     required AppDatabase database,
     required PairingManager pairing,
     required ServerStatus Function() statusProvider,
+    InviteManager? invites,
     TranscodeService? transcoder,
     void Function()? onLikeChanged,
   })  : _db = database,
         _pairing = pairing,
+        _invites = invites ?? InviteManager(database),
         _statusProvider = statusProvider,
         _transcoder = transcoder,
         _onLikeChanged = onLikeChanged;
 
   final AppDatabase _db;
   final PairingManager _pairing;
+
+  /// Resolves and redeems the invites a Library Card points at. Defaults to
+  /// one built on the same database when the caller doesn't hand one in —
+  /// every existing test that constructs a [LibraryServer] does not know
+  /// about invites and shouldn't have to, the same reason [transcoder] is
+  /// optional above.
+  final InviteManager _invites;
   final ServerStatus Function() _statusProvider;
 
   /// Told after a phone has changed a like, so the computer's own screens
@@ -116,6 +127,8 @@ class LibraryServer {
     final router = Router()
       ..get(ApiRoutes.status, _handleStatus)
       ..post(ApiRoutes.pair, _handlePair)
+      ..get('/api/invite/<id>', _handleInvitePreview)
+      ..post('/api/invite/<id>/redeem', _handleInviteRedeem)
       ..get(ApiRoutes.libraryVersion, _authed(_handleLibraryVersion))
       ..get(ApiRoutes.library, _authed(_handleLibrary))
       ..get('/api/tracks/<id>', _authed(_handleTrack))
@@ -245,11 +258,23 @@ class LibraryServer {
       return _json({'error': 'bad_request'}, status: 400);
     }
 
+    final resolvedName = deviceName?.isNotEmpty == true ? deviceName! : 'Phone';
+
+    // A live "Pair phone" code first — it is the far more common case, and
+    // checking it costs one comparison against whatever session happens to be
+    // open. Only a code it doesn't recognise is worth asking the invites
+    // table about, which is how "Enter Code" ends up accepting either kind of
+    // code without the phone ever having to say which one it typed.
     final device = _pairing.redeem(
-      code: code,
-      deviceId: deviceId,
-      deviceName: deviceName?.isNotEmpty == true ? deviceName! : 'Phone',
-    );
+          code: code,
+          deviceId: deviceId,
+          deviceName: resolvedName,
+        ) ??
+        _invites.redeemByShortCode(
+          code,
+          deviceId: deviceId,
+          deviceName: resolvedName,
+        );
     if (device == null) {
       return _json({'error': 'invalid_or_expired_code'}, status: 401);
     }
@@ -266,6 +291,76 @@ class LibraryServer {
       // "unrestricted" from "too old to say", and the day a computer starts
       // handing out narrower terms, the only thing that changes is what
       // `redeem` stored — not this route.
+      kGrantKey: device.grant.toJson(),
+    });
+  }
+
+  /// What a Library Card's QR resolves to before anybody has agreed to
+  /// anything: whether the invite is still good, and the size of what it
+  /// points at. Never the track list, never an address beyond what the QR
+  /// already carried — this route exists so "Shared with you" has something
+  /// to say, not so a stranger can enumerate somebody's library.
+  Response _handleInvitePreview(Request request) {
+    final id = request.params['id'];
+    final invite = id == null ? null : _invites.preview(id);
+    if (invite == null) {
+      return _json(
+        const InvitePreview(
+          name: '',
+          trackCount: 0,
+          albumCount: 0,
+          valid: false,
+          reason: 'not_found',
+        ).toJson(),
+      );
+    }
+
+    final status = _statusProvider();
+    return _json(
+      InvitePreview(
+        name: status.deviceName,
+        trackCount: status.trackCount,
+        albumCount: _db.albumCount(),
+        valid: invite.isRedeemable,
+        reason: invite.invalidReason,
+      ).toJson(),
+    );
+  }
+
+  /// The invite equivalent of [_handlePair] — same reply shape, spent on an
+  /// invite id instead of a typed code, and reachable only after a person has
+  /// seen [_handleInvitePreview]'s answer and chosen Connect.
+  Future<Response> _handleInviteRedeem(Request request) async {
+    final id = request.params['id'];
+    if (id == null) return _json({'error': 'not_found'}, status: 404);
+
+    final body = await request.readAsString();
+    Map<String, Object?> json;
+    try {
+      json = jsonDecode(body) as Map<String, Object?>;
+    } catch (_) {
+      return _json({'error': 'bad_request'}, status: 400);
+    }
+
+    final deviceId = (json['deviceId'] as String?)?.trim();
+    final deviceName = (json['deviceName'] as String?)?.trim();
+    if (deviceId == null || deviceId.isEmpty) {
+      return _json({'error': 'bad_request'}, status: 400);
+    }
+
+    final device = _invites.redeem(
+      id,
+      deviceId: deviceId,
+      deviceName: deviceName?.isNotEmpty == true ? deviceName! : 'Phone',
+    );
+    if (device == null) {
+      return _json({'error': 'invalid_invite'}, status: 401);
+    }
+
+    final status = _statusProvider();
+    return _json({
+      'token': device.token,
+      'server': status.toJson(),
       kGrantKey: device.grant.toJson(),
     });
   }

@@ -6,6 +6,7 @@ import '../core/app_info.dart';
 import '../core/audio/sync_profile.dart';
 import '../core/database/app_database.dart';
 import '../core/models/device.dart';
+import '../core/models/invite.dart';
 import '../core/models/music_library.dart';
 import '../core/models/sync_status.dart';
 import '../core/models/track.dart';
@@ -1025,46 +1026,18 @@ class MobileController extends ChangeNotifier {
         deviceName: _identity.name,
       );
 
-      final device = PairedDevice(
-        id: expectedId ?? result.server.deviceId,
-        name: name ?? result.server.deviceName,
-        token: result.token,
+      await _finishConnecting(
+        result: result,
         host: host,
         port: port,
-        pairedAt: DateTime.now(),
-        lastSeen: DateTime.now(),
-        // What this computer says the token may do, and how big it says it is.
-        // Both are read at pairing because it is the one moment the far end is
-        // certain to be talking to us — and because Explore has to be able to
-        // describe a library that goes to sleep immediately afterwards.
-        grant: result.grant,
-        trackCount: result.server.trackCount,
+        expectedId: expectedId,
+        name: name,
+        // A live pairing code is, by definition, someone pairing their own
+        // phone with their own computer — the one path that has ever meant
+        // "my own computer" rather than "somebody else's library".
+        kind: LibraryKind.myComputer,
       );
-
-      // Added to the registry rather than replacing it. A phone used to be
-      // allowed one computer and every other pairing was deleted here, which
-      // meant connecting the laptop cost you the desktop — and, worse, cost you
-      // the desktop's half of the library the next time a sync ran and read it
-      // as deleted. Pairing again with a computer already in the list is an
-      // update: the token is reissued and the old one stops working, which is
-      // exactly what re-pairing is supposed to mean.
-      await _remember(device);
-      _devices = [
-        device,
-        for (final existing in _devices)
-          if (existing.id != device.id) existing,
-      ];
-      _links[device.id] = LinkState.connected;
-
-      // The computer just connected becomes the one the sync controls act on.
-      // Somebody who has walked up to a machine and scanned its code is asking
-      // about that machine.
-      _db.setSetting(SettingKeys.pairedServerId, device.id);
-      _server = device;
-      _link = LinkState.connected;
       _busy = false;
-      // Its library can be streamed from now, which changes what is hidden.
-      _applyVisibility();
       // A pairing that has been accepted is finished. It used to keep the
       // caller waiting here for the library to be read and then for every song
       // on it to transfer — minutes, on a camera screen with a spinner over it,
@@ -1083,6 +1056,160 @@ class MobileController extends ChangeNotifier {
       notifyListeners();
       return false;
     }
+  }
+
+  // ----------------------------------------------------------------- invites
+
+  /// Whether a Library Card's invite would still work, and what it's an
+  /// invite *to* — read once, before "Shared with you" is shown, and never
+  /// again silently on its behalf.
+  ///
+  /// Tries the library's LAN address first and only reaches for
+  /// [InvitePayload.relayUrl] — when there is one — after that address proves
+  /// unreachable, for the same reason [redeemInvite] does: a library on the
+  /// same Wi‑Fi has no business going through somebody else's relay.
+  Future<InvitePreview?> previewInvite(InvitePayload payload) async {
+    _error = null;
+    try {
+      return await LibraryClient.previewInvite(
+        baseUri: Uri(scheme: 'http', host: payload.host, port: payload.port),
+        inviteId: payload.inviteId,
+      );
+    } on LibraryClientException catch (error) {
+      final relay = payload.relayUrl;
+      if (error.kind != ClientErrorKind.unreachable || relay == null) {
+        _error = error.userMessage;
+        notifyListeners();
+        return null;
+      }
+      try {
+        return await LibraryClient.previewInvite(
+          baseUri: Uri.parse(relay),
+          inviteId: payload.inviteId,
+        );
+      } on LibraryClientException catch (relayError) {
+        _error = relayError.userMessage;
+        notifyListeners();
+        return null;
+      }
+    }
+  }
+
+  /// Redeems an invite once a person has seen its preview and chosen Connect.
+  ///
+  /// Tries the LAN address first — the fast, private path, and today's only
+  /// one — and falls back to [InvitePayload.relayUrl] only when that address
+  /// is unreachable and a relay was offered. A library that answered "no" for
+  /// any other reason — revoked, expired, exhausted — will say the same thing
+  /// over the relay, so there is nothing to gain by trying twice.
+  Future<bool> redeemInvite(InvitePayload payload) async {
+    _busy = true;
+    _error = null;
+    notifyListeners();
+
+    try {
+      ({String token, ServerStatus server, LibraryGrant grant}) result;
+      try {
+        result = await _redeemInviteOnce(payload, useRelay: false);
+      } on LibraryClientException catch (error) {
+        final relay = payload.relayUrl;
+        if (error.kind != ClientErrorKind.unreachable || relay == null) rethrow;
+        result = await _redeemInviteOnce(payload, useRelay: true);
+      }
+
+      await _finishConnecting(
+        result: result,
+        host: payload.host,
+        port: payload.port,
+        expectedId: payload.deviceId,
+        name: payload.deviceName,
+        kind: LibraryKind.sharedLibrary,
+      );
+      _busy = false;
+      notifyListeners();
+      return true;
+    } on LibraryClientException catch (error) {
+      _error = error.userMessage;
+      _busy = false;
+      notifyListeners();
+      return false;
+    } catch (error) {
+      _error = 'Connecting failed: $error';
+      _busy = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<({String token, ServerStatus server, LibraryGrant grant})>
+      _redeemInviteOnce(InvitePayload payload, {required bool useRelay}) {
+    final base = useRelay
+        ? Uri.parse(payload.relayUrl!)
+        : Uri(scheme: 'http', host: payload.host, port: payload.port);
+    return LibraryClient.redeemInvite(
+      baseUri: base,
+      inviteId: payload.inviteId,
+      deviceId: _identity.id,
+      deviceName: _identity.name,
+    );
+  }
+
+  /// The shared tail of every way a phone ends up with a new library: writes
+  /// the device, makes it the active one, and updates what the rest of the
+  /// app shows. What used to be the last third of `_pair` alone, before an
+  /// invite gave connecting a second front door.
+  Future<void> _finishConnecting({
+    required ({String token, ServerStatus server, LibraryGrant grant}) result,
+    required String host,
+    required int port,
+    required String? expectedId,
+    required String? name,
+    required LibraryKind kind,
+  }) async {
+    final device = PairedDevice(
+      id: expectedId ?? result.server.deviceId,
+      name: name ?? result.server.deviceName,
+      token: result.token,
+      host: host,
+      port: port,
+      pairedAt: DateTime.now(),
+      lastSeen: DateTime.now(),
+      // Whose library this is. A live pairing code always means the phone's
+      // own computer; an invite always means somebody else's — see the two
+      // call sites, [_pair] and [redeemInvite], which is the only place
+      // either one decides this.
+      kind: kind,
+      // What this computer says the token may do, and how big it says it is.
+      // Both are read here because it is the one moment the far end is
+      // certain to be talking to us — and because Explore has to be able to
+      // describe a library that goes to sleep immediately afterwards.
+      grant: result.grant,
+      trackCount: result.server.trackCount,
+    );
+
+    // Added to the registry rather than replacing it. A phone used to be
+    // allowed one computer and every other pairing was deleted here, which
+    // meant connecting the laptop cost you the desktop — and, worse, cost you
+    // the desktop's half of the library the next time a sync ran and read it
+    // as deleted. Connecting again to a library already in the list is an
+    // update: the token is reissued and the old one stops working, which is
+    // exactly what reconnecting is supposed to mean.
+    await _remember(device);
+    _devices = [
+      device,
+      for (final existing in _devices)
+        if (existing.id != device.id) existing,
+    ];
+    _links[device.id] = LinkState.connected;
+
+    // The library just connected becomes the one the sync controls act on.
+    // Somebody who just finished connecting to a machine is asking about that
+    // machine.
+    _db.setSetting(SettingKeys.pairedServerId, device.id);
+    _server = device;
+    _link = LinkState.connected;
+    // Its library can be streamed from now, which changes what is hidden.
+    _applyVisibility();
   }
 
   /// Finds computers on this network, broadcasting first and sweeping the

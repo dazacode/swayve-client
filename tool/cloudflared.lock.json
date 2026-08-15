@@ -1,0 +1,26 @@
+{
+  "_comment": [
+    "Which cloudflared build the Windows app relays off-Wi-Fi invites through.",
+    "",
+    "cloudflared is Apache-2.0 and redistributable. It is fetched rather than",
+    "committed, for the same reason ffmpeg is — a ~40 MB executable does not",
+    "belong in a git history, and a download from a published release is",
+    "something anyone can verify.",
+    "",
+    "Unlike ffmpeg's archive, a cloudflared release publishes the Windows",
+    "binary as a bare .exe, so there is no zip to unpack.",
+    "",
+    "The URL points at a dated release rather than a 'latest' redirect, for the",
+    "same reason ffmpeg's lock does: a moving target would make the checksum",
+    "below an alarm clock instead of a guarantee.",
+    "",
+    "To move to a newer cloudflared: pick a tag from",
+    "github.com/cloudflare/cloudflared/releases, put its",
+    "cloudflared-windows-amd64.exe asset URL here, clear sha256, and run",
+    "tool/fetch_cloudflared.ps1 -Force. It records the new checksum, and every",
+    "machine afterwards is checked against it."
+  ],
+  "url": "https://github.com/cloudflare/cloudflared/releases/download/2025.2.1/cloudflared-windows-amd64.exe",
+  "sha256": "",
+  "executable": "cloudflared.exe"
+}

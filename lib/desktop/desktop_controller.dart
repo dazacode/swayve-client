@@ -9,6 +9,8 @@ import '../core/app_info.dart';
 import '../core/database/app_database.dart';
 import '../core/models/device.dart';
 import '../core/models/intake.dart';
+import '../core/models/invite.dart';
+import '../core/models/music_library.dart';
 import '../core/networking/discovery.dart';
 import '../core/networking/network_info.dart';
 import '../core/networking/protocol.dart';
@@ -18,7 +20,9 @@ import '../core/services/library_store.dart';
 import 'cleanup/cleanup_service.dart';
 import 'intake/intake_service.dart';
 import 'intake/music_place.dart';
+import 'relay/relay_manager.dart';
 import 'scanner/library_scanner.dart';
+import 'server/invite_manager.dart';
 import 'server/library_server.dart';
 import 'server/pairing_manager.dart';
 import 'transcode/transcode_service.dart';
@@ -36,6 +40,9 @@ class DesktopController extends ChangeNotifier {
         _library = library,
         _identity = identity {
     _pairing = PairingManager(_db);
+    _invites = InviteManager(_db);
+    _relay = RelayManager(database: _db, portProvider: () => _serverPort);
+    _relay.addListener(notifyListeners);
     transcoder = TranscodeService(
       cacheDir: paths.transcodeDir,
       cacheLimitBytes: _db.getIntSetting(
@@ -50,6 +57,7 @@ class DesktopController extends ChangeNotifier {
     _server = LibraryServer(
       database: _db,
       pairing: _pairing,
+      invites: _invites,
       statusProvider: _currentStatus,
       transcoder: transcoder,
       onLikeChanged: _handleRemoteLike,
@@ -76,6 +84,8 @@ class DesktopController extends ChangeNotifier {
   DeviceIdentity _identity;
 
   late final PairingManager _pairing;
+  late final InviteManager _invites;
+  late final RelayManager _relay;
   late final LibraryServer _server;
 
   /// Makes the smaller copies phones ask for. Public because the settings
@@ -605,6 +615,56 @@ class DesktopController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ----------------------------------------------------------------- invites
+
+  /// Every invite this computer has issued, newest first — what the Library
+  /// Card screen's "Active invites" list reads.
+  List<Invite> get invites => _invites.list();
+
+  /// A fresh, shareable invite: what a new Library Card's QR points at.
+  Invite createShareInvite({
+    String? label,
+    LibraryGrant grant = LibraryGrant.full,
+    DateTime? expiresAt,
+    int? maxRedemptions,
+  }) {
+    final invite = _invites.create(
+      label: label,
+      grant: grant,
+      expiresAt: expiresAt,
+      maxRedemptions: maxRedemptions,
+    );
+    notifyListeners();
+    return invite;
+  }
+
+  /// Turns one invite off. Anyone who already redeemed it keeps their
+  /// pairing — this stops new connections, it does not undo old ones; that
+  /// is what [forgetDevice] is for.
+  void revokeInvite(String id) {
+    _invites.revoke(id);
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------------ relay
+
+  /// Whether an invite can currently be redeemed from off this Wi‑Fi
+  /// network, and if so, at what address.
+  RelayStatus get relayStatus => _relay.status;
+
+  Future<void> enableOffLanSharing({RelayMode mode = RelayMode.quick}) =>
+      _relay.start(mode: mode);
+
+  Future<void> disableOffLanSharing() => _relay.stop();
+
+  bool get isSignedIntoCloudflare => _relay.isSignedIntoCloudflare;
+  bool get hasNamedTunnel => _relay.hasNamedTunnel;
+
+  Future<bool> beginNamedTunnelSetup() => _relay.beginNamedTunnelSetup();
+  void cancelNamedTunnelSetup() => _relay.cancelNamedTunnelSetup();
+  Future<bool> createNamedTunnel(String hostname) =>
+      _relay.createNamedTunnel(hostname);
+
   Future<void> rename(String name) async {
     await DeviceIdentity.rename(_db, name);
     _identity = DeviceIdentity(id: _identity.id, name: name.trim());
@@ -638,6 +698,12 @@ class DesktopController extends ChangeNotifier {
     unawaited(_watcher.stop());
     unawaited(_server.stop());
     unawaited(_discovery.stop());
+    // Disposed rather than asked to `stop()`: dispose already force-kills the
+    // cloudflared process directly, and calling the graceful path first would
+    // leave its async continuation trying to `notifyListeners()` on a
+    // notifier this method is about to tear down.
+    _relay.removeListener(notifyListeners);
+    _relay.dispose();
     transcoder.removeListener(notifyListeners);
     transcoder.dispose();
     super.dispose();

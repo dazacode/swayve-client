@@ -8,6 +8,7 @@ import '../../core/audio/audio_quality.dart';
 import '../../core/audio/sync_profile.dart';
 import '../../core/models/artist_profile.dart';
 import '../../core/models/device.dart';
+import '../../core/models/invite.dart';
 import '../../core/models/music_library.dart';
 import '../../core/models/track.dart';
 import '../../core/networking/protocol.dart';
@@ -339,6 +340,104 @@ class LibraryClient {
         throw LibraryClientException(
           ClientErrorKind.server,
           'Pairing failed (HTTP ${response.statusCode}).',
+        );
+      }
+
+      final json = jsonDecode(body) as Map<String, Object?>;
+      return (
+        token: json['token']! as String,
+        server: ServerStatus.fromJson(json['server']! as Map<String, Object?>),
+        grant: LibraryGrant.fromJson(json[kGrantKey]),
+      );
+    } on SocketException catch (error) {
+      throw LibraryClientException(
+        ClientErrorKind.unreachable,
+        error.osError?.message ?? error.message,
+      );
+    } on HttpException catch (error) {
+      throw LibraryClientException(ClientErrorKind.unreachable, error.message);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  // ------------------------------------------------------------------ invite
+
+  /// Asks whether a Library Card's invite would still work, and what it's an
+  /// invite *to* — before anything is granted. What powers "Shared with you".
+  static Future<InvitePreview> previewInvite({
+    required Uri baseUri,
+    required String inviteId,
+  }) async {
+    final client = _defaultClient();
+    try {
+      final request = await client
+          .getUrl(baseUri.replace(path: ApiRoutes.invite(inviteId)));
+      _stampVersion(request);
+
+      final response = await request.close();
+      final body = await response.transform(utf8.decoder).join();
+
+      if (response.statusCode == kUpgradeRequiredStatus) {
+        throw _upgradeRequired(body);
+      }
+      if (response.statusCode != 200) {
+        throw LibraryClientException(
+          ClientErrorKind.server,
+          'Could not reach that invite (HTTP ${response.statusCode}).',
+        );
+      }
+
+      return InvitePreview.fromJson(jsonDecode(body) as Map<String, Object?>);
+    } on SocketException catch (error) {
+      throw LibraryClientException(
+        ClientErrorKind.unreachable,
+        error.osError?.message ?? error.message,
+      );
+    } on HttpException catch (error) {
+      throw LibraryClientException(ClientErrorKind.unreachable, error.message);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Exchanges an invite for a long-lived token, once a person has seen the
+  /// preview and chosen Connect. Same reply shape as [pair].
+  static Future<({String token, ServerStatus server, LibraryGrant grant})>
+      redeemInvite({
+    required Uri baseUri,
+    required String inviteId,
+    required String deviceId,
+    required String deviceName,
+  }) async {
+    final client = _defaultClient();
+    try {
+      final request = await client.postUrl(
+        baseUri.replace(path: ApiRoutes.inviteRedeem(inviteId)),
+      );
+      request.headers.contentType = ContentType.json;
+      _stampVersion(request);
+      request.write(jsonEncode({
+        'deviceId': deviceId,
+        'deviceName': deviceName,
+      }));
+
+      final response = await request.close();
+      final body = await response.transform(utf8.decoder).join();
+
+      if (response.statusCode == kUpgradeRequiredStatus) {
+        throw _upgradeRequired(body);
+      }
+      if (response.statusCode == 401) {
+        throw LibraryClientException(
+          ClientErrorKind.unauthorized,
+          'This invite is no longer valid.',
+        );
+      }
+      if (response.statusCode != 200) {
+        throw LibraryClientException(
+          ClientErrorKind.server,
+          'Connecting failed (HTTP ${response.statusCode}).',
         );
       }
 

@@ -80,6 +80,14 @@ class AppPaths {
   /// delete outright when space is needed.
   Directory get transcodeDir => Directory(p.join(root.path, 'transcode'));
 
+  /// The named-tunnel config a relay is run from (desktop side only).
+  ///
+  /// Authored by `RelayManager` itself rather than left to cloudflared's own
+  /// default file layout — the port it points at can move between launches
+  /// (see `kPortSearchSpan`), so this is rewritten every time a named tunnel
+  /// starts rather than trusted to still be correct from last time.
+  Directory get relayDir => Directory(p.join(root.path, 'relay'));
+
   String artworkFile(String key) => p.join(artworkDir.path, '$key.img');
 
   /// [key] is expected to be a cache key rather than an artist's name — a

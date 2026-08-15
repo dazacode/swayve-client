@@ -27,6 +27,7 @@ import '../features/player/now_playing_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/settings/sound_settings_screen.dart';
 import '../features/sound/sound_tuner_screen.dart';
+import '../features/sync/library_card_screen.dart';
 import '../features/sync/mobile_sync_screen.dart';
 import '../design/design.dart';
 import 'shell/nav_destination.dart';
@@ -170,6 +171,14 @@ abstract final class AppNavigator {
 
   static Future<void> openSync(BuildContext context) {
     return _push(context, _slideRoute((_) => const MobileSyncScreen()));
+  }
+
+  /// The Library Card screen: generating, showing and saving a shareable
+  /// invite. Desktop only, like the metadata editors above — pushed inside
+  /// the shell rather than presented over it, because it is a place in the
+  /// app somebody may sit on for a while choosing an image, not a moment.
+  static Future<void> openLibraryCard(BuildContext context) {
+    return _push(context, _slideRoute((_) => const LibraryCardScreen()));
   }
 
   /// Opens the pairing screen, resolving to true if a library was connected.

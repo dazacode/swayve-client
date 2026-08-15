@@ -2,11 +2,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../app/router.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
+import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_page.dart';
 import '../../design/design.dart';
 import '../../desktop/desktop_controller.dart';
+import '../../desktop/relay/relay_manager.dart';
 
 /// The computer's sync surface: how to pair a phone, and which phones are
 /// already paired.
@@ -37,6 +40,8 @@ class DesktopSyncScreen extends StatelessWidget {
           ],
           const SizedBox(height: AppSpace.xl),
           _PairedPhones(desktop: desktop),
+          const SizedBox(height: AppSpace.xl),
+          _OffLanSharingSection(desktop: desktop),
           const SizedBox(height: AppSpace.xl),
           _LibrarySection(desktop: desktop, library: library),
           const SizedBox(height: AppSpace.xl),
@@ -99,6 +104,16 @@ class _ThisComputer extends StatelessWidget {
             ),
             const SizedBox(width: AppSpace.md),
             UtilityLabel('Songs', trailing: '$trackCount'),
+            if (running) ...[
+              const Spacer(),
+              // A card somebody can save and send, distinct from "Pair
+              // phone" above: that one is a code read off this screen in the
+              // same room, this one is a picture made to leave it.
+              TextButton(
+                onPressed: () => AppNavigator.openLibraryCard(context),
+                child: const Text('Share Library'),
+              ),
+            ],
           ],
         ),
         if (!running) ...[
@@ -287,6 +302,93 @@ class _PairedPhones extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Redeeming a Library Card's invite from off this Wi‑Fi network, over a
+/// self-hosted Cloudflare Tunnel.
+///
+/// Off by default — a card still works for anybody who *is* on this network,
+/// which is the common case for a household, and this switch is the one
+/// thing that costs a running background process and a third party in the
+/// path. Turning it on widens *where* the library can be reached from; the
+/// same token check every LAN request already goes through is what a
+/// relayed one answers to as well.
+class _OffLanSharingSection extends StatelessWidget {
+  const _OffLanSharingSection({required this.desktop});
+
+  final DesktopController desktop;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = desktop.relayStatus;
+    final on = status.state == RelayState.running ||
+        status.state == RelayState.starting;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionHeader(title: 'Share outside this Wi‑Fi', expressive: false),
+        const SizedBox(height: AppSpace.sm),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                _description(status),
+                style: AppType.metadata.copyWith(
+                  color: context.music.textSecondary,
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSpace.md),
+            AdaptiveSwitch(
+              value: on,
+              onChanged: (next) {
+                if (status.state == RelayState.starting) return;
+                if (next) {
+                  desktop.enableOffLanSharing();
+                } else {
+                  desktop.disableOffLanSharing();
+                }
+              },
+            ),
+          ],
+        ),
+        if (status.state == RelayState.starting) ...[
+          const SizedBox(height: AppSpace.sm),
+          const ProgressLine(value: null),
+        ],
+        if (status.state == RelayState.running && status.publicUrl != null) ...[
+          const SizedBox(height: AppSpace.sm),
+          SelectableText(
+            status.publicUrl!,
+            style: AppType.monoSmall.copyWith(color: context.music.textSecondary),
+          ),
+        ],
+        if (status.state == RelayState.failed) ...[
+          const SizedBox(height: AppSpace.sm),
+          _Notice(
+            headline: "Couldn't start",
+            tone: StatusTone.negative,
+            message: status.error ?? 'Something went wrong.',
+          ),
+          const SizedBox(height: AppSpace.sm),
+          TextButton(
+            onPressed: () => desktop.enableOffLanSharing(),
+            child: const Text('Try again'),
+          ),
+        ],
+      ],
+    );
+  }
+
+  static String _description(RelayStatus status) => switch (status.state) {
+        RelayState.off =>
+          'Invites only work while both devices are on this Wi‑Fi network.',
+        RelayState.starting => 'Starting…',
+        RelayState.running =>
+          'A friend can redeem an invite from anywhere while this stays on.',
+        RelayState.failed => 'Off-Wi‑Fi sharing is not running.',
+      };
 }
 
 class _LibrarySection extends StatelessWidget {

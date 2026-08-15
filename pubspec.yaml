@@ -77,6 +77,11 @@ dependencies:
   audio_metadata_reader: ^1.7.1
   qr_flutter: ^4.1.0
   mobile_scanner: ^7.4.0
+  # Opens the native gallery/photo picker for "Choose Image" — decoding the
+  # picked file is `mobile_scanner`'s job (`analyzeImage`), this only gets a
+  # path onto the phone. PHPickerViewController on iOS, the system Photo
+  # Picker on modern Android — neither needs a runtime permission.
+  image_picker: ^1.1.2
   # No just_audio_windows: it wraps the WinRT MediaPlayer, which has nowhere to
   # put an equaliser. Windows playback is served by `sound_engine` below, which
   # speaks the same protocol over an AudioGraph the audio can be reached inside.

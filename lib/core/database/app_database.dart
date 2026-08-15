@@ -6,6 +6,7 @@ import '../audio/audio_quality.dart';
 import '../models/artist_profile.dart';
 import '../models/device.dart';
 import '../models/intake.dart';
+import '../models/invite.dart';
 import '../models/music_library.dart';
 import '../models/track.dart';
 import '../models/track_edit.dart';
@@ -21,7 +22,7 @@ class AppDatabase {
 
   final Database _db;
 
-  static const _schemaVersion = 10;
+  static const _schemaVersion = 11;
 
   static AppDatabase open(String path) {
     final db = sqlite3.open(path);
@@ -128,6 +129,8 @@ class AppDatabase {
       ..execute(_createIntakeFilesTable)
       ..execute(_createIntakeFilesIndex)
       ..execute(_createIntakeSourceIndex)
+      ..execute(_createInvitesTable)
+      ..execute(_createInvitesShortCodeIndex)
       ..execute('PRAGMA user_version = $_schemaVersion');
   }
 
@@ -295,6 +298,17 @@ class AppDatabase {
           'ALTER TABLE devices ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0',
         );
       }
+    }
+
+    if (from < 11) {
+      // Invites: a library can now be handed to somebody who isn't in the
+      // room. A new table beside `devices` rather than columns on it, because
+      // an invite and a pairing are different lifetimes on the same terms —
+      // one is redeemable, the other is redeemed, and a computer upgrading
+      // from before this existed has issued none of either.
+      _db
+        ..execute(_createInvitesTable)
+        ..execute(_createInvitesShortCodeIndex);
     }
   }
 
@@ -466,6 +480,35 @@ class AppDatabase {
   static const _createIntakeSourceIndex =
       'CREATE INDEX IF NOT EXISTS idx_intake_source '
       'ON intake_files(source_path)';
+
+  /// A revocable way into this library, made to leave the room.
+  ///
+  /// `expires_at` is how long the invite itself stays redeemable; the grant's
+  /// own `access_expires_at` is how long what it hands out lasts once
+  /// redeemed — two different clocks, kept as two different columns for the
+  /// same reason [devices] keeps a grant beside a pairing rather than folding
+  /// the two together.
+  static const _createInvitesTable = '''
+    CREATE TABLE IF NOT EXISTS invites (
+      id                TEXT PRIMARY KEY,
+      short_code        TEXT NOT NULL,
+      label             TEXT,
+      created_at        INTEGER NOT NULL,
+      expires_at        INTEGER,
+      max_redemptions   INTEGER,
+      redemption_count  INTEGER NOT NULL DEFAULT 0,
+      revoked           INTEGER NOT NULL DEFAULT 0,
+      allow_streaming   INTEGER NOT NULL DEFAULT 1,
+      allow_download    INTEGER NOT NULL DEFAULT 1,
+      access_expires_at INTEGER
+    )
+  ''';
+
+  /// What "Enter Code" looks an invite up by — the one thing about an invite
+  /// a person ever types.
+  static const _createInvitesShortCodeIndex =
+      'CREATE INDEX IF NOT EXISTS idx_invites_short_code '
+      'ON invites(short_code)';
 
   void dispose() => _db.close();
 
@@ -1311,6 +1354,17 @@ class AppDatabase {
   int trackCount() =>
       _db.select('SELECT COUNT(*) AS c FROM tracks').first['c'] as int;
 
+  /// How many distinct albums the library holds — grouped the same way every
+  /// other album grouping in this app is, by album artist and album title
+  /// together, so a various-artists compilation and a same-named solo album
+  /// don't collapse into one.
+  int albumCount() => _db
+      .select(
+        'SELECT COUNT(*) AS c FROM '
+        '(SELECT DISTINCT album_artist, album FROM tracks)',
+      )
+      .first['c'] as int;
+
   // -------------------------------------------------------------- settings
 
   String? getSetting(String key) {
@@ -1433,6 +1487,81 @@ class AppDatabase {
           grant.expiresAt?.millisecondsSinceEpoch,
           id,
         ],
+      );
+
+  // --------------------------------------------------------------- invites
+
+  List<Invite> invites() => _db
+      .select('SELECT * FROM invites ORDER BY created_at DESC')
+      .map(_rowToInvite)
+      .toList();
+
+  Invite? inviteById(String id) {
+    final rows = _db.select('SELECT * FROM invites WHERE id = ?', [id]);
+    return rows.isEmpty ? null : _rowToInvite(rows.first);
+  }
+
+  Invite? inviteByShortCode(String shortCode) {
+    final rows = _db.select(
+      'SELECT * FROM invites WHERE short_code = ?',
+      [shortCode],
+    );
+    return rows.isEmpty ? null : _rowToInvite(rows.first);
+  }
+
+  void insertInvite(Invite invite) => _db.execute(
+        'INSERT INTO invites (id, short_code, label, created_at, expires_at, '
+        'max_redemptions, redemption_count, revoked, allow_streaming, '
+        'allow_download, access_expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        [
+          invite.id,
+          invite.shortCode,
+          invite.label,
+          invite.createdAt.millisecondsSinceEpoch,
+          invite.expiresAt?.millisecondsSinceEpoch,
+          invite.maxRedemptions,
+          invite.redemptionCount,
+          invite.revoked ? 1 : 0,
+          invite.grant.allowStreaming ? 1 : 0,
+          invite.grant.allowDownload ? 1 : 0,
+          invite.grant.expiresAt?.millisecondsSinceEpoch,
+        ],
+      );
+
+  /// Records one more redemption. Never rejected here — [InviteManager] is
+  /// what decides whether an invite is still good before this is called, so
+  /// by the time a row is touched the answer was already yes.
+  void markInviteRedeemed(String id) => _db.execute(
+        'UPDATE invites SET redemption_count = redemption_count + 1 '
+        'WHERE id = ?',
+        [id],
+      );
+
+  /// Turns this one invite off, without touching the library identity it
+  /// points at or anybody else's invite to the same library.
+  void revokeInvite(String id) =>
+      _db.execute('UPDATE invites SET revoked = 1 WHERE id = ?', [id]);
+
+  Invite _rowToInvite(Row row) => Invite(
+        id: row['id'] as String,
+        shortCode: row['short_code'] as String,
+        label: row['label'] as String?,
+        createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at'] as int),
+        expiresAt: switch (row['expires_at']) {
+          final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
+          _ => null,
+        },
+        maxRedemptions: row['max_redemptions'] as int?,
+        redemptionCount: row['redemption_count'] as int,
+        revoked: (row['revoked'] as int) == 1,
+        grant: LibraryGrant(
+          allowStreaming: (row['allow_streaming'] as int) != 0,
+          allowDownload: (row['allow_download'] as int) != 0,
+          expiresAt: switch (row['access_expires_at']) {
+            final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
+            _ => null,
+          },
+        ),
       );
 
   // --------------------------------------------------------------- mapping
@@ -1668,6 +1797,25 @@ abstract final class SettingKeys {
   // encoder to use in place of the one shipped beside the app.
   static const transcodeCacheLimitBytes = 'transcode_cache_limit_bytes';
   static const ffmpegPath = 'ffmpeg_path';
+
+  // Desktop: sharing a library outside this Wi-Fi network, over a Cloudflare
+  // Tunnel. `relayMode` is stored as the enum's name, the same convention
+  // [themeMode] documents. The rest are only meaningful once it is `named` —
+  // a quick tunnel keeps nothing here worth remembering, since it mints a new
+  // URL on every start.
+  static const relayMode = 'relay_mode';
+  static const relayNamedHostname = 'relay_named_hostname';
+  static const relayNamedTunnelId = 'relay_named_tunnel_id';
+  static const relayNamedCredentialsPath = 'relay_named_credentials_path';
+
+  /// Points at a cloudflared build to use in place of the one shipped beside
+  /// the app. Mirrors [ffmpegPath]'s override.
+  static const relayCloudflaredPath = 'relay_cloudflared_path';
+
+  /// The last quick-tunnel URL cloudflared assigned. Display-only, in
+  /// Advanced — never treated as currently reachable, since a fresh quick
+  /// tunnel mints a new one on every start.
+  static const relayLastQuickUrl = 'relay_last_quick_url';
 
   // Sound. One curve is stored per kind of output, so plugging in headphones
   // brings back the curve last used with headphones.

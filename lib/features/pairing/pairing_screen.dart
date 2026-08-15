@@ -2,10 +2,12 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/models/device.dart';
+import '../../core/models/invite.dart';
 import '../../core/models/music_library.dart';
 import '../../core/networking/discovery.dart';
 import '../../core/networking/protocol.dart';
@@ -62,6 +64,19 @@ class _PairingScreenState extends State<PairingScreen> {
   /// it.
   MusicLibrary? _connected;
 
+  /// A shared invite that has been decoded but not yet acted on — the
+  /// "Shared with you" state. Set the moment a card's QR is recognised,
+  /// whether that recognition came from the live camera or a chosen photo,
+  /// and cleared only by connecting or by choosing Cancel: unlike a live
+  /// pairing code, an invite is never spent just by being read.
+  InvitePayload? _pendingInvite;
+
+  /// What [_pendingInvite] turned out to be, once asked. Null while
+  /// [_loadingPreview] is true, and null again on a lookup failure — in which
+  /// case [_error] carries the reason instead.
+  InvitePreview? _invitePreview;
+  bool _loadingPreview = false;
+
   bool get _cameraAvailable => Platform.isIOS || Platform.isAndroid;
 
   @override
@@ -93,27 +108,92 @@ class _PairingScreenState extends State<PairingScreen> {
     });
   }
 
+  /// Decodes whatever the camera just saw and routes it — a live pairing
+  /// code connects immediately, exactly as it always has; a shared invite
+  /// does not, because nobody chose to be in this room for that one.
   Future<void> _onDetect(BarcodeCapture capture) async {
-    if (_handling || _connected != null) return;
+    if (_handling || _connected != null || _pendingInvite != null) return;
     final raw = capture.barcodes
         .map((barcode) => barcode.rawValue)
         .firstWhere((value) => value != null && value.isNotEmpty,
             orElse: () => null);
     if (raw == null) return;
 
-    final payload = PairingPayload.tryDecode(raw);
-    if (payload == null) {
+    await _handleScanned(raw);
+  }
+
+  /// Picks a photo from the gallery and looks for a Swayve code in it —
+  /// the same recognition a live scan uses, applied to a saved image instead
+  /// of a camera feed, so a Library Card someone sent still works once it has
+  /// been screenshotted or saved.
+  Future<void> _chooseImage() async {
+    if (_handling || _connected != null || _pendingInvite != null) return;
+    setState(() => _error = null);
+
+    final XFile? picked;
+    try {
+      picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+    } catch (_) {
+      setState(() => _error = "Couldn't open your photos.");
+      return;
+    }
+    if (picked == null || !mounted) return;
+
+    setState(() => _handling = true);
+
+    BarcodeCapture? capture;
+    try {
+      capture = await _scanner!.analyzeImage(picked.path);
+    } catch (_) {
+      capture = null;
+    }
+    if (!mounted) return;
+
+    final raw = capture?.barcodes
+        .map((barcode) => barcode.rawValue)
+        .firstWhere((value) => value != null && value.isNotEmpty,
+            orElse: () => null);
+
+    if (raw == null) {
+      setState(() {
+        _handling = false;
+        _error = "That image doesn't have a Swayve code in it.";
+      });
+      return;
+    }
+
+    setState(() => _handling = false);
+    await _handleScanned(raw);
+  }
+
+  /// The one place a decoded string becomes either a connection or an invite
+  /// preview — reached from both [_onDetect] and [_chooseImage], which is the
+  /// whole point: whichever way a code reached this phone, what happens next
+  /// is decided in exactly one place.
+  Future<void> _handleScanned(String raw) async {
+    final scanned = ScannedPayload.tryDecode(raw);
+    if (scanned == null) {
       setState(() => _error = "That doesn't look like a Swayve code.");
       return;
     }
 
+    // Felt the instant a code is read, before any of the network work — the
+    // phone has recognised something and should say so in the hand.
+    HapticFeedback.mediumImpact();
+
+    switch (scanned) {
+      case ScannedPairing(:final payload):
+        await _connectWithPairing(payload);
+      case ScannedInvite(:final payload):
+        await _openInvitePreview(payload);
+    }
+  }
+
+  Future<void> _connectWithPairing(PairingPayload payload) async {
     setState(() {
       _handling = true;
       _error = null;
     });
-    // Felt the instant the code is read, before any of the network work — the
-    // camera has recognised something and the phone should say so in the hand.
-    HapticFeedback.mediumImpact();
 
     final mobile = context.read<MobileController>();
     final ok = await mobile.pairWith(payload);
@@ -129,6 +209,68 @@ class _PairingScreenState extends State<PairingScreen> {
 
     setState(() => _handling = false);
     await _announce(fallbackName: payload.deviceName);
+  }
+
+  /// Stops the camera and asks what this invite is, before anyone is shown a
+  /// Connect button. The camera stops for the same reason it does once a
+  /// pairing succeeds: a live preview running under a panel asking a question
+  /// wastes the battery and looks like the app is still hunting for a code it
+  /// has already found.
+  Future<void> _openInvitePreview(InvitePayload payload) async {
+    await _scanner?.stop();
+    if (!mounted) return;
+    setState(() {
+      _pendingInvite = payload;
+      _invitePreview = null;
+      _loadingPreview = true;
+      _error = null;
+    });
+
+    final mobile = context.read<MobileController>();
+    final preview = await mobile.previewInvite(payload);
+    if (!mounted) return;
+    setState(() {
+      _invitePreview = preview;
+      _loadingPreview = false;
+    });
+  }
+
+  Future<void> _confirmInvite() async {
+    final payload = _pendingInvite;
+    if (payload == null) return;
+
+    setState(() {
+      _handling = true;
+      _error = null;
+    });
+
+    final mobile = context.read<MobileController>();
+    final ok = await mobile.redeemInvite(payload);
+    if (!mounted) return;
+
+    if (!ok) {
+      setState(() {
+        _handling = false;
+        _error = mobile.error ?? 'Connecting failed. Try again.';
+      });
+      return;
+    }
+
+    setState(() => _handling = false);
+    await _announce(fallbackName: _invitePreview?.name ?? payload.deviceName);
+  }
+
+  /// Leaves the invite preview without connecting, and lets the camera look
+  /// again — a person who opened the wrong card should be able to try another
+  /// one without leaving the screen.
+  void _cancelInvitePreview() {
+    setState(() {
+      _pendingInvite = null;
+      _invitePreview = null;
+      _loadingPreview = false;
+      _error = null;
+    });
+    _scanner?.start();
   }
 
   /// Turns the screen into the success state.
@@ -177,6 +319,7 @@ class _PairingScreenState extends State<PairingScreen> {
   @override
   Widget build(BuildContext context) {
     final connected = _connected;
+    final pending = _pendingInvite;
 
     return Scaffold(
       backgroundColor: context.music.canvas,
@@ -222,7 +365,19 @@ class _PairingScreenState extends State<PairingScreen> {
                           onStart: _finish,
                         ),
                       ]
-                    : [
+                    : pending != null
+                        ? [
+                            _InvitePreviewPanel(
+                              payload: pending,
+                              preview: _invitePreview,
+                              loading: _loadingPreview,
+                              busy: _handling,
+                              error: _error,
+                              onConnect: _confirmInvite,
+                              onCancel: _cancelInvitePreview,
+                            ),
+                          ]
+                        : [
                         if (_cameraAvailable) ...[
                           _ScannerFrame(
                             controller: _scanner!,
@@ -257,12 +412,28 @@ class _PairingScreenState extends State<PairingScreen> {
                             ),
                           ),
                           const SizedBox(height: AppSpace.sm),
-                          AppButton(
-                            label: 'Enter pairing code',
-                            variant: AppButtonVariant.secondary,
-                            expand: true,
-                            onPressed:
-                                _handling ? null : () => _openPairingCode(),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: AppButton(
+                                  label: 'Choose Image',
+                                  variant: AppButtonVariant.secondary,
+                                  expand: true,
+                                  onPressed: _handling ? null : _chooseImage,
+                                ),
+                              ),
+                              const SizedBox(width: AppSpace.sm),
+                              Expanded(
+                                child: AppButton(
+                                  label: 'Enter Code',
+                                  variant: AppButtonVariant.secondary,
+                                  expand: true,
+                                  onPressed: _handling
+                                      ? null
+                                      : () => _openPairingCode(),
+                                ),
+                              ),
+                            ],
                           ),
                         ] else ...[
                           const _NoCameraNotice(),
@@ -509,6 +680,103 @@ class _ConnectedLibrary extends StatelessWidget {
     if (left.inHours < 24) return pluralize(left.inHours, 'hour');
     return pluralize(left.inDays, 'day');
   }
+}
+
+/// What a shared invite turned out to be, and the one decision left to make
+/// about it: Connect, or not.
+///
+/// Shown the instant a card's QR is recognised and never skipped, even when
+/// the preview comes back valid in a fraction of a second — an invite that
+/// connected on its own, without anyone reading what it was an invite *to*,
+/// would be exactly the silent grant the whole card system exists to avoid.
+class _InvitePreviewPanel extends StatelessWidget {
+  const _InvitePreviewPanel({
+    required this.payload,
+    required this.preview,
+    required this.loading,
+    required this.busy,
+    required this.error,
+    required this.onConnect,
+    required this.onCancel,
+  });
+
+  final InvitePayload payload;
+  final InvitePreview? preview;
+  final bool loading;
+  final bool busy;
+  final String? error;
+  final VoidCallback onConnect;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) {
+      return Padding(
+        padding: const EdgeInsets.only(top: AppSpace.xxl),
+        child: Column(
+          children: [
+            const AdaptiveSpinner(size: 28),
+            const SizedBox(height: AppSpace.md),
+            Text(
+              'Looking up this invite…',
+              style: AppType.body.copyWith(color: context.music.textSecondary),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final width = MediaQuery.sizeOf(context).width;
+    final result = preview;
+    final invalid = result != null && !result.valid;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpace.lg, bottom: AppSpace.xxl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(result?.name ?? payload.deviceName, style: AppType.displayFor(width)),
+          if (result != null && result.trackCount > 0) ...[
+            const SizedBox(height: AppSpace.sm),
+            Text(
+              '${pluralize(result.trackCount, 'song')} · '
+              '${pluralize(result.albumCount, 'album')}',
+              style: AppType.body.copyWith(color: context.music.textSecondary),
+            ),
+          ],
+          const SizedBox(height: AppSpace.lg),
+          if (invalid)
+            StatusLabel(_reasonLabel(result.reason), tone: StatusTone.negative)
+          else if (result != null)
+            const StatusLabel('Shared with you', tone: StatusTone.active),
+          if (error != null) ...[
+            const SizedBox(height: AppSpace.md),
+            _ProblemNotice(message: error!),
+          ],
+          const SizedBox(height: AppSpace.xl),
+          AppButton(
+            label: 'Connect',
+            expand: true,
+            size: AppButtonSize.large,
+            busy: busy,
+            onPressed: (invalid || busy) ? null : onConnect,
+          ),
+          const SizedBox(height: AppSpace.sm),
+          TextButton(
+            onPressed: busy ? null : onCancel,
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _reasonLabel(String? reason) => switch (reason) {
+        'revoked' => 'This invite was revoked',
+        'expired' => 'This invite has expired',
+        'exhausted' => 'This invite has already been used',
+        _ => 'This invite is no longer valid',
+      };
 }
 
 class _NoCameraNotice extends StatelessWidget {

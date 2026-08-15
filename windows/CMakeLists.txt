@@ -116,6 +116,23 @@ else()
     "music to a smaller format on the way to a phone.")
 endif()
 
+# === cloudflared ===
+# What off-Wi-Fi library sharing relays an invite through. Fetched by
+# tool/fetch_cloudflared.ps1 rather than committed, for the same reason
+# ffmpeg is — a build without it still succeeds, and the app then reports
+# that sharing outside this Wi-Fi network is unavailable rather than failing
+# to start.
+set(CLOUDFLARED_BINARY "${CMAKE_CURRENT_SOURCE_DIR}/vendor/cloudflared/cloudflared.exe")
+if(EXISTS "${CLOUDFLARED_BINARY}")
+  install(PROGRAMS "${CLOUDFLARED_BINARY}"
+    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+    COMPONENT Runtime)
+else()
+  message(STATUS
+    "cloudflared not vendored — run tool/fetch_cloudflared.ps1 to enable "
+    "sharing a library outside this Wi-Fi network.")
+endif()
+
 # Copy the native assets provided by the build.dart from all packages.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/windows/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"
