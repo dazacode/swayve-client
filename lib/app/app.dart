@@ -1,13 +1,11 @@
 import 'dart:async';
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/database/app_database.dart';
 import '../core/services/accent_controller.dart';
-import '../core/models/sync_status.dart';
-import '../core/networking/protocol.dart';
 import '../core/services/app_paths.dart';
 import '../core/services/app_role.dart';
 import '../core/services/library_store.dart';
@@ -158,29 +156,7 @@ class SwayveApp extends StatelessWidget {
             minScaleFactor: 1,
             maxScaleFactor: 1.3,
           );
-          Widget content = child ?? const SizedBox.shrink();
-
-          // Windows draws with WinUI's controls, which need their theme above
-          // them. It sits inside MaterialApp rather than replacing it: the
-          // screens either half of the app shares are built on Material, and a
-          // FluentApp would leave them without the ancestor they require.
-          if (AppPlatform.isFluent) {
-            // Both halves are read out of the Material theme rather than out of
-            // this widget's arguments, and that is what keeps them honest under
-            // `ThemeMode.system`: this closure runs below `MaterialApp`, so
-            // `Theme.of` has already resolved which of the two themes the
-            // platform actually chose. Passing `mode` down and branching on it
-            // here would leave WinUI dark on a light machine every time the
-            // setting said "system".
-            final theme = Theme.of(context);
-            content = fluent.FluentTheme(
-              data: buildFluentTheme(
-                accent: theme.colorScheme.primary,
-                ground: GroundPalette.of(theme.brightness),
-              ),
-              child: content,
-            );
-          }
+          final content = child ?? const SizedBox.shrink();
 
           return WindowFrame(
             // Windows only, and here rather than higher up for the same reason
@@ -189,7 +165,62 @@ class SwayveApp extends StatelessWidget {
             // than the setting that asked for it.
             child: MediaQuery(
               data: MediaQuery.of(context).copyWith(textScaler: scaler),
-              child: content,
+              child: ReinforcedGround(
+                seed: seed,
+                child: Builder(
+                  builder: (context) {
+                    // Read below the reinforced theme, so everything from here
+                    // down agrees about which ground it is standing on.
+                    final theme = Theme.of(context);
+                    final ground = GroundPalette.of(
+                      theme.brightness,
+                      highContrast: MediaQuery.highContrastOf(context),
+                    );
+
+                    Widget below = content;
+
+                    // Windows draws with WinUI's controls, which need their
+                    // theme above them. It sits inside MaterialApp rather than
+                    // replacing it: the screens either half of the app shares
+                    // are built on Material, and a FluentApp would leave them
+                    // without the ancestor they require.
+                    //
+                    // Both halves are read out of the Material theme rather
+                    // than out of this widget's arguments, and that is what
+                    // keeps them honest under `ThemeMode.system`: this closure
+                    // runs below `MaterialApp`, so `Theme.of` has already
+                    // resolved which of the two themes the platform actually
+                    // chose. Passing `mode` down and branching on it here would
+                    // leave WinUI dark on a light machine every time the
+                    // setting said "system".
+                    if (AppPlatform.isFluent) {
+                      below = fluent.FluentTheme(
+                        data: buildFluentTheme(
+                          accent: theme.colorScheme.primary,
+                          ground: ground,
+                        ),
+                        child: below,
+                      );
+                    }
+
+                    // Everything below this line may contain widgets that
+                    // still import `package:flutter/material.dart`, and as of
+                    // Flutter 3.47 that is a different library from the one
+                    // this app is built against.
+                    //
+                    // Five dependencies are in that position — fluent_ui,
+                    // qr_flutter, mobile_scanner, webview_flutter and
+                    // flutter_staggered_grid_view — and none of them can see
+                    // the `ThemeData` or the localizations `MaterialApp` is
+                    // now publishing, because those are `material_ui` types.
+                    // The bridge maps them across. It is deprecated on arrival
+                    // and is meant to be: it comes out the day the last of
+                    // those five ships a migrated version.
+                    // ignore: deprecated_member_use
+                    return MaterialUiCompatibilityBridge(child: below);
+                  },
+                ),
+              ),
             ),
           );
         },
@@ -202,20 +233,74 @@ class SwayveApp extends StatelessWidget {
   }
 
   /// Lets the player fall back to streaming from a connected computer for songs
-  /// that haven't finished downloading. Local files always win.
+  /// that aren't stored on this device. Local files always win.
+  ///
+  /// Resolved against the song's *own* computer rather than whichever one the
+  /// Sync screen happens to be pointed at. A phone paired with a laptop and a
+  /// desktop can be near either of them, and asking the wrong one for a track
+  /// it has never held would answer 404 for music that is sitting there ready
+  /// on the other machine.
   void _connectPlayerToNetwork() {
     final controller = mobile;
     if (controller == null) return;
+    player.remoteResolver = controller.streamUriFor;
+  }
+}
 
-    player.remoteResolver = (track) {
-      final server = controller.server;
-      if (server == null || controller.link != LinkState.connected) return null;
-      return apiUri(
-        server.baseUri(),
-        ApiRoutes.trackAudio(track.id),
-        token: server.token,
-      );
-    };
+/// Swaps in the reinforced ground when the system asks for high contrast.
+///
+/// ## Why this is a widget rather than an argument to `MaterialApp`
+///
+/// High contrast is a `MediaQuery` fact, and there is no `MediaQuery` above
+/// `MaterialApp` — `WidgetsApp` is what inserts one. So the theme cannot simply
+/// be chosen where `theme:` and `darkTheme:` are handed over, which is three
+/// lines further up and one element too high in the tree. This sits in
+/// `MaterialApp.builder`, which is the first place below that insertion, and is
+/// the same reason the Fluent theme and the window frame already live there.
+///
+/// It rebuilds the whole `ThemeData` rather than patching slots on the one
+/// above it, and that is deliberate: `AppTheme` states around thirty component
+/// themes from a ground and an accent, and a version of this that reached in to
+/// override the six or seven colours somebody remembered would leave the slider
+/// track, the menu border and the scrollbar thumb on the un-reinforced values —
+/// which is precisely the failure mode the light theme was built to avoid.
+///
+/// [AnimatedTheme] rather than [Theme] for the same reason [MusicTheme.lerp]
+/// exists at all. `MaterialApp` cross-fades its own theme changes, and a plain
+/// `Theme` here would make the one change that arrives *while somebody is
+/// looking at the screen* — they toggled the system setting to see what it did
+/// — the only change in the product that cuts.
+/// Public, unlike everything else private to this file, so that
+/// `test/high_contrast_test.dart` can pump it under a `MediaQuery` that says
+/// high contrast and check that the ground actually changed. The reinforced
+/// palettes being correct is worth nothing if the switch that selects them is
+/// never thrown, and that is a failure nothing else in the suite would notice.
+class ReinforcedGround extends StatelessWidget {
+  const ReinforcedGround({required this.seed, required this.child, super.key});
+
+  /// The colour taken off the record currently playing, or null for the brand.
+  /// Normalised again here, because the reinforced grounds raise the accent's
+  /// contrast floor from 4.6:1 to 7:1 and so genuinely produce a different
+  /// colour from the same seed. See [AccentPalette].
+  final Color? seed;
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!MediaQuery.highContrastOf(context)) return child;
+
+    final ground = GroundPalette.of(
+      Theme.of(context).brightness,
+      highContrast: true,
+    );
+    return AnimatedTheme(
+      data: AppTheme.forGround(
+        ground,
+        accent: AccentPalette.fromTint(seed, ground: ground),
+      ),
+      child: child,
+    );
   }
 }
 

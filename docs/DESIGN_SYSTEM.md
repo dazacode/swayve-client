@@ -35,7 +35,7 @@ MUSIC FIRST           artwork is content, not decoration
 | Class | Use |
 |---|---|
 | `AppColors` | The **dark ground's defaults**, and nothing live. Same names as ever, and a widget that reads one is a widget pinned to one theme |
-| `GroundPalette` | `canvas` `surface` `surfaceRaised` `divider` `dividerStrong` `textPrimary` `textSecondary` `textDisabled` `hoverOverlay` `pressOverlay` `artworkPlaceholder` `artworkPlaceholderMark` `scrim` `positive` `caution` `negative`; two instances, `.dark` and `.light`, plus `.of(brightness)` |
+| `GroundPalette` | `canvas` `surface` `surfaceRaised` `divider` `dividerStrong` `textPrimary` `textSecondary` `textDisabled` `hoverOverlay` `pressOverlay` `artworkPlaceholder` `artworkPlaceholderMark` `scrim` `positive` `caution` `negative`, plus `highContrast`; four instances — `.dark` `.light` `.darkHighContrast` `.lightHighContrast` — reached through `.of(brightness, {highContrast})` |
 | `AccentPalette` | `base` `hover` `pressed` `wash` `onAccent` `field` `onField`; `AccentPalette.from(seed, ground:)`, `.fromTint(tint, ground:)`, `.signal`, `.signalFor(ground)` |
 | `relativeLuminance` / `contrastRatio` | WCAG maths, in `theme/contrast.dart`, shared by `AccentPalette` and `PosterPalette` |
 | `AppType` | `hero` `display` `heading` `section` `title` `body` `control` `metadata` `caption` `utility` `mono` `monoSmall`, plus `heroFor(width)` / `displayFor(width)`. **No style carries a colour** — see below |
@@ -91,10 +91,15 @@ ArtworkShape.album | .artist | .collection
 MediaTileLabel(title:, subtitle:, centered:)
 
 MusicTrackRow(track:, onTap:, onMore:, onContextMenu:, isCurrent:,
-              isPlaying:, showArtwork:, index:, subtitle:, trailing:)
+              isPlaying:, dimmed:, dimmedLabel:, liked:, onToggleLike:,
+              showArtwork:, index:, subtitle:, trailing:)
 EqualizerGlyph(animating:)
 
-AlbumTile(album:, onTap:, onPlay:, width:)
+LikeButton(state:, onPressed:, semanticLabel:, color:, dimColor:)
+LikeButton.track(liked:, …)                   // the two-state form
+LikeState.none | .some | .all                 // outline / half / filled
+
+AlbumTile(album:, onTap:, onPlay:, like:, width:)
 ArtistTile(artist:, onTap:, width:)
 MediaShelf(itemCount:, itemBuilder: (ctx, i, width) => …, maxItemWidth:)
 
@@ -229,6 +234,75 @@ without telling the widget anything — picking here would mean the app failed t
 follow the system exactly when following the system is the whole setting. The
 seed is normalised once per ground, because one record genuinely produces two
 different accents.
+
+### The reinforced grounds
+
+There is a third setting, and the product does not own it. Every desktop and
+mobile platform has a system-wide **high contrast** switch, and Flutter 3.47
+started answering `MediaQuery.highContrastOf` on Android as well as on Apple's
+platforms — which is what made this worth building, because until then the
+setting was readable on a minority of the devices this app runs on.
+
+`GroundPalette.darkHighContrast` and `.lightHighContrast` are what the product
+wears when it is on. **They are not a third and fourth theme.** They are the two
+grounds with every separation in them widened until it can be seen, and nothing
+else about the design changes: same tokens, same components, same type scale,
+same rule that a widget reads colour from `context.music`.
+
+The dividers are the point, and they are why this could not be done by simply
+brightening the text. This design separates with a single rule and a gap rather
+than with card outlines and shadows, so a hairline at 1.21:1 is not decoration —
+it is the *only* thing saying where one track row ends and the next begins. The
+reinforced grounds put every rule past 3:1, the WCAG floor for a non-text
+element, on all three surfaces it gets drawn on.
+
+| slot | dark HC | measures | light HC | measures |
+|---|---|---|---|---|
+| `canvas` | `#000000` | — | `#EBEBED` | — |
+| `surface` | `#1A1A1A` | 1.21:1 on canvas | `#FFFFFF` | 1.19:1 on canvas |
+| `surfaceRaised` | `#2E2E2E` | 1.28:1 on surface | `#D6D6DB` | 1.45:1 on surface |
+| `divider` | `#76767F` | 3.87:1 on surface *(was 1.21:1)* | `#76767F` | 4.50:1 on surface *(was 1.32:1)* |
+| `dividerStrong` | `#A9A9B2` | 7.46:1 on surface *(was 1.46:1)* | `#3F3F46` | 10.44:1 on surface *(was 1.48:1)* |
+| `textPrimary` | `#FFFFFF` | 21.00:1 on canvas | `#000000` | 17.64:1 on canvas |
+| `textSecondary` | `#D4D4DA` | 14.23:1 *(was 6.40:1)* | `#3A3A42` | 9.46:1 *(was 6.51:1)* |
+| `textDisabled` | `#9A9AA4` | 7.53:1 *(was 3.12:1)* | `#5F5F68` | 5.31:1 *(was 3.11:1)* |
+| `hoverOverlay` | `0x1FFFFFFF` | — | `0x1F000000` | — |
+| `pressOverlay` | `0x33FFFFFF` | — | `0x33000000` | — |
+| `artworkPlaceholderMark` | `#9A9AA4` | 4.87:1 on the fill *(was 1.51:1)* | `#5F5F68` | 4.36:1 *(was 1.56:1)* |
+| `positive` | `#5BE49B` | 13.02:1 *(was 9.89:1)* | `#0A5527` | 7.53:1 *(was 4.99:1)* |
+| `caution` | `#FFC94D` | 13.71:1 *(was 10.27:1)* | `#5E4303` | 7.74:1 *(was 4.99:1)* |
+| `negative` | `#FF6B8A` | 7.72:1 *(was 5.09:1)* | `#99181C` | 7.05:1 *(was 5.50:1)* |
+
+The status trio is where the light ground stopped being able to keep up with the
+dark one, and this is where it catches up: all three clear 7:1 rather than
+hovering a hundredth either side of 5:1. A "SYNCING" label is a word somebody is
+trying to read.
+
+**The accent moves with it.** `AccentPalette` raises its floor from 4.6:1 to 7:1
+on a reinforced ground, because the accent is the current row's title and the
+progress line and the equaliser glyph — it is type as often as it is a mark, and
+leaving it at the old floor while `textSecondary` climbed to 14:1 around it would
+make the one colour meaning *this is the live thing* the hardest thing on the
+page to see. It costs vividness on both grounds and the hue still survives; the
+walk's limits widen to 0.92 and 0.14 to give it room.
+
+Two things are given up knowingly, and both are decisions this document argues
+for elsewhere:
+
+* **The dark canvas is a true `#000000`.** `#090909` exists so artwork tiles do
+  not disappear into the panel on OLED. That is still true and is outranked —
+  true black is worth about 4% of every contrast ratio on the page, and the tile
+  edges are now carried by a divider that can be seen.
+* **`textPrimary` is pure `#FFFFFF`.** The palette avoids it because pure white
+  on near-black has a hard blue-ish glare at the sizes this design sets. Somebody
+  who asked their operating system for high contrast has asked for that glare.
+
+`lib/app/app.dart` throws the switch in `ReinforcedGround`, inside
+`MaterialApp.builder` — there is no `MediaQuery` above `MaterialApp`, so this
+cannot be decided where `theme:` and `darkTheme:` are handed over. It rebuilds
+the whole `ThemeData` from the reinforced ground rather than patching slots on
+the one above it, and it uses `AnimatedTheme`, so the one theme change somebody
+is actually watching happen is not the only one in the product that cuts.
 
 ---
 
@@ -540,12 +614,28 @@ Composition rules for this register:
 11. **Lists are lazy.** `ListView.builder`, `GridView.builder` or slivers — never a
     `Column` inside a `ListView` with a `for` loop over the library.
 12. **Motion goes through `AppMotion.of(context, …)`** so reduce-motion works.
+13. **The heart is on everything you can like, and always drawn.** Every track
+    row, album tile, album header and album result carries one; it is filled,
+    half-filled or outlined, in ink and never in the accent or in red, and the
+    state is spoken as well as drawn. Half-filled means part of a record is
+    liked, and pressing it fills in the rest rather than clearing it. A control
+    revealed only on hover does not exist on a phone.
+14. **The phone lists what the phone can play.** Music on this device and music
+    on a connected device are both listed; music on a device that is not
+    connected is not, unless "Show hidden tracks" is on. When it is on, those
+    rows are `dimmed` — one step quieter in the same ink, never a caution
+    colour, because nothing has failed — and they name the machine to reconnect
+    to. Whatever a filter removes, the screen says so and offers the way back; a
+    list silently missing four songs in five reads as a bug.
 
 ## Consumer vocabulary
 
 | Say | Never say |
 |---|---|
 | On device / On PC / Syncing / Available / Offline | cached, remote, LAN, node, HTTP |
+| Streaming / Not available | proxied, 404, stream unavailable |
+| Like / Liked / Some songs liked | favourite, save, add to collection |
+| Reconnect to Studio PC | host unreachable, ECONNREFUSED |
 | Your PC · Connected · Library up to date | server running on 192.168.1.20:45777 |
 | Syncing / 12 new · 8 of 12 | GET /tracks 206 Partial Content |
 

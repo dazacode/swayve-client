@@ -1,5 +1,4 @@
-import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:music_sync/core/database/app_database.dart';
 import 'package:music_sync/core/models/track.dart';
@@ -74,25 +73,22 @@ void main() {
     );
   }
 
-  /// Puts a mouse on [target] and leaves it there, which is the only way an
-  /// unliked row shows its heart at all.
-  Future<TestGesture> hover(WidgetTester tester, Finder target) async {
-    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await gesture.addPointer(location: Offset.zero);
-    addTearDown(gesture.removePointer);
-    await gesture.moveTo(tester.getCenter(target));
-    await tester.pump();
-    return gesture;
-  }
-
   group('the heart on a row', () {
-    testWidgets('a hollow heart appears under the pointer and fills on a tap',
+    testWidgets('is drawn without a pointer, and fills on a tap',
         (tester) async {
-      // The regression: a heart wired to `track.liked` rather than to the
-      // store. Liking replaces the `Track` object inside the store's list
-      // without replacing the list, so a row holding the object it was built
-      // with would fill on the next unrelated rebuild rather than on the tap —
-      // which in practice means when the next song starts.
+      // Two regressions in one test.
+      //
+      // The first: a heart wired to `track.liked` rather than to the store.
+      // Liking replaces the `Track` object inside the store's list without
+      // replacing the list, so a row holding the object it was built with would
+      // fill on the next unrelated rebuild rather than on the tap — which in
+      // practice means when the next song starts.
+      //
+      // The second: an outline that only appeared under the pointer. That was
+      // a deliberate choice once — a column of empty outlines down a long list
+      // is furniture rather than information — and it lost to a plainer fact.
+      // There is no hover on a phone, so on the device most of this app runs on
+      // the control did not exist at all.
       db.upsertTrack(song('t1', hash: 'h1', title: 'Squabble Up'));
       library.reload();
 
@@ -100,25 +96,16 @@ void main() {
         host(Scaffold(body: TrackListView(tracks: library.tracks))),
       );
 
-      // Nothing is drawn until the row is hovered: a column of empty outlines
-      // down a long list is furniture rather than information.
       expect(find.byIcon(Icons.favorite_border_rounded), findsOneWidget);
-      final before = tester.widget<AnimatedOpacity>(
+      // Nothing between the glyph and the screen: no opacity gate, so the
+      // hollow heart is as visible as the filled one it turns into.
+      expect(
         find.ancestor(
           of: find.byIcon(Icons.favorite_border_rounded),
           matching: find.byType(AnimatedOpacity),
         ),
+        findsNothing,
       );
-      expect(before.opacity, 0);
-
-      await hover(tester, find.text('Squabble Up'));
-      final hovered = tester.widget<AnimatedOpacity>(
-        find.ancestor(
-          of: find.byIcon(Icons.favorite_border_rounded),
-          matching: find.byType(AnimatedOpacity),
-        ),
-      );
-      expect(hovered.opacity, 1);
 
       await tester.tap(find.byIcon(Icons.favorite_border_rounded));
       await tester.pumpAndSettle();
@@ -142,13 +129,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final opacity = tester.widget<AnimatedOpacity>(
+      expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+      expect(
         find.ancestor(
           of: find.byIcon(Icons.favorite_rounded),
           matching: find.byType(AnimatedOpacity),
         ),
+        findsNothing,
       );
-      expect(opacity.opacity, 1);
     });
 
     testWidgets('the heart announces its state and carries its own tap',

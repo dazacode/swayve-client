@@ -19,7 +19,7 @@
 /// on it.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/audio/sync_profile.dart';
@@ -149,7 +149,10 @@ class _SyncSetupSheetState extends State<_SyncSetupSheet> {
           const SizedBox(height: AppSpace.xl),
           _QualitySection(
             profile: profile,
-            tracks: pending.isEmpty ? library.tracks : pending,
+            // The whole library when nothing is queued yet, hidden songs
+            // included: this is sizing a sync that has not been planned, and
+            // what it would fetch is everything the phone does not hold.
+            tracks: pending.isEmpty ? library.allTracks : pending,
             onChanged: mobile.setDownloadProfile,
           ),
           const SizedBox(height: AppSpace.xl),

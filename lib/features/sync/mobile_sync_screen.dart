@@ -1,11 +1,12 @@
-import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageRoute;
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
 import '../../app/theme/platform.dart';
 import '../../core/app_info.dart';
+import '../../core/models/device.dart';
 import '../../core/models/sync_status.dart';
 import '../../core/models/track.dart';
 import '../../core/networking/protocol.dart';
@@ -71,6 +72,8 @@ class _MobileSyncScreenState extends State<MobileSyncScreen> {
                     _WhatIsLeft(mobile: mobile),
                   const SizedBox(height: AppSpace.xl),
                   _OnThisPhone(mobile: mobile, library: library),
+                  const SizedBox(height: AppSpace.xl),
+                  _Devices(mobile: mobile, onAdd: _pair),
                   const SizedBox(height: AppSpace.xl),
                   _SyncSettings(mobile: mobile),
                   const SizedBox(height: AppSpace.xl),
@@ -200,7 +203,10 @@ class _ComputerHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const UtilityLabel('Your PC'),
+        // Named for what it is doing rather than for what it is, once there can
+        // be more than one of them. "Your PC" over one of three computers would
+        // be claiming the others are something else.
+        UtilityLabel(mobile.devices.length > 1 ? 'Syncing with' : 'Your PC'),
         const SizedBox(height: AppSpace.xs),
         Row(
           crossAxisAlignment: CrossAxisAlignment.end,
@@ -688,6 +694,215 @@ class _OnThisPhone extends StatelessWidget {
   }
 }
 
+/// Every computer this phone is registered with.
+///
+/// The screen's second subject, and the reason it is no longer only about one
+/// machine. A phone can be paired with a laptop and a desktop; each holds part
+/// of the library, each is reached separately, and which of them happen to be
+/// awake is what decides how much of the library can be played right now.
+///
+/// One of them is marked as the one the sync controls above act on. That is a
+/// smaller distinction than it looks: streaming and downloading both follow the
+/// song's own computer, so choosing here only changes whose library the panels
+/// above are describing.
+class _Devices extends StatelessWidget {
+  const _Devices({required this.mobile, required this.onAdd});
+
+  final MobileController mobile;
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final devices = mobile.devices;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SectionHeader(
+          title: 'Your devices',
+          count: devices.length,
+          actionLabel: mobile.isBusy ? null : 'Check all',
+          onAction: mobile.isBusy ? null : () => mobile.connectAll(),
+          expressive: false,
+        ),
+        const SizedBox(height: AppSpace.sm),
+        for (final device in devices)
+          _DeviceRow(
+            mobile: mobile,
+            device: device,
+            isActive: device.id == mobile.server?.id,
+          ),
+        const SizedBox(height: AppSpace.sm),
+        Text(
+          'Music stays on the device it was added to until you sync it here. '
+          'Anything on a connected device is listed and streams without being '
+          'downloaded first.',
+          style: AppType.caption.copyWith(color: context.music.textDisabled),
+        ),
+        const SizedBox(height: AppSpace.md),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton(
+            onPressed: onAdd,
+            child: const Text('Add a device'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// One registered computer: what it is called, whether it is answering, and
+/// what can be done about it.
+class _DeviceRow extends StatelessWidget {
+  const _DeviceRow({
+    required this.mobile,
+    required this.device,
+    required this.isActive,
+  });
+
+  final MobileController mobile;
+  final PairedDevice device;
+
+  /// Whether this is the computer the sync controls act on.
+  final bool isActive;
+
+  @override
+  Widget build(BuildContext context) {
+    final music = context.music;
+    final (label, tone) = switch (mobile.linkFor(device.id)) {
+      LinkState.connected => ('Connected', StatusTone.positive),
+      LinkState.searching => ('Looking for it', StatusTone.neutral),
+      LinkState.incompatible => ('Update needed', StatusTone.caution),
+      LinkState.offline || LinkState.unpaired => (
+          Availability.offline,
+          StatusTone.neutral
+        ),
+    };
+
+    return Semantics(
+      button: true,
+      selected: isActive,
+      label: '${device.name}, $label'
+          '${isActive ? ', syncing with this one' : ''}',
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: () => _open(context),
+        behavior: HitTestBehavior.opaque,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
+          child: Row(
+            children: [
+              Icon(
+                Icons.computer_rounded,
+                size: 20,
+                color: mobile.isReachable(device.id)
+                    ? music.textPrimary
+                    : music.textDisabled,
+              ),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            device.name,
+                            style: AppType.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        // The mark for "this is the one the panels above are
+                        // about". A word rather than a dot: a second coloured
+                        // dot beside the status one would be two marks in the
+                        // same row meaning different things.
+                        if (isActive) ...[
+                          const SizedBox(width: AppSpace.xs),
+                          Text(
+                            'Syncing',
+                            style: AppType.caption.copyWith(
+                              color: music.textDisabled,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: AppSpace.xxs),
+                    StatusLabel(label, tone: tone),
+                  ],
+                ),
+              ),
+              Icon(AppIcons.forward, size: 20, color: music.textDisabled),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _open(BuildContext context) async {
+    final connected = mobile.isReachable(device.id);
+
+    await showAdaptiveMenu(
+      context,
+      title: device.name,
+      message: device.host == null
+          ? null
+          : '${device.host}:${device.port ?? kDefaultServerPort}',
+      actions: [
+        if (!connected)
+          AdaptiveAction(
+            label: 'Look for it',
+            subtitle: 'Both need to be awake and on the same Wi‑Fi.',
+            icon: Icons.refresh_rounded,
+            onPressed: () async {
+              await mobile.connectTo(device);
+              if (!context.mounted) return;
+              showAppMessage(
+                context,
+                mobile.isReachable(device.id)
+                    ? '${device.name} is connected.'
+                    : "${device.name} isn't answering.",
+              );
+            },
+          ),
+        if (!isActive)
+          AdaptiveAction(
+            label: 'Sync with this one',
+            subtitle: 'Changes which library the sync controls act on. '
+                'Nothing already downloaded is affected.',
+            icon: Icons.sync_rounded,
+            onPressed: () => mobile.setActiveDevice(device.id),
+          ),
+        AdaptiveAction(
+          label: 'Disconnect',
+          subtitle: 'Its downloaded songs stay on this phone and keep playing.',
+          icon: Icons.link_off_rounded,
+          isDestructive: true,
+          onPressed: () => _confirmDisconnect(context),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _confirmDisconnect(BuildContext context) async {
+    final confirmed = await showAdaptiveConfirm(
+      context,
+      title: 'Disconnect ${device.name}?',
+      message: 'Songs downloaded from it stay on this phone and keep playing. '
+          'Anything still stored only on it stops being playable until you '
+          'pair with it again.',
+      confirmLabel: 'Disconnect',
+      isDestructive: true,
+    );
+    if (confirmed) await mobile.unpairDevice(device.id);
+  }
+}
+
 /// A row that opens somewhere else: what it is, what it currently says, and a
 /// chevron. No card, no fill — the rule under it is the whole decoration.
 class _SettingRow extends StatelessWidget {
@@ -739,37 +954,21 @@ class _SyncSettings extends StatelessWidget {
       children: [
         AdaptiveSwitchRow(
           title: 'Sync automatically',
-          subtitle: 'Download new music whenever the app opens near your PC.',
+          subtitle: 'Download new music whenever the app opens near one of '
+              'your devices.',
           value: mobile.autoSync,
           onChanged: mobile.setAutoSync,
         ),
         const SizedBox(height: AppSpace.md),
-        const Divider(),
-        const SizedBox(height: AppSpace.xs),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton(
-            style: TextButton.styleFrom(
-              foregroundColor: context.music.negative,
-            ),
-            onPressed: () => _confirmUnpair(context),
-            child: const Text('Disconnect this PC'),
-          ),
+        AdaptiveSwitchRow(
+          title: 'Show hidden tracks',
+          subtitle: 'List songs from devices that are not connected. They are '
+              'greyed out until you reconnect to the device holding them.',
+          value: mobile.showHiddenTracks,
+          onChanged: mobile.setShowHiddenTracks,
         ),
       ],
     );
-  }
-
-  Future<void> _confirmUnpair(BuildContext context) async {
-    final confirmed = await showAdaptiveConfirm(
-      context,
-      title: 'Disconnect this PC?',
-      message: 'Your downloaded music stays on this phone and keeps playing. '
-          "You'll need to pair again to sync new songs.",
-      confirmLabel: 'Disconnect',
-      isDestructive: true,
-    );
-    if (confirmed) mobile.unpair();
   }
 }
 

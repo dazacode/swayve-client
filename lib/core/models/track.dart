@@ -50,6 +50,7 @@ class Track {
     this.sourcePath,
     this.localPath,
     this.artworkPath,
+    this.originDeviceId,
     this.syncState = SyncState.remote,
     this.lastPlayed,
     this.playCount = 0,
@@ -97,6 +98,23 @@ class Track {
 
   /// Absolute path of the cached artwork image, if any.
   final String? artworkPath;
+
+  /// Which registered device holds this track's audio, from this device's point
+  /// of view.
+  ///
+  /// Null on the computer, which owns its files outright, and null on a phone
+  /// row that predates multi-device pairing until the next sync stamps it.
+  ///
+  /// It is the id of a [PairedDevice] rather than an address, because addresses
+  /// change every time a router hands out a new lease and this has to survive
+  /// that — it is the answer to "whose music is this", not "where do I fetch
+  /// it". Where to fetch it from is looked up against the device registry at
+  /// the moment somebody presses play.
+  ///
+  /// This is what makes a phone paired with two computers coherent: without it,
+  /// a library refresh from one of them would read every song belonging to the
+  /// *other* as a track that had been deleted, and offer to free the space.
+  final String? originDeviceId;
 
   final DateTime dateAdded;
   final DateTime lastModified;
@@ -217,6 +235,7 @@ class Track {
     String? sourcePath,
     String? localPath,
     String? artworkPath,
+    String? originDeviceId,
     DateTime? dateAdded,
     DateTime? lastModified,
     SyncState? syncState,
@@ -249,6 +268,7 @@ class Track {
       sourcePath: sourcePath ?? this.sourcePath,
       localPath: clearLocalPath ? null : (localPath ?? this.localPath),
       artworkPath: clearArtworkPath ? null : (artworkPath ?? this.artworkPath),
+      originDeviceId: originDeviceId ?? this.originDeviceId,
       dateAdded: dateAdded ?? this.dateAdded,
       lastModified: lastModified ?? this.lastModified,
       syncState: syncState ?? this.syncState,

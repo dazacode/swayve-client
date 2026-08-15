@@ -1,6 +1,36 @@
 import 'artist_profile.dart';
 import 'track.dart';
 
+/// How much of a collection somebody has liked.
+///
+/// A like is a fact about a *song* — that is what the database keys, what the
+/// wire carries and what "Liked songs" is a list of. An album has no like of
+/// its own, so liking one means liking the songs on it, and this is what the
+/// heart on an album has to be able to say.
+///
+/// [some] is the state that makes the control safe. Without it, an album where
+/// four of twelve songs are liked would draw as unliked, and pressing the heart
+/// twice — once to like, once to change your mind — would silently take away
+/// four likes somebody had made one at a time. From [some] the heart fills in
+/// the rest instead, so the only way to lose a like is to press a heart that is
+/// already full, which is what pressing a full heart is supposed to do.
+enum LikeState {
+  /// Nothing in it is liked.
+  none,
+
+  /// Part of it is. Pressing likes the remainder rather than clearing it.
+  some,
+
+  /// All of it is. Pressing takes all of them back.
+  all;
+
+  /// What a press should ask for.
+  bool get nextLiked => this != LikeState.all;
+
+  /// Whether the collection counts as liked outright.
+  bool get isComplete => this == LikeState.all;
+}
+
 /// An album, derived from the track list rather than stored separately.
 ///
 /// Grouping is computed on demand: a personal library is small enough that

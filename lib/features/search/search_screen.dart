@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
@@ -11,6 +11,7 @@ import '../../core/utils/formatting.dart';
 import '../../core/widgets/app_input.dart';
 import '../../core/widgets/app_page.dart';
 import '../../design/design.dart';
+import '../library/like_actions.dart';
 import '../library/track_list_view.dart';
 
 /// Which kind of result the user wants to see.
@@ -372,6 +373,7 @@ class _Results extends StatelessWidget {
                   artworkPath: album.artworkPath,
                   shape: ArtworkShape.album,
                   onTap: () => AppNavigator.openAlbum(context, album),
+                  like: AlbumLikeButton(album: album),
                 );
               },
             ),
@@ -524,6 +526,7 @@ class _ResultRow extends StatefulWidget {
     required this.shape,
     required this.onTap,
     this.artworkPath,
+    this.like,
     super.key,
   });
 
@@ -532,6 +535,11 @@ class _ResultRow extends StatefulWidget {
   final ArtworkShape shape;
   final String? artworkPath;
   final VoidCallback onTap;
+
+  /// The heart, for the rows that have something to like. Albums do; artists
+  /// do not, because a like in this product is a fact about a recording and an
+  /// artist is not one.
+  final Widget? like;
 
   @override
   State<_ResultRow> createState() => _ResultRowState();
@@ -544,66 +552,89 @@ class _ResultRowState extends State<_ResultRow> {
   Widget build(BuildContext context) {
     final music = context.music;
 
-    return Semantics(
+    // The row is one node and the heart is a second, for the reason spelled out
+    // on [AlbumTile]: an excluded node swallows its children's own labels and
+    // actions, and the heart on a search result has no other route — there is
+    // no overflow menu on these rows and no long-press behind them. So the
+    // node covers the cover and the two lines, and the controls stand beside
+    // it, which is the arrangement [MusicTrackRow] already uses.
+    final body = Semantics(
       button: true,
       label: '${widget.title}, ${widget.subtitle}',
+      onTap: widget.onTap,
       excludeSemantics: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          onTap: widget.onTap,
-          behavior: HitTestBehavior.opaque,
-          child: AnimatedContainer(
-            duration: AppMotion.of(context, AppMotion.instant),
-            decoration: BoxDecoration(
-              color: _hovered ? music.rowHover : const Color(0x00000000),
-              borderRadius: AppRadii.allSmall,
-            ),
-            padding: const EdgeInsets.all(AppSpace.xs),
-            child: Row(
+      child: Row(
+        children: [
+          MusicArtwork(
+            size: AppSizes.rowArtwork,
+            shape: widget.shape,
+            path: widget.artworkPath,
+            label: widget.title,
+          ),
+          const SizedBox(width: AppSpace.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                MusicArtwork(
-                  size: AppSizes.rowArtwork,
-                  shape: widget.shape,
-                  path: widget.artworkPath,
-                  label: widget.title,
+                Text(
+                  widget.title,
+                  style: AppType.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(width: AppSpace.sm),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        widget.title,
-                        style: AppType.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        widget.subtitle,
-                        // The second line of a result row is what it belongs
-                        // to, not what was searched for, so it takes the
-                        // secondary step rather than inheriting the primary ink
-                        // the title above it now gets.
-                        style: AppType.metadata.copyWith(
-                          color: music.textSecondary,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
+                Text(
+                  widget.subtitle,
+                  // The second line of a result row is what it belongs to, not
+                  // what was searched for, so it takes the secondary step
+                  // rather than inheriting the primary ink the title above it
+                  // now gets.
+                  style: AppType.metadata.copyWith(
+                    color: music.textSecondary,
                   ),
-                ),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 20,
-                  color: music.textDisabled,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        behavior: HitTestBehavior.opaque,
+        // The row's semantics are [body]'s. Left in, this detector would add a
+        // second tappable node with no label wrapped around the labelled one.
+        excludeFromSemantics: true,
+        child: AnimatedContainer(
+          duration: AppMotion.of(context, AppMotion.instant),
+          decoration: BoxDecoration(
+            color: _hovered ? music.rowHover : const Color(0x00000000),
+            borderRadius: AppRadii.allSmall,
+          ),
+          padding: const EdgeInsets.all(AppSpace.xs),
+          child: Row(
+            children: [
+              Expanded(child: body),
+              if (widget.like != null) ...[
+                const SizedBox(width: AppSpace.xxs),
+                widget.like!,
+              ],
+              // Kept even beside the heart: it is what says the row opens
+              // something, and a row whose only trailing mark is a control
+              // reads as a control rather than as a destination.
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: music.textDisabled,
+              ),
+            ],
           ),
         ),
       ),

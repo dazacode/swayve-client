@@ -8,6 +8,7 @@ import '../core/database/app_database.dart';
 import '../core/models/device.dart';
 import '../core/models/sync_status.dart';
 import '../core/models/track.dart';
+import '../core/models/track_availability.dart';
 import '../core/networking/discovery.dart';
 import '../core/networking/protocol.dart';
 import '../core/networking/subnet_scanner.dart';
@@ -51,6 +52,12 @@ class MobileController extends ChangeNotifier {
     // screen calls `LibraryStore.setLiked` and never has to know which of the
     // two it is running under.
     library.likeSink = _publishLike;
+
+    // Set before the first frame rather than in [init], which is asynchronous.
+    // The rule is the same either way — nothing is connected yet, so only what
+    // this phone is holding is listed — but installing it here means the
+    // library is never briefly drawn unfiltered on launch.
+    _applyVisibility();
   }
 
   final AppDatabase _db;
@@ -84,7 +91,30 @@ class MobileController extends ChangeNotifier {
   late final BackgroundTime _backgroundTime =
       BackgroundTime(onExpiring: _pauseForBackground);
 
+  /// Every computer this phone is registered with, newest pairing first.
+  ///
+  /// A list rather than the single device this used to hold. The phone's music
+  /// no longer has to live on one machine: a laptop and a desktop can each hold
+  /// part of the library, each is paired separately, and every track knows
+  /// which of them it came from — see [Track.originDeviceId].
+  List<PairedDevice> _devices = const [];
+
+  /// What each registered computer's connection looks like right now.
+  ///
+  /// Keyed by device id and held apart from [_devices] because it is not a
+  /// property of the pairing: the pairing survives a flat battery, and this
+  /// does not. Missing means "not yet asked", which reads as offline.
+  final Map<String, LinkState> _links = {};
+
+  /// The computer the sync controls act on.
+  ///
+  /// Syncing is a conversation with one library at a time — a progress bar that
+  /// interleaved two computers would be describing nothing anybody could act
+  /// on — so one of them is the one the Sync screen is about. Streaming is not
+  /// like this and deliberately so: a song plays from whichever machine holds
+  /// it, active or not.
   PairedDevice? _server;
+
   LinkState _link = LinkState.unpaired;
   SyncStatus _sync = const SyncStatus();
   SyncPlan? _plan;
@@ -114,6 +144,118 @@ class MobileController extends ChangeNotifier {
   bool get isBusy => _busy;
   bool get isPaired => _server != null;
   DateTime? get lastCheckedAt => _lastCheckedAt;
+
+  // ------------------------------------------------------------- the registry
+
+  /// Every computer this phone is paired with.
+  List<PairedDevice> get devices => _devices;
+
+  /// How this phone stands with one registered computer.
+  LinkState linkFor(String deviceId) =>
+      _links[deviceId] ?? LinkState.offline;
+
+  /// True when [deviceId] answered the last time we asked, and can therefore
+  /// serve audio right now.
+  bool isReachable(String deviceId) =>
+      _links[deviceId] == LinkState.connected;
+
+  /// How many registered computers are answering.
+  int get connectedCount =>
+      _devices.where((d) => isReachable(d.id)).length;
+
+  PairedDevice? registeredDevice(String? id) {
+    if (id == null) return null;
+    for (final device in _devices) {
+      if (device.id == id) return device;
+    }
+    return null;
+  }
+
+  /// The computer holding [track]'s audio, when this phone still knows it.
+  ///
+  /// Falls back to the active computer for rows stamped with nothing — a
+  /// library synced before tracks carried an origin, on a phone whose migration
+  /// found no paired server to backfill from. Better to try the one computer
+  /// there is than to declare a song unreachable on a technicality.
+  PairedDevice? deviceForTrack(Track track) =>
+      registeredDevice(track.originDeviceId) ??
+      (track.originDeviceId == null ? _server : null);
+
+  /// Where [track] stands: here, streamable, or out of reach.
+  ///
+  /// The single answer the interface asks for. Every greyed-out row, every
+  /// "reconnect to…" sentence and the library's own hidden/shown rule are this
+  /// method read three different ways, which is what stops them from being able
+  /// to disagree with each other.
+  TrackStanding standingFor(Track track) {
+    if (track.isPlayableOffline) return TrackStanding.here;
+
+    final device = deviceForTrack(track);
+    if (device == null) {
+      // The audio belongs to a computer that has been disconnected since, or
+      // to none this phone has ever heard of. Unreachable, and there is no
+      // name to offer.
+      return const TrackStanding(TrackAvailability.unavailable);
+    }
+    return TrackStanding(
+      isReachable(device.id)
+          ? TrackAvailability.streamable
+          : TrackAvailability.unavailable,
+      deviceName: device.name,
+    );
+  }
+
+  /// A streaming URL for [track], or null when nothing can serve it.
+  ///
+  /// What the player's remote resolver is wired to. Null is the ordinary answer
+  /// away from home and is treated as such: the player declines to start rather
+  /// than stalling on a socket that will never open.
+  Uri? streamUriFor(Track track) {
+    final device = deviceForTrack(track);
+    if (device == null || !isReachable(device.id)) return null;
+    if (device.host == null || device.port == null) return null;
+    return apiUri(
+      device.baseUri(),
+      ApiRoutes.trackAudio(track.id),
+      token: device.token,
+    );
+  }
+
+  // ------------------------------------------------------------- what is shown
+
+  /// Whether the library lists songs this phone cannot currently play.
+  ///
+  /// Off by default. Everything reachable is listed either way — music on this
+  /// phone, and music on a computer that is awake, which streams. What this
+  /// adds is the rest: the songs on machines that are not around. They are
+  /// worth having on screen and they are worth marking, but a list where four
+  /// songs in five do nothing when tapped is a list you stop trusting, so it is
+  /// asked for rather than assumed.
+  bool get showHiddenTracks =>
+      _db.getBoolSetting(SettingKeys.showHiddenTracks);
+
+  void setShowHiddenTracks(bool value) {
+    if (value == showHiddenTracks) return;
+    _db.setBoolSetting(SettingKeys.showHiddenTracks, value);
+    _applyVisibility();
+    notifyListeners();
+  }
+
+  /// How many songs the library is currently keeping back.
+  int get hiddenCount => _library.hiddenCount;
+
+  /// Pushes the current rule down to the library.
+  ///
+  /// Called from every place the answer can move — a connection made or lost, a
+  /// device paired or forgotten, a download finished, the switch flipped —
+  /// rather than being recomputed inside the store, which has no way of knowing
+  /// any of those things happened.
+  void _applyVisibility() {
+    _library.applyVisibility(
+      isHidden: (track) => standingFor(track).isHidden,
+      showHidden: showHiddenTracks,
+    );
+  }
 
   /// Which half of the pair has to be updated before syncing can resume.
   Compatibility get updateNeeded => _updateNeeded;
@@ -172,7 +314,7 @@ class MobileController extends ChangeNotifier {
         orphaned: plan.orphaned,
         libraryVersion: plan.libraryVersion,
         otherQuality:
-            SyncEngine.tracksAtOtherQuality(_library.tracks, profile),
+            SyncEngine.tracksAtOtherQuality(_library.allTracks, profile),
       );
     }
     notifyListeners();
@@ -221,11 +363,11 @@ class MobileController extends ChangeNotifier {
 
   Future<void> init() async {
     _library.reload();
-    // The row's token may be empty, with the real one in the key store — and
-    // on a pairing made by an older build it is the other way round, which
-    // `reveal` also fixes on its way past.
-    _server = await _secrets.reveal(_db.devices().firstOrNull);
-    _link = _server == null ? LinkState.unpaired : LinkState.offline;
+    await loadDevices();
+    // Applied before anything touches the network, so the first frame is
+    // already the honest one: with nothing connected, the library on screen is
+    // exactly what this phone is holding.
+    _applyVisibility();
 
     // Surfaced before anything touches the network, so a phone reopened mid-way
     // through a large sync says "431 of 700, paused" on its first frame rather
@@ -251,10 +393,18 @@ class MobileController extends ChangeNotifier {
     }
     notifyListeners();
 
-    if (_server == null) return;
+    if (_devices.isEmpty) return;
 
-    await connect();
-    if (_link != LinkState.connected) return;
+    // Every registered computer, not only the active one. Which of them are
+    // awake decides what the library shows and what can be streamed, and a
+    // phone that only ever asked about one of them would list the other's music
+    // as unreachable while it sat answering on the same Wi‑Fi.
+    await connectAll();
+    // Any of them, not the active one. A phone next to the laptop while the
+    // desktop sleeps has something to sync and something to stream, and gating
+    // on whichever machine the Sync screen happens to be pointed at would leave
+    // it doing neither.
+    if (connectedCount == 0) return;
 
     // An unfinished run comes first and is continued as it stands. Asking the
     // computer for the whole library again would be right eventually and wrong
@@ -349,15 +499,12 @@ class MobileController extends ChangeNotifier {
 
     _reloadPausedRun();
     final run = _pausedRun;
-    final device = _server;
-    if (run == null || device == null) return;
+    if (run == null || _devices.isEmpty) return;
 
-    if (_link != LinkState.connected) {
-      await connect();
-      if (_link != LinkState.connected) return;
-    }
-
-    final byId = {for (final track in _library.tracks) track.id: track};
+    // The whole library, not what is on screen. A paused run can be holding
+    // songs the listings are currently hiding, and a queue rebuilt from the
+    // visible list would quietly drop every one of them.
+    final byId = {for (final track in _library.allTracks) track.id: track};
     final queue = <Track>[
       for (final id in run.pending)
         if (byId[id] case final track?)
@@ -375,22 +522,56 @@ class MobileController extends ChangeNotifier {
       return;
     }
 
-    final client = _clientFor(device);
-    if (client == null) return;
-
     _engine.beginRun();
     _stopping = false;
-    await _runDownload(
-      client,
+    // Re-grouped by computer rather than replayed against one of them: the
+    // queue is a list of song ids and says nothing about where they live, and
+    // between the interruption and now a computer may have gone to sleep or
+    // woken up.
+    await _downloadAcross(
       queue,
-      closeClient: true,
       completedBefore: run.completed,
       failuresBefore: run.failures,
       runTotal: run.total,
     );
   }
 
-  /// Locates the paired computer and confirms it still knows this phone.
+  /// Reads the registry off disk, tokens and all.
+  ///
+  /// Each row's token may be empty with the real one in the key store — and on
+  /// a pairing made by an older build it is the other way round, which `reveal`
+  /// also fixes on its way past.
+  ///
+  /// The first half of [init], and separate from it because it is the half that
+  /// touches no network: after this the phone knows which computers it is
+  /// registered with and what they are called, which is everything the library
+  /// needs to describe where a song lives. Finding out which of them are awake
+  /// comes afterwards and can take seconds.
+  Future<void> loadDevices() async {
+    final rows = _db.devices();
+    final revealed = <PairedDevice>[];
+    for (final row in rows) {
+      final device = await _secrets.reveal(row);
+      if (device != null) revealed.add(device);
+    }
+    _devices = revealed;
+
+    // The active computer is the one last chosen, falling back to the most
+    // recent pairing — which is what the setting held when there could only
+    // ever be one, so an upgrading phone finds exactly the computer it had.
+    _server = registeredDevice(_db.getSetting(SettingKeys.pairedServerId)) ??
+        _devices.firstOrNull;
+    if (_server != null) {
+      _db.setSetting(SettingKeys.pairedServerId, _server!.id);
+    }
+
+    for (final device in _devices) {
+      _links.putIfAbsent(device.id, () => LinkState.offline);
+    }
+    _link = _server == null ? LinkState.unpaired : LinkState.offline;
+  }
+
+  /// Locates the active computer and confirms it still knows this phone.
   Future<void> connect() async {
     final device = _server;
     if (device == null) {
@@ -398,9 +579,41 @@ class MobileController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    await connectTo(device);
+  }
 
-    _link = LinkState.searching;
-    _error = null;
+  /// Checks on every registered computer, one after another.
+  ///
+  /// Sequential rather than concurrent, deliberately. Two of the three ways of
+  /// finding a machine are a UDP broadcast and a sweep of the whole subnet, and
+  /// running several of those at once on a phone's Wi‑Fi makes each of them
+  /// slower and less reliable than doing them in turn.
+  ///
+  /// The active computer goes first, because it is the one a screen is most
+  /// likely to be waiting on.
+  Future<void> connectAll() async {
+    final ordered = <PairedDevice>[
+      ?_server,
+      for (final device in _devices)
+        if (device.id != _server?.id) device,
+    ];
+    for (final device in ordered) {
+      await connectTo(device);
+    }
+  }
+
+  /// Finds one registered computer and confirms the pairing still stands.
+  ///
+  /// Public because the devices list offers a per-computer "Check again", and
+  /// because reconnecting to *the machine a greyed-out song is on* is the one
+  /// action that unavailable row can offer.
+  Future<void> connectTo(PairedDevice device) async {
+    final isActive = device.id == _server?.id;
+    _links[device.id] = LinkState.searching;
+    if (isActive) {
+      _link = LinkState.searching;
+      _error = null;
+    }
     notifyListeners();
 
     // 1. Try the address we used last time — the common case.
@@ -423,13 +636,32 @@ class MobileController extends ChangeNotifier {
         name: found.status.deviceName,
       );
       await _remember(updated);
-      _server = updated;
+      _replaceDevice(updated);
       if (await _probe(updated)) return;
     }
 
-    _link = LinkState.offline;
+    _setLink(device.id, LinkState.offline);
     _lastCheckedAt = DateTime.now();
+    // A computer that has just gone quiet takes its songs out of the listings
+    // with it, so the library has to be told before the frame this notifies.
+    _applyVisibility();
     notifyListeners();
+  }
+
+  /// Records a computer's connection state, keeping the active device's mirror
+  /// of it in step.
+  void _setLink(String deviceId, LinkState state) {
+    _links[deviceId] = state;
+    if (deviceId == _server?.id) _link = state;
+  }
+
+  /// Puts an updated row back into the registry in place.
+  void _replaceDevice(PairedDevice device) {
+    _devices = [
+      for (final existing in _devices)
+        if (existing.id == device.id) device else existing,
+    ];
+    if (device.id == _server?.id) _server = device;
   }
 
   /// Writes the paired computer down, with its token kept wherever this
@@ -441,9 +673,22 @@ class MobileController extends ChangeNotifier {
   Future<void> _remember(PairedDevice device) async =>
       _db.upsertDevice(await _secrets.protect(device));
 
+  /// Asks one computer whether it is there and still knows this phone.
+  ///
+  /// Returns true when it answered at all — including when it answered that the
+  /// two builds are too far apart — because the caller's next move is to go
+  /// hunting for the machine on the network, and a machine that replied has
+  /// already been found.
+  ///
+  /// Version and compatibility are recorded for the *active* computer only.
+  /// They drive a banner the Sync screen shows about the library being synced,
+  /// and an out-of-date second computer has nothing to say on a screen that is
+  /// not about it — the devices list marks it, and choosing it makes its
+  /// verdict the one on show.
   Future<bool> _probe(PairedDevice device) async {
     final client = _clientFor(device);
     if (client == null) return false;
+    final isActive = device.id == _server?.id;
     try {
       // `status` is unauthenticated and is never version-gated, so it answers
       // even when the two builds can't work together — which is how we find
@@ -455,16 +700,22 @@ class MobileController extends ChangeNotifier {
       );
 
       if (!verdict.isOk) {
-        _server = device.copyWith(
+        final seen = device.copyWith(
           lastSeen: DateTime.now(),
           name: status.deviceName,
         );
-        await _remember(_server!);
-        _serverVersion = status.appVersion;
-        _updateNeeded = verdict;
-        _error = _incompatibilityMessage(verdict, status);
-        _link = LinkState.incompatible;
+        await _remember(seen);
+        _replaceDevice(seen);
+        if (isActive) {
+          _serverVersion = status.appVersion;
+          _updateNeeded = verdict;
+          _error = _incompatibilityMessage(verdict, status);
+        }
+        _setLink(device.id, LinkState.incompatible);
         _lastCheckedAt = DateTime.now();
+        // Deliberately not treated as connected for streaming: a computer this
+        // phone cannot agree a protocol with cannot be asked for audio either.
+        _applyVisibility();
         notifyListeners();
         // Reachable and identified, so stop hunting for it on the network.
         return true;
@@ -473,26 +724,36 @@ class MobileController extends ChangeNotifier {
       // `libraryVersion` proves the pairing is still valid, which is what
       // actually matters before syncing.
       await client.libraryVersion();
-      _server = device.copyWith(lastSeen: DateTime.now());
-      await _remember(_server!);
-      _updateNeeded = Compatibility.ok;
-      _serverVersion = status.appVersion;
-      _serverProtocol = status.protocolVersion;
-      _link = LinkState.connected;
+      final seen = device.copyWith(lastSeen: DateTime.now());
+      await _remember(seen);
+      _replaceDevice(seen);
+      if (isActive) {
+        _updateNeeded = Compatibility.ok;
+        _serverVersion = status.appVersion;
+        _serverProtocol = status.protocolVersion;
+      }
+      _setLink(device.id, LinkState.connected);
       _lastCheckedAt = DateTime.now();
+      // Its music can be streamed from this moment, so anything of its that the
+      // library was hiding as unreachable is now simply hidden — and shown, if
+      // the switch is on.
+      _applyVisibility();
       notifyListeners();
       return true;
     } on LibraryClientException catch (error) {
-      if (error.kind == ClientErrorKind.unauthorized) {
+      if (error.kind == ClientErrorKind.unauthorized && isActive) {
         _error = error.userMessage;
       }
       // A desktop new enough to gate but old enough not to advertise it will
       // answer 426 here rather than failing the status check.
       if (error.kind == ClientErrorKind.updateRequired) {
-        _error = error.userMessage;
-        _updateNeeded = Compatibility.updateThisDevice;
-        _link = LinkState.incompatible;
+        if (isActive) {
+          _error = error.userMessage;
+          _updateNeeded = Compatibility.updateThisDevice;
+        }
+        _setLink(device.id, LinkState.incompatible);
         _lastCheckedAt = DateTime.now();
+        _applyVisibility();
         notifyListeners();
         return true;
       }
@@ -567,16 +828,30 @@ class MobileController extends ChangeNotifier {
         lastSeen: DateTime.now(),
       );
 
-      // Only one computer at a time in the MVP.
-      for (final existing in _db.devices()) {
-        _db.deleteDevice(existing.id);
-      }
+      // Added to the registry rather than replacing it. A phone used to be
+      // allowed one computer and every other pairing was deleted here, which
+      // meant connecting the laptop cost you the desktop — and, worse, cost you
+      // the desktop's half of the library the next time a sync ran and read it
+      // as deleted. Pairing again with a computer already in the list is an
+      // update: the token is reissued and the old one stops working, which is
+      // exactly what re-pairing is supposed to mean.
       await _remember(device);
-      _db.setSetting(SettingKeys.pairedServerId, device.id);
+      _devices = [
+        device,
+        for (final existing in _devices)
+          if (existing.id != device.id) existing,
+      ];
+      _links[device.id] = LinkState.connected;
 
+      // The computer just connected becomes the one the sync controls act on.
+      // Somebody who has walked up to a machine and scanned its code is asking
+      // about that machine.
+      _db.setSetting(SettingKeys.pairedServerId, device.id);
       _server = device;
       _link = LinkState.connected;
       _busy = false;
+      // Its library can be streamed from now, which changes what is hidden.
+      _applyVisibility();
       // A pairing that has been accepted is finished. It used to keep the
       // caller waiting here for the library to be read and then for every song
       // on it to transfer — minutes, on a camera screen with a spinner over it,
@@ -605,17 +880,69 @@ class MobileController extends ChangeNotifier {
     return _scanner.scan();
   }
 
+  /// Chooses which registered computer the sync controls act on.
+  ///
+  /// Changes nothing about what can be streamed or what is downloaded — those
+  /// follow each song's own computer. It only decides whose library the Sync
+  /// screen is describing.
+  Future<void> setActiveDevice(String deviceId) async {
+    final device = registeredDevice(deviceId);
+    if (device == null || device.id == _server?.id) return;
+
+    _server = device;
+    _link = linkFor(device.id);
+    _plan = null;
+    _updateNeeded = Compatibility.ok;
+    _serverVersion = '';
+    _serverProtocol = 1;
+    _error = null;
+    _db.setSetting(SettingKeys.pairedServerId, device.id);
+    notifyListeners();
+
+    // The version and protocol above were just forgotten because they belonged
+    // to the other computer, and everything that reads them needs this one's.
+    if (_link != LinkState.connected) await connectTo(device);
+  }
+
+  /// Forgets one registered computer.
+  ///
+  /// Its downloaded songs stay and keep playing — they are files on this phone
+  /// and nothing about a pairing changes that. What is lost is the ability to
+  /// stream or fetch anything it holds and has not sent yet, and those rows go
+  /// straight to unreachable, which is what they now are.
+  Future<void> unpairDevice(String deviceId) async {
+    _db.deleteDevice(deviceId);
+    await _secrets.forget(deviceId);
+    _devices = [
+      for (final device in _devices)
+        if (device.id != deviceId) device,
+    ];
+    _links.remove(deviceId);
+
+    if (_server?.id == deviceId) {
+      _server = _devices.firstOrNull;
+      _plan = null;
+      _updateNeeded = Compatibility.ok;
+      _serverVersion = '';
+      _serverProtocol = 1;
+      if (_server == null) {
+        _db.deleteSetting(SettingKeys.pairedServerId);
+        _link = LinkState.unpaired;
+      } else {
+        _db.setSetting(SettingKeys.pairedServerId, _server!.id);
+        _link = linkFor(_server!.id);
+      }
+    }
+
+    _applyVisibility();
+    notifyListeners();
+  }
+
+  /// Forgets the active computer. What the Sync screen's "Disconnect" does.
   Future<void> unpair() async {
     final device = _server;
-    if (device != null) {
-      _db.deleteDevice(device.id);
-      await _secrets.forget(device.id);
-    }
-    _db.deleteSetting(SettingKeys.pairedServerId);
-    _server = null;
-    _plan = null;
-    _link = LinkState.unpaired;
-    notifyListeners();
+    if (device == null) return;
+    await unpairDevice(device.id);
   }
 
   // ------------------------------------------------------------------ likes
@@ -714,17 +1041,26 @@ class MobileController extends ChangeNotifier {
 
   // ------------------------------------------------------------------- sync
 
-  /// Asks the computer what's changed and, optionally, starts pulling it.
+  /// Asks every connected computer what's changed and, optionally, starts
+  /// pulling it.
+  ///
+  /// All of them, not only the active one. Each holds its own part of the
+  /// library and each answers about its own rows — that scoping is what
+  /// [SyncEngine.refreshMetadata]'s `deviceId` exists for — so a check that
+  /// visited one machine would leave the other's songs describing whatever they
+  /// looked like the last time it was asked.
+  ///
+  /// A computer that is asleep is skipped in silence. That is the ordinary
+  /// state of a machine a phone is not currently near, and reporting it as a
+  /// failed sync would put an alarm on the screen every time somebody left the
+  /// house.
   Future<void> refresh({bool autoDownload = false}) async {
-    final device = _server;
-    if (device == null) return;
-    if (_link != LinkState.connected) {
-      await connect();
-      if (_link != LinkState.connected) return;
-    }
+    if (_devices.isEmpty) return;
 
-    final client = _clientFor(device);
-    if (client == null) return;
+    await connectAll();
+    final reachable =
+        _devices.where((device) => isReachable(device.id)).toList();
+    if (reachable.isEmpty) return;
 
     // Armed here rather than when the transfers begin, and armed even for a
     // metadata-only check. A signal left in its cancelled state would silently
@@ -739,36 +1075,76 @@ class MobileController extends ChangeNotifier {
     _error = null;
     notifyListeners();
 
+    final missing = <Track>[];
+    final orphaned = <Track>[];
+    var activeVersion = 0;
+
     try {
-      // Before the library is read, not after. The computer's answer is
-      // authoritative about likes, so anything this phone still owes it has to
+      // Before any library is read, not after. A computer's answer is
+      // authoritative about likes, so anything this phone still owes has to
       // arrive first — otherwise the merge spends its time defending a like
       // against a reply that would have contained it.
       await _flushLikes();
-      _plan = await _engine.refreshMetadata(client, profile: downloadProfile);
-      _lastCheckedAt = DateTime.now();
-      _sync = SyncStatus(
-        phase: SyncPhase.idle,
-        total: _plan!.missing.length,
+
+      for (final device in reachable) {
+        final client = _clientFor(device);
+        if (client == null) continue;
+        try {
+          final plan = await _engine.refreshMetadata(
+            client,
+            profile: downloadProfile,
+            deviceId: device.id,
+            // See `_syncArtistProfiles`: with two libraries in one table,
+            // "this computer has never heard of that artist" is not evidence
+            // that the profile should go.
+            pruneArtistProfiles: _devices.length == 1,
+          );
+          if (device.id == _server?.id) activeVersion = plan.libraryVersion;
+          orphaned.addAll(plan.orphaned);
+        } finally {
+          client.close();
+        }
+      }
+
+      // Read once, at the end, rather than unioning each pass's answer. Every
+      // refresh recomputes it over the whole table, so the last one already
+      // describes every computer — and concatenating them would list the songs
+      // of the first computer once per computer.
+      missing.addAll(
+        _library.allTracks.where((t) => t.syncState != SyncState.downloaded),
       );
+      // Album order, the same order the engine's own plan came back in, so a
+      // sync fetches a record at a time rather than jumping about the library.
+      missing.sort((a, b) {
+        final byAlbum = a.albumKey.compareTo(b.albumKey);
+        if (byAlbum != 0) return byAlbum;
+        return (a.trackNumber ?? 0).compareTo(b.trackNumber ?? 0);
+      });
+
+      _plan = SyncPlan(
+        missing: missing,
+        orphaned: orphaned,
+        libraryVersion: activeVersion,
+        otherQuality:
+            SyncEngine.tracksAtOtherQuality(_library.allTracks, downloadProfile),
+      );
+      _lastCheckedAt = DateTime.now();
+      _sync = SyncStatus(phase: SyncPhase.idle, total: missing.length);
+      _applyVisibility();
       notifyListeners();
 
-      if (autoDownload && _plan!.missing.isNotEmpty) {
-        await _runDownload(client, _plan!.missing, closeClient: true);
+      if (autoDownload && missing.isNotEmpty) {
+        await _downloadAcross(missing);
         return;
       }
     } on LibraryClientException catch (error) {
       _error = error.userMessage;
-      _link = error.kind == ClientErrorKind.unauthorized
-          ? LinkState.offline
-          : LinkState.offline;
       _sync = SyncStatus(phase: SyncPhase.failed, message: error.userMessage);
     } catch (error) {
       _error = 'Could not read the library: $error';
       _sync = SyncStatus(phase: SyncPhase.failed, message: _error);
     } finally {
       _busy = false;
-      client.close();
       notifyListeners();
     }
   }
@@ -792,38 +1168,121 @@ class MobileController extends ChangeNotifier {
 
   /// Downloads a specific selection — one song, or a whole album.
   Future<void> downloadTracks(List<Track> tracks) async {
-    final device = _server;
-    if (device == null || tracks.isEmpty) return;
+    if (tracks.isEmpty || _devices.isEmpty) return;
 
     _engine.beginRun();
     _stopping = false;
+    await _downloadAcross(tracks);
+  }
 
-    if (_link != LinkState.connected) {
-      await connect();
-      if (_link != LinkState.connected) {
-        // Keep the version explanation if that's why we can't sync; replacing
-        // it with "can't reach your computer" would send someone hunting for
-        // a network fault that isn't there.
-        if (_link != LinkState.incompatible) {
-          _error = "Can't reach your computer right now.";
-        }
-        notifyListeners();
+  /// Fetches [tracks] from whichever computers hold them.
+  ///
+  /// One pass per computer, in sequence, reported as a single run: the count
+  /// people watch is "how many songs am I still waiting for", and splitting it
+  /// into two progress bars because the music happens to live on two machines
+  /// would be an interface describing its own plumbing.
+  ///
+  /// Each pass is handed the ids of everything the later passes will fetch, so
+  /// the queue written to disk always describes the whole job. A phone closed
+  /// half way through comes back knowing about both halves.
+  ///
+  /// Songs whose computer is asleep are not attempted and not counted as
+  /// failures. They stay exactly where they were — listed, unavailable, and
+  /// offered again the next time that machine is around.
+  Future<void> _downloadAcross(
+    List<Track> tracks, {
+    int completedBefore = 0,
+    int failuresBefore = 0,
+    int? runTotal,
+  }) async {
+    await connectAll();
+
+    // Grouped in the order the songs were handed over, so an album that lives
+    // on one computer is still fetched as an album.
+    final byDevice = <String, List<Track>>{};
+    final unreachable = <Track>[];
+    for (final track in tracks) {
+      final device = deviceForTrack(track);
+      if (device == null || !isReachable(device.id)) {
+        unreachable.add(track);
+        continue;
+      }
+      byDevice.putIfAbsent(device.id, () => <Track>[]).add(track);
+    }
+
+    if (byDevice.isEmpty) {
+      // Nothing here can be fetched from anywhere. Say which of the two reasons
+      // it is: a computer that is out of date needs a different action from one
+      // that is simply asleep, and telling somebody to check their Wi‑Fi when
+      // the app needs updating sends them hunting for a fault that isn't there.
+      _error = _link == LinkState.incompatible
+          ? _error
+          : unreachable.length == tracks.length && tracks.length > 1
+              ? 'None of these songs can be fetched right now — the computers '
+                  'holding them are not answering.'
+              : "Can't reach the computer holding this music right now.";
+      notifyListeners();
+      return;
+    }
+
+    final passes = byDevice.entries.toList();
+    var completed = completedBefore;
+    var failures = failuresBefore;
+    // Everything this run is responsible for, so no pass can free up space by
+    // deleting what another pass fetched.
+    final wholeRun = {for (final track in tracks) track.id};
+    // Everything about to be attempted, so the total is the job rather than
+    // whichever share of it is in flight.
+    final attempted = passes.fold(0, (sum, e) => sum + e.value.length);
+    final total = runTotal ?? (completedBefore + attempted);
+
+    for (var i = 0; i < passes.length; i++) {
+      if (_engine.isCancelled) break;
+      final device = registeredDevice(passes[i].key);
+      if (device == null) continue;
+      final client = _clientFor(device);
+      if (client == null) continue;
+
+      final status = await _runDownload(
+        client,
+        passes[i].value,
+        closeClient: true,
+        completedBefore: completed,
+        failuresBefore: failures,
+        runTotal: total,
+        tail: [
+          for (var j = i + 1; j < passes.length; j++)
+            for (final track in passes[j].value) track.id,
+        ],
+        alsoKeep: wholeRun,
+      );
+      if (status == null) return;
+      completed = status.completed;
+      failures = status.failures;
+      if (status.phase == SyncPhase.failed || status.phase == SyncPhase.idle) {
+        // Stopped by hand, or given up on. Either way the remaining passes are
+        // not started — the queue on disk still holds them, and continuing is
+        // what "Resume" is for.
         return;
       }
     }
-
-    final client = _clientFor(device);
-    if (client == null) return;
-    await _runDownload(client, tracks, closeClient: true);
   }
 
-  Future<void> _runDownload(
+  /// Runs one computer's share of a transfer.
+  ///
+  /// Returns the status the engine finished on, or null when the pass never
+  /// started — cancelled before the first byte, or refused by the storage
+  /// budget. The caller uses it to decide whether the *next* computer's share
+  /// should be attempted at all.
+  Future<SyncStatus?> _runDownload(
     LibraryClient client,
     List<Track> tracks, {
     required bool closeClient,
     int completedBefore = 0,
     int failuresBefore = 0,
     int? runTotal,
+    List<String> tail = const [],
+    Set<String> alsoKeep = const {},
   }) async {
     // A stop pressed while the library was being checked is a stop. Starting
     // the transfers anyway is exactly the behaviour that made the button feel
@@ -831,26 +1290,27 @@ class MobileController extends ChangeNotifier {
     if (_engine.isCancelled) {
       _stopping = false;
       notifyListeners();
-      return;
+      return null;
     }
 
     _busy = true;
     notifyListeners();
     try {
-      if (!await _makeRoomFor(tracks)) {
+      if (!await _makeRoomFor(tracks, alsoKeep: alsoKeep)) {
         // The budget says no and nothing may be removed to change that. Better
         // to say so before an hour of transfers than to fill the phone and
         // fail on the last song.
-        return;
+        return null;
       }
 
-      await _engine.download(
+      final status = await _engine.download(
         client: client,
         tracks: tracks,
         profile: downloadProfile,
         completedBefore: completedBefore,
         failuresBefore: failuresBefore,
         runTotal: runTotal,
+        tail: tail,
         onStatus: (status) {
           _sync = status;
           _publishActivity(status);
@@ -859,16 +1319,20 @@ class MobileController extends ChangeNotifier {
       );
       // Recompute what's left so the badge and the sync screen agree.
       _plan = SyncPlan(
-        missing: _library.tracks
+        missing: _library.allTracks
             .where((t) => t.syncState != SyncState.downloaded)
             .toList(),
         orphaned: _plan?.orphaned ?? const [],
         libraryVersion: _plan?.libraryVersion ?? 0,
         otherQuality: SyncEngine.tracksAtOtherQuality(
-          _library.tracks,
+          _library.allTracks,
           downloadProfile,
         ),
       );
+      // Songs that have just arrived are no longer hidden, whatever the switch
+      // says — they are on this device now.
+      _applyVisibility();
+      return status;
     } finally {
       _busy = false;
       _stopping = false;
@@ -914,7 +1378,17 @@ class MobileController extends ChangeNotifier {
   /// under any converting profile the latter is an over-estimate — sometimes
   /// by a factor of five — and refusing a sync that would comfortably have fit
   /// is a worse failure than being slightly optimistic.
-  Future<bool> _makeRoomFor(List<Track> tracks) async {
+  ///
+  /// [alsoKeep] names songs that are not part of *this* pass but belong to the
+  /// same run — the shares still to be fetched from the other computers, and
+  /// the ones already fetched from them. Without it, a run that spans two
+  /// machines and is up against the budget would let the second pass evict what
+  /// the first had just brought over, and the sync would spend the evening
+  /// downloading the same library round and round.
+  Future<bool> _makeRoomFor(
+    List<Track> tracks, {
+    Set<String> alsoKeep = const {},
+  }) async {
     final budget = storage.budget;
     if (budget == null) return true;
 
@@ -932,7 +1406,7 @@ class MobileController extends ChangeNotifier {
 
     // Whatever is being fetched right now must survive the clean-up, or a sync
     // could delete the song it is about to download.
-    final keep = {for (final track in tracks) track.id};
+    final keep = {for (final track in tracks) track.id, ...alsoKeep};
     final plan = storage.planEviction(incomingBytes: incoming, keep: keep);
     if (plan.isEmpty) return true;
 
@@ -1002,7 +1476,7 @@ class MobileController extends ChangeNotifier {
   /// Retries songs whose last transfer failed.
   Future<void> retryFailed() async {
     final failed =
-        _library.tracks.where((t) => t.syncState == SyncState.failed).toList();
+        _library.allTracks.where((t) => t.syncState == SyncState.failed).toList();
     if (failed.isEmpty) return;
     await downloadTracks(failed);
   }
@@ -1037,13 +1511,13 @@ class MobileController extends ChangeNotifier {
   /// Recomputes what is still missing after downloads were removed.
   Future<void> _refreshPlan() async {
     _plan = SyncPlan(
-      missing: _library.tracks
+      missing: _library.allTracks
           .where((t) => t.syncState != SyncState.downloaded)
           .toList(),
       orphaned: _plan?.orphaned ?? const [],
       libraryVersion: _plan?.libraryVersion ?? 0,
       otherQuality:
-          SyncEngine.tracksAtOtherQuality(_library.tracks, downloadProfile),
+          SyncEngine.tracksAtOtherQuality(_library.allTracks, downloadProfile),
     );
   }
 

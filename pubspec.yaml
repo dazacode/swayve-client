@@ -31,6 +31,29 @@ dependencies:
   flutter:
     sdk: flutter
 
+  # Material and Cupertino, which as of Flutter 3.47 are packages rather than
+  # part of the SDK. `package:flutter/material.dart` and its Cupertino twin
+  # still exist and are scheduled for formal deprecation in the November
+  # release; this project moved with `dart fix --apply
+  # --code=migrate_design_widgets`, which rewrote the imports in 72 files and
+  # changed nothing else.
+  #
+  # The reason to move early rather than wait for the deprecation is that these
+  # ship weekly instead of quarterly, and this app leans on Material harder than
+  # its appearance suggests — `AppTheme` restyles about thirty component themes
+  # precisely *because* it wants Material's ink, focus, text editing and
+  # accessibility plumbing underneath and none of its looks.
+  #
+  # The cost is real and is paid in `app.dart`: five dependencies still import
+  # the SDK libraries — fluent_ui, qr_flutter, mobile_scanner, webview_flutter
+  # and flutter_staggered_grid_view — and as of 3.47 those are a different
+  # library from this one, so their widgets cannot see the `ThemeData` or the
+  # localizations `MaterialApp` publishes. `MaterialUiCompatibilityBridge` maps
+  # them across. It is deprecated on arrival and comes out the day the last of
+  # those five ships a migrated version.
+  material_ui: ^1.0.0
+  cupertino_ui: ^1.0.0
+
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8

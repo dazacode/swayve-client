@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
@@ -1090,12 +1090,10 @@ class _Marginalia extends StatelessWidget {
 
     // By hash rather than by id: a like belongs to the recording, so the copy
     // of this song that happens to be in the queue and the one filed elsewhere
-    // in the library are the same like. The cached list is identity-stable
-    // across everything that is not a like, so this costs one comparison per
-    // like rather than a rebuild per notification.
-    final liked = context
-        .select<LibraryStore, List<Track>>((s) => s.likedTracks)
-        .any((t) => t.hash == track.hash);
+    // in the library are the same like. Answered from the store's own index,
+    // which is one lookup rather than a walk of the liked list.
+    final liked =
+        context.select<LibraryStore, bool>((s) => s.isLikedHash(track.hash));
 
     return Row(
       children: [

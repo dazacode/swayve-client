@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
@@ -12,6 +12,7 @@ import '../../core/widgets/app_page.dart';
 import '../../design/design.dart';
 import '../albums/album_detail_screen.dart'
     show PosterBackButton, PosterGlyphButton, PosterPlayDisc, PosterTextAction;
+import '../library/like_actions.dart';
 import '../library/track_list_view.dart';
 import '../player/play_actions.dart';
 
@@ -390,71 +391,104 @@ class _PosterAlbumTileState extends State<_PosterAlbumTile> {
     final ink = PosterSurface.inkOf(context);
     final inkSoft = PosterSurface.inkSoftOf(context);
 
-    return Semantics(
+    // One node for the record, and the heart beside it as a second — the same
+    // arrangement, for the same reason, as [AlbumTile] on the canvas: an
+    // excluded node swallows its children's actions, and a heart nobody can
+    // reach without seeing it is not a control.
+    final tile = Semantics(
       button: true,
       label: '${album.name}, ${album.artist}',
+      onTap: () => AppNavigator.openAlbum(context, album),
       excludeSemantics: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          onTap: () => AppNavigator.openAlbum(context, album),
-          behavior: HitTestBehavior.opaque,
-          child: SizedBox(
-            width: widget.size,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Stack(
-                  children: [
-                    MusicArtwork(
-                      size: widget.size,
-                      shape: ArtworkShape.album,
-                      path: album.artworkPath,
-                      label: album.name,
-                    ),
-                    // The pointer-only shortcut into playback, exactly as the
-                    // canvas tile has it. On touch the tap already opens the
-                    // record, and there is no hover to reveal this.
-                    Positioned(
-                      right: AppSpace.xs,
-                      bottom: AppSpace.xs,
-                      child: AnimatedOpacity(
-                        opacity: _hovered ? 1 : 0,
-                        duration: AppMotion.of(context, AppMotion.fast),
-                        child: IgnorePointer(
-                          ignoring: !_hovered,
-                          child: PosterPlayDisc(
-                            size: PlayButton.small,
-                            label: 'Play ${album.name}',
-                            onPressed: () => playAndShow(
-                              context,
-                              album.tracks,
-                              queueTitle: album.name,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+      child: Stack(
+        children: [
+          MusicArtwork(
+            size: widget.size,
+            shape: ArtworkShape.album,
+            path: album.artworkPath,
+            label: album.name,
+          ),
+          // The pointer-only shortcut into playback, exactly as the canvas
+          // tile has it. On touch the tap already opens the record, and there
+          // is no hover to reveal this.
+          Positioned(
+            right: AppSpace.xs,
+            bottom: AppSpace.xs,
+            child: AnimatedOpacity(
+              opacity: _hovered ? 1 : 0,
+              duration: AppMotion.of(context, AppMotion.fast),
+              child: IgnorePointer(
+                ignoring: !_hovered,
+                child: PosterPlayDisc(
+                  size: PlayButton.small,
+                  label: 'Play ${album.name}',
+                  onPressed: () => playAndShow(
+                    context,
+                    album.tracks,
+                    queueTitle: album.name,
+                  ),
                 ),
-                const SizedBox(height: AppSpace.xs),
-                Text(
-                  album.name,
-                  style: AppType.title.copyWith(color: ink),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  album.artist,
-                  style: AppType.metadata.copyWith(color: inkSoft),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
+              ),
             ),
+          ),
+        ],
+      ),
+    );
+
+    final caption = ExcludeSemantics(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            album.name,
+            style: AppType.title.copyWith(color: ink),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          Text(
+            album.artist,
+            style: AppType.metadata.copyWith(color: inkSoft),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: () => AppNavigator.openAlbum(context, album),
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        child: SizedBox(
+          width: widget.size,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              tile,
+              const SizedBox(height: AppSpace.xs),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(child: caption),
+                  // On the artist's own field, so the heart takes the record's
+                  // ink rather than the ground's greys, which are invisible on
+                  // a saturated poster.
+                  AlbumLikeButton(
+                    album: album,
+                    color: ink,
+                    dimColor: inkSoft,
+                    iconSize: 16,
+                    target: 28,
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ),

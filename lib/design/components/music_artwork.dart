@@ -253,12 +253,11 @@ class MediaTileLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    final lines = Column(
       crossAxisAlignment:
           centered ? CrossAxisAlignment.center : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        const SizedBox(height: AppSpace.xs),
         Text(
           title,
           style: AppType.title,
@@ -282,6 +281,13 @@ class MediaTileLabel extends StatelessWidget {
             textAlign: centered ? TextAlign.center : TextAlign.start,
           ),
       ],
+    );
+
+    return Column(
+      crossAxisAlignment:
+          centered ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [const SizedBox(height: AppSpace.xs), lines],
     );
   }
 }

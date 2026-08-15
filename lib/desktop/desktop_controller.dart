@@ -3,16 +3,21 @@ import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
 
 import '../core/app_info.dart';
 import '../core/database/app_database.dart';
 import '../core/models/device.dart';
+import '../core/models/intake.dart';
 import '../core/networking/discovery.dart';
 import '../core/networking/network_info.dart';
 import '../core/networking/protocol.dart';
 import '../core/services/app_paths.dart';
 import '../core/services/device_identity.dart';
 import '../core/services/library_store.dart';
+import 'cleanup/cleanup_service.dart';
+import 'intake/intake_service.dart';
+import 'intake/music_place.dart';
 import 'scanner/library_scanner.dart';
 import 'server/library_server.dart';
 import 'server/pairing_manager.dart';
@@ -54,6 +59,8 @@ class DesktopController extends ChangeNotifier {
       onChanged: () => rescan(reason: ScanReason.watcher),
       onError: (error) => _setWarning(_describe(error)),
     );
+    intake = IntakeService(db: _db);
+    intake.addListener(notifyListeners);
     // A heart pressed on this computer has to reach the phones as surely as
     // one pressed on a phone reaches this computer. Nothing pushes; phones
     // come and look when the library version moves, so moving it is the whole
@@ -78,6 +85,11 @@ class DesktopController extends ChangeNotifier {
   late final TranscodeService transcoder;
   late final DiscoveryResponder _discovery;
   late final FolderWatcher _watcher;
+
+  /// Brings scattered music into the sandbox. Public for the same reason
+  /// [transcoder] is: the setup flow reports on it directly, and forwarding a
+  /// dozen getters through here would only hide where the state lives.
+  late final IntakeService intake;
 
   static const _scanner = LibraryScanner();
 
@@ -252,6 +264,46 @@ class DesktopController extends ChangeNotifier {
     await rescan(reason: ScanReason.manual);
   }
 
+  /// Takes [path] as the sandbox without scanning it yet.
+  ///
+  /// [setMusicFolder]'s sibling, and the difference is the scan. That one is
+  /// somebody pointing at a folder full of music, so reading it immediately is
+  /// the whole intent. This one runs a moment before intake starts writing
+  /// into an empty folder, and scanning it now would read nothing, at length,
+  /// while competing for the disk the transfer is about to need. The scan that
+  /// matters comes afterwards, from [_rescanAfterIntake], carrying the hashes
+  /// intake measured on the way past.
+  ///
+  /// Adopted before the transfer rather than after so that a run interrupted
+  /// half way comes back to a library that already knows where its music
+  /// lives — otherwise the files would be in the sandbox and the app would
+  /// still be asking which folder to use.
+  Future<void> adoptSandbox(String path) async {
+    final directory = Directory(path);
+    if (!directory.existsSync()) {
+      try {
+        directory.createSync(recursive: true);
+      } on FileSystemException catch (error) {
+        _setWarning(
+          'Could not create ${p.basename(path)}: '
+          '${error.osError?.message ?? error.message}',
+        );
+        return;
+      }
+    }
+
+    if (_musicFolder == path) return;
+
+    // Deliberately not clearing tracks the way [setMusicFolder] does. That
+    // clears because a new folder is a different library; this is the same
+    // library gaining a home, and on the path where somebody already had a
+    // folder its contents are about to be exactly what they were.
+    _musicFolder = path;
+    _db.setSetting(SettingKeys.musicFolder, path);
+    await _watcher.watch(path);
+    notifyListeners();
+  }
+
   Future<void> forgetFolder() async {
     await _watcher.stop();
     _db.deleteSetting(SettingKeys.musicFolder);
@@ -261,6 +313,107 @@ class DesktopController extends ChangeNotifier {
     _bumpLibraryVersion();
     _library.reload();
     notifyListeners();
+  }
+
+  // ------------------------------------------------------------------ intake
+
+  /// Where cleanup keeps the copies it has set aside.
+  ///
+  /// Read here so the scanner can be told to walk around it. Those files are
+  /// inside the library folder and are still perfectly playable audio, so a
+  /// scan that wandered in would re-import everything cleanup had just tidied
+  /// away — and the phone would download it all again.
+  CleanupService get cleanup =>
+      CleanupService(sandbox: Directory(_musicFolder ?? '.'));
+
+  /// Brings the chosen places into the sandbox and folds the result into the
+  /// library.
+  ///
+  /// The sequencing here is the whole point, and each step is load-bearing:
+  ///
+  /// * The watcher is suspended first. Intake writes thousands of files into
+  ///   the folder it is watching, and every pause in that burst longer than
+  ///   the quiet period would otherwise start a scan across files still
+  ///   arriving.
+  /// * Exactly one rescan runs afterwards, which is the obligation suspending
+  ///   creates — nothing is queued while suspended, so a missed rescan here
+  ///   means music that is on disk and not in the library.
+  /// * That rescan is handed the hashes intake already measured. Without them
+  ///   it would read every byte a second time to learn what has just been
+  ///   written down, which on a real library is the largest single cost in
+  ///   setting one up.
+  ///
+  /// The watcher is resumed in a `finally`: a failed intake that left watching
+  /// switched off would leave the app silently blind to new music until it was
+  /// next restarted.
+  Future<IntakeBatch?> bringIn({
+    required List<MusicPlace> places,
+    required IntakeMode mode,
+  }) async {
+    final sandbox = _musicFolder;
+    if (sandbox == null) {
+      _setWarning('Choose where your library should live first.');
+      return null;
+    }
+
+    _watcher.suspend();
+    try {
+      final batch = await intake.start(
+        places: places,
+        mode: mode,
+        sandboxPath: sandbox,
+      );
+      if (batch != null) await _rescanAfterIntake(batch.id);
+      return batch;
+    } catch (error) {
+      _setWarning('Could not bring your music in: ${_describe(error)}');
+      return null;
+    } finally {
+      _watcher.resume();
+    }
+  }
+
+  /// Picks up a run that the app was closed in the middle of.
+  Future<void> resumeIntake() async {
+    final unfinished = _db.unfinishedIntake();
+    final sandbox = _musicFolder;
+    if (unfinished == null || sandbox == null) return;
+
+    _watcher.suspend();
+    try {
+      await intake.resume(unfinished.id, sandboxPath: sandbox);
+      await _rescanAfterIntake(unfinished.id);
+    } catch (error) {
+      _setWarning('Could not finish bringing your music in: '
+          '${_describe(error)}');
+    } finally {
+      _watcher.resume();
+    }
+  }
+
+  /// Puts a batch's files back where they came from, and forgets them.
+  Future<int> undoIntake(String batchId) async {
+    _watcher.suspend();
+    try {
+      final restored = await intake.undo(batchId);
+      await rescan(reason: ScanReason.manual);
+      return restored;
+    } finally {
+      _watcher.resume();
+    }
+  }
+
+  /// The one scan that answers for everything intake just did.
+  Future<void> _rescanAfterIntake(String batchId) async {
+    final hints = <String, HashHint>{};
+    for (final record in _db.intakeFiles(batchId, outcome: IntakeOutcome.done)) {
+      final path = record.destPath;
+      final hash = record.hash;
+      if (path != null && hash != null) {
+        hints[path] = (size: record.size, hash: hash);
+      }
+    }
+    await rescan(reason: ScanReason.startup, hashHints: hints);
   }
 
   // -------------------------------------------------------------------- scan
@@ -274,6 +427,7 @@ class DesktopController extends ChangeNotifier {
   Future<void> rescan({
     ScanReason reason = ScanReason.manual,
     bool force = false,
+    Map<String, HashHint> hashHints = const {},
   }) async {
     final folder = _musicFolder;
     if (folder == null) return;
@@ -320,6 +474,8 @@ class DesktopController extends ChangeNotifier {
         artworkDirPath: AppPaths.instance.artworkDir.path,
         knownByPath: known,
         idByHash: idByHash,
+        hashHints: hashHints,
+        excludePaths: {cleanup.quarantineDir.path},
         // Deliberately not notifying here: the scanner reports every file, and
         // a listener rebuild per file is far more work than the reading is.
         // The ticker below repaints at a rate a progress bar can actually show.

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
@@ -76,11 +76,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
     // player. The two collection lengths are re-derived only when the library
     // reloads, so reading them here is the same cost as reading the two counts
     // this already took.
-    final (downloaded, total, albumCount, artistCount, liked) =
-        context.select<LibraryStore, (int, int, int, int, int)>(
+    final (downloaded, total, listed, albumCount, artistCount, liked) =
+        context.select<LibraryStore, (int, int, int, int, int, int)>(
       (library) => (
         library.downloadedCount,
         library.trackCount,
+        library.visibleCount,
         library.albums.length,
         library.artists.length,
         library.likedCount,
@@ -138,7 +139,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
               // Superscript figures beside each word, which is where the size
               // of a collection belongs on a page like this. It also frees the
               // line below to say only what this phone is actually holding.
-              counts: [total, albumCount, artistCount],
+              //
+              // What is *listed*, not what the library holds. All three of
+              // these count the same filtered set, so a phone hiding songs it
+              // does not have shows three numbers that agree with the three
+              // pages behind them. The library's real size has its own line
+              // below, as "To sync".
+              counts: [listed, albumCount, artistCount],
             ),
           ),
           Padding(

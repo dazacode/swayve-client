@@ -5,6 +5,7 @@ import 'package:music_sync/core/audio/audio_quality.dart';
 import 'package:music_sync/core/database/app_database.dart';
 import 'package:music_sync/core/models/device.dart';
 import 'package:music_sync/core/models/track.dart';
+import 'package:music_sync/core/models/track_edit.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
@@ -269,6 +270,67 @@ void main() {
         ),
       );
       expect(reopened.trackById('old-1')!.spec.bitDepth, 16);
+    });
+  });
+
+  /// What merging folders that grew up apart actually produces.
+  group('the same song in two places', () {
+    test('files sharing bytes are grouped, and singletons are left out', () {
+      db
+        ..upsertTrack(_track(id: 'a', hash: 'same', sourcePath: r'D:\1.mp3'))
+        ..upsertTrack(
+            _track(id: 'b', hash: 'same', sourcePath: r'C:\dl\1.mp3'))
+        ..upsertTrack(_track(id: 'c', hash: 'lonely', sourcePath: r'D:\2.mp3'));
+
+      final groups = db.tracksByDuplicateHash();
+
+      expect(groups.keys, ['same']);
+      expect(groups['same']!.map((t) => t.id).toSet(), {'a', 'b'});
+    });
+
+    test('three copies of one song come back as one group of three', () {
+      for (final id in ['a', 'b', 'c']) {
+        db.upsertTrack(
+          _track(id: id, hash: 'same', sourcePath: 'D:\\$id.mp3'),
+        );
+      }
+
+      expect(db.tracksByDuplicateHash()['same'], hasLength(3));
+    });
+
+    test('a library with nothing duplicated returns nothing', () {
+      db
+        ..upsertTrack(_track(id: 'a', hash: 'one'))
+        ..upsertTrack(_track(id: 'b', hash: 'two'));
+
+      expect(db.tracksByDuplicateHash(), isEmpty);
+    });
+
+    test('removing a quarantined copy leaves the surviving one alone', () {
+      db
+        ..upsertTrack(_track(id: 'a', hash: 'same', sourcePath: r'D:\keep.flac'))
+        ..upsertTrack(_track(id: 'b', hash: 'same', sourcePath: r'C:\bin.mp3'))
+        // The correction and the heart are keyed by content hash, and the
+        // whole reason the copy went is that these exact bytes are still in
+        // the library — so both must survive the row being deleted.
+        ..setLiked('same', true)
+        ..saveEdit(TrackEdit(hash: 'same', title: 'Corrected'));
+
+      db.deleteTracksByPath([r'C:\bin.mp3']);
+
+      final survivors = db.allTracks();
+      expect(survivors, hasLength(1));
+      expect(survivors.single.sourcePath, r'D:\keep.flac');
+      expect(survivors.single.liked, isTrue);
+      expect(survivors.single.title, 'Corrected');
+    });
+
+    test('deleting by a path nothing sits at changes nothing', () {
+      db.upsertTrack(_track(id: 'a', hash: 'one', sourcePath: r'D:\1.mp3'));
+
+      db.deleteTracksByPath([r'D:\never-existed.mp3']);
+
+      expect(db.allTracks(), hasLength(1));
     });
   });
 }

@@ -263,7 +263,7 @@ class TranscodeService extends ChangeNotifier {
         // on every sync.
         await _safeDelete(partial);
         await _writeMeta(track, profile, const {'passthrough': true});
-        return _originalVariant(track, source);
+        return await _originalVariant(track, source);
       }
 
       if (output.existsSync()) await _safeDelete(output);

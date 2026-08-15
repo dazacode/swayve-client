@@ -67,6 +67,23 @@ typedef KnownFile = ({
   bool hasSpec,
 });
 
+/// A hash somebody else has already paid for.
+///
+/// Intake hashes every file it brings into the sandbox, to know a duplicate
+/// when it sees one. The scan that follows would then hash all of them again,
+/// because a moved file arrives at a path [KnownFile] has never heard of — so
+/// setting up a 41 GB library reads 82 GB, and half of that reading learns
+/// something already written down.
+///
+/// [size] is not decoration. A hint is only trusted when the file on disk is
+/// still exactly the size it was when the hash was taken, which is the same
+/// staleness test the scanner already applies to its own rows. It is not proof
+/// — a file could be edited to the same length between the two passes — and
+/// that is an acceptable risk for a hint consumed seconds later, by the same
+/// session, with the folder watcher suspended. A hint from any other source
+/// would not be.
+typedef HashHint = ({int size, String hash});
+
 /// Scans a music folder across every core the machine has.
 ///
 /// Reading a library is dominated by one thing: SHA-256 over the audio bytes,
@@ -105,9 +122,13 @@ class LibraryScanner {
     required String artworkDirPath,
     required Map<String, KnownFile> knownByPath,
     required Map<String, String> idByHash,
+    Map<String, HashHint> hashHints = const {},
+    Set<String> excludePaths = const {},
     void Function(ScanProgress progress)? onProgress,
   }) async {
-    final found = await Isolate.run(() => _enumerate(folderPath));
+    final found = await Isolate.run(
+      () => _enumerate(folderPath, excludePaths),
+    );
 
     final issues = <ScanIssue>[...found.issues];
     final seenPaths = <String>{};
@@ -159,6 +180,7 @@ class LibraryScanner {
       todo: todo,
       folderPath: folderPath,
       artworkDirPath: artworkDirPath,
+      hashHints: hashHints,
       onProgress: onProgress,
     );
 
@@ -195,6 +217,7 @@ class LibraryScanner {
     required List<_Candidate> todo,
     required String folderPath,
     required String artworkDirPath,
+    required Map<String, HashHint> hashHints,
     required void Function(ScanProgress progress)? onProgress,
   }) async {
     final shards = _shard(todo);
@@ -254,6 +277,7 @@ class LibraryScanner {
             files: shard,
             folderPath: folderPath,
             artworkDirPath: artworkDirPath,
+            hashHints: hashHints,
             nowMs: nowMs,
             sendPort: port.sendPort,
           ),
@@ -331,11 +355,27 @@ class _ReadResult {
 /// An unreadable subfolder is reported and stepped over rather than being
 /// allowed to abort the whole scan — one permission-denied directory should not
 /// cost the user their library.
-Future<_Enumeration> _enumerate(String folderPath) async {
+Future<_Enumeration> _enumerate(
+  String folderPath,
+  Set<String> excludePaths,
+) async {
   final root = Directory(folderPath);
   if (!root.existsSync()) {
     throw FileSystemException('Music folder not found', folderPath);
   }
+
+  // Folders the app keeps inside the library folder for its own purposes, and
+  // which are emphatically not part of somebody's music. Cleanup's quarantine
+  // is the one that matters: it holds the losing copies of duplicates under
+  // their own extension, and a scan that walked back into it would re-import
+  // every file that was just tidied away — and the phone would download them
+  // all over again. Cleanup already stores them under a `.quarantined` suffix
+  // that `isSupportedAudioFile` rejects, so this is the second of two locks on
+  // the same door; the first one is a naming convention, and naming
+  // conventions are exactly what a later refactor forgets.
+  final excluded = excludePaths
+      .map((path) => p.normalize(path).toLowerCase())
+      .toSet();
 
   final files = <_Candidate>[];
   final issues = <ScanIssue>[];
@@ -357,6 +397,10 @@ Future<_Enumeration> _enumerate(String folderPath) async {
     if (entity is! File) continue;
     if (!isSupportedAudioFile(entity.path)) continue;
     if (p.basename(entity.path).startsWith('.')) continue;
+    if (excluded.isNotEmpty) {
+      final path = p.normalize(entity.path).toLowerCase();
+      if (excluded.any((dir) => p.isWithin(dir, path))) continue;
+    }
 
     try {
       final stat = entity.statSync();
@@ -381,6 +425,7 @@ class _WorkerRequest {
     required this.files,
     required this.folderPath,
     required this.artworkDirPath,
+    required this.hashHints,
     required this.nowMs,
     required this.sendPort,
   });
@@ -388,6 +433,9 @@ class _WorkerRequest {
   final List<_Candidate> files;
   final String folderPath;
   final String artworkDirPath;
+
+  /// Hashes already measured elsewhere. Empty for an ordinary rescan.
+  final Map<String, HashHint> hashHints;
 
   /// One timestamp for the whole scan, so "recently added" orders by the run
   /// rather than by which worker happened to reach a file first.
@@ -420,7 +468,14 @@ Future<void> _workerEntryPoint(_WorkerRequest request) async {
     request.sendPort.send(_Tick(p.basename(candidate.path)));
 
     try {
-      final hash = await hashFile(file);
+      // A hint is taken only when the file is still the size it was measured
+      // at. Tags are read either way: parsing a header is cheap, where the
+      // hash is a read of every byte in the file and is the whole cost being
+      // avoided here.
+      final hint = request.hashHints[candidate.path];
+      final hash = hint != null && hint.size == candidate.size
+          ? hint.hash
+          : await hashFile(file);
       final metadata = extractMetadata(file, libraryRoot: request.folderPath);
 
       final albumKey = Track.albumKeyFor(metadata.albumArtist, metadata.album);

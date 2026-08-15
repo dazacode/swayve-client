@@ -56,9 +56,22 @@ class SyncEngine {
   ///
   /// Metadata is always merged — even when nothing needs downloading — so the
   /// phone's library reflects retagged songs.
+  /// [deviceId] names the computer this library came from, and is what makes a
+  /// phone paired with more than one of them coherent. Every row merged here is
+  /// stamped with it, and only rows carrying it are considered when working out
+  /// what has been deleted — without that, refreshing from one computer would
+  /// read the *other* computer's entire library as orphaned and offer to throw
+  /// it away.
+  ///
+  /// Null means "this phone has one library and it is this one", which is what
+  /// every caller did before there could be two. It keeps the old behaviour
+  /// exactly: rows are stamped with nothing, orphans are anything the answer
+  /// did not mention, and the library version is the single global one.
   Future<SyncPlan> refreshMetadata(
     LibraryClient client, {
     SyncProfile profile = SyncProfile.original,
+    String? deviceId,
+    bool pruneArtistProfiles = true,
   }) async {
     final remote = await client.library();
 
@@ -101,6 +114,10 @@ class SyncEngine {
       merged.add(incoming.copyWith(
         likedAt: likedAt,
         clearLiked: likedAt == null,
+        // Whose music this is. Stamped on every merge rather than only on the
+        // first, so a song that moved from one paired computer to another
+        // follows the machine that is actually advertising it now.
+        originDeviceId: deviceId,
         // Keep whatever this device already has for the same audio.
         localPath: held?.localPath,
         syncState: held != null ? SyncState.downloaded : SyncState.remote,
@@ -128,17 +145,28 @@ class SyncEngine {
     // silence.
     if (remote.keepsLikes) _db.setLikes(likes);
 
-    // Rows the computer no longer advertises. Their audio stays on the phone —
-    // deleting a user's music without asking is not the app's call — but the
-    // sync screen offers to free the space.
+    // Rows *this computer* no longer advertises. Their audio stays on the
+    // phone — deleting a user's music without asking is not the app's call —
+    // but the sync screen offers to free the space.
+    //
+    // Scoped to this device's own rows first. A phone paired with a laptop and
+    // a desktop holds two libraries in one table, and every song belonging to
+    // the machine that is not answering right now would otherwise look exactly
+    // like a song that had been deleted from the one that is.
     final orphaned = localTracks
+        .where((t) => deviceId == null || t.originDeviceId == deviceId)
         .where((t) => !remoteIds.contains(t.id))
         .where((t) => !remoteIds.contains(t.hash))
         .toList();
 
-    _db.setIntSetting(SettingKeys.libraryVersion, remote.version);
+    _db.setIntSetting(
+      deviceId == null
+          ? SettingKeys.libraryVersion
+          : SettingKeys.libraryVersionFor(deviceId),
+      remote.version,
+    );
     await _syncArtwork(client, remote.tracks);
-    await _syncArtistProfiles(client);
+    await _syncArtistProfiles(client, prune: pruneArtistProfiles);
     _library.reload();
 
     final missing = _db
@@ -226,7 +254,18 @@ class SyncEngine {
   /// is what the phone holds, including the removal of a profile that was
   /// reverted over there — with one exception: the image path names a file on
   /// *this* device, which the computer has no way of knowing.
-  Future<void> _syncArtistProfiles(LibraryClient client) async {
+  ///
+  /// [prune] is false when this phone is paired with more than one computer.
+  /// Artist details are keyed by artist and carry no notion of which machine
+  /// they came from, so "the computer no longer has this profile" and "this
+  /// computer has never heard of this artist" are the same answer — and acting
+  /// on it would have each computer's sync delete the other's biographies. The
+  /// cost of keeping them is a few kilobytes of text that may name an artist
+  /// nobody has songs by any more, which nothing in the interface ever shows.
+  Future<void> _syncArtistProfiles(
+    LibraryClient client, {
+    bool prune = true,
+  }) async {
     if (_cancel.isCancelled) return;
 
     final List<RemoteArtistProfile> remote;
@@ -282,6 +321,7 @@ class SyncEngine {
     // Profiles the computer no longer has. Unlike downloaded audio, there is
     // nothing here worth keeping against the owner's wishes — the text came
     // from the computer in the first place, and it has been reverted there.
+    if (!prune) return;
     final stale = _db
         .allArtistProfiles()
         .keys
@@ -306,8 +346,9 @@ class SyncEngine {
     int completedBefore = 0,
     int failuresBefore = 0,
     int? runTotal,
+    List<String> tail = const [],
   }) async {
-    final total = runTotal ?? (completedBefore + tracks.length);
+    final total = runTotal ?? (completedBefore + tracks.length + tail.length);
 
     var status = SyncStatus(
       phase: SyncPhase.downloading,
@@ -328,7 +369,15 @@ class SyncEngine {
     /// is on disk waiting to be resumed.
     void remember(int from) {
       SyncRun(
-        pending: [for (var i = from; i < tracks.length; i++) tracks[i].id],
+        pending: [
+          for (var i = from; i < tracks.length; i++) tracks[i].id,
+          // Songs this pass is not going to fetch because they live on a
+          // different computer, which the controller will visit after this
+          // one. They belong in the queue on disk from the first byte: a phone
+          // closed half way through a two-computer sync has to come back
+          // knowing about both halves, not just the one it happened to be on.
+          ...tail,
+        ],
         total: total,
         completed: completed,
         profileId: profile.id,
@@ -361,7 +410,7 @@ class SyncEngine {
           clearCurrent: true,
           completed: completed,
           failures: failures,
-          message: _stoppedMessage(tracks.length - index),
+          message: _stoppedMessage(tracks.length - index + tail.length),
         );
         onStatus(status);
         return status;
@@ -461,7 +510,7 @@ class SyncEngine {
           completed: completed,
           failures: failures,
           clearCurrent: true,
-          message: _stoppedMessage(tracks.length - index),
+          message: _stoppedMessage(tracks.length - index + tail.length),
         );
         onStatus(status);
         return status;
@@ -514,11 +563,26 @@ class SyncEngine {
       SettingKeys.lastSyncAt,
       '${DateTime.now().millisecondsSinceEpoch}',
     );
-    SyncRun.clear(_db);
+    // Only when this pass was the last one. A run spanning two computers calls
+    // this once per computer, and clearing the queue after the first would
+    // throw away everything still owed by the second — the exact failure the
+    // queue exists to prevent.
+    if (tail.isEmpty) {
+      SyncRun.clear(_db);
+    } else {
+      remember(tracks.length);
+    }
     _library.reload();
 
     status = SyncStatus(
-      phase: failures > 0 && completed == 0 ? SyncPhase.failed : SyncPhase.done,
+      // A pass that has a tail behind it has not finished the run, whatever it
+      // did with its own share of it. Saying "done" here would put a finished
+      // Lock Screen card up half way through.
+      phase: failures > 0 && completed == 0
+          ? SyncPhase.failed
+          : tail.isEmpty
+              ? SyncPhase.done
+              : SyncPhase.downloading,
       completed: completed,
       total: total,
       failures: failures,

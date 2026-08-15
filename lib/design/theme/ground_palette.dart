@@ -49,7 +49,17 @@ class GroundPalette {
     required this.positive,
     required this.caution,
     required this.negative,
+    this.highContrast = false,
   });
+
+  /// Whether this is the reinforced version of its brightness.
+  ///
+  /// Set on [darkHighContrast] and [lightHighContrast] and nowhere else. Two
+  /// things read it: [AccentPalette] raises its contrast floor when it is true,
+  /// and `AppTheme` uses it to tell the two variants of a brightness apart in
+  /// [operator ==], which is what stops a theme rebuild being skipped when the
+  /// only thing that changed was the system's high-contrast switch.
+  final bool highContrast;
 
   /// Which of the two this is.
   ///
@@ -225,16 +235,141 @@ class GroundPalette {
     negative: Color(0xFFBE2429),
   );
 
+  /// The dark ground, reinforced.
+  ///
+  /// What the product wears when the platform says the person using it has
+  /// asked for high contrast — a setting Flutter 3.47 started reporting on
+  /// Android as well as Apple, which is what made this worth building. It is
+  /// not a third theme: it is [dark] with every separation in it widened until
+  /// it can be seen, and nothing else about the design changes.
+  ///
+  /// Every figure was measured with `contrastRatio`, and the column that
+  /// matters is the middle one — what the shipped ground holds today:
+  ///
+  /// | slot                   | dark holds | high contrast | measured against |
+  /// |------------------------|------------|---------------|------------------|
+  /// | textPrimary            | 18.56:1    | 21.00:1       | canvas           |
+  /// | textSecondary          | 6.40:1     | 14.23:1       | canvas           |
+  /// | textDisabled           | 3.12:1     | 7.53:1        | canvas           |
+  /// | divider                | 1.21:1     | 3.87:1        | surface          |
+  /// | dividerStrong          | 1.46:1     | 7.46:1        | surface          |
+  /// | positive               | 9.89:1     | 13.02:1       | canvas           |
+  /// | caution                | 10.27:1    | 13.71:1       | canvas           |
+  /// | negative               | 5.09:1     | 7.72:1        | canvas           |
+  /// | artworkPlaceholderMark | 1.51:1     | 4.87:1        | its own fill     |
+  ///
+  /// The dividers are the whole point, and they are the reason this could not
+  /// be done by simply brightening the text. This design separates with a
+  /// single rule and a gap rather than with card outlines and shadows, so a
+  /// hairline at 1.21:1 is not decoration — it is the *only* thing saying where
+  /// one row ends and the next begins. At 3.87:1 it clears the WCAG floor for a
+  /// non-text element, which means the structure of a track table survives
+  /// being looked at by somebody who turned this setting on for a reason.
+  ///
+  /// Two costs, both deliberate, both paid knowingly:
+  ///
+  /// * The canvas is `#000000`. [AppColors.canvas] is `#090909` precisely so
+  ///   that artwork tiles do not disappear into the panel on OLED, and that
+  ///   argument is still true — it is simply outranked here, because a true
+  ///   black is worth 4% of every contrast ratio on the page and the tile edges
+  ///   are now carried by a divider that can actually be seen.
+  /// * `textPrimary` is pure `#FFFFFF`, which [AppColors.textPrimary] avoids
+  ///   because pure white on near-black has a hard blue-ish glare at the sizes
+  ///   this design sets. Somebody who has asked the system for high contrast
+  ///   has asked for exactly that glare.
+  static const darkHighContrast = GroundPalette(
+    brightness: Brightness.dark,
+    highContrast: true,
+    canvas: Color(0xFF000000),
+    surface: Color(0xFF1A1A1A),
+    surfaceRaised: Color(0xFF2E2E2E),
+    divider: Color(0xFF76767F),
+    dividerStrong: Color(0xFFA9A9B2),
+    textPrimary: Color(0xFFFFFFFF),
+    textSecondary: Color(0xFFD4D4DA),
+    textDisabled: Color(0xFF9A9AA4),
+    // The washes roughly double. A hover that is a twentieth of a step is a
+    // hover nobody asking for this setting can see, and hover is how the
+    // desktop says which row the pointer is on.
+    hoverOverlay: Color(0x1FFFFFFF),
+    pressOverlay: Color(0x33FFFFFF),
+    artworkPlaceholder: Color(0xFF2E2E2E),
+    artworkPlaceholderMark: Color(0xFF9A9AA4),
+    scrim: Color(0xCC000000),
+    positive: Color(0xFF5BE49B),
+    caution: Color(0xFFFFC94D),
+    negative: Color(0xFFFF6B8A),
+  );
+
+  /// The light ground, reinforced. The mirror of [darkHighContrast], and
+  /// measured the same way:
+  ///
+  /// | slot                   | light holds | high contrast | measured against |
+  /// |------------------------|-------------|---------------|------------------|
+  /// | textPrimary            | 18.01:1     | 17.64:1       | canvas           |
+  /// | textSecondary          | 6.51:1      | 9.46:1        | canvas           |
+  /// | textDisabled           | 3.11:1      | 5.31:1        | canvas           |
+  /// | divider                | 1.32:1      | 4.50:1        | surface          |
+  /// | dividerStrong          | 1.48:1      | 10.44:1       | surface          |
+  /// | positive               | 4.99:1      | 7.53:1        | canvas           |
+  /// | caution                | 4.99:1      | 7.74:1        | canvas           |
+  /// | negative               | 5.50:1      | 7.05:1        | canvas           |
+  /// | artworkPlaceholderMark | 1.56:1      | 4.36:1        | its own fill     |
+  ///
+  /// `textPrimary` is the one row that goes *down*, from 18.01:1 to 17.64:1,
+  /// and it is not a regression: the ink went from `#0A0A0A` to a true
+  /// `#000000` while the canvas went from `#F4F4F5` to `#EBEBED`. The canvas
+  /// darkening is what buys `divider` its 4.50:1 and `surface` a page it can be
+  /// distinguished from, and a third of a point at the top of an eighteen-point
+  /// ratio is not a difference any eye resolves.
+  ///
+  /// The status trio is where the light ground stopped being able to keep up
+  /// with the dark one, and high contrast is where it gets to catch up. All
+  /// three now clear 7:1 on the canvas rather than hovering a hundredth either
+  /// side of 5:1 — which is the whole reason the plain light ground's
+  /// documentation had to say "the light ground simply loses" about a "SYNCING"
+  /// label. Here it does not.
+  static const lightHighContrast = GroundPalette(
+    brightness: Brightness.light,
+    highContrast: true,
+    canvas: Color(0xFFEBEBED),
+    surface: Color(0xFFFFFFFF),
+    surfaceRaised: Color(0xFFD6D6DB),
+    divider: Color(0xFF76767F),
+    dividerStrong: Color(0xFF3F3F46),
+    textPrimary: Color(0xFF000000),
+    textSecondary: Color(0xFF3A3A42),
+    textDisabled: Color(0xFF5F5F68),
+    hoverOverlay: Color(0x1F000000),
+    pressOverlay: Color(0x33000000),
+    artworkPlaceholder: Color(0xFFD6D6DB),
+    artworkPlaceholderMark: Color(0xFF5F5F68),
+    scrim: Color(0xCCFFFFFF),
+    positive: Color(0xFF0A5527),
+    caution: Color(0xFF5E4303),
+    negative: Color(0xFF99181C),
+  );
+
   /// The ground for a [Brightness], which is the form the question usually
   /// arrives in — from `MediaQuery.platformBrightnessOf`, or from a
   /// `ThemeData` being built.
-  static GroundPalette of(Brightness brightness) =>
-      brightness == Brightness.light ? light : dark;
+  ///
+  /// [highContrast] comes from `MediaQuery.highContrastOf`, which as of Flutter
+  /// 3.47 is answered on Android as well as on Apple's platforms. It defaults
+  /// to false so that the dozen call sites that only ever cared which way up
+  /// the page is stay exactly as they were.
+  static GroundPalette of(Brightness brightness, {bool highContrast = false}) {
+    if (brightness == Brightness.light) {
+      return highContrast ? lightHighContrast : light;
+    }
+    return highContrast ? darkHighContrast : dark;
+  }
 
   @override
   bool operator ==(Object other) =>
       other is GroundPalette &&
       other.brightness == brightness &&
+      other.highContrast == highContrast &&
       other.canvas == canvas &&
       other.surface == surface &&
       other.surfaceRaised == surfaceRaised &&
@@ -255,6 +390,7 @@ class GroundPalette {
   @override
   int get hashCode => Object.hash(
         brightness,
+        highContrast,
         canvas,
         surface,
         surfaceRaised,

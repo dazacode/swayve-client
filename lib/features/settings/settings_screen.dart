@@ -1,6 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
@@ -25,6 +26,7 @@ import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
 import '../../design/design.dart';
 import '../../desktop/desktop_controller.dart';
 import '../../mobile/mobile_controller.dart';
+import '../setup/setup_screen.dart';
 
 // ---------------------------------------------------------------------------
 // The settings kit.
@@ -760,11 +762,11 @@ class _DesktopSettings extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SettingsSection(
-          title: 'Music folder',
+          title: 'Your library',
           rows: [
             SettingsRow(
-              label: 'Folder',
-              value: folder == null ? 'None chosen' : _shortPath(folder),
+              label: 'Kept in',
+              value: folder == null ? 'Not set up yet' : _shortPath(folder),
               mono: folder != null,
               valueColor: folder == null ? context.music.textDisabled : null,
             ),
@@ -781,19 +783,31 @@ class _DesktopSettings extends StatelessWidget {
           footer: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SettingsNote(
-                'Everything inside this folder becomes your library.',
+              SettingsNote(
+                desktop.hasFolder
+                    // Said plainly because it is the deal this folder makes:
+                    // one place, which is what lets everything downstream —
+                    // cleaning, tagging, syncing — work on a whole library
+                    // rather than on whichever corner of it was pointed at.
+                    ? 'Swayve keeps your whole library in this one folder. '
+                        'Music from anywhere else is brought into it.'
+                    : 'Swayve can look around this computer and bring your '
+                        'music together into one folder.',
               ),
               const SizedBox(height: AppSpace.md),
               SettingsActions([
                 SettingsAction(
-                  label: desktop.hasFolder ? 'Change folder' : 'Choose folder',
-                  tone: desktop.hasFolder
-                      ? SettingsActionTone.secondary
-                      : SettingsActionTone.primary,
-                  onPressed: desktop.chooseFolder,
+                  label: desktop.hasFolder
+                      ? 'Find more music'
+                      : 'Set up my library',
+                  tone: SettingsActionTone.primary,
+                  onPressed: () => unawaited(openSetup(context)),
                 ),
                 if (desktop.hasFolder) ...[
+                  SettingsAction(
+                    label: 'Change folder',
+                    onPressed: desktop.chooseFolder,
+                  ),
                   SettingsAction(
                     label: 'Rescan now',
                     busy: desktop.isScanning,
@@ -1101,6 +1115,7 @@ class _MobileSettings extends StatelessWidget {
                 ),
         ),
         const _DownloadsSection(),
+        _LibrarySection(mobile: mobile, library: library),
         SettingsSection(
           title: 'Sync',
           rows: [
@@ -1111,7 +1126,13 @@ class _MobileSettings extends StatelessWidget {
               onChanged: mobile.setAutoSync,
             ),
             if (mobile.isPaired) ...[
-              SettingsRow(label: 'Computer', value: mobile.server!.name),
+              SettingsRow(
+                label: mobile.devices.length > 1 ? 'Devices' : 'Computer',
+                value: mobile.devices.length > 1
+                    ? '${mobile.connectedCount} of ${mobile.devices.length} '
+                        'connected'
+                    : mobile.server!.name,
+              ),
               if (mobile.lastSyncAt != null)
                 SettingsRow(
                   label: 'Last sync',
@@ -1132,7 +1153,7 @@ class _MobileSettings extends StatelessWidget {
               SettingsActions([
                 SettingsAction(
                   label:
-                      mobile.isPaired ? 'Open sync' : 'Connect a computer',
+                      mobile.isPaired ? 'Your devices' : 'Connect a computer',
                   onPressed: () => AppNavigator.openSync(context),
                 ),
               ]),
@@ -1142,6 +1163,54 @@ class _MobileSettings extends StatelessWidget {
         const _LockScreenSection(),
         _RemoveSection(mobile: mobile),
       ],
+    );
+  }
+}
+
+/// What the phone's library lists, as opposed to what it holds.
+///
+/// One switch, and the numbers that make it mean something. The default is off,
+/// and the section exists to make that default legible rather than to hide it:
+/// a phone that quietly lists only a fifth of somebody's music, with no
+/// explanation anywhere, is a phone they will assume has lost the rest.
+class _LibrarySection extends StatelessWidget {
+  const _LibrarySection({required this.mobile, required this.library});
+
+  final MobileController mobile;
+  final LibraryStore library;
+
+  @override
+  Widget build(BuildContext context) {
+    final elsewhere = library.trackCount - library.downloadedCount;
+    final showing = mobile.showHiddenTracks;
+
+    return SettingsSection(
+      title: 'Library',
+      rows: [
+        SettingsSwitchRow(
+          title: 'Show hidden tracks',
+          subtitle: 'List songs from devices that are switched off or out of '
+              'range. They cannot be played until you reconnect.',
+          value: showing,
+          onChanged: mobile.setShowHiddenTracks,
+        ),
+        SettingsRow(
+          label: 'On this phone',
+          value: pluralize(library.downloadedCount, 'song'),
+        ),
+        if (elsewhere > 0)
+          SettingsRow(
+            label: 'On other devices',
+            value: pluralize(elsewhere, 'song'),
+          ),
+      ],
+      footer: SettingsNote(
+        showing
+            ? 'Unreachable songs are shown greyed out, and say which device to '
+                'reconnect to.'
+            : 'Off, everything in your library can be played: what is on this '
+                'phone, and what is on a connected device, which streams.',
+      ),
     );
   }
 }

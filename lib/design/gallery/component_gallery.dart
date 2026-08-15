@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/audio/audio_quality.dart';
 import '../../core/models/collections.dart';
@@ -360,10 +360,29 @@ class _TrackRowSection extends StatelessWidget {
           onTap: () {},
         ),
         const SizedBox(height: AppSpace.md),
-        // Both states, side by side, because only one of them is visible
-        // without a pointer on the row — and the hollow one being invisible on
-        // a phone is a decision rather than an omission.
-        const UtilityLabel('Liked', trailing: 'filled always shows'),
+        // Three shapes, never three colours. The half-filled one is what an
+        // album with some of its songs liked wears, and pressing it fills the
+        // rest in rather than clearing what is there.
+        const UtilityLabel('The heart', trailing: 'shape carries the state'),
+        const SizedBox(height: AppSpace.xs),
+        Row(
+          children: [
+            for (final state in LikeState.values) ...[
+              LikeButton(
+                state: state,
+                semanticLabel: 'Like',
+                iconSize: 22,
+                target: AppSizes.minTouchTarget,
+                onPressed: () {},
+              ),
+              const SizedBox(width: AppSpace.xs),
+              Text(state.name, style: AppType.metadata),
+              const SizedBox(width: AppSpace.lg),
+            ],
+          ],
+        ),
+        const SizedBox(height: AppSpace.md),
+        const UtilityLabel('Liked', trailing: 'always drawn'),
         const SizedBox(height: AppSpace.xs),
         MusicTrackRow(
           track: _track(title: 'Reincarnated'),
@@ -464,8 +483,32 @@ class _TileSection extends StatelessWidget {
             itemCount: 6,
             padding: EdgeInsets.zero,
             itemBuilder: (context, index, width) => index.isEven
-                ? AlbumTile(album: album, onTap: () {}, onPlay: () {}, width: width)
-                : AlbumTile(album: longAlbum, onTap: () {}, onPlay: () {}, width: width),
+                ? AlbumTile(
+                    album: album,
+                    onTap: () {},
+                    onPlay: () {},
+                    width: width,
+                    // The heart lives beside the caption, on the canvas, never
+                    // over the cover: the artwork is the content, and furniture
+                    // on top of it is the first step towards a tile that is
+                    // mostly chrome.
+                    like: LikeButton(
+                      state: LikeState.all,
+                      semanticLabel: 'Like the album',
+                      onPressed: () {},
+                    ),
+                  )
+                : AlbumTile(
+                    album: longAlbum,
+                    onTap: () {},
+                    onPlay: () {},
+                    width: width,
+                    like: LikeButton(
+                      state: LikeState.some,
+                      semanticLabel: 'Like the album',
+                      onPressed: () {},
+                    ),
+                  ),
           ),
         ),
         const SizedBox(height: AppSpace.lg),

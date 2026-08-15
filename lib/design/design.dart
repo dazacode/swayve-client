@@ -16,6 +16,7 @@ export 'components/advanced_disclosure.dart';
 export 'components/app_slider.dart';
 export 'components/empty_state.dart';
 export 'components/hover_tip.dart';
+export 'components/like_button.dart';
 export 'components/media_tiles.dart';
 export 'components/music_artwork.dart';
 export 'components/music_track_row.dart';

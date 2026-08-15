@@ -10,7 +10,7 @@
 /// the flag behind it is spent rather than merely read.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/database/app_database.dart';
 import '../../design/design.dart';

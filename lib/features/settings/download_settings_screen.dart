@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/audio/sync_profile.dart';
@@ -66,7 +66,11 @@ class _QualitySection extends StatelessWidget {
           SettingsOptionRow(
             title: profile.label,
             selected: profile.id == current.id,
-            value: '≈ ${formatBytes(_projectedBytes(library.tracks, profile))}',
+            // The whole library, as the footer below promises — including the
+            // songs the phone is not currently listing, since those are exactly
+            // the ones this estimate is about fetching.
+            value:
+                '≈ ${formatBytes(_projectedBytes(library.allTracks, profile))}',
             summary: profile.summary,
             note: profile.mayCompressTwice
                 ? 'Songs that were already MP3 or AAC go through a second '

@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
 import '../../core/models/track.dart';
+import '../../core/models/track_availability.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
@@ -95,14 +96,12 @@ class TrackListSliver extends StatelessWidget {
 /// row on screen, which is the cost this list already went to some trouble to
 /// avoid for playback. Here each row is its own element and watches for itself.
 ///
-/// It watches [LibraryStore.likedTracks] rather than asking `isLiked` per row,
-/// and that is deliberate on both counts. The list is identity-stable across
-/// unrelated notifications — a play does not replace it — so the selector
-/// short-circuits without touching the library, where `isLiked` would walk
-/// every track in it once per visible row on every play. And the membership
-/// test is by hash rather than by id because that is what a like is keyed by:
-/// the same recording filed twice under different names is one like, and both
-/// copies of it wear a filled heart.
+/// It asks [LibraryStore.isLikedHash] rather than scanning `likedTracks`, and
+/// the difference is one hash lookup against a walk of the liked list, per
+/// visible row, on every notification the store makes — which includes one per
+/// song played. By hash rather than by id because that is what a like is keyed
+/// by: the same recording filed twice under different names is one like, and
+/// both copies of it wear a filled heart.
 class _Row extends StatelessWidget {
   const _Row({
     required this.track,
@@ -132,17 +131,28 @@ class _Row extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final liked = context
-        .select<LibraryStore, List<Track>>((s) => s.likedTracks)
-        .any((t) => t.hash == track.hash);
+    final liked =
+        context.select<LibraryStore, bool>((s) => s.isLikedHash(track.hash));
+
+    // Where the audio is, and whether this device can reach it. Everything on
+    // the computer is here by definition, so it asks nothing.
+    final standing = mobile?.standingFor(track) ?? TrackStanding.here;
 
     return MusicTrackRow(
       track: track,
       isCurrent: isCurrent,
       isPlaying: isPlaying,
+      dimmed: standing.isUnavailable,
+      dimmedLabel: standing.deviceName == null
+          ? 'not available'
+          : 'not available, reconnect to ${standing.deviceName}',
       showArtwork: showArtwork,
       index: numbered ? (track.trackNumber ?? index + 1) : null,
-      trailing: _TrackTrailing(track: track, mobile: mobile),
+      trailing: _TrackTrailing(
+        track: track,
+        mobile: mobile,
+        standing: standing,
+      ),
       liked: liked,
       onToggleLike: () {
         // Answered in the hand, and answered on screen, before anything is
@@ -152,19 +162,35 @@ class _Row extends StatelessWidget {
         Haptics.toggle();
         context.read<LibraryStore>().toggleLiked(track.id);
       },
-      onTap: () => playAndShow(
-        context,
-        tracks,
-        startIndex: index,
-        queueTitle: queueTitle,
-      ),
+      // A song that cannot be played answers the tap by saying why, rather than
+      // starting a queue that would silently skip it. The player *would* skip
+      // it — `PlayerController.playAll` filters unplayable tracks — and a tap
+      // that appears to do nothing is the worst version of this: it looks like
+      // a bug in the app rather than a computer being asleep.
+      onTap: standing.isUnavailable
+          ? () => showUnavailableTrack(context, track, standing)
+          : () => playAndShow(
+                context,
+                tracks,
+                startIndex: index,
+                queueTitle: queueTitle,
+              ),
       onMore: () {
         // The press is answered in the hand before the sheet arrives.
         Haptics.press();
-        showTrackActions(context, track, queueTitle: queueTitle);
+        showTrackActions(
+          context,
+          track,
+          queueTitle: queueTitle,
+          standing: standing,
+        );
       },
-      onContextMenu: () =>
-          showTrackActions(context, track, queueTitle: queueTitle),
+      onContextMenu: () => showTrackActions(
+        context,
+        track,
+        queueTitle: queueTitle,
+        standing: standing,
+      ),
       onArtworkTap: () => _openAlbum(context, track),
       onArtistTap: () => _openArtist(context, track),
     );
@@ -213,12 +239,19 @@ class TrackListView extends StatelessWidget {
 /// name, and it is the only technical thing a row is allowed to carry (§44).
 /// Everything else — codec, size, sample rate — is behind [showTrackActions].
 class _TrackTrailing extends StatelessWidget {
-  const _TrackTrailing({required this.track, required this.mobile});
+  const _TrackTrailing({
+    required this.track,
+    required this.mobile,
+    required this.standing,
+  });
 
   final Track track;
 
   /// Null on the computer, which owns the files and has nothing to sync.
   final MobileController? mobile;
+
+  /// Where the audio is. Always [TrackStanding.here] on the computer.
+  final TrackStanding standing;
 
   @override
   Widget build(BuildContext context) {
@@ -226,7 +259,11 @@ class _TrackTrailing extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (mobile != null) ...[
-          _SyncAffordance(track: track, mobile: mobile!),
+          _SyncAffordance(
+            track: track,
+            mobile: mobile!,
+            standing: standing,
+          ),
           const SizedBox(width: AppSpace.xxs),
         ],
         Text(
@@ -258,7 +295,11 @@ class _TrackTrailing extends StatelessWidget {
 /// reader: the glyph is a shape and a colour, but neither is ever the only
 /// thing saying what the state is (§50).
 class _SyncAffordance extends StatelessWidget {
-  const _SyncAffordance({required this.track, required this.mobile});
+  const _SyncAffordance({
+    required this.track,
+    required this.mobile,
+    required this.standing,
+  });
 
   /// Not the full 44: a row this dense cannot spend that much width on
   /// something which is not the row's main action.
@@ -266,6 +307,7 @@ class _SyncAffordance extends StatelessWidget {
 
   final Track track;
   final MobileController mobile;
+  final TrackStanding standing;
 
   @override
   Widget build(BuildContext context) {
@@ -276,6 +318,32 @@ class _SyncAffordance extends StatelessWidget {
     // what carries the meaning either way (§50), so nothing is lost.
     final poster = PosterSurface.maybeOf(context);
     final music = context.music;
+
+    // Answered before the sync state, because it outranks it. A row can be
+    // `remote` — the ordinary "not fetched yet" — and still be either one tap
+    // from arriving or completely out of reach, and those are not the same
+    // offer. Drawing the download arrow on a song whose computer is asleep
+    // would be a button that cannot do the thing it depicts.
+    if (standing.isUnavailable && track.syncState != SyncState.downloading) {
+      return _mark(
+        Icon(
+          Icons.cloud_off_rounded,
+          size: 14,
+          color: poster?.ink.withValues(alpha: 0.4) ?? music.textDisabled,
+        ),
+        standing.deviceName == null
+            ? 'Not available. The device holding this song is not connected'
+            : 'Not available. Reconnect to ${standing.deviceName} to play it',
+      );
+    }
+
+    // Held on a computer that *is* answering. Not a download button and not a
+    // tick: the song plays right now, over the network, and it is not on this
+    // phone. Its own mark, so a library shown with hidden tracks on can be
+    // read at a glance for which songs survive walking out of the door.
+    if (standing.isStreamable && track.syncState == SyncState.remote) {
+      return _streamable(context, poster: poster, music: music);
+    }
 
     return switch (track.syncState) {
       // On device is the normal case, so it is the quietest mark in the row.
@@ -302,6 +370,27 @@ class _SyncAffordance extends StatelessWidget {
           label: 'Download to this device',
         ),
     };
+  }
+
+  /// A song that is playable from its computer but not held here.
+  ///
+  /// Both marks in one square: the streaming glyph, and the download control
+  /// beside nothing — the square is the download button, and the glyph sits
+  /// inside it. Tapping still fetches the song, because "I can hear this now
+  /// but I want it for the train" is exactly the thought this row provokes.
+  Widget _streamable(
+    BuildContext context, {
+    required PosterPalette? poster,
+    required MusicTheme music,
+  }) {
+    return _button(
+      context,
+      icon: Icons.cloud_download_outlined,
+      color: poster?.ink ?? music.accent,
+      label: standing.deviceName == null
+          ? 'Streaming from your computer. Download to this device'
+          : 'Streaming from ${standing.deviceName}. Download to this device',
+    );
   }
 
   Widget _mark(Widget child, String label) => Semantics(
@@ -360,6 +449,61 @@ void _openArtist(BuildContext context, Track track) {
   if (artist != null) AppNavigator.openArtist(context, artist);
 }
 
+/// Explains a song that cannot be played, and offers the one thing that fixes
+/// it.
+///
+/// What tapping a greyed-out row does. It is deliberately a sheet rather than a
+/// snackbar: the message is two sentences and it comes with an action, and a
+/// toast that vanishes after four seconds is the wrong container for either.
+///
+/// The action is *reconnect*, always. There is no "download it then" to offer —
+/// a computer that cannot be reached cannot send a file either — and no way for
+/// the phone to fix this by itself, so the sheet's job is to name the machine
+/// and go looking for it on the network when asked.
+Future<void> showUnavailableTrack(
+  BuildContext context,
+  Track track,
+  TrackStanding standing,
+) {
+  final mobile = context.read<AppRole>().isMobile
+      ? context.read<MobileController>()
+      : null;
+  final device = mobile?.deviceForTrack(track);
+
+  return showAdaptiveMenu(
+    context,
+    title: track.title,
+    message: standing.reason,
+    actions: [
+      if (device != null && mobile != null)
+        AdaptiveAction(
+          label: 'Look for ${device.name}',
+          subtitle: 'Both need to be awake and on the same Wi‑Fi.',
+          icon: Icons.refresh_rounded,
+          onPressed: () async {
+            showAppMessage(context, 'Looking for ${device.name}…');
+            await mobile.connectTo(device);
+            if (!context.mounted) return;
+            showAppMessage(
+              context,
+              mobile.isReachable(device.id)
+                  ? '${device.name} is connected. This song can play now.'
+                  : "${device.name} still isn't answering.",
+            );
+          },
+        ),
+      AdaptiveAction(
+        label: device == null ? 'Connect a device' : 'Your devices',
+        subtitle: device == null
+            ? 'Pair with the computer this music is stored on.'
+            : null,
+        icon: Icons.devices_rounded,
+        onPressed: () => AppNavigator.openSync(context),
+      ),
+    ],
+  );
+}
+
 /// Everything that can be done to one song.
 ///
 /// Shared by every list so that a song behaves the same whether it was reached
@@ -369,6 +513,7 @@ void showTrackActions(
   BuildContext context,
   Track track, {
   String? queueTitle,
+  TrackStanding? standing,
 }) {
   final player = context.read<PlayerController>();
   final library = context.read<LibraryStore>();
@@ -380,35 +525,62 @@ void showTrackActions(
   // it closes, and nothing else can change this answer while it is on screen.
   final liked = library.isLiked(track.id);
 
+  // Resolved here for the callers that do not already hold one — the queue
+  // sheet, search, the now-playing screen — so the menu says the same thing
+  // about a song wherever it was opened from.
+  final where = standing ?? mobile?.standingFor(track) ?? TrackStanding.here;
+  final reachable = where.isPlayable;
+
   showAdaptiveMenu(
     context,
     title: track.title,
     message: track.artist,
     actions: [
-      AdaptiveAction(
-        label: 'Play',
-        icon: Icons.play_arrow_rounded,
-        onPressed: () =>
-            playTrackAndShow(context, track, queueTitle: queueTitle),
-      ),
-      AdaptiveAction(
-        label: 'Play next',
-        icon: Icons.queue_play_next_rounded,
-        onPressed: () => player.playNext(track),
-      ),
+      // The two playback actions are replaced rather than removed when the
+      // song cannot be played. A menu that silently loses its first two items
+      // makes the reader wonder what else is missing; one that says why, in a
+      // sentence, has answered the question they opened it with.
+      if (reachable) ...[
+        AdaptiveAction(
+          label: 'Play',
+          icon: Icons.play_arrow_rounded,
+          onPressed: () =>
+              playTrackAndShow(context, track, queueTitle: queueTitle),
+        ),
+        AdaptiveAction(
+          label: 'Play next',
+          icon: Icons.queue_play_next_rounded,
+          onPressed: () => player.playNext(track),
+        ),
+      ] else
+        AdaptiveAction(
+          label: where.deviceName == null
+              ? 'Not available here'
+              : 'Reconnect to ${where.deviceName}',
+          subtitle: where.reason,
+          icon: Icons.cloud_off_rounded,
+          onPressed: () => showUnavailableTrack(context, track, where),
+        ),
       // Between playback and the file, because that is what it is: not
       // something the player does and not something the sync does. It is here
       // as well as on the row because the row only shows a hollow heart under a
       // pointer — on a phone this is how a song gets liked from a list at all —
       // and because a row that has run out of width still has its menu.
+      //
+      // Offered on an unreachable song too: a like is a fact about the song,
+      // not about whether this phone can currently hear it, and it is written
+      // to this device and queued for the computer either way.
       AdaptiveAction(
         label: liked ? 'Remove like' : 'Like',
         icon: liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
         onPressed: () => library.toggleLiked(track.id),
       ),
-      if (mobile != null && track.syncState != SyncState.downloaded)
+      if (mobile != null && track.syncState != SyncState.downloaded && reachable)
         AdaptiveAction(
           label: 'Download to phone',
+          subtitle: where.isStreamable && where.deviceName != null
+              ? 'Keeps playing when ${where.deviceName} is not around.'
+              : null,
           icon: Icons.download_rounded,
           onPressed: () {
             mobile.downloadTracks([track]);

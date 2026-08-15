@@ -6,8 +6,8 @@
 library;
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/platform.dart';
 import '../../app/theme/tokens.dart';
@@ -101,6 +101,30 @@ Future<void> showAdaptiveMenu(
                 child: Text(title,
                     style: AppText.titleSm
                         .copyWith(color: sheetContext.music.textPrimary)),
+              ),
+            ),
+          // Drawn here as well as on iOS, which it was not until now. Every
+          // caller was already passing one — the artist under a song, the
+          // address under a computer, the sentence explaining why a track
+          // cannot be played — and on this half of the platforms all of it was
+          // being handed over and thrown away. A sheet whose message is the
+          // answer to the question that opened it is the one place that is
+          // least affordable.
+          if (message != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.none,
+                AppSpacing.lg,
+                AppSpacing.sm,
+              ),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  message,
+                  style: AppText.caption
+                      .copyWith(color: sheetContext.music.textSecondary),
+                ),
               ),
             ),
           for (final action in actions)

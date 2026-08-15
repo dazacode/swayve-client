@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
@@ -11,6 +11,7 @@ import '../../core/widgets/app_page.dart';
 import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
 import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
+import '../library/like_actions.dart';
 import '../library/track_list_view.dart';
 import '../player/play_actions.dart';
 
@@ -261,6 +262,21 @@ class _AlbumActions extends StatelessWidget {
                 queueTitle: album.name,
                 shuffle: true,
               ),
+            ),
+            const SizedBox(width: AppSpace.xs),
+            // Last in the row, after the two transport controls, which is the
+            // same order a track row uses: what the thing *is* and what plays
+            // it come first, and the one thing you say *about* it comes after.
+            //
+            // Drawn in the record's own ink at full and stepped-back weight,
+            // because this heart sits on the album's colour rather than on the
+            // page — the ground's greys are invisible on a saturated field.
+            AlbumLikeButton(
+              album: album,
+              color: ink,
+              dimColor: PosterSurface.inkSoftOf(context),
+              iconSize: 22,
+              target: AppSizes.minTouchTarget,
             ),
           ],
         ),

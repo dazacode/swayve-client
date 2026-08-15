@@ -16,6 +16,15 @@ class LibraryStore extends ChangeNotifier {
 
   final AppDatabase _db;
 
+  /// Every row in the table, whether or not this device will show it.
+  ///
+  /// The sync, the storage budget and the download planner all work from this:
+  /// they are about the library as a whole, and hiding a song from a list must
+  /// never hide it from the machinery that fetches it.
+  List<Track> _allTracks = const [];
+
+  /// What this device is willing to *browse*. On the computer that is the same
+  /// list; on the phone it is [_allTracks] with the hidden ones taken out.
   List<Track> _tracks = const [];
   List<Album> _albums = const [];
   List<Artist> _artists = const [];
@@ -34,7 +43,68 @@ class LibraryStore extends ChangeNotifier {
   /// whatever has to happen next.
   void Function(Track track, bool liked)? likeSink;
 
+  /// Decides which songs this device keeps out of its own library listings.
+  ///
+  /// Null on the computer, which owns every file it knows about and has nothing
+  /// to hide. On the phone it is supplied by `MobileController`, and it answers
+  /// true for anything this device cannot currently play — see
+  /// `TrackAvailability.isHidden` for why a streamable song is not one of them.
+  ///
+  /// A predicate handed *in* rather than a rule written here, because the
+  /// answer depends on which computers happen to be awake, and a store whose
+  /// job is to hold a library has no business knowing about the network. It
+  /// also keeps the desktop's copy of this class exactly what it was: one null
+  /// check, and every listing is the whole library again.
+  bool Function(Track track)? _isHidden;
+
+  /// Whether hidden songs are currently being listed anyway.
+  bool _showHidden = false;
+
+  /// Replaces the visibility rule and re-derives every listing under it.
+  ///
+  /// Called whenever the answer could have moved: the setting is toggled, a
+  /// computer is connected or lost, a device is paired or forgotten. Cheap
+  /// enough to call freely — it is one pass over the library and the same
+  /// grouping [reload] already does — and deliberately does *not* re-read the
+  /// database, because nothing on disk has changed.
+  void applyVisibility({
+    bool Function(Track track)? isHidden,
+    bool showHidden = false,
+  }) {
+    _isHidden = isHidden;
+    _showHidden = showHidden;
+    _rederive();
+    notifyListeners();
+  }
+
+  /// Whether anything is being kept out of the listings right now.
+  bool get isFiltering => _isHidden != null && !_showHidden;
+
+  /// True when hidden songs are being listed. What the "Show hidden tracks"
+  /// switch reads back.
+  bool get showsHidden => _showHidden;
+
+  /// The songs this device is willing to show.
   List<Track> get tracks => _tracks;
+
+  /// Every song the library knows about, hidden ones included.
+  ///
+  /// For the sync, the storage screen and anything else that has to reason
+  /// about music this device does not hold. A screen that lists songs wants
+  /// [tracks].
+  List<Track> get allTracks => _allTracks;
+
+  /// How many songs are being kept out of the listings.
+  ///
+  /// Zero on the computer and zero whenever the switch is on. Non-zero is what
+  /// the phone's library says out loud rather than quietly dropping the rows —
+  /// a library that is missing songs without saying so is indistinguishable
+  /// from a sync that went wrong.
+  ///
+  /// It moves as computers wake and sleep, because what it counts is what
+  /// cannot be played rather than what is not stored here.
+  int get hiddenCount => _allTracks.length - _tracks.length;
+
   List<Album> get albums => _albums;
   List<Artist> get artists => _artists;
 
@@ -46,14 +116,23 @@ class LibraryStore extends ChangeNotifier {
       _artistProfiles[key.trim().toLowerCase()];
 
   bool get isEmpty => _tracks.isEmpty;
-  int get trackCount => _tracks.length;
+
+  /// How many songs the library holds, hidden ones included.
+  ///
+  /// Deliberately the whole library rather than what is on screen. It is what
+  /// "In library" and "To sync" are counted from, and both of those are
+  /// statements about the collection, not about the current filter.
+  int get trackCount => _allTracks.length;
+
+  /// How many songs this device is showing. What a list's own heading counts.
+  int get visibleCount => _tracks.length;
 
   /// Tracks whose audio is stored on this device.
   List<Track> get downloadedTracks =>
-      _tracks.where((t) => t.syncState == SyncState.downloaded).toList();
+      _allTracks.where((t) => t.syncState == SyncState.downloaded).toList();
 
   int get downloadedCount =>
-      _tracks.where((t) => t.syncState == SyncState.downloaded).length;
+      _allTracks.where((t) => t.syncState == SyncState.downloaded).length;
 
   /// Bytes of audio this device is holding.
   ///
@@ -61,7 +140,7 @@ class LibraryStore extends ChangeNotifier {
   /// track can arrive converted the two differ by a factor of five, and adding
   /// up the wrong one would put a storage figure on screen that no amount of
   /// deleting could ever make true.
-  int get storageUsedBytes => _tracks
+  int get storageUsedBytes => _allTracks
       .where((t) => t.syncState == SyncState.downloaded && t.localPath != null)
       .fold(0, (total, t) => total + t.heldSize);
 
@@ -98,8 +177,45 @@ class LibraryStore extends ChangeNotifier {
 
   int get likedCount => _likedTracks.length;
 
+  /// Every liked recording, by content hash.
+  ///
+  /// The index every heart on screen is answered from. A list of songs asks
+  /// this question once per visible row and an album grid once per tile, so it
+  /// has to be O(1) — the alternative, scanning [likedTracks] per row, is the
+  /// whole library walked once per row on every notification, which is once per
+  /// song played.
+  ///
+  /// Keyed by hash rather than by id because that is what a like *is*: the same
+  /// recording filed twice under different names is one like, and both copies
+  /// of it wear a filled heart.
+  Set<String> _likedHashes = const {};
+
+  /// Whether this exact audio is liked. What a row's heart reads.
+  bool isLikedHash(String hash) => _likedHashes.contains(hash);
+
   /// Whether [trackId] is liked, without a database read.
   bool isLiked(String trackId) => trackById(trackId)?.liked ?? false;
+
+  /// How much of [album] is liked.
+  ///
+  /// Computed from hashes rather than from the `Track` objects the album is
+  /// holding, and that is not incidental. [setLiked] replaces entries in the
+  /// track lists without regrouping — regrouping the whole library on every
+  /// heart tap is exactly the cost this store goes out of its way to avoid — so
+  /// the objects inside an [Album] are the ones it was grouped with and their
+  /// like state goes stale the moment anything is hearted. Their hashes do not.
+  LikeState albumLike(Album album) => likeStateOf(album.tracks);
+
+  /// How much of an arbitrary run of songs is liked.
+  LikeState likeStateOf(List<Track> tracks) {
+    if (tracks.isEmpty) return LikeState.none;
+    var liked = 0;
+    for (final track in tracks) {
+      if (_likedHashes.contains(track.hash)) liked++;
+    }
+    if (liked == 0) return LikeState.none;
+    return liked == tracks.length ? LikeState.all : LikeState.some;
+  }
 
   List<Track> get recentlyPlayed {
     final played = _tracks.where((t) => t.lastPlayed != null).toList()
@@ -109,16 +225,35 @@ class LibraryStore extends ChangeNotifier {
 
   /// Re-reads the table and re-derives every grouping.
   void reload() {
-    _tracks = _db.allTracks()..sort(compareTracksByTitle);
-    _albums = groupIntoAlbums(_tracks);
+    _allTracks = _db.allTracks()..sort(compareTracksByTitle);
     _artistProfiles = _db.allArtistProfiles();
+    _rederive();
+    notifyListeners();
+  }
+
+  /// Rebuilds the visible list and everything grouped out of it.
+  ///
+  /// Split out of [reload] because the two halves change for different
+  /// reasons. What is *in* the library moves when a sync runs; what is
+  /// *showable* moves when a computer wakes up or a switch is flipped, and
+  /// that must not cost a read of the whole table.
+  ///
+  /// [_tracks] is always a list of its own, never [_allTracks] itself, even
+  /// when nothing is hidden. [registerPlay] edits both lists in place to keep
+  /// the album groupings identity-stable, and one shared list would have it
+  /// counting every play twice.
+  void _rederive() {
+    final hidden = _isHidden;
+    _tracks = hidden == null || _showHidden
+        ? [..._allTracks]
+        : _allTracks.where((t) => !hidden(t)).toList();
+    _albums = groupIntoAlbums(_tracks);
     _artists = groupIntoArtists(_tracks, profiles: _artistProfiles);
     _recentlyAddedAlbums = ([..._albums]
           ..sort((a, b) => b.dateAdded.compareTo(a.dateAdded)))
         .take(20)
         .toList();
     _rebuildLiked();
-    notifyListeners();
   }
 
   /// Puts the liked list back in the order the likes were made.
@@ -128,6 +263,14 @@ class LibraryStore extends ChangeNotifier {
   /// same audio filed twice under different names — and both appear, because
   /// the like is about the recording rather than about either copy of it.
   void _rebuildLiked() {
+    // Over the whole library, not the visible half. A hidden song can be liked
+    // — from the player, or before its computer went to sleep — and an index
+    // built from what happens to be on screen would draw its heart hollow the
+    // moment it came back into range.
+    _likedHashes = {
+      for (final track in _allTracks)
+        if (track.liked) track.hash,
+    };
     _likedTracks = _tracks.where((t) => t.liked).toList()
       ..sort((a, b) {
         final byRecency = b.likedAt!.compareTo(a.likedAt!);
@@ -139,8 +282,15 @@ class LibraryStore extends ChangeNotifier {
       });
   }
 
+  /// Looks a song up by id, hidden or not.
+  ///
+  /// Over the whole library deliberately. The queue, the player and the "why
+  /// can't I play this" sheet all resolve tracks through here, and every one of
+  /// them can be holding a song the listings are currently keeping back —
+  /// answering null for those would make a visible row's own menu unable to
+  /// find it.
   Track? trackById(String id) {
-    for (final track in _tracks) {
+    for (final track in _allTracks) {
       if (track.id == id) return track;
     }
     return null;
@@ -190,9 +340,8 @@ class LibraryStore extends ChangeNotifier {
   /// screen that calls this on every rebuild cannot fill the outbox with
   /// repetitions of a fact the computer already has.
   void setLiked(String trackId, bool liked) {
-    final index = _tracks.indexWhere((t) => t.id == trackId);
-    if (index == -1) return;
-    final current = _tracks[index];
+    final current = trackById(trackId);
+    if (current == null) return;
     if (current.liked == liked) return;
 
     final at = DateTime.now();
@@ -202,17 +351,24 @@ class LibraryStore extends ChangeNotifier {
     // like is keyed by hash, so a second copy of the song filed elsewhere in
     // the library is already liked in the database — leaving the in-memory
     // list disagreeing would show one of them hollow until the next reload.
-    for (var i = 0; i < _tracks.length; i++) {
-      if (_tracks[i].hash == current.hash) {
-        _tracks[i] = _tracks[i].copyWith(
+    //
+    // Both lists, because they hold different objects since the visible one
+    // became a copy. A hidden song can be hearted from the player, and a
+    // library that only updated what was on screen would forget it the moment
+    // the filter was lifted.
+    Track relike(Track track) => track.copyWith(
           likedAt: liked ? at : null,
           clearLiked: !liked,
         );
-      }
+    for (var i = 0; i < _allTracks.length; i++) {
+      if (_allTracks[i].hash == current.hash) _allTracks[i] = relike(_allTracks[i]);
+    }
+    for (var i = 0; i < _tracks.length; i++) {
+      if (_tracks[i].hash == current.hash) _tracks[i] = relike(_tracks[i]);
     }
     _rebuildLiked();
 
-    likeSink?.call(_tracks[index], liked);
+    likeSink?.call(relike(current), liked);
     notifyListeners();
   }
 
@@ -220,20 +376,97 @@ class LibraryStore extends ChangeNotifier {
   void toggleLiked(String trackId) =>
       setLiked(trackId, !(trackById(trackId)?.liked ?? false));
 
+  /// Likes or unlikes every song on an album at once.
+  ///
+  /// An album has no like of its own to store — the database, the wire and
+  /// "Liked songs" are all about recordings — so liking one is liking its
+  /// songs, and this is the single call that does it. Written to disk first and
+  /// published afterwards, exactly as [setLiked] is, because the heart has to
+  /// be true under the finger before anything is sent anywhere.
+  ///
+  /// Only the songs that would actually change are touched. That is what makes
+  /// [LikeState.some] safe to press: a half-liked album fills in the rest
+  /// without disturbing the likes already there, and nothing arrives at the
+  /// outbox describing a fact the computer already holds.
+  ///
+  /// One notification for the whole album rather than one per song, so a
+  /// twelve-track record does not rebuild every list in the app twelve times.
+  void setAlbumLiked(String albumKey, bool liked) {
+    final at = DateTime.now();
+
+    // By hash, because that is the unit a like is stored in. Two rows of the
+    // same recording inside one album — a library that has the song twice —
+    // are one like and must not be written twice.
+    final changing = <String>{};
+    for (final track in _allTracks) {
+      if (track.albumKey != albumKey) continue;
+      if (track.liked == liked) continue;
+      changing.add(track.hash);
+    }
+    if (changing.isEmpty) return;
+
+    for (final hash in changing) {
+      _db.setLiked(hash, liked, at: liked ? at : null);
+    }
+
+    Track apply(Track track) => changing.contains(track.hash)
+        ? track.copyWith(likedAt: liked ? at : null, clearLiked: !liked)
+        : track;
+
+    // Every row carrying one of those hashes, including copies filed under a
+    // different album — the same reasoning as [setLiked], and both lists for
+    // the same reason it edits both.
+    final published = <String, Track>{};
+    for (var i = 0; i < _allTracks.length; i++) {
+      _allTracks[i] = apply(_allTracks[i]);
+      if (changing.contains(_allTracks[i].hash)) {
+        published.putIfAbsent(_allTracks[i].hash, () => _allTracks[i]);
+      }
+    }
+    for (var i = 0; i < _tracks.length; i++) {
+      _tracks[i] = apply(_tracks[i]);
+    }
+    _rebuildLiked();
+
+    final sink = likeSink;
+    if (sink != null) {
+      for (final track in published.values) {
+        sink(track, liked);
+      }
+    }
+    notifyListeners();
+  }
+
+  /// Flips an album's like, filling in a partly-liked one rather than clearing
+  /// it. What the heart on an album tile does.
+  void toggleAlbumLiked(Album album) =>
+      setAlbumLiked(album.key, albumLike(album).nextLiked);
+
   /// Records a play so the home screen can show "Recently played".
   void registerPlay(String trackId) {
     _db.markPlayed(trackId, DateTime.now());
-    final index = _tracks.indexWhere((t) => t.id == trackId);
-    if (index == -1) return;
-    final current = _tracks[index];
-    _tracks[index] = current.copyWith(
-      lastPlayed: DateTime.now(),
-      playCount: current.playCount + 1,
-    );
+
+    final at = DateTime.now();
+    var liked = false;
+    Track played(Track track) {
+      liked = track.liked;
+      return track.copyWith(lastPlayed: at, playCount: track.playCount + 1);
+    }
+
+    // Edited in place in both lists rather than re-derived, which is the whole
+    // reason this is not a `reload()`: a play must not replace the track list
+    // the library screen is watching, or every song started would rebuild and
+    // re-sort the library behind the player.
+    final all = _allTracks.indexWhere((t) => t.id == trackId);
+    if (all != -1) _allTracks[all] = played(_allTracks[all]);
+    final visible = _tracks.indexWhere((t) => t.id == trackId);
+    if (visible != -1) _tracks[visible] = played(_tracks[visible]);
+    if (all == -1 && visible == -1) return;
+
     // The liked list holds the same objects this just replaced, so a liked
     // song played now would otherwise keep the count it had before until
     // something else reloaded the library.
-    if (current.liked) _rebuildLiked();
+    if (liked) _rebuildLiked();
     notifyListeners();
   }
 }

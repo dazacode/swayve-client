@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/track.dart';
 import '../theme/music_theme.dart';
@@ -6,6 +6,7 @@ import '../theme/poster_palette.dart';
 import '../tokens/app_motion.dart';
 import '../tokens/app_space.dart';
 import '../tokens/app_type.dart';
+import 'like_button.dart';
 import 'music_artwork.dart';
 
 /// One song, in a list.
@@ -29,7 +30,7 @@ import 'music_artwork.dart';
 /// is the only piece of state a person sets *about* a song, and the argument for
 /// giving it a target of its own rather than leaving it in [onMore] is that a
 /// like is worth exactly one tap and everything else in that menu is worth two.
-/// See [_LikeButton] for where it sits and what it does on each platform.
+/// See [LikeButton] for what it draws and why it is drawn in ink.
 class MusicTrackRow extends StatefulWidget {
   const MusicTrackRow({
     required this.track,
@@ -42,6 +43,8 @@ class MusicTrackRow extends StatefulWidget {
     this.liked = false,
     this.isCurrent = false,
     this.isPlaying = false,
+    this.dimmed = false,
+    this.dimmedLabel,
     this.showArtwork = true,
     this.index,
     this.subtitle,
@@ -98,6 +101,35 @@ class MusicTrackRow extends StatefulWidget {
   /// The player is actually running. Only animates the equaliser when true.
   final bool isPlaying;
 
+  /// This song cannot be played from here right now.
+  ///
+  /// On the phone: not stored on this device, and the computer that holds it is
+  /// not answering. The row steps back to the ground's disabled ink and its
+  /// artwork loses most of its opacity, so a list of them reads at a glance as
+  /// music that is *listed* rather than music that is *ready* — which is the
+  /// entire reason such rows are hidden by default.
+  ///
+  /// Deliberately still a target. [onTap] stays live and the caller uses it to
+  /// explain what is wrong and how to fix it; a row that swallowed the tap
+  /// would leave somebody pressing a song that does nothing, which is the one
+  /// outcome greying it out is meant to prevent. Same reasoning as the
+  /// [LikeButton]'s: a like is a fact about the song and holds whether or not
+  /// this device can play it, so the heart keeps working here too.
+  final bool dimmed;
+
+  /// What to say, rather than draw, about a [dimmed] row.
+  ///
+  /// Appended to the row's own spoken label. It has to be carried here rather
+  /// than left to the trailing mark, because the row wraps its whole body in
+  /// one `excludeSemantics` node — that is what makes a reader announce a song
+  /// instead of an image, a title and an artist, and it takes the trailing
+  /// slot's own labels with it. A state drawn in grey and spoken nowhere would
+  /// be exactly the colour-only signal §50 forbids.
+  ///
+  /// Defaults to a bare "not available" when the caller has nothing more
+  /// specific to say.
+  final String? dimmedLabel;
+
   /// Album pages pass false: inside one album every row would carry the same
   /// cover, and twelve identical thumbnails is noise rather than information.
   final bool showArtwork;
@@ -131,11 +163,29 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
     // 1.5:1. Off a poster these resolve to the ground's own three text values,
     // so this is additive on either.
     final poster = PosterSurface.maybeOf(context);
-    final primary = poster?.ink ?? music.textPrimary;
-    final secondary = poster?.inkSoft ?? music.textSecondary;
-    final faint = poster == null
+    var primary = poster?.ink ?? music.textPrimary;
+    var secondary = poster?.inkSoft ?? music.textSecondary;
+    var faint = poster == null
         ? music.textDisabled
         : poster.ink.withValues(alpha: 0.45);
+
+    // An unplayable row is drawn one step quieter than everything around it,
+    // in the same ink rather than a second colour. The product spends its one
+    // hue on playback; painting "you cannot play this" in a caution colour
+    // would put an alarm on a row that has not failed at all — the music is
+    // fine, it is simply somewhere else. Value, not hue, is what separates the
+    // two, which is also what keeps it readable for anyone who cannot tell the
+    // hues apart (§50) — and the row still carries the word in its semantics
+    // and in its trailing mark, so colour is never the only signal.
+    if (widget.dimmed) {
+      primary = poster == null ? music.textDisabled : poster.ink.withValues(alpha: 0.45);
+      secondary = poster == null
+          ? music.textDisabled
+          : poster.ink.withValues(alpha: 0.35);
+      faint = poster == null
+          ? music.textDisabled
+          : poster.ink.withValues(alpha: 0.28);
+    }
 
     // The now-playing accent is the record's own colour, which on a saturated
     // field would be a second hue arguing with the record's own. Inside a
@@ -158,7 +208,13 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
     final body = Semantics(
       button: widget.onTap != null,
       selected: widget.isCurrent,
-      label: '${track.title}, ${track.artist}',
+      // The state is spoken as well as drawn. A reader who is told "Squabble
+      // Up, Kendrick Lamar" and then hears nothing when they press it has been
+      // given none of what the grey type gives everybody else (§50).
+      label: widget.dimmed
+          ? '${track.title}, ${track.artist}, '
+              '${widget.dimmedLabel ?? 'not available'}'
+          : '${track.title}, ${track.artist}',
       onTap: widget.onTap,
       excludeSemantics: true,
       child: Row(
@@ -173,11 +229,18 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
             _RowHotspot(
               onTap: widget.onArtworkTap,
               semanticLabel: 'Go to album, ${track.album}',
-              child: MusicArtwork(
-                size: AppSizes.rowArtwork,
-                shape: ArtworkShape.album,
-                path: track.artworkPath,
-                label: track.album,
+              child: Opacity(
+                // The cover is the loudest thing in the row and would otherwise
+                // shout over type that has just been stepped back — a full
+                // strength sleeve beside grey text reads as a row that is
+                // simply badly set rather than one that is unavailable.
+                opacity: widget.dimmed ? 0.4 : 1,
+                child: MusicArtwork(
+                  size: AppSizes.rowArtwork,
+                  shape: ArtworkShape.album,
+                  path: track.artworkPath,
+                  label: track.album,
+                ),
               ),
             ),
             const SizedBox(width: AppSpace.sm),
@@ -266,9 +329,10 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
               // record, and the first of the controls.
               if (widget.onToggleLike != null) ...[
                 const SizedBox(width: AppSpace.xxs),
-                _LikeButton(
+                LikeButton.track(
                   liked: widget.liked,
                   onPressed: widget.onToggleLike!,
+                  semanticLabel: 'Like',
                   // Full-strength ink filled, the stepped-back ink hollow — the
                   // same pair the row already uses for its title and its artist
                   // line, and never the accent. The accent means "this is the
@@ -276,15 +340,8 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
                   // like is a fact about a song that holds whether or not it is
                   // playing, and painting it accent would put two unrelated
                   // meanings on one colour.
-                  color: widget.liked ? primary : secondary,
-                  // A filled heart is always drawn — it is state, and state
-                  // that only appears under the pointer is state nobody can
-                  // see. A hollow one appears with the row on a pointer device
-                  // and never on touch: an outline on every row of a long list
-                  // is a column of identical furniture, and on a phone the
-                  // menu behind [onMore] carries the same action for the rows
-                  // that have not been hearted yet.
-                  visible: widget.liked || _hovered,
+                  color: primary,
+                  dimColor: secondary,
                 ),
               ],
 
@@ -465,84 +522,6 @@ class _RowHotspot extends StatelessWidget {
           onTap: onTap,
           behavior: HitTestBehavior.opaque,
           child: child,
-        ),
-      ),
-    );
-  }
-}
-
-/// The heart on a row.
-///
-/// A toggle, and it announces itself as one: the label stays "Like" in both
-/// states and the state is carried by the semantics node's toggled flag. A
-/// label that flips between "Like" and "Unlike" describes the *action* and
-/// leaves a reader to infer the state backwards from it — the state travels on
-/// the node's own toggled flag instead, which is the channel every platform's
-/// screen reader already announces.
-///
-/// Filled or hollow, never a colour change alone — the same rule the sync marks
-/// and the transport's mode buttons follow (§50). That is also what lets the
-/// filled state be drawn in the ordinary primary ink instead of reaching for a
-/// second hue: the shape carries the meaning, so the colour only has to be
-/// readable.
-///
-/// Never a spinner and never an error. A like is written to this device before
-/// anything is sent anywhere, and what happens after that — a phone queueing it
-/// for a computer that is asleep — is deliberately not this button's business.
-/// Anything that could take time here would be an interface lying about where
-/// the work is.
-class _LikeButton extends StatelessWidget {
-  const _LikeButton({
-    required this.liked,
-    required this.onPressed,
-    required this.visible,
-    required this.color,
-  });
-
-  final bool liked;
-  final VoidCallback onPressed;
-
-  /// False leaves the slot in place and empty rather than removing it. A row
-  /// whose heart is absent is 36pt narrower than the row above it, and a
-  /// duration column that steps in and out as the list scrolls is worse than
-  /// 36pt of quiet space.
-  final bool visible;
-
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      toggled: liked,
-      label: 'Like',
-      // The node carries the tap itself. `excludeSemantics` hides the gesture
-      // detector below along with everything else, and a toggle a reader can
-      // hear the state of and not change is not a control.
-      onTap: onPressed,
-      excludeSemantics: true,
-      child: AnimatedOpacity(
-        opacity: visible ? 1 : 0,
-        duration: AppMotion.of(context, AppMotion.instant),
-        child: IgnorePointer(
-          ignoring: !visible,
-          child: GestureDetector(
-            onTap: onPressed,
-            behavior: HitTestBehavior.opaque,
-            child: SizedBox(
-              // The same 32 the overflow beside it takes, and short of the
-              // 44pt minimum for the same reason the sync affordance is: a row
-              // this dense cannot spend 44 on something that is not the row's
-              // own action, and the whole row is already a target.
-              width: 32,
-              height: 32,
-              child: Icon(
-                liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                size: 18,
-                color: color,
-              ),
-            ),
-          ),
         ),
       ),
     );

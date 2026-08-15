@@ -146,8 +146,43 @@ class AccentPalette {
   /// That is the honest version of "the brand survives the theme": what is
   /// preserved is the hue, which is the part anyone recognises, and what gives
   /// way is the lightness, which is the part the ground gets a vote on.
-  static AccentPalette signalFor(GroundPalette ground) =>
-      ground.brightness == Brightness.dark ? signal : _signalLight;
+  ///
+  /// The high-contrast grounds get their own pair for the same reason the light
+  /// ground needed one at all: `#4D6BFF` measures 4.61:1 on the shipped dark
+  /// canvas, which is the floor it was chosen against, and the reinforced
+  /// grounds move the floor to 7:1. The brand does not clear that on either of
+  /// them, so on both it gives up lightness and keeps its hue — which is the
+  /// same bargain [_signalLight] already struck, just struck harder.
+  static AccentPalette signalFor(GroundPalette ground) {
+    if (ground.highContrast) {
+      return ground.brightness == Brightness.dark
+          ? _signalDarkHighContrast
+          : _signalLightHighContrast;
+    }
+    return ground.brightness == Brightness.dark ? signal : _signalLight;
+  }
+
+  /// Signal Blue walked onto each reinforced ground.
+  ///
+  /// Both start from the brand's own lightness and both keep the brand's field,
+  /// exactly as [_signalLight] does — a filled block does not change colour
+  /// because somebody turned on high contrast; only the mark drawn on the page
+  /// has to, because only the mark has to be read against the page.
+  static final AccentPalette _signalDarkHighContrast = _forGround(
+    HSLColor.fromColor(AppColors.accent),
+    GroundPalette.darkHighContrast,
+    field: AppColors.accent,
+    onField: AppColors.textOnAccent,
+    startAt: HSLColor.fromColor(AppColors.accent).lightness,
+  );
+
+  static final AccentPalette _signalLightHighContrast = _forGround(
+    HSLColor.fromColor(AppColors.accent),
+    GroundPalette.lightHighContrast,
+    field: AppColors.accent,
+    onField: AppColors.textOnAccent,
+    startAt: HSLColor.fromColor(AppColors.accent).lightness,
+  );
 
   /// Signal Blue's own hue and saturation, walked onto the light ground.
   ///
@@ -179,6 +214,21 @@ class AccentPalette {
   /// under the line — the same margin [PosterPalette] holds, and the same
   /// figure Signal Blue itself measures on the dark ground.
   static const _minContrast = 4.6;
+
+  /// The floor on a reinforced ground: WCAG AAA for body text, rather than AA.
+  ///
+  /// The accent is not decoration in this product — it is the current row's
+  /// type, the progress line, the equaliser glyph beside the playing track — so
+  /// when the system asks for high contrast, the accent has to answer with the
+  /// rest of the type rather than sitting at the old floor while `textSecondary`
+  /// climbs from 6.40:1 to 14.23:1 around it.
+  ///
+  /// It costs vividness, and the cost is real on both grounds: the worst hue on
+  /// the reinforced dark ground needs 0.71 lightness to clear this, and on the
+  /// reinforced light ground 0.20. A record whose sleeve is a deep navy comes
+  /// out noticeably paler than the sleeve; one whose sleeve is yellow comes out
+  /// as an olive. That is the trade this setting exists to make.
+  static const _minContrastHighContrast = 7.0;
 
   /// Below this an image has no colour worth enlarging, and inventing one would
   /// make the interface say something about the record that the record does
@@ -310,13 +360,21 @@ class AccentPalette {
     double startAt,
   ) {
     final lighten = ground.brightness == Brightness.dark;
-    final limit = lighten ? 0.86 : 0.20;
+    // The reinforced grounds move the floor to 7:1, so the walk needs somewhere
+    // further to walk to. The worst hue on each — 230° on dark, 125° on light —
+    // lands at 0.71 and 0.20 respectively, so neither limit is reached; they
+    // are widened rather than removed for the same reason they exist at all, so
+    // that a future change to a ground cannot silently produce white or black.
+    final floor = ground.highContrast ? _minContrastHighContrast : _minContrast;
+    final limit = ground.highContrast
+        ? (lighten ? 0.92 : 0.14)
+        : (lighten ? 0.86 : 0.20);
     final step = lighten ? 0.03 : -0.03;
 
     var lightness = startAt;
     var color = _shift(hue, saturation, lightness);
 
-    while (contrastRatio(color, ground.canvas) < _minContrast &&
+    while (contrastRatio(color, ground.canvas) < floor &&
         (lighten ? lightness < limit : lightness > limit)) {
       lightness += step;
       color = _shift(hue, saturation, lightness);

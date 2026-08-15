@@ -5,6 +5,7 @@ import 'package:sqlite3/sqlite3.dart';
 import '../audio/audio_quality.dart';
 import '../models/artist_profile.dart';
 import '../models/device.dart';
+import '../models/intake.dart';
 import '../models/track.dart';
 import '../models/track_edit.dart';
 
@@ -19,7 +20,7 @@ class AppDatabase {
 
   final Database _db;
 
-  static const _schemaVersion = 6;
+  static const _schemaVersion = 8;
 
   static AppDatabase open(String path) {
     final db = sqlite3.open(path);
@@ -70,6 +71,7 @@ class AppDatabase {
         source_path   TEXT,
         local_path    TEXT,
         artwork_path  TEXT,
+        origin_device_id TEXT,
         date_added    INTEGER NOT NULL,
         last_modified INTEGER NOT NULL,
         sync_state    TEXT NOT NULL DEFAULT 'remote',
@@ -115,8 +117,20 @@ class AppDatabase {
       ..execute(_createEditsTable)
       ..execute(_createArtistProfilesTable)
       ..execute(_createLikesTable)
+      ..execute(_createIntakeBatchesTable)
+      ..execute(_createIntakeFilesTable)
+      ..execute(_createIntakeFilesIndex)
+      ..execute(_createIntakeSourceIndex)
       ..execute('PRAGMA user_version = $_schemaVersion');
   }
+
+  /// Whether [table] already carries [column].
+  ///
+  /// The check a migration makes before adding one, since SQLite's
+  /// `ADD COLUMN` has no `IF NOT EXISTS` and throws rather than shrugging.
+  bool _hasColumn(String table, String column) => _db
+      .select('PRAGMA table_info($table)')
+      .any((row) => row['name'] == column);
 
   /// Steps an existing database up to [_schemaVersion].
   ///
@@ -176,6 +190,49 @@ class AppDatabase {
       // would have been simpler to write and would have been erased by the
       // next scan. See [_createLikesTable].
       _db.execute(_createLikesTable);
+    }
+
+    if (from < 7) {
+      // The intake journal. Nothing existing needs backfilling: a library that
+      // predates this arrived one folder at a time through the folder picker,
+      // which moved nothing and therefore has nothing to account for.
+      _db
+        ..execute(_createIntakeBatchesTable)
+        ..execute(_createIntakeFilesTable)
+        ..execute(_createIntakeFilesIndex)
+        ..execute(_createIntakeSourceIndex);
+    }
+
+    if (from < 8) {
+      // Whose music this is, once a phone can be paired with more than one
+      // computer at a time.
+      //
+      // Asked for rather than assumed. `ALTER TABLE ... ADD COLUMN` has no
+      // `IF NOT EXISTS`, and this method is not run inside a transaction — so a
+      // process killed between the alter and the `PRAGMA user_version` that
+      // follows it comes back to a database holding the column and still
+      // claiming to be at version 7. Without the check that phone would fail to
+      // open its own library, permanently, with a duplicate-column error.
+      if (!_hasColumn('tracks', 'origin_device_id')) {
+        _db.execute('ALTER TABLE tracks ADD COLUMN origin_device_id TEXT');
+      }
+
+      // Every row an upgrading phone already holds came from the one computer
+      // it was allowed to have, so that is what they are stamped with. Doing it
+      // here rather than waiting for the next sync matters: until a row knows
+      // where it came from it reads as belonging to no device, which is the
+      // same shape as "the computer this was on has been forgotten" — so an
+      // upgrade would have shown a library of songs claiming to be unreachable
+      // until somebody happened to run a sync.
+      //
+      // The subselect is empty on the desktop, which has no paired server of
+      // its own, and the update then sets NULL over NULL and changes nothing.
+      // That is the right answer there: the computer owns its files outright.
+      _db.execute(
+        "UPDATE tracks SET origin_device_id = "
+        "(SELECT value FROM settings WHERE key = 'paired_server_id') "
+        'WHERE origin_device_id IS NULL',
+      );
     }
   }
 
@@ -278,6 +335,76 @@ class AppDatabase {
     )
   ''';
 
+  /// One run of bringing music into the sandbox.
+  ///
+  /// The fourth table in this file that deliberately sits outside `tracks`,
+  /// and the first one that is not about surviving a rescan. This one is a
+  /// record of *work done to somebody's files*, which outlives the library
+  /// entirely: the tracks it produced can be re-indexed, rebuilt, or thrown
+  /// away completely, and it would still be true that four thousand files were
+  /// moved off a D: drive one afternoon and that somebody may want them back.
+  ///
+  /// [roots] is stored rather than derived. Given a few thousand destination
+  /// paths you can always compute a common ancestor, and it is routinely the
+  /// wrong answer — three places on three drives share no ancestor but `\`,
+  /// and one place plus one stray file share the place's parent. What the
+  /// person ticked is a fact, and facts are cheaper to store than to infer.
+  static const _createIntakeBatchesTable = '''
+    CREATE TABLE IF NOT EXISTS intake_batches (
+      id          TEXT PRIMARY KEY,
+      mode        TEXT NOT NULL,
+      state       TEXT NOT NULL,
+      roots       TEXT NOT NULL,
+      started_at  INTEGER NOT NULL,
+      finished_at INTEGER
+    )
+  ''';
+
+  /// One file's journey, and the row that makes undo possible.
+  ///
+  /// `source_path` is the whole point. After a successful move it names a
+  /// place on disk where nothing is any more, and it is the only surviving
+  /// evidence of where that file used to live — the filesystem has forgotten,
+  /// and the person certainly has.
+  ///
+  /// Rows are written *before* the file is touched, with `outcome = pending`,
+  /// and updated once it settles. Written afterwards they would be an
+  /// optimistic log: a run killed mid-copy would leave a file half in two
+  /// places with nothing recording the attempt. Written first, the worst case
+  /// on the next launch is a row claiming a move that may not have happened,
+  /// which is checkable against the disk — and checking is always possible,
+  /// where remembering is not.
+  ///
+  /// The rows outlive the batch on purpose. They are what "Undo" reverses,
+  /// what an interrupted run resumes from, and what lets the sandbox answer
+  /// "where did this song come from?" long after the transfer.
+  static const _createIntakeFilesTable = '''
+    CREATE TABLE IF NOT EXISTS intake_files (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      batch       TEXT NOT NULL,
+      source_path TEXT NOT NULL,
+      dest_path   TEXT,
+      hash        TEXT,
+      size        INTEGER NOT NULL DEFAULT 0,
+      mode        TEXT NOT NULL,
+      outcome     TEXT NOT NULL,
+      detail      TEXT,
+      at          INTEGER NOT NULL
+    )
+  ''';
+
+  static const _createIntakeFilesIndex =
+      'CREATE INDEX IF NOT EXISTS idx_intake_batch ON intake_files(batch)';
+
+  /// Answers "has this file already been brought in?" without a table scan.
+  ///
+  /// Asked once per candidate file on every intake, which on somebody
+  /// re-running a sweep over the same drives is thousands of lookups against
+  /// a table holding every file ever taken in.
+  static const _createIntakeSourceIndex =
+      'CREATE INDEX IF NOT EXISTS idx_intake_source '
+      'ON intake_files(source_path)';
+
   void dispose() => _db.close();
 
   // ---------------------------------------------------------------- tracks
@@ -320,6 +447,62 @@ class AppDatabase {
     return rows.isEmpty ? null : _rowToTrack(rows.first);
   }
 
+  /// Songs whose exact bytes appear at more than one path, grouped by hash.
+  ///
+  /// The characteristic result of merging folders that grew up apart, and
+  /// worth a query of its own rather than a grouping in Dart: cleanup only
+  /// wants the tracks that have a twin, and reading the whole library into
+  /// memory to discover that most of them do not is the expensive way to
+  /// find out. `idx_tracks_hash` already exists, so the inner select is an
+  /// index scan.
+  ///
+  /// Note what this does *not* find: the same recording encoded twice. Those
+  /// files have different bytes and therefore different hashes, and matching
+  /// them is a judgement about titles and durations rather than a fact about
+  /// content — which is why it lives in cleanup and not here.
+  Map<String, List<Track>> tracksByDuplicateHash() {
+    final grouped = <String, List<Track>>{};
+    final rows = _db.select(
+      '$_selectTracks WHERE t.hash IN ('
+      '  SELECT hash FROM tracks GROUP BY hash HAVING COUNT(*) > 1'
+      ') ORDER BY t.hash',
+    );
+    for (final row in rows) {
+      final track = _rowToTrack(row);
+      grouped.putIfAbsent(track.hash, () => <Track>[]).add(track);
+    }
+    return grouped;
+  }
+
+  /// Forgets the rows for files that are no longer where they were.
+  ///
+  /// Keyed by path because that is the identity the caller is holding after a
+  /// quarantine: the file has been moved out from under the library and its
+  /// path is the thing known to be wrong. Going via [deleteTracks] would mean
+  /// first looking up ids for paths, which is the same delete with a lookup
+  /// in front of it.
+  ///
+  /// Deliberately leaves `track_edits` and `track_likes` alone. Those are
+  /// keyed by content hash, and the whole reason a duplicate was removed is
+  /// that an identical copy of those exact bytes is still in the library —
+  /// so the correction and the heart still have a song to belong to.
+  void deleteTracksByPath(Iterable<String> paths) {
+    if (paths.isEmpty) return;
+    final statement = _db.prepare('DELETE FROM tracks WHERE source_path = ?');
+    try {
+      _db.execute('BEGIN');
+      for (final path in paths) {
+        statement.execute([path]);
+      }
+      _db.execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    } finally {
+      statement.close();
+    }
+  }
+
   Track? trackByHash(String hash) {
     final rows = _db.select('$_selectTracks WHERE t.hash = ? LIMIT 1', [hash]);
     return rows.isEmpty ? null : _rowToTrack(rows.first);
@@ -360,11 +543,12 @@ class AppDatabase {
         id, hash, title, artist, album_artist, album, track_number, disc_number,
         year, genre,
         duration_ms, format, file_size, source_path, local_path, artwork_path,
+        origin_device_id,
         date_added, last_modified, sync_state, last_played, play_count,
         codec, sample_rate, bit_depth, bitrate, channels,
         local_codec, local_sample_rate, local_bit_depth, local_bitrate,
         local_channels, local_profile, local_size
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET
         hash = excluded.hash,
         title = excluded.title,
@@ -381,6 +565,11 @@ class AppDatabase {
         source_path = excluded.source_path,
         local_path = excluded.local_path,
         artwork_path = excluded.artwork_path,
+        -- Coalesced rather than overwritten. A caller that has not been told
+        -- which device a row belongs to (the desktop's scanner, a test) passes
+        -- null, and taking that null would erase the one fact a multi-device
+        -- phone cannot work without.
+        origin_device_id = COALESCE(excluded.origin_device_id, tracks.origin_device_id),
         last_modified = excluded.last_modified,
         sync_state = excluded.sync_state,
         codec = excluded.codec,
@@ -416,6 +605,7 @@ class AppDatabase {
           track.sourcePath,
           track.localPath,
           track.artworkPath,
+          track.originDeviceId,
           track.dateAdded.millisecondsSinceEpoch,
           track.lastModified.millisecondsSinceEpoch,
           track.syncState.name,
@@ -672,6 +862,276 @@ class AppDatabase {
     }
   }
 
+  // ---------------------------------------------------------------- intake
+
+  /// Opens a batch and writes down every file it intends to touch.
+  ///
+  /// The whole plan is committed in one transaction before a single byte
+  /// moves. That ordering is the entire safety property: at any instant from
+  /// here on, the database's account of what should have happened is at least
+  /// as complete as what actually has, so a crash can only ever leave work
+  /// *unrecorded as finished* — never work finished with no record of it.
+  void beginIntake({
+    required String batch,
+    required IntakeMode mode,
+    required List<String> roots,
+    required List<({String path, int size})> files,
+  }) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final insert = _db.prepare(
+      'INSERT INTO intake_files '
+      '(batch, source_path, size, mode, outcome, at) VALUES (?,?,?,?,?,?)',
+    );
+    try {
+      _db
+        ..execute('BEGIN')
+        ..execute(
+          'INSERT INTO intake_batches (id, mode, state, roots, started_at) '
+          'VALUES (?,?,?,?,?)',
+          [batch, mode.name, IntakeState.running.name, roots.join('\n'), now],
+        );
+      for (final file in files) {
+        insert.execute([
+          batch,
+          file.path,
+          file.size,
+          mode.name,
+          IntakeOutcome.pending.name,
+          now,
+        ]);
+      }
+      _db.execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    } finally {
+      insert.close();
+    }
+  }
+
+  /// Writes down where a file is *about* to go, before it goes there.
+  ///
+  /// The row stays `pending` — nothing has happened yet — but it now names a
+  /// destination and the hash of the bytes headed for it.
+  ///
+  /// This closes the one hole [beginIntake]'s ordering could not. A run that
+  /// dies mid-move leaves a pending row whose source file is gone, and the
+  /// question on the next launch is whether those bytes reached the sandbox or
+  /// were lost. Without a claim it is unanswerable: the hash that would find
+  /// them could only have come from the file that is no longer there, so the
+  /// safest available answer was to record a failure for a song that is in
+  /// fact sitting safely in the library. With one, the resumed run looks at
+  /// the claimed path, checks the bytes against the claimed hash, and knows.
+  ///
+  /// A claim is a statement of intent and never of fact. A row carrying one is
+  /// still pending, and a claimed destination that holds nothing means the
+  /// move did not happen — which is the ordinary case, not an error.
+  void claimIntakeFile(int id, {required String destPath, String? hash}) =>
+      _db.execute(
+        'UPDATE intake_files SET dest_path = ?, hash = ?, at = ? '
+        'WHERE id = ? AND outcome = ?',
+        [
+          destPath,
+          hash,
+          DateTime.now().millisecondsSinceEpoch,
+          id,
+          IntakeOutcome.pending.name,
+        ],
+      );
+
+  /// Records what became of one file.
+  void settleIntakeFile(
+    int id, {
+    required IntakeOutcome outcome,
+    String? destPath,
+    String? hash,
+    String? detail,
+  }) {
+    _db.execute(
+      'UPDATE intake_files SET outcome = ?, dest_path = ?, hash = ?, '
+      'detail = ?, at = ? WHERE id = ?',
+      [
+        outcome.name,
+        destPath,
+        hash,
+        detail,
+        DateTime.now().millisecondsSinceEpoch,
+        id,
+      ],
+    );
+  }
+
+  /// Everything in [batch] still waiting to be attempted, oldest first.
+  ///
+  /// This is what a resumed run reads, and the reason resuming never moves a
+  /// file twice: a row leaves this list the moment it settles.
+  List<IntakeRecord> pendingIntakeFiles(String batch) => _db
+      .select(
+        'SELECT * FROM intake_files WHERE batch = ? AND outcome = ? '
+        'ORDER BY id',
+        [batch, IntakeOutcome.pending.name],
+      )
+      .map(_rowToIntakeRecord)
+      .toList();
+
+  List<IntakeRecord> intakeFiles(String batch, {IntakeOutcome? outcome}) => _db
+      .select(
+        outcome == null
+            ? 'SELECT * FROM intake_files WHERE batch = ? ORDER BY id'
+            : 'SELECT * FROM intake_files WHERE batch = ? AND outcome = ? '
+                'ORDER BY id',
+        outcome == null ? [batch] : [batch, outcome.name],
+      )
+      .map(_rowToIntakeRecord)
+      .toList();
+
+  /// The source paths already taken in, so a second sweep over the same drives
+  /// does not offer to move what is already in the sandbox.
+  ///
+  /// Deliberately includes duplicates and failures. A file rejected as a
+  /// duplicate is genuinely already represented in the sandbox, and a file
+  /// that failed will fail again for the same reason — offering either of them
+  /// a second time is offering the user work that has already been decided.
+  Set<String> knownIntakeSources() => _db
+      .select('SELECT DISTINCT source_path FROM intake_files WHERE outcome != ?',
+          [IntakeOutcome.pending.name])
+      .map((row) => row['source_path'] as String)
+      .toSet();
+
+  void finishIntake(String batch, IntakeState state) => _db.execute(
+        'UPDATE intake_batches SET state = ?, finished_at = ? WHERE id = ?',
+        [state.name, DateTime.now().millisecondsSinceEpoch, batch],
+      );
+
+  /// The batch that was running when the app last closed, if there was one.
+  IntakeBatch? unfinishedIntake() {
+    final rows = _db.select(
+      'SELECT * FROM intake_batches WHERE state = ? ORDER BY started_at DESC '
+      'LIMIT 1',
+      [IntakeState.running.name],
+    );
+    return rows.isEmpty ? null : _rowToBatch(rows.first);
+  }
+
+  List<IntakeBatch> intakeBatches({int limit = 20}) => _db
+      .select(
+        'SELECT * FROM intake_batches ORDER BY started_at DESC LIMIT ?',
+        [limit],
+      )
+      .map(_rowToBatch)
+      .toList();
+
+  IntakeBatch? intakeBatch(String id) {
+    final rows =
+        _db.select('SELECT * FROM intake_batches WHERE id = ?', [id]);
+    return rows.isEmpty ? null : _rowToBatch(rows.first);
+  }
+
+  /// Forgets a batch and its files, once there is nothing left to undo.
+  void deleteIntakeBatch(String id) {
+    try {
+      _db
+        ..execute('BEGIN')
+        ..execute('DELETE FROM intake_files WHERE batch = ?', [id])
+        ..execute('DELETE FROM intake_batches WHERE id = ?', [id])
+        ..execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
+  }
+
+  IntakeRecord _rowToIntakeRecord(Row row) => IntakeRecord(
+        id: row['id'] as int,
+        batch: row['batch'] as String,
+        sourcePath: row['source_path'] as String,
+        destPath: row['dest_path'] as String?,
+        hash: row['hash'] as String?,
+        size: row['size'] as int? ?? 0,
+        mode: _intakeMode(row['mode'] as String?),
+        outcome: IntakeOutcome.values.firstWhere(
+          (value) => value.name == row['outcome'],
+          orElse: () => IntakeOutcome.pending,
+        ),
+        detail: row['detail'] as String?,
+        at: DateTime.fromMillisecondsSinceEpoch(row['at'] as int),
+      );
+
+  /// Reads a batch and its tallies in one pass.
+  ///
+  /// The counts are computed rather than kept on the batch row. A stored
+  /// counter has to be right after every crash, every resume and every undo,
+  /// and there is no version of that which stays true — where counting the
+  /// rows is true by construction, at the cost of one aggregate over a few
+  /// thousand rows on a screen nobody opens in a loop.
+  IntakeBatch _rowToBatch(Row row) {
+    final id = row['id'] as String;
+    final tally = _db.select(
+      'SELECT outcome, COUNT(*) AS files, SUM(size) AS bytes '
+      'FROM intake_files WHERE batch = ? GROUP BY outcome',
+      [id],
+    );
+
+    var totalFiles = 0;
+    var totalBytes = 0;
+    var doneFiles = 0;
+    var doneBytes = 0;
+    var duplicates = 0;
+    var failed = 0;
+
+    for (final line in tally) {
+      final files = line['files'] as int? ?? 0;
+      final bytes = (line['bytes'] as int?) ?? 0;
+      totalFiles += files;
+      totalBytes += bytes;
+      switch (line['outcome']) {
+        case 'done':
+          doneFiles = files;
+          doneBytes = bytes;
+        case 'duplicate':
+          duplicates = files;
+        case 'failed':
+          failed = files;
+      }
+    }
+
+    final finished = row['finished_at'] as int?;
+    final roots = (row['roots'] as String? ?? '')
+        .split('\n')
+        .where((value) => value.isNotEmpty)
+        .toList();
+
+    return IntakeBatch(
+      id: id,
+      mode: _intakeMode(row['mode'] as String?),
+      state: IntakeState.values.firstWhere(
+        (value) => value.name == row['state'],
+        orElse: () => IntakeState.done,
+      ),
+      roots: roots,
+      startedAt: DateTime.fromMillisecondsSinceEpoch(row['started_at'] as int),
+      finishedAt:
+          finished == null ? null : DateTime.fromMillisecondsSinceEpoch(finished),
+      totalFiles: totalFiles,
+      totalBytes: totalBytes,
+      doneFiles: doneFiles,
+      doneBytes: doneBytes,
+      duplicateFiles: duplicates,
+      failedFiles: failed,
+    );
+  }
+
+  /// Defaults to [IntakeMode.copy] for anything unreadable.
+  ///
+  /// The safe direction: a row whose mode cannot be parsed is one whose files
+  /// might still be sitting at their source, and treating a move as a copy
+  /// declines to offer an undo. Treating a copy as a move would offer to put
+  /// files "back" on top of the originals that never left.
+  static IntakeMode _intakeMode(String? name) => IntakeMode.values.firstWhere(
+        (value) => value.name == name,
+        orElse: () => IntakeMode.copy,
+      );
+
   // -------------------------------------------------------- artist profiles
 
   /// The profile stored against [key], or null when nobody has filled one in.
@@ -892,6 +1352,10 @@ class AppDatabase {
         localPath: row['local_path'] as String?,
         artworkPath: (_override(row, 'edit_artwork_path') as String?) ??
             row['artwork_path'] as String?,
+        // Guarded like the joined columns above, for the same reason: an ad-hoc
+        // query that selected a few named columns rather than `t.*` should read
+        // as "no answer" instead of throwing.
+        originDeviceId: _override(row, 'origin_device_id') as String?,
         dateAdded: DateTime.fromMillisecondsSinceEpoch(row['date_added'] as int),
         lastModified:
             DateTime.fromMillisecondsSinceEpoch(row['last_modified'] as int),
@@ -969,7 +1433,27 @@ class ScannedFileState {
 
 /// Setting keys, kept in one place so both roles agree on spelling.
 abstract final class SettingKeys {
+  /// The sandbox: the one folder the library lives in.
+  ///
+  /// Still `music_folder` on disk, and staying that way. Renaming a settings
+  /// key is a data migration wearing a vocabulary costume, and the cost of
+  /// getting it wrong is somebody's library going missing on upgrade — the
+  /// same argument that kept `music_sync` in every identifier when the app
+  /// became Swayve. What changed is what the folder *means*, not where the
+  /// string is filed.
   static const musicFolder = 'music_folder';
+
+  /// Move or copy, remembered from last time so a second intake does not
+  /// re-ask a question already answered.
+  static const intakeMode = 'intake_mode';
+
+  /// Whether somebody has been through setting up the library.
+  ///
+  /// Distinct from having a folder. An upgrading user has a folder and has
+  /// never seen the flow, and must not be dropped into first-run setup for a
+  /// library that is already working.
+  static const librarySetupDone = 'library_setup_done';
+
   static const libraryVersion = 'library_version';
   static const deviceId = 'device_id';
   static const deviceName = 'device_name';
@@ -995,7 +1479,34 @@ abstract final class SettingKeys {
   /// reaches the screen — so it is shown exactly once, and never at all to a
   /// phone that asked for everything.
   static const manualDownloadIntro = 'manual_download_intro';
+
+  /// Which registered device the phone's sync controls act on.
+  ///
+  /// Kept under its original name, which is now slightly narrower than what it
+  /// means: since a phone can be paired with several computers this is the
+  /// *active* one, not the only one. Renaming it would be a data migration for
+  /// the sake of a word — the same trade [musicFolder] declines to make — and
+  /// the whole registry lives in the `devices` table either way.
   static const pairedServerId = 'paired_server_id';
+
+  /// Whether the phone lists songs it is not holding.
+  ///
+  /// Off by default, which is the rule the phone's library is built on: what
+  /// you see is what this device can play with everything else switched off.
+  /// Turning it on adds the rest of every paired computer's library —
+  /// streamable while that computer is awake, and plainly marked as
+  /// unreachable when it is not.
+  static const showHiddenTracks = 'show_hidden_tracks';
+
+  /// The library version last seen from one paired computer.
+  ///
+  /// Per device rather than the single [libraryVersion] the computer keeps for
+  /// its own library: two computers count their own revisions and neither
+  /// knows the other exists, so one shared number would have each sync
+  /// overwrite the other's and the phone would never be able to tell whether
+  /// anything had actually changed.
+  static String libraryVersionFor(String deviceId) =>
+      'library_version_$deviceId';
   static const shuffle = 'player_shuffle';
   static const repeatMode = 'player_repeat';
   static const recentSearches = 'recent_searches';

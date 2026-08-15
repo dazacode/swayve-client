@@ -1,6 +1,7 @@
+import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
@@ -14,8 +15,10 @@ import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
 import '../../design/design.dart';
 import '../../desktop/desktop_controller.dart';
+import '../library/like_actions.dart';
 import '../library/track_list_view.dart';
 import '../player/play_actions.dart';
+import '../setup/setup_screen.dart';
 import '../sync/sync_status_chip.dart';
 
 /// The landing screen on both platforms.
@@ -877,6 +880,7 @@ const int _titleFlex = 5;
 const int _artistFlex = 3;
 const int _albumFlex = 3;
 const double _durationWidth = 52;
+const double _likeWidth = 32;
 const double _moreWidth = 36;
 
 class _TableHead extends StatelessWidget {
@@ -909,6 +913,11 @@ class _TableHead extends StatelessWidget {
               ),
             ),
           ),
+          // Both trailing controls are reserved in the head as bare space. A
+          // column heading over a heart would be labelling a control rather
+          // than a column, and the clock beside it is already the only glyph
+          // this row can afford.
+          const SizedBox(width: _likeWidth),
           const SizedBox(width: _moreWidth),
         ],
       ),
@@ -945,7 +954,7 @@ class _TableRowState extends State<_TableRow> {
     final titleColor =
         widget.isCurrent ? music.nowPlaying : music.textPrimary;
 
-    return Semantics(
+    final song = Semantics(
       button: true,
       selected: widget.isCurrent,
       label: '${track.title}, ${track.artist}',
@@ -962,27 +971,8 @@ class _TableRowState extends State<_TableRow> {
       // reaches the same menu.
       onTap: widget.onTap,
       excludeSemantics: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          onTap: widget.onTap,
-          onSecondaryTap: () => showTrackActions(context, track),
-          behavior: HitTestBehavior.opaque,
-          child: AnimatedContainer(
-            duration: AppMotion.of(context, AppMotion.instant),
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpace.xs,
-              vertical: AppSpace.xs,
-            ),
-            decoration: BoxDecoration(
-              color:
-                  _hovered ? music.surfaceRaised : const Color(0x00000000),
-              borderRadius: AppRadii.allSmall,
-            ),
-            child: Row(
-              children: [
+      child: Row(
+        children: [
                 Expanded(
                   flex: _titleFlex,
                   child: Row(
@@ -1058,28 +1048,66 @@ class _TableRowState extends State<_TableRow> {
                     textAlign: TextAlign.right,
                   ),
                 ),
-                SizedBox(
-                  width: _moreWidth,
-                  child: AnimatedOpacity(
-                    opacity: _hovered ? 1 : 0,
-                    duration: AppMotion.of(context, AppMotion.instant),
-                    child: IgnorePointer(
-                      ignoring: !_hovered,
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: TransportButton(
-                          icon: Icons.more_horiz_rounded,
-                          semanticLabel: 'More actions for ${track.title}',
-                          size: 32,
-                          iconSize: 18,
-                          onPressed: () => showTrackActions(context, track),
-                        ),
+        ],
+      ),
+    );
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        onSecondaryTap: () => showTrackActions(context, track),
+        behavior: HitTestBehavior.opaque,
+        // The row's semantics are [song]'s. Left in, this detector would add a
+        // second tappable node with no label around the labelled one.
+        excludeFromSemantics: true,
+        child: AnimatedContainer(
+          duration: AppMotion.of(context, AppMotion.instant),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpace.xs,
+            vertical: AppSpace.xs,
+          ),
+          decoration: BoxDecoration(
+            color: _hovered ? music.surfaceRaised : const Color(0x00000000),
+            borderRadius: AppRadii.allSmall,
+          ),
+          child: Row(
+            children: [
+              Expanded(child: song),
+              // Always drawn, unlike the overflow beside it. The overflow is a
+              // pointer affordance for a menu the row's own right-click already
+              // reaches; the heart is the state itself, and state that only
+              // appears under the pointer is state nobody can see.
+              SizedBox(
+                width: _likeWidth,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: TrackLikeButton(track: track),
+                ),
+              ),
+              SizedBox(
+                width: _moreWidth,
+                child: AnimatedOpacity(
+                  opacity: _hovered ? 1 : 0,
+                  duration: AppMotion.of(context, AppMotion.instant),
+                  child: IgnorePointer(
+                    ignoring: !_hovered,
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: TransportButton(
+                        icon: Icons.more_horiz_rounded,
+                        semanticLabel: 'More actions for ${track.title}',
+                        size: 32,
+                        iconSize: 18,
+                        onPressed: () => showTrackActions(context, track),
                       ),
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -1842,7 +1870,14 @@ class _SongCardRow extends StatelessWidget {
               ),
             ),
           ),
-          _Heart(track: track),
+          // The shared heart, at the transport's size rather than a row's: this
+          // one stands beside an overflow button in a card, not at the end of
+          // a dense list.
+          TrackLikeButton(
+            track: track,
+            iconSize: 20,
+            target: AppSizes.minTouchTarget,
+          ),
           TransportButton(
             icon: Icons.more_horiz_rounded,
             semanticLabel: 'More actions for ${track.title}',
@@ -1852,46 +1887,6 @@ class _SongCardRow extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// The like control.
-///
-/// Filled when the song is liked, outlined when it is not — the shape carries
-/// the state, which is what the ninth rule asks for and is also the only thing
-/// that survives somebody who cannot separate the two colours.
-///
-/// Drawn in the page's ink rather than in the accent, and that is the point
-/// worth defending. The accent means exactly one thing in this product — *this
-/// is the live thing* — and it changes colour with the record playing. A heart
-/// is neither: it is a fact about a song that stays true when the music stops,
-/// and spending the accent on it would put a second meaning on a colour that
-/// moves every three minutes. A red heart was the other candidate and is worse
-/// still: there is no red in either ground palette that is not [negative], and
-/// negative means an error.
-class _Heart extends StatelessWidget {
-  const _Heart({required this.track});
-
-  final Track track;
-
-  @override
-  Widget build(BuildContext context) {
-    final liked = track.liked;
-
-    return TransportButton(
-      icon: liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-      semanticLabel:
-          liked ? 'Remove ${track.title} from liked songs' : 'Like ${track.title}',
-      tooltip: liked ? 'Liked' : 'Like',
-      size: AppSizes.minTouchTarget,
-      iconSize: 20,
-      // `active` is what takes the glyph from the button's resting two-thirds
-      // opacity up to full, so a liked heart is both solid and at full weight
-      // and an unliked one is neither.
-      active: liked,
-      ink: context.music.textPrimary,
-      onPressed: () => context.read<LibraryStore>().toggleLiked(track.id),
     );
   }
 }
@@ -2016,12 +2011,19 @@ class _DesktopEmptyState extends StatelessWidget {
     if (desktop.isScanning) return _ScanningState(desktop: desktop);
 
     if (!desktop.hasFolder) {
+      // This used to ask which folder the music was in, which is the one
+      // question a lot of people cannot answer — music arrives over years,
+      // from a dozen places, and ends up in as many folders. Asked to name
+      // one, the honest answer is "I store it in many places", and a folder
+      // picker has nothing to offer that. So the first thing the app does is
+      // go and look, and the picker is still here for anybody who does know.
       return EmptyState(
-        headline: 'POINT ME AT\nYOUR MUSIC.',
-        message: 'Choose the folder where you keep your music. Everything '
-            'inside it — including subfolders — becomes your library.',
-        actionLabel: 'Choose folder',
-        onAction: desktop.chooseFolder,
+        headline: 'LET ME FIND\nYOUR MUSIC.',
+        message: 'Music has a way of ending up in several folders at once. '
+            'Swayve can look around this computer, show you what it found, '
+            'and bring it together into one library.',
+        actionLabel: 'Find my music',
+        onAction: () => unawaited(openSetup(context)),
       );
     }
 
@@ -2029,8 +2031,8 @@ class _DesktopEmptyState extends StatelessWidget {
       headline: 'NOTHING\nPLAYABLE.',
       message: 'Nothing playable was found in ${desktop.musicFolder}. '
           'Supported formats are MP3, M4A, AAC, FLAC and WAV.',
-      actionLabel: 'Scan again',
-      onAction: desktop.rescan,
+      actionLabel: 'Find my music',
+      onAction: () => unawaited(openSetup(context)),
       tone: EmptyTone.warning,
     );
   }

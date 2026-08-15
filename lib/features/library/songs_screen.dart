@@ -1,11 +1,14 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/models/collections.dart';
 import '../../core/models/track.dart';
+import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
+import '../../core/utils/formatting.dart';
 import '../../core/widgets/app_page.dart';
 import '../../design/design.dart';
+import '../../mobile/mobile_controller.dart';
 import 'track_list_view.dart';
 import '../player/play_actions.dart';
 
@@ -145,6 +148,19 @@ class _SongsScreenState extends State<SongsScreen> {
     final source = context.select<LibraryStore, List<Track>>((s) => s.tracks);
     _refreshGenres(source);
 
+    // What this device is keeping back, and whether it is currently keeping it.
+    // Both selected rather than watched: the phone's controller notifies on
+    // every byte of a running sync, and this list must not rebuild at that rate.
+    final onPhone = context.read<AppRole>().isMobile;
+    final hidden = onPhone
+        ? context.select<LibraryStore, int>((s) => s.hiddenCount)
+        : 0;
+    final showingHidden = onPhone &&
+        context.select<MobileController, bool>((m) => m.showHiddenTracks);
+
+    void toggleHidden() =>
+        context.read<MobileController>().setShowHiddenTracks(!showingHidden);
+
     // Falls back to "All" the moment the selected genre drops out of the
     // top-N ranking, so the tab that reads as selected and the list that is
     // actually showing never disagree.
@@ -156,12 +172,26 @@ class _SongsScreenState extends State<SongsScreen> {
     final gutter = Layout.gutter(Layout.of(context));
 
     if (tracks.isEmpty) {
-      const empty = EmptyState(
-        headline: 'NO SONGS\nYET.',
-        message: 'Songs appear here once your library has been scanned or '
-            'synced.',
-      );
-      return widget.embedded ? empty : const SafeArea(child: empty);
+      // A library that is empty *because it is being filtered* is a different
+      // situation from one with no music in it, and saying "no songs yet" over
+      // a hundred songs sitting on a computer would be the app lying about its
+      // own state. The way out is offered here rather than left in Settings.
+      final empty = hidden > 0 && !showingHidden
+          ? EmptyState(
+              headline: 'NOTHING\nIN RANGE.',
+              message: '${pluralize(hidden, 'song')} in your library '
+                  '${hidden == 1 ? 'is' : 'are'} on devices that are not '
+                  'connected. Reconnect to one to stream them, or list them '
+                  'here to see what is where.',
+              actionLabel: 'Show hidden tracks',
+              onAction: toggleHidden,
+            )
+          : const EmptyState(
+              headline: 'NO SONGS\nYET.',
+              message: 'Songs appear here once your library has been scanned '
+                  'or synced.',
+            );
+      return widget.embedded ? empty : SafeArea(child: empty);
     }
 
     final content = Column(
@@ -177,11 +207,28 @@ class _SongsScreenState extends State<SongsScreen> {
           child: _Toolbar(
             sort: _sort,
             showTitle: !widget.embedded,
+            // The control appears only where there is something for it to do:
+            // on the phone, and only once music exists that this device is not
+            // holding. On the computer, and on a phone whose whole library is
+            // downloaded, it would be a switch with nothing on either side of
+            // it.
+            hiddenControl: onPhone && (hidden > 0 || showingHidden),
+            showingHidden: showingHidden,
+            onToggleHidden: toggleHidden,
             onSort: (next) => setState(() => _sort = next),
             onPlay: () => _playAll(context, tracks),
             onShuffle: () => _playAll(context, tracks, shuffle: true),
           ),
         ),
+        // Said out loud rather than left to be noticed. A list quietly missing
+        // four songs in five is indistinguishable from a sync that went wrong,
+        // and the fix for that is one sentence and one word to tap — not a trip
+        // to Settings to find out whether the app is broken.
+        if (onPhone && hidden > 0 && !showingHidden)
+          Padding(
+            padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.sm),
+            child: _HiddenNote(count: hidden, onShow: toggleHidden),
+          ),
         // Hidden rather than reduced to a lone "All" tab: a library where no
         // file carries genre metadata has nothing for a genre picker to pick
         // between, and a row that always reads as selected is not a control.
@@ -249,12 +296,22 @@ class _Toolbar extends StatelessWidget {
   const _Toolbar({
     required this.sort,
     required this.showTitle,
+    required this.hiddenControl,
+    required this.showingHidden,
+    required this.onToggleHidden,
     required this.onSort,
     required this.onPlay,
     required this.onShuffle,
   });
 
   final _SongSort sort;
+
+  /// Whether this device has anything to hide, and therefore anything to show.
+  final bool hiddenControl;
+
+  /// Whether songs not stored on this device are currently listed.
+  final bool showingHidden;
+  final VoidCallback onToggleHidden;
 
   /// The desktop reaches this screen from the sidebar and needs to be told
   /// where it is. The phone arrives under the Library heading and does not.
@@ -278,6 +335,27 @@ class _Toolbar extends StatelessWidget {
               : const SizedBox.shrink(),
         ),
         const SizedBox(width: AppSpace.sm),
+        // Leading the utility group, before shuffle and sort, because it
+        // changes *what is in the list* while those two only change its order.
+        if (hiddenControl)
+          HoverTip(
+            message: showingHidden
+                ? 'Hide songs that cannot be played'
+                : 'Show songs on devices that are not connected',
+            child: TransportButton(
+              icon: showingHidden
+                  ? Icons.visibility_rounded
+                  : Icons.visibility_off_rounded,
+              // The label states the state as well as the action, because the
+              // two glyphs are a single shape apart and a reader gets no
+              // benefit at all from "toggle".
+              semanticLabel: showingHidden
+                  ? 'Showing hidden tracks. Hide songs that cannot be played'
+                  : 'Hidden tracks are hidden. Show songs on devices that are '
+                      'not connected',
+              onPressed: onToggleHidden,
+            ),
+          ),
         TransportButton(
           icon: Icons.shuffle_rounded,
           semanticLabel: 'Shuffle all songs',
@@ -293,6 +371,62 @@ class _Toolbar extends StatelessWidget {
           onPressed: onPlay,
         ),
       ],
+    );
+  }
+}
+
+/// One line under the toolbar naming what is not on screen.
+///
+/// Type on the canvas, not a card and not a coloured banner. Nothing has gone
+/// wrong — the phone is doing exactly what it was asked to — and a warning
+/// panel would make an ordinary state read as a fault. It is set at caption
+/// weight for the same reason: it is a footnote about the list, and it must not
+/// compete with the songs underneath it.
+class _HiddenNote extends StatelessWidget {
+  const _HiddenNote({required this.count, required this.onShow});
+
+  final int count;
+  final VoidCallback onShow;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: '$count songs are hidden because the devices holding them are not '
+          'connected. Show them',
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: onShow,
+        behavior: HitTestBehavior.opaque,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpace.xxs),
+          child: Row(
+            children: [
+              Icon(
+                Icons.visibility_off_rounded,
+                size: 14,
+                color: context.music.textDisabled,
+              ),
+              const SizedBox(width: AppSpace.xs),
+              Expanded(
+                child: Text(
+                  '${pluralize(count, 'song')} not available right now',
+                  style: AppType.caption.copyWith(
+                    color: context.music.textDisabled,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: AppSpace.sm),
+              Text(
+                'Show',
+                style: AppType.caption.copyWith(color: context.music.accent),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

@@ -1,5 +1,5 @@
-import 'package:flutter/cupertino.dart' show cupertinoTextSelectionControls;
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show cupertinoTextSelectionControls;
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/theme/platform.dart';

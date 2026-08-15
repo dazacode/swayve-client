@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/collections.dart';
 import '../theme/music_theme.dart';
@@ -16,6 +16,7 @@ class AlbumTile extends StatefulWidget {
     required this.album,
     required this.onTap,
     this.onPlay,
+    this.like,
     this.width,
     super.key,
   });
@@ -26,6 +27,14 @@ class AlbumTile extends StatefulWidget {
   /// Shown as a play button over the cover when a pointer is on it. Omitted on
   /// touch, where there is no hover and the tap already opens the album.
   final VoidCallback? onPlay;
+
+  /// The heart, beside the caption.
+  ///
+  /// Passed in rather than built here for the reason every component in this
+  /// directory is handed its data: a tile that reached into the library store
+  /// would be the one widget in the design system that cannot be drawn without
+  /// half the app above it, and the gallery could not show one at all.
+  final Widget? like;
 
   /// Fixed width for a shelf. Null lets a grid decide.
   final double? width;
@@ -41,50 +50,86 @@ class _AlbumTileState extends State<AlbumTile> {
   Widget build(BuildContext context) {
     final album = widget.album;
 
-    return Semantics(
+    // Two semantic nodes rather than one, and only because of the heart.
+    //
+    // The tile used to be a single excluded node, which is right for a control
+    // that reads as one thing — and it is still what the cover and the caption
+    // are. But an excluded node swallows every child's own label and action,
+    // and the heart has no other route from a grid of albums: there is no
+    // overflow menu on a tile and no long-press behind it. A control that only
+    // exists for people who can see it is not a control, so it stands outside
+    // the node, exactly as [MusicTrackRow]'s does. [_SongCardRow] on Home
+    // reached the same conclusion for the same reason.
+    //
+    // The caption's own text is excluded rather than left to speak, because
+    // the node above already reads the album and the artist and a reader
+    // hearing both twice is worse than hearing them once.
+    final tile = Semantics(
       button: true,
       label: '${album.name}, ${album.artist}',
+      onTap: widget.onTap,
       excludeSemantics: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          onTap: widget.onTap,
-          behavior: HitTestBehavior.opaque,
-          child: SizedBox(
-            width: widget.width,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final size = constraints.maxWidth;
-                    return Stack(
-                      children: [
-                        MusicArtwork(
-                          size: size,
-                          shape: ArtworkShape.album,
-                          path: album.artworkPath,
-                          label: album.name,
-                        ),
-                        if (widget.onPlay != null)
-                          Positioned(
-                            right: AppSpace.xs,
-                            bottom: AppSpace.xs,
-                            child: _HoverPlay(
-                              visible: _hovered,
-                              onPressed: widget.onPlay!,
-                            ),
-                          ),
-                      ],
-                    );
-                  },
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final size = constraints.maxWidth;
+          return Stack(
+            children: [
+              MusicArtwork(
+                size: size,
+                shape: ArtworkShape.album,
+                path: album.artworkPath,
+                label: album.name,
+              ),
+              if (widget.onPlay != null)
+                Positioned(
+                  right: AppSpace.xs,
+                  bottom: AppSpace.xs,
+                  child: _HoverPlay(
+                    visible: _hovered,
+                    onPressed: widget.onPlay!,
+                  ),
                 ),
-                MediaTileLabel(title: album.name, subtitle: album.artist),
-              ],
-            ),
+            ],
+          );
+        },
+      ),
+    );
+
+    final caption = ExcludeSemantics(
+      child: MediaTileLabel(title: album.name, subtitle: album.artist),
+    );
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        behavior: HitTestBehavior.opaque,
+        // The tile's semantics are the node above. Left in, this detector would
+        // add a second tappable node with no label wrapped around the labelled
+        // one — the same trade [MusicTrackRow] makes.
+        excludeFromSemantics: true,
+        child: SizedBox(
+          width: widget.width,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              tile,
+              if (widget.like == null)
+                caption
+              else
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    // Expanded, so a long album title ellipses rather than
+                    // pushing the heart off the edge of the tile.
+                    Expanded(child: caption),
+                    widget.like!,
+                  ],
+                ),
+            ],
           ),
         ),
       ),

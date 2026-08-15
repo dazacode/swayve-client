@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
@@ -8,6 +8,7 @@ import '../../core/utils/formatting.dart';
 import '../../core/utils/haptics.dart';
 import '../../core/widgets/common.dart' show SheetGrabber;
 import '../../design/design.dart';
+import '../library/like_actions.dart';
 
 /// Shows what's playing and what's coming, and lets the queue be edited.
 void showQueueSheet(BuildContext context, PlayerController player) {
@@ -274,6 +275,12 @@ class _QueueRow extends StatelessWidget {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            // Inside the trailing slot rather than through the row's own
+            // `onToggleLike`, so the drag handle keeps the trailing edge. A
+            // reorderable list whose grab target is not the last thing in the
+            // row is a list people grab the wrong thing in.
+            TrackLikeButton(track: track),
+            const SizedBox(width: AppSpace.xxs),
             Text(
               formatDuration(track.duration),
               style: AppType.monoSmall

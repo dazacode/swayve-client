@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
@@ -236,11 +236,11 @@ class _LikeButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // By hash: a like belongs to the recording rather than to the row it was
-    // made on. The list is identity-stable across every notification that is
-    // not a like, so this selector costs nothing on the ones that are not.
-    final liked = context
-        .select<LibraryStore, List<Track>>((s) => s.likedTracks)
-        .any((t) => t.hash == track.hash);
+    // made on. Answered from the store's own index, so the selector is one
+    // lookup and returns a bool — it rebuilds when this song's like moves and
+    // on no other notification.
+    final liked =
+        context.select<LibraryStore, bool>((s) => s.isLikedHash(track.hash));
 
     return _Tip(
       message: liked ? 'Remove like' : 'Like',

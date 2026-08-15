@@ -251,8 +251,12 @@ class StorageManager {
     final dir = _paths.audioDir;
     if (!dir.existsSync()) return 0;
 
+    // Every row the library holds, not the ones it is currently listing. This
+    // deletes files, so it must reason about the table rather than about the
+    // phone's hidden-tracks filter — a set built from what is on screen would
+    // be a delete pass driven by a display setting.
     final known = <String>{
-      for (final track in _library.tracks) track.id,
+      for (final track in _library.allTracks) track.id,
     };
 
     var freed = 0;

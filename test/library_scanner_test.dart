@@ -32,6 +32,7 @@ void main() {
   Future<ScanResult> scan({
     Map<String, KnownFile> known = const {},
     Map<String, String> idByHash = const {},
+    Map<String, HashHint> hashHints = const {},
     int? workers,
   }) {
     return LibraryScanner(maxWorkers: workers).scan(
@@ -39,6 +40,7 @@ void main() {
       artworkDirPath: artwork.path,
       knownByPath: known,
       idByHash: idByHash,
+      hashHints: hashHints,
     );
   }
 
@@ -171,5 +173,82 @@ void main() {
 
     expect(result.upserts, hasLength(1));
     expect(result.upserts.single.sourcePath, endsWith('deep.mp3'));
+  });
+
+  /// Intake has already hashed everything it moved into the sandbox. Without
+  /// these, the scan that follows reads every byte again to learn what is
+  /// already written down — which on a real library is the single largest
+  /// cost in first-time setup.
+  group('hashes measured elsewhere', () {
+    /// The paths a scan actually reports, mapped to the hashes it computed.
+    ///
+    /// Keyed off the scan's own output rather than off what `seed` returned:
+    /// `p.join` leaves the forward slash in `'album/song.mp3'` alone, so a key
+    /// built from it would never match the back-slashed path the walk yields
+    /// on Windows — and the hint would be silently ignored, which is exactly
+    /// the failure these tests exist to catch.
+    Future<Map<String, String>> hashesByPath() async => {
+          for (final track in (await scan()).upserts)
+            track.sourcePath!: track.hash,
+        };
+
+    Map<String, HashHint> hintsFrom(Map<String, String> hashes) => {
+          for (final entry in hashes.entries)
+            entry.key: (size: File(entry.key).lengthSync(), hash: entry.value),
+        };
+
+    test('a hint is used instead of re-reading the file', () async {
+      seed('album/song.mp3');
+      final truth = await hashesByPath();
+
+      final result = await scan(hashHints: hintsFrom(truth));
+
+      expect(result.upserts.single.hash, truth.values.single);
+    });
+
+    test('a hint whose size no longer matches is ignored', () async {
+      // The staleness test, and the reason it carries a size rather than only
+      // a path. A wrong hash here would be quietly catastrophic: hashes key
+      // the corrections and likes overlays, so the song would arrive wearing
+      // somebody else's edits and hearts.
+      seed('album/song.mp3', bytes: 512);
+      final truth = await hashesByPath();
+
+      final result = await scan(
+        hashHints: {
+          truth.keys.single: (size: 999999, hash: 'not-this-file'),
+        },
+      );
+
+      expect(result.upserts.single.hash, truth.values.single);
+    });
+
+    test('files with no hint are read as normal', () async {
+      seed('album/one.mp3');
+      seed('album/two.mp3');
+      final truth = await hashesByPath();
+      final onlyFirst = {truth.keys.first: truth.values.first};
+
+      final result = await scan(hashHints: hintsFrom(onlyFirst));
+
+      expect(result.upserts, hasLength(2));
+      for (final track in result.upserts) {
+        expect(track.hash, truth[track.sourcePath]);
+      }
+    });
+
+    test('a hint survives being shipped to any worker', () async {
+      for (var i = 0; i < 12; i++) {
+        seed('album/song$i.mp3', bytes: 256 + i);
+      }
+      final truth = await hashesByPath();
+
+      final result = await scan(workers: 4, hashHints: hintsFrom(truth));
+
+      expect(result.upserts, hasLength(12));
+      for (final track in result.upserts) {
+        expect(track.hash, truth[track.sourcePath]);
+      }
+    });
   });
 }

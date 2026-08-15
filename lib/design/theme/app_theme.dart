@@ -1,6 +1,6 @@
-import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../tokens/app_colors.dart';
 import '../tokens/app_motion.dart';
@@ -36,6 +36,27 @@ abstract final class AppTheme {
   static ThemeData light({AccentPalette? accent}) => _build(
         ground: GroundPalette.light,
         accent: accent ?? AccentPalette.signalFor(GroundPalette.light),
+      );
+
+  /// Any ground wearing any accent, for the one caller that has a
+  /// [GroundPalette] in hand rather than a preference about brightness.
+  ///
+  /// That caller is the high-contrast switch. [dark] and [light] name the two
+  /// grounds the *product* chooses between, and the reinforced pair is not a
+  /// third choice anybody makes — it is what the platform substitutes when
+  /// somebody has asked their operating system for high contrast. Adding
+  /// `darkHighContrast()` and `lightHighContrast()` beside the other two would
+  /// put four constructors on this class to serve one call site, and would
+  /// imply the product has four themes to choose from when it has two grounds
+  /// and a system setting.
+  ///
+  /// The accent defaults to the brand normalised for [ground], which is the
+  /// right answer for a startup screen and for a test; anything that knows
+  /// which record is playing passes the real one.
+  static ThemeData forGround(GroundPalette ground, {AccentPalette? accent}) =>
+      _build(
+        ground: ground,
+        accent: accent ?? AccentPalette.signalFor(ground),
       );
 
   /// One ground wearing one accent.

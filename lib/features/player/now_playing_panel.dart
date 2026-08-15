@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
@@ -7,6 +7,7 @@ import '../../core/models/track.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
 import '../../design/design.dart';
+import '../library/like_actions.dart';
 import 'play_actions.dart';
 import 'queue_sheet.dart';
 
@@ -501,6 +502,7 @@ class _NextInQueue extends StatelessWidget {
           startIndex: upcoming.first,
           queueTitle: player.queueTitle,
         ),
+        trailing: TrackLikeButton(track: next),
       ),
     );
   }

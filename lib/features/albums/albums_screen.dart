@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:provider/provider.dart';
 
@@ -7,6 +7,7 @@ import '../../core/models/collections.dart';
 import '../../core/services/library_store.dart';
 import '../../core/widgets/app_page.dart';
 import '../../design/design.dart';
+import '../library/like_actions.dart';
 import '../player/play_actions.dart';
 
 /// Every album, laid out as a spread rather than as a grid.
@@ -66,6 +67,7 @@ class AlbumsScreen extends StatelessWidget {
                 onTap: () => AppNavigator.openAlbum(context, album),
                 onPlay: () =>
                     playAndShow(context, album.tracks, queueTitle: album.name),
+                like: AlbumLikeButton(album: album),
               );
             },
           ),

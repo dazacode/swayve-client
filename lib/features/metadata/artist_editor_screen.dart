@@ -1,6 +1,6 @@
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/cupertino.dart' show cupertinoTextSelectionControls;
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show cupertinoTextSelectionControls;
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/theme/platform.dart';

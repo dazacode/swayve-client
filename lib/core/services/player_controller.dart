@@ -218,9 +218,15 @@ class PlayerController extends ChangeNotifier {
   }) async {
     final playable = tracks.where(_canPlay).toList();
     if (playable.isEmpty) {
+      // Two different situations, and the advice for them is opposite. Nothing
+      // downloaded *and nothing reachable* means the machines holding this
+      // music are not around, and telling somebody to sync would be telling
+      // them to do the one thing that also cannot happen right now.
       _lastError = tracks.isEmpty
           ? null
-          : 'Nothing here is downloaded yet. Sync it first to play offline.';
+          : 'None of this is on this device, and the devices holding it are '
+              'not connected. Reconnect to one of them, or sync these songs '
+              'while you are in range.';
       notifyListeners();
       return;
     }
