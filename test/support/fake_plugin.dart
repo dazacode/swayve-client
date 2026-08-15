@@ -112,6 +112,68 @@ final class FakeSearchProvider implements SwayveSearchProvider {
   }
 }
 
+/// A catalogue provider that hands out scripted pages of tracks.
+///
+/// [pages] is read in order: the first browse takes the first entry, and each
+/// one after it takes the next. A page carries a cursor whenever another entry
+/// follows it, which is the SDK's own definition of "there is more".
+final class FakeCatalogProvider implements SwayveCatalogProvider {
+  FakeCatalogProvider({this.pages = const <List<SwayveTrack>>[], this.failure});
+
+  /// What each successive browse comes back with.
+  List<List<SwayveTrack>> pages;
+
+  /// Thrown instead of answering, when set.
+  Object? failure;
+
+  /// Every browse request this provider has been asked, in order. What a test
+  /// watches to prove the host does not re-ask a feed it has already read.
+  final List<SwayveBrowseRequest> requests = <SwayveBrowseRequest>[];
+
+  @override
+  Future<SwayvePage<SwayveTrack>> tracks(
+    SwayveBrowseRequest request, {
+    SwayveCancellationToken? cancel,
+  }) async {
+    requests.add(request);
+    final Object? thrown = failure;
+    if (thrown != null) throw thrown;
+
+    // The cursor is this provider's own opaque string, and the only thing it
+    // has to be is something it can read back. The page index is that.
+    final int index = int.tryParse(request.cursor ?? '0') ?? 0;
+    if (index >= pages.length) return const SwayvePage<SwayveTrack>();
+    return SwayvePage<SwayveTrack>(
+      items: pages[index],
+      cursor: index + 1 < pages.length ? '${index + 1}' : null,
+    );
+  }
+
+  @override
+  Future<SwayvePage<SwayveAlbum>> albums(
+    SwayveBrowseRequest request, {
+    SwayveCancellationToken? cancel,
+  }) async => const SwayvePage<SwayveAlbum>();
+
+  @override
+  Future<SwayvePage<SwayveArtist>> artists(
+    SwayveBrowseRequest request, {
+    SwayveCancellationToken? cancel,
+  }) async => const SwayvePage<SwayveArtist>();
+
+  @override
+  Future<SwayveAlbum?> album(
+    SwayveMediaId id, {
+    SwayveCancellationToken? cancel,
+  }) async => null;
+
+  @override
+  Future<SwayveArtist?> artist(
+    SwayveMediaId id, {
+    SwayveCancellationToken? cancel,
+  }) async => null;
+}
+
 /// A stream provider that answers from a fixed source, or throws.
 final class FakeStreamProvider implements SwayveStreamProvider {
   FakeStreamProvider({this.source, this.failure});
@@ -148,11 +210,12 @@ final class FakeStreamProvider implements SwayveStreamProvider {
 
 /// A plugin that registers whatever providers a test hands it.
 final class FakePlugin implements SwayvePlugin {
-  FakePlugin({this.search, this.stream});
+  FakePlugin({this.search, this.stream, this.catalog});
 
   /// Registered when non-null.
   final FakeSearchProvider? search;
   final FakeStreamProvider? stream;
+  final FakeCatalogProvider? catalog;
 
   /// The most recently built instance for each plugin id.
   ///
@@ -191,6 +254,7 @@ final class FakePlugin implements SwayvePlugin {
   Future<void> initialize(SwayvePluginContext context) async {
     if (search != null) context.registerSearchProvider(search!);
     if (stream != null) context.registerStreamProvider(stream!);
+    if (catalog != null) context.registerCatalogProvider(catalog!);
   }
 
   @override

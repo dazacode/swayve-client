@@ -287,6 +287,198 @@ void main() {
     });
   });
 
+  group('opening a plugin library asks it what it has', () {
+    test('its catalogue becomes library rows', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(
+          catalog: FakeCatalogProvider(
+            pages: <List<SwayveTrack>>[
+              <SwayveTrack>[
+                fakePluginTrack(pluginId: alpha, value: 'one', title: 'Opener'),
+                fakePluginTrack(pluginId: alpha, value: 'two', title: 'Closer'),
+              ],
+            ],
+          ),
+        ),
+      });
+
+      await catalog.browse(alpha);
+
+      expect(
+        library.allTracks.map((Track t) => t.title),
+        containsAll(<String>['Opener', 'Closer']),
+        reason: 'Before this, the only thing that ever wrote a plugin row was '
+            'a search — so a connected service with a full catalogue read as '
+            '"0 songs" until somebody typed something.',
+      );
+      expect(catalog.libraries.single.trackCount, 2);
+    });
+
+    test('the rows carry the plugin as their library', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(
+          catalog: FakeCatalogProvider(
+            pages: <List<SwayveTrack>>[
+              <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'one')],
+            ],
+          ),
+        ),
+      });
+
+      await catalog.browse(alpha);
+
+      expect(
+        library.allTracks.single.originDeviceId,
+        Track.originForPlugin(alpha),
+        reason: 'It is the stamp the library page filters on, so a browse that '
+            'wrote anything else would fill the table and leave the page empty.',
+      );
+    });
+
+    test('a second visit does not ask again', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final browse = FakeCatalogProvider(
+        pages: <List<SwayveTrack>>[
+          <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'one')],
+        ],
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(catalog: browse),
+      });
+
+      await catalog.browse(alpha);
+      await catalog.browse(alpha);
+
+      expect(browse.requests, hasLength(1));
+    });
+
+    test('more is taken from where the last page stopped', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final browse = FakeCatalogProvider(
+        pages: <List<SwayveTrack>>[
+          <SwayveTrack>[
+            fakePluginTrack(pluginId: alpha, value: 'one', title: 'First'),
+          ],
+          <SwayveTrack>[
+            fakePluginTrack(pluginId: alpha, value: 'two', title: 'Second'),
+          ],
+        ],
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(catalog: browse),
+      });
+
+      await catalog.browse(alpha);
+      expect(catalog.hasMore(alpha), isTrue);
+
+      await catalog.browseMore(alpha);
+
+      expect(browse.requests.last.cursor, '1');
+      expect(library.allTracks, hasLength(2));
+      expect(
+        catalog.hasMore(alpha),
+        isFalse,
+        reason: 'A provider at the end of its feed returns no cursor, and the '
+            'SDK defines that as the end. The page stops offering more.',
+      );
+    });
+
+    test('a plugin with nothing to browse is asked nothing', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(search: FakeSearchProvider()),
+      });
+
+      await catalog.browse(alpha);
+
+      expect(catalog.canBrowse(alpha), isFalse);
+      expect(catalog.browseFailure(alpha), isNull);
+      expect(
+        library.allTracks,
+        isEmpty,
+        reason: 'A service that only answers searches is a real shape, and it '
+            'is not a failure — the page says so rather than showing an error.',
+      );
+    });
+
+    test('a failure is kept in the plugin\'s own words, and can be retried',
+        () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final browse = FakeCatalogProvider(
+        pages: <List<SwayveTrack>>[
+          <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'one')],
+        ],
+        failure: const SwayvePluginUnavailableException('Alpha is down.'),
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(catalog: browse),
+      });
+
+      await catalog.browse(alpha);
+
+      expect(catalog.browseFailure(alpha)!.message, 'Alpha is down.');
+      expect(catalog.browseFailure(alpha)!.pluginName, 'Alpha');
+
+      browse.failure = null;
+      await catalog.browse(alpha);
+
+      expect(
+        catalog.browseFailure(alpha),
+        isNull,
+        reason: 'A page that failed once must not become permanent — a phone '
+            'that changed network mid-fetch is the ordinary case.',
+      );
+      expect(library.allTracks, hasLength(1));
+    });
+
+    test('a plugin that is not running is not asked', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha', enabled: false);
+      final browse = FakeCatalogProvider(
+        pages: <List<SwayveTrack>>[
+          <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'one')],
+        ],
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(catalog: browse),
+      });
+
+      await catalog.browse(alpha);
+
+      expect(browse.requests, isEmpty);
+      expect(library.allTracks, isEmpty);
+    });
+
+    test('switching a plugin off and on again re-reads its catalogue',
+        () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(
+          catalog: FakeCatalogProvider(
+            pages: <List<SwayveTrack>>[
+              <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'one')],
+            ],
+          ),
+        ),
+      });
+      await catalog.browse(alpha);
+      expect(library.allTracks, hasLength(1));
+
+      await manager.setEnabled(alpha, false);
+      await manager.setEnabled(alpha, true);
+      await catalog.browse(alpha);
+
+      expect(
+        library.allTracks,
+        hasLength(1),
+        reason: 'The rows it left behind were dropped with it, so the mark '
+            'saying "already asked" has to go with them or the library comes '
+            'back permanently empty.',
+      );
+    });
+  });
+
   group('switching a plugin off takes its music with it', () {
     test('its rows go', () async {
       installFakePlugin(db, id: alpha, name: 'Alpha');

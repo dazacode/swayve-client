@@ -125,6 +125,14 @@ class PluginCatalog extends ChangeNotifier {
   /// than a total — see `SwayveSearchQuery.limit`.
   static const _searchLimit = 20;
 
+  /// How many songs to take from a plugin's own catalogue at a time.
+  ///
+  /// Fifty is the SDK's default page size for a browse, and a browse is a
+  /// different act from a search: nobody typed anything, so the page is a
+  /// shelf to scroll rather than a ranked answer to read. More arrives when
+  /// somebody asks for it — see [browseMore].
+  static const _browseLimit = 50;
+
   /// The last playable source resolved for a media id, and when it goes stale.
   ///
   /// Kept so that starting a queue of ten plugin tracks does not resolve the
@@ -326,9 +334,13 @@ class PluginCatalog extends ChangeNotifier {
   /// placeholder with the song's initials on it, which is exactly what an
   /// untagged file in the music folder already looks like — worth no message
   /// and certainly not worth failing a search over.
+  /// [generation] is the search this batch belongs to, and null for a browse.
+  /// A search's covers are dropped when the query has moved on — they are
+  /// decoration on a list nobody is looking at any more — while a browse has no
+  /// newer answer to be superseded by, so its covers always land.
   Future<void> _fillArtwork(
     List<({SwayveTrack track, String pluginId})> found, {
-    required int generation,
+    int? generation,
   }) async {
     final wanted = <String, Uri>{};
     for (final entry in found) {
@@ -349,7 +361,8 @@ class PluginCatalog extends ChangeNotifier {
         }),
     ]);
 
-    if (updated.isEmpty || generation != _searchGeneration) return;
+    if (updated.isEmpty) return;
+    if (generation != null && generation != _searchGeneration) return;
     _db.upsertTracks(updated);
     _library.reload();
   }
@@ -377,6 +390,137 @@ class PluginCatalog extends ChangeNotifier {
     } catch (_) {
       return null;
     }
+  }
+
+  // -------------------------------------------------------------- browsing
+
+  /// What each plugin's own catalogue has given this phone so far, by plugin
+  /// id. Absent until somebody opens the library.
+  final Map<String, _Browse> _browses = {};
+
+  /// Whether a page of [pluginId]'s catalogue is being fetched right now.
+  bool isBrowsing(String pluginId) => _browses[pluginId]?.loading ?? false;
+
+  /// Whether there is another page of [pluginId]'s catalogue to be had.
+  bool hasMore(String pluginId) => _browses[pluginId]?.hasMore ?? false;
+
+  /// Why [pluginId]'s catalogue could not be read, when it could not be.
+  PluginFailure? browseFailure(String pluginId) => _browses[pluginId]?.failure;
+
+  /// Whether [pluginId] publishes a catalogue to browse at all.
+  ///
+  /// False both for a plugin that registered no [SwayveCatalogProvider] and
+  /// for one that is not running — the library page needs to tell "there is
+  /// nothing to list here" apart from "nothing has been listed yet", and they
+  /// are different sentences.
+  bool canBrowse(String pluginId) =>
+      _entryFor(pluginId)?.context.registeredCatalogProviders.isNotEmpty ??
+      false;
+
+  /// Fills a plugin's library with what it publishes, if it has not already.
+  ///
+  /// This is what makes a plugin library a library rather than a search cache.
+  /// Until it ran, the only thing that ever wrote a `plugin:<id>` row was
+  /// [search] — so opening YouTube Music before typing anything showed a
+  /// connected source with nothing in it, which is a true statement about the
+  /// track table and a false one about the service.
+  ///
+  /// Idempotent per session: a first page is fetched once and then left alone,
+  /// so returning to the page does not re-ask a feed that has not changed and
+  /// does not reshuffle the shelf under somebody's thumb. A failure clears that
+  /// mark, so the next visit — or the retry the page offers — tries again.
+  Future<void> browse(String pluginId) => _browse(pluginId, more: false);
+
+  /// Takes the next page of [pluginId]'s catalogue.
+  ///
+  /// Separate from [browse] rather than a flag on it, because the two are
+  /// asked by different things: the first page by opening a library, the rest
+  /// by somebody deciding they want more of it.
+  Future<void> browseMore(String pluginId) => _browse(pluginId, more: true);
+
+  Future<void> _browse(String pluginId, {required bool more}) async {
+    final entry = _entryFor(pluginId);
+    if (entry == null) return;
+
+    final providers = entry.context.registeredCatalogProviders;
+    final state = _browses.putIfAbsent(pluginId, _Browse.new);
+    if (state.loading) return;
+    if (more ? !state.hasMore : state.asked) return;
+    if (providers.isEmpty) {
+      // Nothing to ask. Marked as asked so the page stops waiting on an answer
+      // that is never coming and says what it actually knows instead.
+      state.asked = true;
+      return;
+    }
+
+    // A first page starts every provider over. Anything else would have a
+    // retry after a failure resume from a cursor the failed call never
+    // returned.
+    final cursors = more
+        ? state.cursors
+        : List<String?>.filled(providers.length, null);
+    state
+      ..loading = true
+      ..asked = true
+      ..failure = null;
+    notifyListeners();
+
+    final cancel = _Deadline();
+    final found = <({SwayveTrack track, String pluginId})>[];
+    var next = cursors;
+    PluginFailure? failure;
+
+    try {
+      final pages = await Future.wait([
+        for (var i = 0; i < providers.length; i++)
+          // A provider that has already reached its end is not asked again,
+          // and answers this round with an empty page so the cursor list stays
+          // index-aligned with the providers it describes.
+          if (more && cursors[i] == null)
+            Future.value(const SwayvePage<SwayveTrack>())
+          else
+            providers[i].tracks(
+              SwayveBrowseRequest(limit: _browseLimit, cursor: cursors[i]),
+              cancel: cancel,
+            ),
+      ]).timeout(SwayveTimeouts.operation);
+
+      next = [for (final page in pages) page.cursor];
+      for (final page in pages) {
+        for (final track in page.items) {
+          found.add((track: track, pluginId: pluginId));
+        }
+      }
+    } catch (error) {
+      // The host's own deadline, applied regardless of what the plugin did
+      // with the token — the same contract [_searchOne] works to.
+      cancel.cancel();
+      failure = PluginFailure(
+        pluginName: entry.plugin.name,
+        message: _describe(error, entry.plugin.name),
+      );
+    }
+
+    state
+      ..loading = false
+      ..failure = failure
+      // Cleared on failure so that reopening the library asks again. A page
+      // that failed once is the ordinary condition of a phone that changed
+      // network mid-fetch, and it must not become permanent.
+      ..asked = failure == null
+      ..cursors = next;
+
+    if (found.isNotEmpty) _file(found);
+    notifyListeners();
+    if (found.isNotEmpty) unawaited(_fillArtwork(found));
+  }
+
+  /// The running plugin with this id, or null when it is not one.
+  ({InstalledPlugin plugin, PluginHostContext context})? _entryFor(String id) {
+    for (final entry in _plugins.active) {
+      if (entry.plugin.id == id) return entry;
+    }
+    return null;
   }
 
   // -------------------------------------------------------------- playback
@@ -496,6 +640,11 @@ class PluginCatalog extends ChangeNotifier {
   /// plugin back on mints the same hashes again — so somebody who turns a
   /// service off for a week gets their hearts back with it.
   void _forget(String pluginId, {required bool deleted}) {
+    // Before the early return below, because a plugin switched off and back on
+    // has to fetch its catalogue again — the rows it left behind are the
+    // downloaded ones, and they are not the shelf.
+    _browses.remove(pluginId);
+
     final origin = Track.originForPlugin(pluginId);
     final rows = _db.tracksFromOrigin(origin);
     if (rows.isEmpty) return;
@@ -568,6 +717,30 @@ class _PluginAnswer {
   final List<SwayveTrack> tracks;
   final bool partial;
   final PluginFailure? failure;
+}
+
+/// How far through one plugin's catalogue this session has read.
+class _Browse {
+  /// Whether a page is in flight.
+  bool loading = false;
+
+  /// Whether a first page has been asked for and not since failed.
+  bool asked = false;
+
+  /// The continuation token for each of the plugin's catalogue providers, in
+  /// the order it registered them, and null where that provider has reached
+  /// its end.
+  ///
+  /// Per provider rather than one for the plugin, because the token is the
+  /// provider's own and handing one provider's cursor to another is the one
+  /// thing the SDK says the host must never do with an opaque string.
+  List<String?> cursors = const [];
+
+  /// Why the last page could not be read, when it could not be. Cleared at the
+  /// start of every attempt.
+  PluginFailure? failure;
+
+  bool get hasMore => cursors.any((cursor) => cursor != null);
 }
 
 class _CachedSource {

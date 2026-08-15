@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -5,6 +7,7 @@ import '../../app/router.dart';
 import '../../core/models/collections.dart';
 import '../../core/models/music_library.dart';
 import '../../core/models/track.dart';
+import '../../core/plugins/plugin_catalog.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/adaptive.dart';
@@ -70,6 +73,24 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
   List<Artist> _artists = const [];
 
   @override
+  void initState() {
+    super.initState();
+    // A paired computer sends its listing during a sync, so by the time
+    // anybody opens its page the rows are already in the table. A plugin sends
+    // nothing unasked — the service on the other end does not know this phone
+    // exists until something calls it — so opening its library *is* the ask.
+    //
+    // Done once, here, rather than in `build`: this page rebuilds several times
+    // a second during a sync, and the catalogue is not a thing to fetch at that
+    // rate. [PluginCatalog.browse] is idempotent per session besides, so a
+    // second call from a second visit costs a map lookup.
+    final pluginId = widget.library.pluginId;
+    if (pluginId != null) {
+      unawaited(context.read<PluginCatalog>().browse(pluginId));
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     // Watched rather than selected. This page is *about* a link state, so the
     // notifications a selector would be filtering out are exactly the ones it
@@ -93,6 +114,23 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
         context.select<LibraryStore, List<Album>>((s) => s.albums);
     final listedArtists =
         context.select<LibraryStore, List<Artist>>((s) => s.artists);
+
+    // How the plugin behind this library — if there is one — is getting on
+    // with the question this page asked it. Selected on the four facts drawn
+    // rather than watched, because the catalogue also notifies on every plugin
+    // search made anywhere in the app, and none of those are this page's
+    // business.
+    final pluginId = live.pluginId;
+    final browse = pluginId == null
+        ? null
+        : context.select<PluginCatalog, _BrowseStanding>(
+            (catalog) => (
+              loading: catalog.isBrowsing(pluginId),
+              failure: catalog.browseFailure(pluginId)?.message,
+              hasMore: catalog.hasMore(pluginId),
+              publishes: catalog.canBrowse(pluginId),
+            ),
+          );
 
     _resolveContents(live, all, listedAlbums, listedArtists);
     final tracks = _tracks;
@@ -224,14 +262,23 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
             if (tracks.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
-                child: EmptyState(
-                  headline: 'NOTHING\nMIRRORED YET.',
-                  message: live.isOnThisDevice
-                      ? 'Songs you download are kept here, and play with every '
-                          'library switched off.'
-                      : 'This library has not sent its songs to this phone '
-                          'yet. Connect to ${live.name} and they will appear.',
-                ),
+                child: browse == null
+                    ? EmptyState(
+                        headline: 'NOTHING\nMIRRORED YET.',
+                        message: live.isOnThisDevice
+                            ? 'Songs you download are kept here, and play with '
+                                'every library switched off.'
+                            : 'This library has not sent its songs to this '
+                                'phone yet. Connect to ${live.name} and they '
+                                'will appear.',
+                      )
+                    : _PluginStanding(
+                        library: live,
+                        standing: browse,
+                        onRetry: () => context
+                            .read<PluginCatalog>()
+                            .browse(pluginId!),
+                      ),
               )
             else ...[
               SliverPadding(
@@ -258,6 +305,26 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
                   showSource: false,
                 ),
               ),
+              // The rest of the service, when there is a rest of it. A feed is
+              // endless and a phone is not, so the page takes a shelf at a
+              // time and says so rather than scrolling forever on its own.
+              if (browse != null && (browse.loading || browse.hasMore))
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    gutter,
+                    AppSpace.lg,
+                    gutter,
+                    0,
+                  ),
+                  sliver: SliverToBoxAdapter(
+                    child: _MoreFromPlugin(
+                      library: live,
+                      standing: browse,
+                      onMore: () =>
+                          context.read<PluginCatalog>().browseMore(pluginId!),
+                    ),
+                  ),
+                ),
             ],
             SliverToBoxAdapter(
               child: SizedBox(height: listBottomPadding(context).bottom),
@@ -399,6 +466,146 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
     _albumsFrom = listedAlbums;
     _artistsFrom = listedArtists;
     _contentsFor = live.id;
+  }
+}
+
+/// How a plugin is getting on with listing itself.
+///
+/// A record rather than four `select` calls, so this page subscribes to the
+/// catalogue once. Records compare by value, which is what makes that one
+/// subscription rebuild only when one of the four actually changes.
+typedef _BrowseStanding = ({
+  /// Whether a page is being fetched right now.
+  bool loading,
+
+  /// Why the last attempt failed, already a sentence, or null.
+  String? failure,
+
+  /// Whether the service has more to give.
+  bool hasMore,
+
+  /// Whether this plugin publishes anything to browse at all.
+  bool publishes,
+});
+
+/// The empty page of a plugin library, which is three different situations.
+///
+/// The paired-computer wording cannot be reused for any of them, and that is
+/// the bug this page had: a service that is answering, connected, and simply
+/// has not been asked yet was being told to "connect to YouTube Music" directly
+/// underneath the word CONNECTED. A library that contradicts itself in two
+/// lines teaches somebody that the status is decoration.
+class _PluginStanding extends StatelessWidget {
+  const _PluginStanding({
+    required this.library,
+    required this.standing,
+    required this.onRetry,
+  });
+
+  final MusicLibrary library;
+  final _BrowseStanding standing;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    // Fetching. No headline, because a hero-scale "NOTHING HERE" over a list
+    // that is one second from arriving is the page shouting at somebody for
+    // being early.
+    if (standing.loading) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpace.xl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const AdaptiveSpinner(),
+              const SizedBox(height: AppSpace.md),
+              Text(
+                'Asking ${library.name} what it has…',
+                style: AppType.body.copyWith(color: context.music.textSecondary),
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final failure = standing.failure;
+    if (failure != null) {
+      return EmptyState(
+        headline: "${library.name.toUpperCase()}\nDIDN'T ANSWER.",
+        // The plugin's own sentence. `PluginFailure.message` is written to be
+        // read by a person, and replacing it with a generic one here would
+        // throw away the only part of this that says *what* went wrong.
+        message: failure,
+        tone: EmptyTone.warning,
+        actionLabel: 'Try again',
+        onAction: onRetry,
+      );
+    }
+
+    // Running, reachable, and with nothing to list. A service that only
+    // answers questions is a real and ordinary shape — it has no front page to
+    // send — so the page says where its songs do come from instead of implying
+    // something is broken.
+    return EmptyState(
+      headline: standing.publishes ? 'NOTHING\nTO SHOW.' : 'SEARCH\nTO BEGIN.',
+      message: standing.publishes
+          ? '${library.name} is connected but published nothing to browse just '
+              'now. Search in Explore and what it finds will appear here.'
+          : '${library.name} answers searches rather than publishing a front '
+              'page. Search in Explore and what it finds will appear here.',
+    );
+  }
+}
+
+/// The invitation to take another page of a service's catalogue.
+class _MoreFromPlugin extends StatelessWidget {
+  const _MoreFromPlugin({
+    required this.library,
+    required this.standing,
+    required this.onMore,
+  });
+
+  final MusicLibrary library;
+  final _BrowseStanding standing;
+  final VoidCallback onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    if (standing.loading) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(AppSpace.md),
+          child: AdaptiveSpinner(),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Said above the button rather than instead of it: the songs already
+        // listed are still there and still play, so a failed second page is a
+        // note, not a state the whole page falls into.
+        if (standing.failure != null) ...[
+          Text(
+            standing.failure!,
+            style: AppType.metadata.copyWith(color: context.music.caution),
+          ),
+          const SizedBox(height: AppSpace.sm),
+        ],
+        AppButton(
+          label: standing.failure != null
+              ? 'Try again'
+              : 'More from ${library.name}',
+          variant: AppButtonVariant.secondary,
+          onPressed: onMore,
+        ),
+      ],
+    );
   }
 }
 
