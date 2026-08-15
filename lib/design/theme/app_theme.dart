@@ -2,6 +2,7 @@ import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageTransitionsBui
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/utils/touch.dart';
 import '../tokens/app_colors.dart';
 import '../tokens/app_motion.dart';
 import '../tokens/app_space.dart';
@@ -113,13 +114,41 @@ abstract final class AppTheme {
       fontFamily: AppType.family,
       fontFamilyFallback: AppType.fallback,
 
-      // Material's default ink splash is a recognisable tell, and a spreading
-      // ripple under a dense track table reads as noise. Rows carry their own
-      // hover and press states; the platform ripple is left to Android's own
-      // controls, which is where people expect it.
-      splashFactory: NoSplash.splashFactory,
-      highlightColor: Colors.transparent,
-      splashColor: Colors.transparent,
+      // Whether a press ripples is a platform judgement rather than a styling
+      // one, so it is decided per platform instead of being switched off
+      // everywhere. It used to be off everywhere, and two thirds of that was
+      // right.
+      //
+      // Off is right on the desktop, for the reason originally given: a
+      // spreading ripple under a dense track table reads as noise, and
+      // Material's default splash is a recognisable tell on a window that is
+      // otherwise drawn in WinUI's language. Rows carry their own hover and
+      // press states and need no help.
+      //
+      // Off is right on Apple too, and for a different reason worth separating
+      // out — iOS answers a press by darkening what was pressed and holding it
+      // there, not by growing a circle out from the fingertip. An expanding
+      // ripple on an iPhone is one of the clearest tells that an app was
+      // written somewhere else.
+      //
+      // On Android it is simply the wrong answer. The ripple is that platform's
+      // whole vocabulary for "your press registered", and a build without one
+      // does not read as restrained — it reads as unresponsive, which is the
+      // same complaint people make about a web page that does nothing when
+      // tapped. So an Android phone gets a real splash, inked from the ground's
+      // own press and hover washes rather than Material's translucent black, so
+      // that it stays the product's colour on both grounds and reinforces
+      // correctly under high contrast.
+      //
+      // InkSparkle rather than InkRipple because it is what `ThemeData` itself
+      // reaches for on Android under Material 3; choosing the older ripple here
+      // would leave the app's own controls splashing differently from the
+      // platform's.
+      splashFactory:
+          AppTouch.usesInk ? InkSparkle.splashFactory : NoSplash.splashFactory,
+      highlightColor:
+          AppTouch.usesInk ? ground.hoverOverlay : Colors.transparent,
+      splashColor: AppTouch.usesInk ? ground.pressOverlay : Colors.transparent,
       hoverColor: ground.hoverOverlay,
       focusColor: accent.wash,
 

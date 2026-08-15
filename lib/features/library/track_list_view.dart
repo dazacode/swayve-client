@@ -9,6 +9,7 @@ import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/utils/haptics.dart';
+import '../../core/utils/touch.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_page.dart';
 import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
@@ -219,8 +220,13 @@ class TrackListView extends StatelessWidget {
     return CustomScrollView(
       slivers: [
         SliverPadding(
-          padding: padding ??
-              listBottomPadding(context, extra: AppSizes.miniPlayerHeight),
+          // No `extra` for the mini player. It used to reserve the player's
+          // height here because the phone's chrome was translucent and lists
+          // scrolled under it; the player and the tab bar are now opaque and
+          // sit in the `Scaffold`'s `bottomNavigationBar`, so the body is
+          // already inset above them and this was 74 points of dead space at
+          // the foot of every list of songs. See [listBottomPadding].
+          padding: padding ?? listBottomPadding(context),
           sliver: TrackListSliver(
             tracks: tracks,
             queueTitle: queueTitle,
@@ -301,9 +307,21 @@ class _SyncAffordance extends StatelessWidget {
     required this.standing,
   });
 
-  /// Not the full 44: a row this dense cannot spend that much width on
-  /// something which is not the row's main action.
-  static const double _target = 34;
+  /// The square every state occupies.
+  ///
+  /// 34 under a pointer, which is what the desktop was drawn to and is more
+  /// than a cursor needs to be aimed at. On a phone it is [AppTouch.minTarget]
+  /// — 44 or 48 — because the 34 was justified by a row this dense not being
+  /// able to spend the full width on something that is not the row's main
+  /// action, and that is an argument about pixels made without asking what a
+  /// thumb needs. Downloading a song is the one thing on this row that a list
+  /// offers and no other screen does, so it is the last control that should be
+  /// hard to hit.
+  ///
+  /// The glyphs inside are untouched at 14 and 19: the square grows, the mark
+  /// does not, so a column of these still reads as the quiet marginal notation
+  /// it was drawn as.
+  static double get _target => AppTouch.isPhone ? AppTouch.minTarget : 34;
 
   final Track track;
   final MobileController mobile;
@@ -563,9 +581,13 @@ void showTrackActions(
         ),
       // Between playback and the file, because that is what it is: not
       // something the player does and not something the sync does. It is here
-      // as well as on the row because the row only shows a hollow heart under a
-      // pointer — on a phone this is how a song gets liked from a list at all —
-      // and because a row that has run out of width still has its menu.
+      // as well as on the row because a row that has run out of width still has
+      // its menu, and because this menu is opened from places that are not a
+      // list at all — the now-playing screen, the queue sheet, a search result.
+      // It used to say the row only shows a hollow heart under a pointer, so
+      // this was how a song got liked on a phone; that stopped being true when
+      // the heart became permanent, and it is now the third way in behind the
+      // heart itself and a swipe.
       //
       // Offered on an unreachable song too: a like is a fact about the song,
       // not about whether this phone can currently hear it, and it is written

@@ -12,7 +12,14 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme/platform.dart';
 import '../../app/theme/tokens.dart';
 import '../../design/theme/music_theme.dart';
+// Shown rather than imported wholesale: `app/theme/tokens.dart` above already
+// owns the names `AppSizes` and `AppMotion`, and the design barrel exports its
+// own of both. Naming what is wanted keeps the two scales from colliding in a
+// file that has to speak to three platforms at once.
+import '../../design/tokens/app_space.dart' show AppRadii, AppSpace;
+import '../../design/tokens/app_type.dart' show AppType;
 import '../utils/haptics.dart';
+import '../utils/touch.dart';
 import 'common.dart';
 
 /// One choice in an adaptive menu.
@@ -375,6 +382,225 @@ class AdaptiveSwitchRow extends StatelessWidget {
   }
 }
 
+/// A small, exclusive choice — the platform's own segmented control.
+///
+/// This is the [AdaptiveSwitch] argument applied to a picker. Apple's sliding
+/// segments and Material's `SegmentedButton` are the same idea and are *not*
+/// the same object: Apple's has a thumb that travels and is dragged as well as
+/// tapped, Material's is a row of outlined buttons that fill. Drawing one on
+/// the other's OS is the same tell as putting a Material bottom sheet on iOS —
+/// the shape is close enough that nobody names it, and it still reads borrowed.
+///
+/// What is shared, per this file's opening argument, is everything visual: the
+/// labels are [AppType.control] and the selected/unselected inks and surfaces
+/// come out of [MusicTheme], so the control is Apple's or Material's in
+/// *behaviour* while still being this product's own object. Neither platform's
+/// default fill is used, because both of them reach for the framework's
+/// `colorScheme.secondaryContainer` and this app spends its one colour on
+/// playback (§8) — a filter or a section picker is neither live nor a thing.
+///
+/// Every segment is at least [AppTouch.minTarget] tall. The frameworks' own
+/// defaults are shorter than that on both platforms once the label is set at
+/// 14px, and a segmented control is exactly the kind of small stationary
+/// target a thumb misses.
+///
+/// ## The desktop is not expected to call this
+///
+/// It renders on Fluent — silently doing nothing on a platform would be worse
+/// than a plain answer — but WinUI has no sliding segmented control, and the
+/// shipping Windows build reaches for the poster masthead or a pill row
+/// instead. So the Fluent branch draws the pill row the desktop already has in
+/// Search, rather than inventing a third look or exporting Material's onto
+/// Windows. Nothing on Windows uses this widget today, and that is the
+/// intended state: this pass must not move a pixel of the desktop.
+class AdaptiveSegmentedControl extends StatelessWidget {
+  const AdaptiveSegmentedControl({
+    required this.labels,
+    required this.index,
+    required this.onChanged,
+    super.key,
+  });
+
+  /// The choices, in order. Two to four — past that a segmented control stops
+  /// being scannable and the answer is a menu or a list.
+  final List<String> labels;
+
+  /// Which one is selected, as an index into [labels].
+  final int index;
+
+  /// Called with the new index. Never called with the current one.
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    assert(labels.isNotEmpty, 'A segmented control needs something to pick.');
+    final music = context.music;
+
+    void handle(int? next) {
+      // A tap on the segment that is already selected is a no-op, and it must
+      // not buzz: a haptic that fires when nothing changed teaches a thumb to
+      // stop trusting the haptic.
+      if (next == null || next == index) return;
+      Haptics.toggle();
+      onChanged(next);
+    }
+
+    if (AppPlatform.isCupertino) {
+      return SizedBox(
+        width: double.infinity,
+        child: CupertinoSlidingSegmentedControl<int>(
+          groupValue: index,
+          // The track is the app's plain surface and the thumb the raised one,
+          // which is the same "one step away from the ground" move the search
+          // filters make. It reads correctly on both grounds without this
+          // widget knowing which one is up: `surfaceRaised` moves lighter on
+          // the dark canvas and darker on the light one.
+          backgroundColor: music.surface,
+          thumbColor: music.surfaceRaised,
+          padding: const EdgeInsets.all(AppSpace.xxs),
+          onValueChanged: handle,
+          children: {
+            for (var i = 0; i < labels.length; i++)
+              i: _SegmentLabel(
+                label: labels[i],
+                selected: i == index,
+                // The track's own padding is already carrying part of the
+                // target, so the label box only owes the rest of it.
+                height: AppTouch.minTarget - AppSpace.xxs * 2,
+              ),
+          },
+        ),
+      );
+    }
+
+    if (AppPlatform.isFluent) {
+      return Row(
+        children: [
+          for (var i = 0; i < labels.length; i++) ...[
+            if (i > 0) const SizedBox(width: AppSpace.xs),
+            Expanded(
+              child: _SegmentPill(
+                label: labels[i],
+                selected: i == index,
+                onTap: () => handle(i),
+              ),
+            ),
+          ],
+        ],
+      );
+    }
+
+    return SegmentedButton<int>(
+      segments: [
+        for (var i = 0; i < labels.length; i++)
+          ButtonSegment<int>(
+            value: i,
+            label: Text(labels[i], maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      selected: {index},
+      // Material's tick mark in front of the selected label costs a third of
+      // the segment's width and says what the fill already says.
+      showSelectedIcon: false,
+      onSelectionChanged: (selection) => handle(selection.first),
+      style: ButtonStyle(
+        textStyle: const WidgetStatePropertyAll(AppType.control),
+        minimumSize:
+            WidgetStatePropertyAll(Size(0, AppTouch.minTarget)),
+        side: WidgetStatePropertyAll(BorderSide(color: music.divider)),
+        backgroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? music.surfaceRaised
+              : const Color(0x00000000),
+        ),
+        foregroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? music.textPrimary
+              : music.textSecondary,
+        ),
+      ),
+    );
+  }
+}
+
+/// One segment's text, in a box tall enough to be hit.
+class _SegmentLabel extends StatelessWidget {
+  const _SegmentLabel({
+    required this.label,
+    required this.selected,
+    required this.height,
+  });
+
+  final String label;
+  final bool selected;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final music = context.music;
+    return SizedBox(
+      height: height,
+      child: Center(
+        child: Text(
+          label,
+          style: AppType.control.copyWith(
+            color: selected ? music.textPrimary : music.textSecondary,
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+    );
+  }
+}
+
+/// The Fluent stand-in: the same pill the desktop's search filters are.
+class _SegmentPill extends StatelessWidget {
+  const _SegmentPill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final music = context.music;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      excludeSemantics: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: Container(
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
+            decoration: BoxDecoration(
+              color:
+                  selected ? music.surfaceRaised : const Color(0x00000000),
+              borderRadius: AppRadii.allPill,
+              border: Border.all(
+                color: selected ? music.dividerStrong : music.divider,
+              ),
+            ),
+            child: _SegmentLabel(
+              label: label,
+              selected: selected,
+              height: AppTouch.minTarget,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// Icons that differ enough between the platforms to be worth swapping.
 ///

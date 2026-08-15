@@ -5,6 +5,7 @@ import '../../app/router.dart';
 import '../../core/models/track.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/haptics.dart';
+import '../../core/utils/touch.dart';
 import '../../design/design.dart';
 
 /// The floating player card above the phone's tab bar.
@@ -18,9 +19,13 @@ import '../../design/design.dart';
 /// never goes away.
 ///
 /// Half of that argument survives intact and is not being revisited. There is
-/// still no backdrop filter on this card and there should not be: a blur pass
-/// costs a frame's worth of GPU on every scroll behind it, and it buys nothing
-/// a colour cannot buy.
+/// still no backdrop filter on this card and there should not be — and now
+/// there is a second reason as well as the first. The first: a blur pass costs
+/// a frame's worth of GPU on every scroll behind it, and it buys nothing a
+/// colour cannot buy. The second: the tab bar below it *is* translucent on
+/// Apple now, and if both halves of the block were glass the phone would have
+/// no solid object in it at all. The card is the thing that is playing; it
+/// should be the one part of the chrome you can see is *there*.
 ///
 /// The surface half does not survive. `playerSurface` is one step off the
 /// canvas, which is the quietest way a thing can be present — right for
@@ -37,6 +42,28 @@ import '../../design/design.dart';
 /// pale yellow record produces a pale yellow card, and white type on it cannot
 /// be read — so the title, the artist, every glyph and both halves of the
 /// progress line are onAccent at different strengths.
+///
+/// ## Why it is smaller than it was, and carries one button
+///
+/// It was 74pt of card inside 16pt of margin: 90pt of permanent furniture, on
+/// top of a 56pt tab bar and a home indicator. That is a desktop transport bar
+/// that happened to be rendered on a phone — the desktop strip is 96 and has a
+/// scrubber, two time figures and a volume slider to justify it.
+///
+/// What the phone actually needs standing on screen at all times is: what is
+/// playing, how far in, and a way to stop it. That fits in 56 with a 40pt
+/// cover, and 56 is not an arbitrary shrink — it is the same height as the tab
+/// bar under it, so the two halves of the block read as one object.
+///
+/// Previous and next are gone from the card, not from the product. The card has
+/// always supported a horizontal swipe to skip, and that is the better gesture
+/// by some distance: it is one motion anywhere on a 350pt-wide target, made
+/// with the thumb already resting at the bottom of the phone, versus aiming at
+/// a 44pt box eight pixels from two other 44pt boxes. Three transport buttons
+/// on a card this size is also what forced the cover down to a thumbnail and
+/// the title into an ellipsis on any song with a real name. Play/pause stays as
+/// a button because it is the one action with no gesture — a tap on the card
+/// opens Now Playing, and stealing that for pause would break the way in.
 ///
 /// It only exists while something is loaded. Tapping or swiping up opens the
 /// full Now Playing screen; swiping sideways changes track without opening
@@ -67,11 +94,18 @@ class MiniPlayer extends StatelessWidget {
               // in landscape this is a gap rather than a guess — see the note
               // in `mobile_shell.dart`, which is where that inset lives and why
               // it is not repeated here.
+              //
+              // The gap below the card is half the gap above it, which is not a
+              // slip. Above the card is content — with `extendBody` a real
+              // list scrolls through that 8pt, and it needs to be a gap you can
+              // see something moving in. Below it is the tab bar, and the two
+              // are one piece of chrome; 4 is close enough to read as a seam
+              // rather than as a second gap, and it is 4pt of the screen back.
               padding: const EdgeInsets.fromLTRB(
                 AppSpace.sm,
                 AppSpace.xs,
                 AppSpace.sm,
-                AppSpace.xs,
+                AppSpace.xxs,
               ),
               child: GestureDetector(
                 onTap: () => AppNavigator.openNowPlaying(context),
@@ -80,6 +114,12 @@ class MiniPlayer extends StatelessWidget {
                     AppNavigator.openNowPlaying(context);
                   }
                 },
+                // The whole card is the prev/next control now that the two
+                // buttons have gone. Same thresholds, same haptic, same
+                // guards — deliberately untouched, because this gesture went
+                // from a convenience to the only way to skip without opening
+                // Now Playing and is the last thing that should be retuned in
+                // the same pass that made it load-bearing.
                 onHorizontalDragEnd: (details) {
                   final velocity = details.primaryVelocity ?? 0;
                   if (velocity.abs() < 200) return;
@@ -94,8 +134,7 @@ class MiniPlayer extends StatelessWidget {
                   }
                 },
                 child: Container(
-                  height: AppSizes.miniPlayerHeight,
-                  padding: const EdgeInsets.all(AppSpace.xs),
+                  height: _cardHeight,
                   decoration: BoxDecoration(
                     color: music.accentField,
                     // [AppRadii.large] and no larger, which is the same radius
@@ -103,9 +142,29 @@ class MiniPlayer extends StatelessWidget {
                     // page; a pill-shaped player is a different product.
                     borderRadius: AppRadii.allLarge,
                   ),
-                  child: Column(
+                  // A stack rather than a column, so the progress line can sit
+                  // at the foot of the card without taking height from the row
+                  // above it. In a column it did: the line and its gap came out
+                  // of the same box as the cover, which is affordable at 74 and
+                  // is not at 56 — it would have cost the artwork 6pt or the
+                  // play button its hit target. Stacked, the row gets the
+                  // card's full inner height and the line runs through the
+                  // bottom padding, which is empty anyway.
+                  child: Stack(
+                    // Expand, not the default loose fit. Loose lets the row
+                    // shrink to its tallest child, and that child is the play
+                    // button — 48 on Android and 44 on Apple — so the content
+                    // would sit flush to the top of the card on an iPhone and
+                    // be centred on a Pixel. Tight constraints make the card's
+                    // inner box the same 48 on both, and the row centres inside
+                    // it.
+                    fit: StackFit.expand,
                     children: [
-                      Expanded(
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpace.xs,
+                          vertical: AppSpace.xxs,
+                        ),
                         child: Row(
                           children: [
                             // Album shape, not the reference's softer rounding.
@@ -113,11 +172,23 @@ class MiniPlayer extends StatelessWidget {
                             // a square is a record and a soft square is
                             // something assembled, so rounding this cover to
                             // match the mock would have it claim to be a
-                            // playlist. The *size* is the part of the reference
-                            // that is load-bearing, and it is a token — see
-                            // [AppSizes.miniPlayerArtwork].
+                            // playlist.
+                            //
+                            // 40 rather than [AppSizes.miniPlayerArtwork]'s 52.
+                            // The token's own note argues for 52 on the grounds
+                            // that a 44pt cover on a card sitting under a list
+                            // of 44pt rows reads as one more row that happened
+                            // to be coloured in. That argument was about a
+                            // full-height card butting against the list. It no
+                            // longer is: with `extendBody` the list passes
+                            // *behind* the card, which separates them by depth
+                            // and by 12pt of inset on every side, and the card
+                            // is a floating object rather than the last row.
+                            // What decides the size now is the card, and 40 is
+                            // what leaves 4pt of accent above and below inside
+                            // a 48pt inner box.
                             MusicArtwork(
-                              size: AppSizes.miniPlayerArtwork,
+                              size: _cardArtwork,
                               shape: ArtworkShape.album,
                               path: track.artworkPath,
                               label: track.album,
@@ -155,14 +226,28 @@ class MiniPlayer extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(width: AppSpace.xs),
-                            const _PreviousButton(),
                             const _PlayPause(),
-                            const _NextButton(),
                           ],
                         ),
                       ),
-                      const SizedBox(height: AppSpace.xxs),
-                      _MiniProgress(player: player),
+                      // Inset horizontally to the same gutter as the row, so
+                      // the line starts under the cover and ends under the play
+                      // button rather than running corner to corner. Held off
+                      // the bottom edge by [AppSpace.xxs] for the same reason
+                      // and one more: at 4pt up, the card's 14pt corner curve
+                      // has come inboard by well under the 8pt gutter, so the
+                      // line's pill ends clear the rounding instead of being
+                      // sliced by it.
+                      //
+                      // Ignoring pointers because it overlaps the foot of the
+                      // play button's hit box, and a 2pt strip that swallows a
+                      // pause is worse than no strip at all.
+                      const Positioned(
+                        left: AppSpace.xs,
+                        right: AppSpace.xs,
+                        bottom: AppSpace.xxs,
+                        child: IgnorePointer(child: _MiniProgress()),
+                      ),
                     ],
                   ),
                 ),
@@ -172,14 +257,29 @@ class MiniPlayer extends StatelessWidget {
   }
 }
 
+/// The card, and the cover inside it.
+///
+/// These were local constants while the change was in flight, because
+/// [AppSizes.miniPlayerHeight] was still quoted by the list screens as the
+/// clearance they leave at the foot of a scroll, and moving the token ahead of
+/// those callers would have had every list on the phone padding by a figure
+/// that matched nothing on screen. Those callers are gone — the Scaffold
+/// publishes the measured chrome height now, so no screen has to be told it —
+/// and the numbers are back where they belong.
+const double _cardHeight = AppSizes.miniPlayerHeight;
+
+/// 40 leaves 8pt of accent above and below it inside the 56pt card, which is
+/// what stops the cover looking pasted onto the edge.
+const double _cardArtwork = AppSizes.miniPlayerArtwork;
+
 /// The card's hierarchy, made out of one ink at three strengths.
 ///
 /// On an accent field there is no second colour to reach for: Signal Blue on an
 /// orange record is a clash rather than a highlight, and a ground grey on a
 /// saturated fill measures around 2:1. So the title and the play glyph sit at
-/// full [MusicTheme.onAccent], the artist and the skip glyphs step back from it,
-/// and the progress track is a ghost of it. `TransportButton.ink` already works
-/// this way on a poster field and these numbers are deliberately its numbers.
+/// full [MusicTheme.onAccent], the artist steps back from it, and the progress
+/// track is a ghost of it. `TransportButton.ink` already works this way on a
+/// poster field and these numbers are deliberately its numbers.
 const double _secondaryInk = 0.72;
 const double _progressTrackInk = 0.24;
 
@@ -194,10 +294,18 @@ const double _progressTrackInk = 0.24;
 /// circle exists to be the one thing the eye lands on, and it cannot be that
 /// while also being camouflage.
 ///
-/// What says "this is the important one" instead is ink and size: full onAccent
-/// at [_playGlyph], against skip glyphs a step smaller and at two-thirds
-/// strength. The spinner survives the move, because a control showing a pause
-/// glyph before any sound has arrived is claiming something untrue.
+/// It is now the only control on the card, so there is nothing left for it to
+/// out-rank; what [_playGlyph] is sized against is the title beside it, which
+/// it has to stay louder than.
+///
+/// The box is [AppTouch.minTarget] rather than [AppSizes.minTouchTarget]. The
+/// token is a flat 44 — Apple's floor — and Android's is 48, which is the
+/// difference between a control that passes the platform's own accessibility
+/// scanner and one that does not. It is also why the card's inner box is 48 and
+/// not 44: the button is the tallest thing in the row, so it sets the height.
+///
+/// The spinner survives the move, because a control showing a pause glyph
+/// before any sound has arrived is claiming something untrue.
 class _PlayPause extends StatelessWidget {
   const _PlayPause();
 
@@ -232,8 +340,8 @@ class _PlayPause extends StatelessWidget {
         // — which opens Now Playing instead of pausing.
         behavior: HitTestBehavior.opaque,
         child: SizedBox(
-          width: AppSizes.minTouchTarget,
-          height: AppSizes.minTouchTarget,
+          width: AppTouch.minTarget,
+          height: AppTouch.minTarget,
           child: Center(
             child: buffering
                 ? SizedBox(
@@ -264,70 +372,8 @@ class _PlayPause extends StatelessWidget {
   }
 }
 
-/// The play glyph, and the two either side of it.
+/// The play glyph.
 const double _playGlyph = 28;
-const double _skipGlyph = 22;
-
-/// Back a track.
-///
-/// New here — the old strip carried play and next only, because 62pt of
-/// full-bleed chrome shared with a cover and two lines of type had room for two
-/// controls and no more. The card is built around the three the reference
-/// shows, and previous is the one people reach for straight after play: it is
-/// how you hear again the thing you just half-heard.
-class _PreviousButton extends StatelessWidget {
-  const _PreviousButton();
-
-  @override
-  Widget build(BuildContext context) {
-    final player = context.read<PlayerController>();
-    final hasPrevious =
-        context.select<PlayerController, bool>((p) => p.hasPrevious);
-
-    return TransportButton(
-      icon: Icons.skip_previous_rounded,
-      semanticLabel: 'Previous',
-      size: AppSizes.minTouchTarget,
-      iconSize: _skipGlyph,
-      // `ink` is the whole reason a shared component can stand on a saturated
-      // field at all: without it the glyph draws `textSecondary`, which on a
-      // yellow card measures around 2:1 and is a control nobody can see. With
-      // it, every state — a third for disabled, two-thirds at rest — is derived
-      // from onAccent by opacity rather than by reaching for another hue.
-      ink: context.music.onAccentField,
-      onPressed: hasPrevious
-          ? () {
-              Haptics.tap();
-              player.previous();
-            }
-          : null,
-    );
-  }
-}
-
-class _NextButton extends StatelessWidget {
-  const _NextButton();
-
-  @override
-  Widget build(BuildContext context) {
-    final player = context.read<PlayerController>();
-    final hasNext = context.select<PlayerController, bool>((p) => p.hasNext);
-
-    return TransportButton(
-      icon: Icons.skip_next_rounded,
-      semanticLabel: 'Next',
-      size: AppSizes.minTouchTarget,
-      iconSize: _skipGlyph,
-      ink: context.music.onAccentField,
-      onPressed: hasNext
-          ? () {
-              Haptics.tap();
-              player.next();
-            }
-          : null,
-    );
-  }
-}
 
 /// Two pixels of progress along the foot of the card.
 ///
@@ -336,7 +382,8 @@ class _NextButton extends StatelessWidget {
 /// the only way to know is to raise a full-screen modal over whatever you were
 /// reading — a much worse trade than one thin rectangle. Dropping information
 /// people use because a mock omitted it is not a design decision, it is a
-/// transcription.
+/// transcription. It survives the shrink for the same reason: 2pt is the
+/// cheapest thing on the card and the only one that answers a question.
 ///
 /// What the reference is right about is that it must not read as a scrubber.
 /// This line does not move under a finger and has no thumb, so it is drawn at
@@ -350,15 +397,19 @@ class _NextButton extends StatelessWidget {
 /// [_progressTrackInk] — which is the only pair guaranteed to be visible
 /// whatever colour the record turns out to be.
 ///
-/// The [StreamBuilder] is the whole of what rebuilds ten times a second.
+/// Reads the controller itself rather than being handed it, so the whole widget
+/// can be `const` and sit inside a `const Positioned` — the card above it is
+/// rebuilt whenever the song changes, and there is no reason for that rebuild
+/// to reach a `StreamBuilder` that ticks ten times a second on its own.
+///
+/// That [StreamBuilder] is the whole of what rebuilds at that rate.
 class _MiniProgress extends StatelessWidget {
-  const _MiniProgress({required this.player});
-
-  final PlayerController player;
+  const _MiniProgress();
 
   @override
   Widget build(BuildContext context) {
     final ink = context.music.onAccentField;
+    final player = context.read<PlayerController>();
 
     return StreamBuilder<Duration>(
       stream: player.positionStream,

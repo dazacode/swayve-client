@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/track.dart';
+import '../../core/utils/haptics.dart';
+import '../../core/utils/touch.dart';
 import '../theme/music_theme.dart';
 import '../theme/poster_palette.dart';
 import '../tokens/app_motion.dart';
@@ -67,8 +69,13 @@ class MusicTrackRow extends StatefulWidget {
   /// this to.
   final VoidCallback? onArtistTap;
 
-  /// The overflow affordance. Appears on hover with a pointer, and is always
-  /// present on touch, where there is no hover to reveal it.
+  /// Everything that can be done to this song, as a menu.
+  ///
+  /// Reached three ways, and which of them are live depends on what is holding
+  /// the device. Under a pointer it is an ellipsis that appears on hover, plus
+  /// a long press. On a phone it is a swipe from the trailing edge, plus a long
+  /// press, plus a spoken action for a screen reader — and *not* a button, for
+  /// the reasons written where the button is built.
   final VoidCallback? onMore;
 
   /// Flips the like on this song.
@@ -152,6 +159,68 @@ class MusicTrackRow extends StatefulWidget {
 class _MusicTrackRowState extends State<MusicTrackRow> {
   bool _hovered = false;
 
+  /// How far a row has to travel before a swipe counts as asked for.
+  ///
+  /// Under Flutter's own 0.4 default, because neither of these actions is
+  /// destructive — the worst outcome of a stray swipe is a like that a second
+  /// swipe undoes — and because 40% of a phone's width is most of the screen,
+  /// which turns a flick into a drag. Above the ~0.2 where a hurried scroll
+  /// that wanders sideways would start firing actions nobody asked for.
+  static const double _swipeThreshold = 0.28;
+
+  /// Whether this row answers a swipe at all.
+  ///
+  /// Phone only, and only where there is something for a direction to do. The
+  /// second half of that is not a micro-optimisation: the queue sheet already
+  /// wraps this row in its own [Dismissible] for swipe-to-remove, and two
+  /// nested dismissibles means the inner one swallows every horizontal drag and
+  /// the queue quietly stops being able to remove anything. The queue passes
+  /// neither [MusicTrackRow.onToggleLike] nor [MusicTrackRow.onMore] — its
+  /// heart lives in the trailing slot so the drag handle can keep the trailing
+  /// edge — so it falls out of this test rather than having to be special-cased
+  /// by name. Anything that later wants both a queue-style dismissible and
+  /// these gestures has to choose, and should choose here.
+  bool get _swipeable =>
+      AppTouch.isPhone &&
+      (widget.onToggleLike != null || widget.onMore != null);
+
+  /// Which way, given what this row was handed.
+  ///
+  /// [DismissDirection.horizontal] only when both actions exist; otherwise the
+  /// one direction that leads somewhere. A row that springs back from a swipe
+  /// which does nothing teaches people the gesture is broken, which is worse
+  /// than a row that simply doesn't move.
+  DismissDirection get _swipeDirection {
+    if (widget.onMore == null) return DismissDirection.startToEnd;
+    if (widget.onToggleLike == null) return DismissDirection.endToStart;
+    return DismissDirection.horizontal;
+  }
+
+  /// The height every song row on a phone is drawn at.
+  ///
+  /// The 44pt sleeve inside the row's own 8pt padding — the 60 the library has
+  /// always been, which already clears both platform minimums, so this is a
+  /// floor rather than a change. Stated through [AppTouch.rowMinHeight] rather
+  /// than as the number 60 so that a row with no artwork — an album page, where
+  /// twelve identical covers would be noise — comes out the same height as one
+  /// with it, instead of being the one list in the product where the rows are
+  /// eight points shorter than everywhere else.
+  static double get _phoneRowHeight =>
+      AppTouch.rowMinHeight(AppSizes.rowArtwork + AppSpace.xs * 2);
+
+  /// The row's vertical padding, measured from whichever is taller.
+  ///
+  /// On Android the controls are 48 and the sleeve beside them is 44, so 8pt of
+  /// padding above and below the *taller* of the two would make every row in
+  /// the library 64 — four points a row bought for a hit area that already fit
+  /// inside the 60. The padding gives those four points back instead. iOS asks
+  /// for 44, which is exactly the sleeve, so nothing there moves; neither does
+  /// the desktop, which never enters this branch.
+  static double get _verticalPad {
+    if (!AppTouch.isPhone) return AppSpace.xs;
+    return ((_phoneRowHeight - AppTouch.minTarget) / 2).clamp(0.0, AppSpace.xs);
+  }
+
   @override
   Widget build(BuildContext context) {
     final music = context.music;
@@ -216,6 +285,14 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
               '${widget.dimmedLabel ?? 'not available'}'
           : '${track.title}, ${track.artist}',
       onTap: widget.onTap,
+      // Spoken, because on a phone the ellipsis is no longer drawn and a
+      // swipe is not a thing a screen reader can perform. Without this the
+      // actions menu would be reachable by every phone user except the ones
+      // using the accessibility tools, which is the exact inversion of who
+      // needs a second route to it. Left off the desktop, where the button is
+      // still there with a node of its own and adding a second announcement
+      // for the same menu would only make the row more tiring to hear.
+      onLongPress: _swipeable ? widget.onMore : null,
       excludeSemantics: true,
       child: Row(
         children: [
@@ -285,7 +362,7 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
       ),
     );
 
-    return MouseRegion(
+    final row = MouseRegion(
       cursor: widget.onTap == null
           ? SystemMouseCursors.basic
           : SystemMouseCursors.click,
@@ -313,9 +390,9 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
                     : poster.ink.withValues(alpha: 0.08),
             borderRadius: AppRadii.allSmall,
           ),
-          padding: const EdgeInsets.symmetric(
+          padding: EdgeInsets.symmetric(
             horizontal: AppSpace.xs,
-            vertical: AppSpace.xs,
+            vertical: _verticalPad,
           ),
           child: Row(
             children: [
@@ -345,14 +422,35 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
                 ),
               ],
 
-              if (widget.onMore != null) ...[
+              // A pointer control, and only a pointer control.
+              //
+              // Its visibility used to read `_hovered || !_hasPointer(context)`
+              // — an affordance revealed by a hover, plus an escape hatch for
+              // devices that cannot hover. On a phone `_hovered` can never
+              // become true, so the whole expression collapsed to "always
+              // shown" and the row carried a permanently lit ellipsis whose
+              // stated reason was a hover test it could never pass. Now that
+              // the row grows its controls to 48 on Android, keeping it would
+              // have meant four trailing targets — sync, duration, heart,
+              // ellipsis — eating about 160 points of a 390 point screen, to
+              // reach a menu the swipe and the long press both already open.
+              //
+              // So on a phone it is not drawn, and the gesture is the
+              // affordance. That is the one real cost of this change: a swipe
+              // is invisible until it is discovered. It is paid down by the
+              // long press this row has always had, by the spoken action on the
+              // body node above, and by the fact that everything urgent in that
+              // menu — like, download — has a target on the row already.
+              //
+              // The desktop expression is left exactly as it was, including the
+              // `!_hasPointer` half, which still does real work there: a
+              // Windows window dragged narrower than 600 points keeps its
+              // ellipses on rather than losing them to a heuristic.
+              if (widget.onMore != null && !AppTouch.isPhone) ...[
                 const SizedBox(width: AppSpace.xxs),
                 _MoreButton(
                   onPressed: widget.onMore!,
                   color: secondary,
-                  // On a touch device there is no hover to reveal it, so it
-                  // stays. On a pointer device it appears with the row, which
-                  // keeps a long list free of repeated ellipses.
                   visible: _hovered || !_hasPointer(context),
                 ),
               ],
@@ -360,6 +458,97 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
           ),
         ),
       ),
+    );
+
+    // Every phone row is [_phoneRowHeight], including the ones with no artwork
+    // to make them that tall. See that getter for why it is a floor and not an
+    // inflation.
+    final sized = AppTouch.isPhone
+        ? ConstrainedBox(
+            constraints: BoxConstraints(minHeight: _phoneRowHeight),
+            child: row,
+          )
+        : row;
+
+    if (!_swipeable) return sized;
+
+    // Right for the heart, left for the menu, and neither of them destructive.
+    //
+    // The directions are not arbitrary. Swiping *with* the reading direction is
+    // the affirmative gesture on both platforms — mail marks as read, messages
+    // pins — and a like is the only affirmative thing there is to say about a
+    // song. The trailing edge is where a list keeps its "everything else", and
+    // it is where the queue sheet already put its own swipe, so the two
+    // gestures in the product agree about which end is which.
+    //
+    // Add-to-queue was the other candidate for the trailing edge and lost on
+    // reach: it would have to arrive as a third callback on a component that
+    // has been kept clear of the player, and it is one line inside the menu
+    // this already opens.
+    //
+    // [Dismissible] with a [confirmDismiss] that answers false, rather than a
+    // hand-written slidable, because there is no slidable package in the
+    // pubspec and this app does not add a dependency for a gesture Flutter
+    // ships. Answering false is what makes it a swipe *action* rather than a
+    // dismissal: the row runs the action and springs back, because a song that
+    // vanished from the library because it was liked would be a lie about what
+    // just happened.
+    return Dismissible(
+      key: ValueKey('swipe-${track.id}'),
+      direction: _swipeDirection,
+      dismissThresholds: const {
+        DismissDirection.startToEnd: _swipeThreshold,
+        DismissDirection.endToStart: _swipeThreshold,
+      },
+      // Whichever action exists is the primary background, because
+      // [Dismissible] asserts a secondary background is never given without a
+      // primary one and falls back to the primary for both directions. With
+      // only one of the two wired, [_swipeDirection] has already narrowed the
+      // gesture to the single direction that background belongs to.
+      background: _likeAction() ?? _moreAction(),
+      secondaryBackground: widget.onToggleLike == null ? null : _moreAction(),
+      // The tick that says the swipe has armed, fired the instant the row
+      // crosses the threshold rather than on release. It is the only feedback
+      // there is for "let go now and this will happen", and it is deliberately
+      // the lightest of the three: the action's own haptic — a selection click
+      // for the like, a medium impact for the menu — follows on release from
+      // the callbacks themselves, so the two are felt as an arm-then-confirm
+      // pair rather than as one buzz repeated.
+      onUpdate: (details) {
+        if (details.reached && !details.previousReached) Haptics.tap();
+      },
+      confirmDismiss: (direction) async {
+        if (direction == DismissDirection.startToEnd) {
+          widget.onToggleLike?.call();
+        } else {
+          widget.onMore?.call();
+        }
+        return false;
+      },
+      child: sized,
+    );
+  }
+
+  Widget? _likeAction() {
+    if (widget.onToggleLike == null) return null;
+    return _SwipeAction(
+      icon: widget.liked
+          ? Icons.favorite_rounded
+          : Icons.favorite_border_rounded,
+      // What the swipe will do, not what the song currently is. A background
+      // reading "Liked" under a song that is about to be unliked is the label
+      // describing the state it is leaving.
+      label: widget.liked ? 'Unlike' : 'Like',
+      alignment: Alignment.centerLeft,
+    );
+  }
+
+  Widget? _moreAction() {
+    if (widget.onMore == null) return null;
+    return const _SwipeAction(
+      icon: Icons.more_horiz_rounded,
+      label: 'Actions',
+      alignment: Alignment.centerRight,
     );
   }
 
@@ -390,10 +579,16 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
     );
   }
 
+  /// Whether the window is wide enough to assume a hover will happen in it.
+  ///
+  /// Only ever consulted off a phone now — [AppTouch.isPhone] answers the
+  /// device question properly, and does it without waiting for a pointer event
+  /// that arrives too late to decide whether to reserve the space. What is left
+  /// here is the narrow-window case on the desktop, where a hover-revealed
+  /// ellipsis in a 500-point window is a control with almost nowhere to hover
+  /// that isn't already the row. Kept exactly as it was, because the desktop
+  /// build is finished.
   static bool _hasPointer(BuildContext context) {
-    // A rough but reliable proxy: touch devices are narrow. Reading the actual
-    // pointer kind would mean waiting for a pointer event, which is too late to
-    // decide whether to reserve the space.
     return MediaQuery.sizeOf(context).shortestSide >= 600;
   }
 }
@@ -529,6 +724,12 @@ class _RowHotspot extends StatelessWidget {
 }
 
 /// The overflow affordance on a row.
+///
+/// Built only under a pointer — see the row's own reasoning where it is placed
+/// — but sized through [AppTouch.minTarget] rather than the 32 it used to hard
+/// code, so that the day something does draw it on a phone it arrives at thumb
+/// size instead of quietly reintroducing an 18pt glyph in a box a third too
+/// small. On the desktop that constant *is* 32, so this is the same button.
 class _MoreButton extends StatelessWidget {
   const _MoreButton({
     required this.onPressed,
@@ -555,12 +756,67 @@ class _MoreButton extends StatelessWidget {
             onTap: onPressed,
             behavior: HitTestBehavior.opaque,
             child: SizedBox(
-              width: 32,
-              height: 32,
+              width: AppTouch.minTarget,
+              height: AppTouch.minTarget,
               child: Icon(Icons.more_horiz_rounded, size: 18, color: color),
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// What is revealed behind a row being swiped.
+///
+/// A surface value and a word, in the same language the queue sheet's own swipe
+/// already speaks: a glyph, a label, and no block of colour behind either. The
+/// label is the point — a bare heart sliding out from under a row is a shape
+/// somebody has to guess at, and the whole reason for the gesture is that it
+/// stands in for a button whose meaning was legible without being learned.
+///
+/// Poster-aware, because these rows appear on album and artist pages where the
+/// ground's own greys are invisible against the record's colour. Inside one it
+/// is drawn as a wash of the field's own ink, which is what every other lifted
+/// surface on those pages does.
+class _SwipeAction extends StatelessWidget {
+  const _SwipeAction({
+    required this.icon,
+    required this.label,
+    required this.alignment,
+  });
+
+  final IconData icon;
+  final String label;
+
+  /// Which edge the action sits against — the edge the swipe came *from*, so
+  /// the label appears out of the same side the thumb started on.
+  final Alignment alignment;
+
+  @override
+  Widget build(BuildContext context) {
+    final poster = PosterSurface.maybeOf(context);
+    final music = context.music;
+    final ink = poster?.ink ?? music.textPrimary;
+
+    return Container(
+      alignment: alignment,
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
+      decoration: BoxDecoration(
+        color: poster == null
+            ? music.surfaceRaised
+            : poster.ink.withValues(alpha: 0.12),
+        // The same corner the row itself is drawn with, so the reveal reads as
+        // something behind the row rather than as a second rectangle.
+        borderRadius: AppRadii.allSmall,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 18, color: ink),
+          const SizedBox(width: AppSpace.xs),
+          Text(label, style: AppType.control.copyWith(color: ink)),
+        ],
       ),
     );
   }

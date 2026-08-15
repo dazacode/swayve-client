@@ -1,7 +1,12 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
+// One name only. This file is otherwise built against `cupertino_ui`, and a
+// wholesale Material import would shadow half of it; all that is wanted from
+// Material here is the route that reads `PageTransitionsTheme`.
+import 'package:material_ui/material_ui.dart' show MaterialPageRoute;
 
 import '../core/models/collections.dart';
 import '../core/models/track.dart';
+import '../core/utils/touch.dart';
 import '../features/albums/album_detail_screen.dart';
 import '../features/artists/artist_detail_screen.dart';
 import '../features/library/liked_songs_screen.dart';
@@ -242,18 +247,47 @@ abstract final class ShellNavigation {
 
 /// Horizontal push used for drilling into a collection.
 ///
+/// Three answers, because "how does a page arrive, and how do you leave it" is
+/// three different platform conventions rather than one transition with a
+/// parameter on it.
+///
 /// On Apple platforms this is a real [CupertinoPageRoute], which brings the
 /// parallax and — far more importantly — the interactive back-swipe. Dragging
 /// from the left edge to go back is not decoration on iOS; it is how people
 /// navigate, and an app without it feels broken in the hand however good it
 /// looks.
+///
+/// On Android it is a plain [MaterialPageRoute], and the plainness is the whole
+/// point. A [PageRouteBuilder] states its own transition and therefore never
+/// consults [PageTransitionsTheme] — so the `PredictiveBackPageTransitionsBuilder`
+/// that `AppTheme` registers for [TargetPlatform.android] and the
+/// `android:enableOnBackInvokedCallback="true"` the manifest declares were both
+/// configured correctly and then quietly ignored, every push, since the day
+/// they were added. What that costs is not a nicety either: it is the system
+/// back gesture showing the page underneath as you drag it, which on Android 14
+/// and later is how somebody finds out whether the swipe they have half-made is
+/// going to leave the screen or the app. Handing the route back to Material is
+/// the only way to have it, because the transition is chosen by the route and
+/// the theme can only be read by a route that asks.
+///
+/// The desktop keeps [_fadeSlideRoute] below. It is what the finished Windows
+/// build ships, no PC has a back gesture to predict, and there is nothing here
+/// worth risking it for.
 Route<void> _slideRoute(WidgetBuilder builder) {
   if (AppPlatform.isCupertino) {
     return CupertinoPageRoute<void>(builder: builder);
   }
+  // A phone that is not Apple, since Apple has already returned above — which
+  // is Android. Asked through [AppTouch] rather than with a `Platform.isAndroid`
+  // of its own so that the desktop's exemption from this pass is stated in one
+  // file rather than restated in every one.
+  if (AppTouch.isPhone) {
+    return MaterialPageRoute<void>(builder: builder);
+  }
   return _fadeSlideRoute(builder);
 }
 
+/// The desktop's arrival: a short fade with a three-percent slide under it.
 PageRouteBuilder<void> _fadeSlideRoute(WidgetBuilder builder) {
   return PageRouteBuilder<void>(
     transitionDuration: AppMotion.standard,

@@ -391,12 +391,7 @@ class _Results extends StatelessWidget {
           ),
         ],
         SliverToBoxAdapter(
-          child: SizedBox(
-            height: listBottomPadding(
-              context,
-              extra: AppSizes.miniPlayerHeight,
-            ).bottom,
-          ),
+          child: SizedBox(height: listBottomPadding(context).bottom),
         ),
       ],
     );
@@ -461,7 +456,7 @@ class _RecentSearches extends StatelessWidget {
             gutter,
             0,
             gutter,
-            listBottomPadding(context, extra: AppSizes.miniPlayerHeight).bottom,
+            listBottomPadding(context).bottom,
           ),
           sliver: SliverList.builder(
             itemCount: recents.length,

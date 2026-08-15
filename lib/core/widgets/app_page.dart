@@ -284,17 +284,22 @@ class _CupertinoPageState extends State<_CupertinoPage> {
   }
 }
 
-/// Bottom padding that keeps the last list row clear of the home indicator.
+/// Bottom padding that keeps the last list row clear of the chrome below it.
 ///
-/// [extra] used to carry the mini player's height, because the phone's chrome
-/// was translucent and lists scrolled underneath it. It no longer is: the mini
-/// player and the tab bar are opaque and live in the `Scaffold`'s
-/// `bottomNavigationBar`, so the body is already inset above them and anything
-/// added here is dead space at the foot of every list.
+/// A caller never has to know what that chrome currently is, and this is the
+/// one thing worth understanding about this function. `MobileShell` sets
+/// `extendBody: true`, so pages run underneath the player and the tabs; in
+/// return the `Scaffold` measures the whole `bottomNavigationBar` block — card,
+/// tab bar, home indicator, and whatever the block happens to be this frame —
+/// and publishes it into the body's own `MediaQuery` as `padding.bottom`. The
+/// `MediaQuery.paddingOf` below reads exactly that, every frame, which is why
+/// the mini player collapsing to nothing when playback stops takes its
+/// clearance with it and no screen has to be told.
 ///
-/// The parameter stays for the genuine cases — a screen with its own floating
-/// action row — but a caller passing `AppSizes.miniPlayerHeight` is describing
-/// a layout the app no longer has.
+/// So [extra] is for a screen's *own* floating furniture and nothing else. It
+/// carried `AppSizes.miniPlayerHeight` at eight call sites for a while, which
+/// was dead space when the chrome was opaque and is now a double count: the
+/// measurement already includes the player. Passing it adds the card twice.
 EdgeInsets listBottomPadding(BuildContext context, {double extra = 0}) =>
     EdgeInsets.only(
       bottom: AppSpace.xl + extra + MediaQuery.paddingOf(context).bottom,

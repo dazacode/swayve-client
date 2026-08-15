@@ -6,6 +6,8 @@ import '../../core/models/track.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
+import '../../core/utils/haptics.dart';
+import '../../core/utils/touch.dart';
 import '../../core/widgets/app_page.dart';
 import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
@@ -233,19 +235,30 @@ class _SongsScreenState extends State<SongsScreen> {
         // file carries genre metadata has nothing for a genre picker to pick
         // between, and a row that always reads as selected is not a control.
         if (_genreKeys.length > 1) ...[
-          Padding(
-            // No right gutter, deliberately — the same crop the Library tab's
-            // own masthead uses: the genre you are not on is meant to be cut
-            // by the edge of the screen, which is what says "there is more
-            // this way" without a chevron.
-            padding: EdgeInsets.only(left: gutter),
-            child: PosterTabs(
+          if (AppTouch.isPhone)
+            _GenreChips(
               labels: _genreLabels,
               index: genreIndex,
-              counts: _genreCounts,
-              onChanged: (i) => setState(() => _genre = _genreKeys[i]),
+              gutter: gutter,
+              onChanged: (i) {
+                Haptics.toggle();
+                setState(() => _genre = _genreKeys[i]);
+              },
+            )
+          else
+            Padding(
+              // No right gutter, deliberately — the same crop the desktop
+              // Library's own masthead uses: the genre you are not on is meant
+              // to be cut by the edge of the window, which is what says "there
+              // is more this way" without a chevron.
+              padding: EdgeInsets.only(left: gutter),
+              child: PosterTabs(
+                labels: _genreLabels,
+                index: genreIndex,
+                counts: _genreCounts,
+                onChanged: (i) => setState(() => _genre = _genreKeys[i]),
+              ),
             ),
-          ),
           const SizedBox(height: AppSpace.md),
         ],
         Expanded(
@@ -256,8 +269,7 @@ class _SongsScreenState extends State<SongsScreen> {
               gutter - AppSpace.xs,
               0,
               gutter - AppSpace.xs,
-              listBottomPadding(context, extra: AppSizes.miniPlayerHeight)
-                  .bottom,
+              listBottomPadding(context).bottom,
             ),
           ),
         ),
@@ -279,6 +291,99 @@ class _SongsScreenState extends State<SongsScreen> {
       tracks,
       queueTitle: 'All songs',
       shuffle: shuffle,
+    );
+  }
+}
+
+/// The genre facets, on a phone: a row of pills, not a second masthead.
+///
+/// This used to be [PosterTabs] at [AppType.displayFor] — 32px at weight 900 —
+/// sitting directly under the Library's own 44px masthead. Two mastheads
+/// stacked is one masthead too many: the page had a headline saying "SONGS"
+/// and, an inch below it, another headline of the same family saying "ALL",
+/// and the eye cannot tell which of the two is the page. The genre picker was
+/// always the smaller decision of the two, and it now looks like the smaller
+/// decision.
+///
+/// The visual is the one the search filters already use — a pill, an outline,
+/// the raised surface when selected, [AppType.control] for the label. That is
+/// deliberate rather than convenient: a genre and a result-type filter are the
+/// same kind of object (a narrowing of what is listed, restated as a row above
+/// the list), and giving them two different chip shapes would be inventing a
+/// third idiom for the second copy of one idea. Selection is a surface step
+/// and not the accent, for the reason §8 gives: the accent means "this is the
+/// live thing", and a filter is neither live nor a thing.
+///
+/// The counts the masthead carried as superscripts are dropped here. A
+/// superscript figure is a piece of editorial setting and it belongs on a
+/// headline; inside a 14px pill it is just a number crowding a word, and the
+/// list directly underneath is the count.
+class _GenreChips extends StatelessWidget {
+  const _GenreChips({
+    required this.labels,
+    required this.index,
+    required this.gutter,
+    required this.onChanged,
+  });
+
+  final List<String> labels;
+  final int index;
+
+  /// Applied as the list's own padding rather than as a `Padding` around it,
+  /// so the first and last chip scroll past the gutter instead of stopping
+  /// short of it.
+  final double gutter;
+
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      // The full touch minimum rather than the `AppSpace.xl` the desktop
+      // filter row uses. This row only exists on a phone, and a 32pt pill is
+      // the exact size of target this pass exists to stop shipping.
+      height: AppTouch.minTarget,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.symmetric(horizontal: gutter),
+        itemCount: labels.length,
+        separatorBuilder: (_, _) => const SizedBox(width: AppSpace.xs),
+        itemBuilder: (context, i) {
+          final active = i == index;
+          final music = context.music;
+
+          return Semantics(
+            button: true,
+            selected: active,
+            label: labels[i],
+            excludeSemantics: true,
+            child: GestureDetector(
+              onTap: () => onChanged(i),
+              behavior: HitTestBehavior.opaque,
+              child: AnimatedContainer(
+                duration: AppMotion.of(context, AppMotion.fast),
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
+                decoration: BoxDecoration(
+                  color: active ? music.surfaceRaised : const Color(0x00000000),
+                  borderRadius: AppRadii.allPill,
+                  border: Border.all(
+                    color: active ? music.dividerStrong : music.divider,
+                  ),
+                ),
+                child: Text(
+                  labels[i],
+                  style: AppType.control.copyWith(
+                    color: active ? music.textPrimary : music.textSecondary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }

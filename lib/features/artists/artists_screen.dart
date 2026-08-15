@@ -49,7 +49,7 @@ class ArtistsScreen extends StatelessWidget {
             gutter,
             0,
             gutter,
-            listBottomPadding(context, extra: AppSizes.miniPlayerHeight).bottom,
+            listBottomPadding(context).bottom,
           ),
           sliver: EditorialGrid(
             itemCount: artists.length,

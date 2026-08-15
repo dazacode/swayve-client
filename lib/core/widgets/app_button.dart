@@ -1,8 +1,18 @@
+import 'dart:math' as math;
+
+// Named individually rather than imported wholesale. The render-layer types
+// `_TouchTarget` needs are not among the handful `widgets.dart` re-exports —
+// `RenderBox` and `BoxConstraints` are, these three are not — and pulling in
+// the whole library would put a second declaration of a great many names
+// alongside the ones material_ui already publishes.
+import 'package:flutter/rendering.dart'
+    show BoxHitTestResult, BoxParentData, RenderShiftedBox;
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/platform.dart';
 import '../../app/theme/tokens.dart';
 import '../../design/theme/music_theme.dart';
+import '../utils/touch.dart';
 import 'adaptive.dart';
 
 enum AppButtonVariant { primary, secondary, ghost, danger }
@@ -147,21 +157,112 @@ class _AppButtonState extends State<AppButton> {
       button: true,
       enabled: _enabled,
       label: widget.label,
-      child: MouseRegion(
-        cursor: _enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          onTapDown: _enabled ? (_) => setState(() => _pressed = true) : null,
-          onTapUp: _enabled ? (_) => setState(() => _pressed = false) : null,
-          onTapCancel: _enabled ? () => setState(() => _pressed = false) : null,
-          onTap: _enabled ? widget.onPressed : null,
-          child: AnimatedScale(
-            scale: _pressed ? 0.97 : 1,
-            duration: AppMotion.fast,
-            child: child,
+      child: AppTouch.isPhone ? _touchable(context, child) : _pointable(child),
+    );
+  }
+
+  /// What a cursor gets, which is what this button has always been.
+  ///
+  /// Lifted into a method unchanged rather than rewritten: the Windows build is
+  /// finished, and the only safe way to add a second arrangement is for the
+  /// first one to still be the same widgets in the same order.
+  Widget _pointable(Widget child) {
+    return MouseRegion(
+      cursor: _enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTapDown: _enabled ? (_) => setState(() => _pressed = true) : null,
+        onTapUp: _enabled ? (_) => setState(() => _pressed = false) : null,
+        onTapCancel: _enabled ? () => setState(() => _pressed = false) : null,
+        onTap: _enabled ? widget.onPressed : null,
+        child: AnimatedScale(
+          scale: _pressed ? 0.97 : 1,
+          duration: AppMotion.fast,
+          child: child,
+        ),
+      ),
+    );
+  }
+
+  /// What a thumb gets.
+  ///
+  /// No [MouseRegion], and not merely because there is no mouse: `_hovered` is
+  /// what several variants change colour on, and a state a finger can never
+  /// enter is a state that would simply never fire. It is left at false, which
+  /// is the resting appearance — identical to the desktop button nobody is
+  /// pointing at.
+  ///
+  /// What takes its place differs by phone, because the two platforms do not
+  /// agree about what a press looks like. Android ripples. Apple darkens and
+  /// holds, and keeps the 0.97 scale — driven from tap-down, which it already
+  /// was, so the difference on iOS is only that hover has stopped being asked
+  /// about.
+  ///
+  /// Either way the button drawn is the same [child] at the same size. The one
+  /// thing [_TouchTarget] changes is how far outside it a thumb can land and
+  /// still count.
+  Widget _touchable(BuildContext context, Widget child) {
+    return _TouchTarget(
+      minSize: Size.square(AppTouch.minTarget),
+      child: AppTouch.usesInk ? _inked(context, child) : _scaled(child),
+    );
+  }
+
+  /// The Android press: a ripple, over the top of the button rather than
+  /// underneath it.
+  ///
+  /// The obvious build — [InkWell] wrapping the button — is the one that does
+  /// not work, and it fails silently. Ink is painted onto the nearest
+  /// [Material], which is *behind* the widget that asked for it, so on the
+  /// filled variants the splash spreads perfectly and is hidden by the button's
+  /// own opaque fill; only `ghost` and `danger`, which happen to be
+  /// transparent, would ever have shown anything. So the ink is laid over the
+  /// drawing instead, on a transparent [Material] of its own inside a [Stack],
+  /// which is also what makes it the thing hit tests reach.
+  ///
+  /// That [Material] is supplied here rather than assumed, and that is not
+  /// defensive coding. This repo already has a hand-written `_Pressable` in
+  /// `features/settings/settings_screen.dart` whose comment records why: the
+  /// desktop shell renders screens embedded, outside a `Scaffold`, and an ink
+  /// response with no `Material` above it throws. A button is placed by
+  /// whoever is using it and can assume nothing about its ancestors, so it
+  /// brings its own — [MaterialType.transparency] paints nothing and exists
+  /// only to be a surface for ink.
+  Widget _inked(BuildContext context, Widget child) {
+    final music = context.music;
+    return Stack(
+      children: [
+        child,
+        Positioned.fill(
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: _enabled ? widget.onPressed : null,
+              // Clipped to the button's own corner, or the splash squares off
+              // the six points the fill is rounded by.
+              borderRadius: AppRadius.allXs,
+              splashColor: music.pressOverlay,
+              highlightColor: music.hoverOverlay,
+            ),
           ),
         ),
+      ],
+    );
+  }
+
+  /// The Apple press: the fill steps to `accentPressed` and the whole control
+  /// shrinks by three percent, both from tap-down.
+  Widget _scaled(Widget child) {
+    return GestureDetector(
+      onTapDown: _enabled ? (_) => setState(() => _pressed = true) : null,
+      onTapUp: _enabled ? (_) => setState(() => _pressed = false) : null,
+      onTapCancel: _enabled ? () => setState(() => _pressed = false) : null,
+      onTap: _enabled ? widget.onPressed : null,
+      child: AnimatedScale(
+        scale: _pressed ? 0.97 : 1,
+        duration: AppMotion.fast,
+        child: child,
       ),
     );
   }
@@ -199,6 +300,7 @@ class AppIconButton extends StatefulWidget {
 
 class _AppIconButtonState extends State<AppIconButton> {
   bool _hovered = false;
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
@@ -214,30 +316,31 @@ class _AppIconButtonState extends State<AppIconButton> {
             : (widget.color ??
                 (_hovered ? music.textPrimary : music.textSecondary));
 
-    Widget button = MouseRegion(
-      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onPressed,
-        child: AnimatedContainer(
-          duration: AppMotion.fast,
-          width: widget.size,
-          height: widget.size,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: widget.filled
-                ? (enabled ? music.accentField : music.surfaceRaised)
-                : (_hovered ? music.hoverOverlay : Colors.transparent),
-          ),
-          child: Icon(
-            widget.icon,
-            size: widget.iconSize ?? widget.size * 0.5,
-            color: fg,
-          ),
-        ),
+    // The drawn button, which is the same on every platform and at exactly the
+    // same size. Everything below only decides what wraps it.
+    final disc = AnimatedContainer(
+      duration: AppMotion.fast,
+      width: widget.size,
+      height: widget.size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: widget.filled
+            ? (enabled ? music.accentField : music.surfaceRaised)
+            : (_hovered ? music.hoverOverlay : Colors.transparent),
+      ),
+      child: Icon(
+        widget.icon,
+        size: widget.iconSize ?? widget.size * 0.5,
+        color: fg,
       ),
     );
+
+    // A transport button is 40 across by default and the toolbar ones are
+    // smaller again — comfortable under a cursor, and under the floor a thumb
+    // needs. This is the control the whole touch pass exists for.
+    Widget button = AppTouch.isPhone
+        ? _touchable(context, disc, enabled: enabled)
+        : _pointable(disc, enabled: enabled);
 
     // The hover popup is skipped on real Windows: it is what corrupts the
     // accessibility tree until the process crashes, see
@@ -259,6 +362,204 @@ class _AppIconButtonState extends State<AppIconButton> {
         tooltip: onWindows ? widget.tooltip : null,
         child: button,
       ),
+    );
+  }
+
+  /// The pointer build, unchanged — see [_AppButtonState._pointable].
+  Widget _pointable(Widget disc, {required bool enabled}) {
+    return MouseRegion(
+      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onPressed,
+        child: disc,
+      ),
+    );
+  }
+
+  /// The finger build, and the same split as [AppButton]: a ripple on Android,
+  /// laid over the disc on a [Material] of its own; a tap-down scale on Apple,
+  /// which this control had no equivalent of at all — hover was its only
+  /// feedback, and hover is a thing a phone does not have. Both grow to
+  /// [AppTouch.minTarget] to hit while staying [AppIconButton.size] to look at.
+  Widget _touchable(BuildContext context, Widget disc, {required bool enabled}) {
+    final music = context.music;
+    return _TouchTarget(
+      minSize: Size.square(AppTouch.minTarget),
+      child: AppTouch.usesInk
+          ? Stack(
+              children: [
+                disc,
+                Positioned.fill(
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkResponse(
+                      onTap: widget.onPressed,
+                      // Unbounded and circular, sized to the disc rather than
+                      // to the grown hit area — a ripple that filled the target
+                      // would be visibly wider than the thing that was pressed.
+                      radius: widget.size / 2,
+                      splashColor: music.pressOverlay,
+                      highlightColor: music.hoverOverlay,
+                    ),
+                  ),
+                ),
+              ],
+            )
+          : GestureDetector(
+              onTapDown:
+                  enabled ? (_) => setState(() => _pressed = true) : null,
+              onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
+              onTapCancel:
+                  enabled ? () => setState(() => _pressed = false) : null,
+              onTap: widget.onPressed,
+              child: AnimatedScale(
+                scale: _pressed ? 0.97 : 1,
+                duration: AppMotion.fast,
+                child: disc,
+              ),
+            ),
+    );
+  }
+}
+
+/// Makes a control at least [minSize] to *hit* without making it any larger to
+/// look at.
+///
+/// The floor is 44 on Apple and 48 on Android, and the numbers are about the
+/// blunt instrument doing the pressing rather than about the drawing: a thumb
+/// lands within roughly a centimetre of where it aimed, so a 40-point transport
+/// button is not a small button, it is a button that is missed. Growing what is
+/// drawn instead would be the wrong fix — an 18-point glyph is 18 points
+/// because that is how loud it should be, and the transport row is spaced to
+/// the discs it contains.
+///
+/// The rejected alternative was a transparent [Padding] with the tap handler
+/// moved outside it. It grows the hit area correctly and then costs the ripple:
+/// with the ink on the outside the splash spreads over the padding as well, so
+/// on Android the feedback is visibly bigger than the control, and with the ink
+/// on the inside a tap in the padding fires nothing. Two gesture handlers, one
+/// inside and one out, is worse again — both enter the arena and the tap can be
+/// delivered twice.
+///
+/// So the extra area is reported by the render object and hits landing in it
+/// are forwarded to the child's centre, which leaves exactly one tappable
+/// widget with exactly one appearance. This is what Flutter's own
+/// `MaterialTapTargetSize.padded` does for the stock buttons, for the same
+/// reason; those buttons are not usable here because these two are full
+/// reimplementations that state their own fill, radius and type.
+class _TouchTarget extends SingleChildRenderObjectWidget {
+  const _TouchTarget({required this.minSize, super.child});
+
+  final Size minSize;
+
+  @override
+  _RenderTouchTarget createRenderObject(BuildContext context) =>
+      _RenderTouchTarget(minSize: minSize);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderTouchTarget renderObject,
+  ) {
+    renderObject.minSize = minSize;
+  }
+}
+
+class _RenderTouchTarget extends RenderShiftedBox {
+  _RenderTouchTarget({required Size minSize, RenderBox? child})
+      : _minSize = minSize,
+        super(child);
+
+  Size get minSize => _minSize;
+  Size _minSize;
+  set minSize(Size value) {
+    if (_minSize == value) return;
+    _minSize = value;
+    markNeedsLayout();
+  }
+
+  @override
+  double computeMinIntrinsicWidth(double height) {
+    final child = this.child;
+    if (child == null) return 0;
+    return math.max(child.getMinIntrinsicWidth(height), minSize.width);
+  }
+
+  @override
+  double computeMaxIntrinsicWidth(double height) {
+    final child = this.child;
+    if (child == null) return 0;
+    return math.max(child.getMaxIntrinsicWidth(height), minSize.width);
+  }
+
+  @override
+  double computeMinIntrinsicHeight(double width) {
+    final child = this.child;
+    if (child == null) return 0;
+    return math.max(child.getMinIntrinsicHeight(width), minSize.height);
+  }
+
+  @override
+  double computeMaxIntrinsicHeight(double width) {
+    final child = this.child;
+    if (child == null) return 0;
+    return math.max(child.getMaxIntrinsicHeight(width), minSize.height);
+  }
+
+  Size _sizeFor(Size childSize, BoxConstraints constraints) =>
+      constraints.constrain(
+        Size(
+          math.max(childSize.width, minSize.width),
+          math.max(childSize.height, minSize.height),
+        ),
+      );
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    final child = this.child;
+    if (child == null) return Size.zero;
+    return _sizeFor(child.getDryLayout(constraints), constraints);
+  }
+
+  @override
+  void performLayout() {
+    final child = this.child;
+    if (child == null) {
+      size = Size.zero;
+      return;
+    }
+    // The child is laid out against our own constraints untouched, so an
+    // `expand: true` button still fills the row it is in and a small one still
+    // measures itself. Only the box around it is widened.
+    child.layout(constraints, parentUsesSize: true);
+    size = _sizeFor(child.size, constraints);
+    final childParentData = child.parentData! as BoxParentData;
+    childParentData.offset =
+        Alignment.center.alongOffset(size - child.size as Offset);
+  }
+
+  /// A press anywhere in the grown box counts as a press on the child.
+  ///
+  /// [RenderShiftedBox] would hit-test the child where the finger actually
+  /// landed and miss whenever that was in the margin, which would make this
+  /// widget a no-op with extra layout attached. Forcing the position to the
+  /// child's centre is what turns the margin into part of the control — and it
+  /// is also what makes an Android ripple started from the margin spread from
+  /// the middle of the disc rather than from its edge.
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (!size.contains(position)) return false;
+    if (super.hitTest(result, position: position)) return true;
+
+    final child = this.child;
+    if (child == null) return false;
+    final center = child.size.center(Offset.zero);
+    return result.addWithRawTransform(
+      transform: MatrixUtils.forceToPoint(center),
+      position: center,
+      hitTest: (result, position) => child.hitTest(result, position: center),
     );
   }
 }

@@ -87,8 +87,16 @@ class AlbumDetailScreen extends StatelessWidget {
               gutter - AppSpace.xs,
               0,
               gutter - AppSpace.xs,
-              listBottomPadding(context, extra: AppSizes.miniPlayerHeight)
-                  .bottom,
+              // No mini-player height added on top, despite `safeAreaBottom:
+              // false` above. This screen is pushed *inside* the tab's own
+              // navigator, not over the shell — that is what keeps the player
+              // and the tabs on screen while you read a record — so it sits in
+              // the shell `Scaffold`'s body, which is already inset above the
+              // whole block of chrome. The clearance the poster gave up by
+              // switching its bottom `SafeArea` off is the home indicator's,
+              // and that is what `listBottomPadding` reads from the
+              // `MediaQuery` it is handed.
+              listBottomPadding(context).bottom,
             ),
             // Inside one album every row would carry the same cover, so the
             // artwork goes and the track number takes its place (§4).

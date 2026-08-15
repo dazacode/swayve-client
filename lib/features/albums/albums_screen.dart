@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../app/router.dart';
 import '../../core/models/collections.dart';
 import '../../core/services/library_store.dart';
+import '../../core/utils/touch.dart';
 import '../../core/widgets/app_page.dart';
 import '../../design/design.dart';
 import '../library/like_actions.dart';
@@ -55,7 +56,7 @@ class AlbumsScreen extends StatelessWidget {
             gutter,
             0,
             gutter,
-            listBottomPadding(context, extra: AppSizes.miniPlayerHeight).bottom,
+            listBottomPadding(context).bottom,
           ),
           sliver: EditorialGrid(
             itemCount: albums.length,
@@ -152,9 +153,16 @@ class EditorialMasthead extends StatelessWidget {
 /// column is currently shortest, so a large cover ends up beside two small ones
 /// and the rows stop lining up, which is the whole effect.
 ///
-/// The rhythm has five steps and the page has two to six columns: five shares
-/// no factor with any of them, so the pattern never falls into step with the
-/// column count and draws a stripe of identical sizes down the page.
+/// The rhythm has five steps against three to six columns, and five shares no
+/// factor with three, four or six, so the pattern cannot fall into step with
+/// the column count and draw a stripe of identical sizes down the page. It does
+/// share one with five columns, and even there the stripe never forms: a
+/// masonry sliver hands each tile to whichever column is currently shortest, so
+/// which column an index lands in is not fixed the way it is in a plain grid.
+///
+/// Two columns is the exception and it is a phone, where the rhythm is switched
+/// off — see [EditorialGrid._rhythm] for the arithmetic that draws that line
+/// and why the desktop keeps the rhythm at every width it can be dragged to.
 ///
 /// Lazy, like every other list in the product (§11) — the masonry sliver builds
 /// only the tiles the viewport can see.
@@ -177,7 +185,70 @@ class EditorialGrid extends StatelessWidget {
   /// left like a shelf of records; circles are centred.
   final AlignmentGeometry alignment;
 
+  /// The five steps, and the column counts they are true for.
+  ///
+  /// A step is a fraction of a column, so what it is *worth* depends entirely
+  /// on how wide the column is — and the column count comes from
+  /// [Layout.gridColumns], which divides the content width by
+  /// [AppSizes.gridMinTile]. That gives every count a guaranteed column: n
+  /// columns needs at least `168 * (n + 1)` of width, so the column is at least
+  /// `(168 * (n + 1) - 16 * (n - 1)) / n`, which is 213pt at three columns,
+  /// 198 at four, 189 at five and 183 at six. Every one of those clears the
+  /// 168pt floor the design system declares for a tile, which is what taking
+  /// one column fewer than a uniform grid buys.
+  ///
+  /// The 0.58 step does not clear that floor and is not trying to: solving
+  /// `0.58 * column >= 168` wants a 290pt column, wider than any count here
+  /// guarantees. [AppSizes.gridMinTile] is the floor for the *column*; the
+  /// rhythm then varies tiles inside a column that has already cleared it, and
+  /// a 124pt cover beside a 213pt one reads as scale contrast precisely because
+  /// the page around it is plainly wide enough to have drawn it large.
+  ///
+  /// That argument runs out at two columns, and only there. Two is the one
+  /// count the clamp hands back rather than the arithmetic: a 390pt phone has
+  /// 358pt of content, `floor(358 / 168)` is already 2 before the `- 1`
+  /// happens, and `.clamp(2, 6)` puts back the column the subtraction took. The
+  /// column is then 171pt on that phone and 156pt on a 360pt Android one —
+  /// level with the 168pt floor or under it, not comfortably above it. Scaling
+  /// *down* from a column that is itself the smallest a tile may be gives
+  /// covers of 99, 123, 106 and 147pt beside a 171pt one, and a cover 41% under
+  /// the floor does not read as composition. It reads as a grid that failed to
+  /// line up, and on artists it is five different circle diameters doing it.
+  /// Phones at two columns get [_flat] instead.
   static const _rhythm = <double>[1.0, 0.58, 0.72, 0.62, 0.86];
+
+  /// One step: every tile is its whole column, so the rows line up.
+  ///
+  /// Not a gentler rhythm. A pair like 1.0 and 0.86 at two columns was the
+  /// obvious middle way and is the worst of the three — a few pixels out looks
+  /// like a mistake, where a flat grid looks like a decision and a 1.7:1
+  /// contrast looks like a layout. If the unevenness cannot be large enough to
+  /// be read as intent, it should not be there at all.
+  static const _flat = <double>[1.0];
+
+  /// The column count from which [_rhythm] is composition rather than damage.
+  ///
+  /// Three, not four: three is the first count [Layout.gridColumns] arrives at
+  /// by arithmetic rather than by its clamp, and so the first with a column
+  /// guaranteed to be 213pt — 27% of headroom over the floor for the small
+  /// steps to spend. Four is not an improvement on that and picking it would be
+  /// superstition: the guaranteed column *falls* as the count rises (198 at
+  /// four, 183 at six), because what a wider page buys is more columns, not
+  /// wider ones. In practice three columns is a small tablet in portrait; a
+  /// phone of any size is always two.
+  static const _rhythmFromColumns = 3;
+
+  /// Which rhythm this grid gets.
+  ///
+  /// Gated on the device as well as the count, because the desktop build is
+  /// finished: a Windows window dragged narrow enough for two columns keeps
+  /// exactly the tiles it has today. Nothing about the desktop is being
+  /// defended here beyond that it is not part of this pass — the phone is the
+  /// case the rhythm was never sized for, and it is the only one being changed.
+  static List<double> _rhythmFor(int columns) {
+    if (!AppTouch.isPhone) return _rhythm;
+    return columns >= _rhythmFromColumns ? _rhythm : _flat;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -192,8 +263,15 @@ class EditorialGrid extends StatelessWidget {
         // One column fewer than a uniform grid of the same width would take.
         // The tiles here are not all full width, so matching the uniform count
         // would leave the small ones too small to read a cover from.
+        //
+        // The subtraction is inert on a phone, and worth knowing before
+        // reaching for it as the fix: at 358pt of content the uniform grid is
+        // already two columns, so `- 1` asks for one and `.clamp(2, 6)` gives
+        // the two back. The phone is at two columns because two is all that
+        // fits — the rhythm on top of them is the part that was wrong.
         final columns = (Layout.gridColumns(width) - 1).clamp(2, 6);
         final column = (width - spacing * (columns - 1)) / columns;
+        final rhythm = _rhythmFor(columns);
 
         return SliverMasonryGrid.count(
           crossAxisCount: columns,
@@ -205,7 +283,7 @@ class EditorialGrid extends StatelessWidget {
             child: itemBuilder(
               context,
               index,
-              column * _rhythm[index % _rhythm.length],
+              column * rhythm[index % rhythm.length],
             ),
           ),
         );

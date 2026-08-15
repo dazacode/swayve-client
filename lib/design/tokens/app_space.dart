@@ -132,11 +132,21 @@ abstract final class AppSizes {
   /// [miniPlayerHeight] is the height of the player *card* and nothing else.
   /// The gaps that hold it off the screen edges and off the tab bar belong to
   /// the shell and are written there, because they are a composition decision
-  /// rather than a size two independent layouts have to agree on. It grew from
-  /// 62 when the player stopped being a full-bleed strip: a card carries its
-  /// own padding, so the cover now needs 8pt of accent above and below it
-  /// rather than sitting flush in the strip's full height.
-  static const miniPlayerHeight = 74.0;
+  /// rather than a size two independent layouts have to agree on.
+  ///
+  /// It read 74 for as long as the card carried three transport buttons, and
+  /// 74 was the right height for that card: a 52pt cover with 8pt of accent
+  /// above and below it, beside skip / play / skip. What changed is what the
+  /// card is *for*. Previous and next are a horizontal swipe now — one motion
+  /// across a 350pt target, rather than a 44pt box eight pixels from two other
+  /// 44pt boxes — so the card holds what has to be legible while standing on
+  /// screen permanently and nothing else: the cover, the title, how far in, and
+  /// one way to stop.
+  ///
+  /// That fits in 56, and 56 is not an arbitrary shrink — it is
+  /// [tabBarHeight], so the card and the bar beneath it read as one object
+  /// rather than as two pieces of furniture stacked up.
+  static const miniPlayerHeight = 56.0;
   static const tabBarHeight = 56.0;
 
   /// Artwork in a list row.
@@ -144,10 +154,14 @@ abstract final class AppSizes {
 
   /// Artwork on the phone's player card.
   ///
-  /// A step above [rowArtwork], and the step is the point: the card sits
-  /// directly under a list of 44pt rows, and at 44 it read as one more row that
-  /// happened to be coloured in rather than as the thing all of them lead to.
-  static const miniPlayerArtwork = 52.0;
+  /// It used to be 52 — a step *above* [rowArtwork], so that the card would not
+  /// read as one more row that happened to be coloured in. That distinction is
+  /// now carried by the accent field the card is painted in and by the fact
+  /// that it does not scroll, neither of which a list row can imitate, so the
+  /// cover no longer has to win the argument on size alone. At 40 inside a 56pt
+  /// card it keeps 8pt of accent above and below it, which is the same
+  /// breathing room the 52 had inside 74.
+  static const miniPlayerArtwork = 40.0;
 
   /// The smallest an artwork tile is allowed to get before the grid drops a
   /// column.

@@ -21,6 +21,7 @@ import '../design/design.dart';
 import '../desktop/desktop_controller.dart';
 import '../desktop/metadata/artist_service.dart';
 import '../desktop/metadata/metadata_service.dart';
+import '../main.dart' show applySystemBarsForGround;
 import '../mobile/mobile_controller.dart';
 import 'router.dart';
 import 'shell/desktop_shell.dart';
@@ -176,6 +177,24 @@ class SwayveApp extends StatelessWidget {
                       theme.brightness,
                       highContrast: MediaQuery.highContrastOf(context),
                     );
+
+                    // The status and navigation bars are drawn by the operating
+                    // system, over a canvas this app paints, so they are the one
+                    // part of the interface that cannot read the theme for
+                    // itself — it has to be told. Here rather than anywhere
+                    // higher for the same reason the Fluent theme is here: this
+                    // is the first point that knows the ground actually in
+                    // force, after `themeMode` has resolved against the platform
+                    // and after `ReinforcedGround` has had its say about high
+                    // contrast. Told from any higher up, the answer is the
+                    // setting rather than the result, and `ThemeMode.system` on
+                    // a light phone paints white icons onto a white page.
+                    //
+                    // Safe to call from `build`: `setSystemUIOverlayStyle`
+                    // compares against the style already in force and only sends
+                    // a platform message when it differs, so the repeated calls
+                    // a rebuild produces cost nothing.
+                    applySystemBarsForGround(ground.brightness);
 
                     Widget below = content;
 

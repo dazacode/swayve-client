@@ -15,6 +15,7 @@ import 'core/services/device_identity.dart';
 import 'core/services/library_store.dart';
 import 'core/services/player_controller.dart';
 import 'core/services/sound_controller.dart';
+import 'core/utils/touch.dart';
 import 'design/design.dart';
 import 'design/gallery/component_gallery.dart';
 import 'desktop/desktop_controller.dart';
@@ -93,19 +94,6 @@ Future<void> main() async {
       );
     }
 
-    // No wallpaper accent is read here, and that has not changed now that the
-    // interface has a dynamic accent of its own.
-    //
-    // The accent follows the *record*, which is content this app already holds
-    // and which looks the same on every device showing it. A Material You
-    // accent follows the phone's wallpaper, which would have made the same
-    // album a different colour on every handset. Android still gets its dynamic
-    // colour where the *system* draws — the media notification and lock-screen
-    // controls — which is where the convention actually earns its place.
-    if (Platform.isAndroid) {
-      _drawBehindTheSystemBars();
-    }
-
     final paths = await AppPaths.init(role);
     final database = AppDatabase.open(paths.databaseFile);
     final identity = await DeviceIdentity.load(database);
@@ -125,6 +113,22 @@ Future<void> main() async {
     // urgently: a window that paints dark and then turns white is not a
     // transition, it is a flash in a dark room.
     final theme = ThemeController(database: database);
+
+    // No wallpaper accent is read here, and that has not changed now that the
+    // interface has a dynamic accent of its own.
+    //
+    // The accent follows the *record*, which is content this app already holds
+    // and which looks the same on every device showing it. A Material You
+    // accent follows the phone's wallpaper, which would have made the same
+    // album a different colour on every handset. Android still gets its dynamic
+    // colour where the *system* draws — the media notification and lock-screen
+    // controls — which is where the convention actually earns its place.
+    //
+    // The system bars are the exception: they are drawn by the platform but
+    // sit on top of *our* canvas, so the platform has to be told which ground
+    // it is drawing over. That is why this sits below [theme] rather than at
+    // the top of startup where it used to — the controller is what knows.
+    applySystemBarsForGround(_initialGroundBrightness(theme.mode));
 
     runApp(
       SwayveApp(
@@ -166,21 +170,100 @@ Future<void> main() async {
   }
 }
 
-/// Puts the app behind the status and navigation bars.
+/// Puts the app behind the status and navigation bars, with icons that can
+/// still be seen against [ground].
 ///
-/// Android 15 enforces this for anything targeting SDK 35 — the insets are
-/// drawn over regardless — so the choice is between doing it deliberately and
-/// having it done badly. The bars themselves are made transparent with light
-/// icons, because this app has exactly one background and it is nearly black.
-void _drawBehindTheSystemBars() {
-  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+/// Android 15 enforces the drawing-behind part for anything targeting SDK 35 —
+/// the insets are painted over regardless — so the choice is between doing it
+/// deliberately and having it done badly.
+///
+/// ## Why this takes an argument
+///
+/// The icon colours were fixed at [Brightness.light], on the entirely true
+/// premise that this app had one background and it was nearly black. It has two
+/// grounds now, and `ThemeController` defaults to [ThemeMode.system], so that
+/// constant became a phone set to Light showing white icons on a white canvas:
+/// an invisible clock, an invisible battery and an invisible gesture bar. That
+/// is not a cosmetic regression, it is chrome the person can no longer read.
+///
+/// So the brightness is derived, and the derivation is the one part of this API
+/// that is easy to get backwards. [ground] is the brightness of the *surface
+/// behind the bars*, and the properties that consume it want opposite things:
+///
+/// * `statusBarIconBrightness` and `systemNavigationBarIconBrightness` are
+///   Android's, and describe the **icons**, so they are the inverse of the
+///   ground — dark glyphs on a light page.
+/// * `statusBarBrightness` is iOS's, and describes the **background**, so it is
+///   the ground itself; iOS then picks its own contrasting foreground.
+///
+/// Setting one of those correctly and the other by copying it is invisible on
+/// whichever platform was in front of you and unreadable on the other, which is
+/// why both are stated here rather than left to default.
+///
+/// ## Who calls this, and when
+///
+/// Once from [main], with the ground resolved from the saved theme mode, so
+/// that the very first frame is already right rather than correcting itself —
+/// the same reason `ThemeController` is read before `runApp` at all.
+///
+/// After that it has to be re-applied every time the ground changes: the
+/// setting being switched, the system flipping at sunset under
+/// [ThemeMode.system], or the reinforced grounds being substituted when the
+/// platform reports high contrast. None of those are visible from this file.
+/// They are all visible in one place — the `MaterialApp.builder` closure in
+/// `lib/app/app.dart`, which already reads `Theme.of(context).brightness` for
+/// the Fluent theme precisely because that is the ground *actually in force*
+/// after `themeMode` and `ReinforcedGround` have both had their say. One call
+/// to this function from there, passing that brightness, is the entire
+/// subscription; a listener on `ThemeController` would not do, because it can
+/// see the setting and not the platform's answer to it.
+///
+/// Calling it from inside a `build` is fine, which is worth saying because it
+/// looks like it should not be. `SystemChrome.setSystemUIOverlayStyle` keeps
+/// the last style it was given and only sends a platform message when the new
+/// one differs, so the repeat calls a rebuild produces cost a comparison each.
+///
+/// Returns without doing anything off a phone, so that call site needs no
+/// platform test of its own and the finished desktop build cannot be reached by
+/// it.
+void applySystemBarsForGround(Brightness ground) {
+  if (!AppTouch.isPhone) return;
+
+  // Dark ground, light icons. The inverse, spelled out once and used for both
+  // Android properties below.
+  final iconBrightness =
+      ground == Brightness.dark ? Brightness.light : Brightness.dark;
+
+  // [SystemUiMode] is an Android concept — there is no edge-to-edge flag to set
+  // on iOS, where a full-screen app already draws under the bars — so asking
+  // for it there would be a platform-channel round trip that changes nothing.
+  if (Platform.isAndroid) {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  }
+
   SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
+    SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
+      statusBarBrightness: ground,
+      statusBarIconBrightness: iconBrightness,
       systemNavigationBarColor: Colors.transparent,
-      systemNavigationBarIconBrightness: Brightness.light,
+      systemNavigationBarIconBrightness: iconBrightness,
       systemNavigationBarContrastEnforced: false,
     ),
   );
 }
+
+/// Which ground is in force before there is a widget tree to ask.
+///
+/// [ThemeMode.system] is the default and is the one answer the stored setting
+/// cannot give, so the platform is asked directly. This deliberately duplicates
+/// the resolution `MaterialApp` is about to perform a few milliseconds later —
+/// the alternative is a first frame with the wrong icons that fixes itself once
+/// `app.dart` calls in, and a flash of unreadable chrome is exactly what
+/// reading the theme before `runApp` exists to avoid.
+Brightness _initialGroundBrightness(ThemeMode mode) => switch (mode) {
+      ThemeMode.light => Brightness.light,
+      ThemeMode.dark => Brightness.dark,
+      ThemeMode.system =>
+        WidgetsBinding.instance.platformDispatcher.platformBrightness,
+    };

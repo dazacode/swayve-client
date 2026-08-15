@@ -1,6 +1,10 @@
+import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/utils/haptics.dart';
+import '../../core/utils/touch.dart';
 import '../../design/design.dart';
 import '../../features/home/home_screen.dart';
 import '../../features/library/library_screen.dart';
@@ -9,6 +13,7 @@ import '../../features/search/search_screen.dart';
 import '../../features/settings/settings_screen.dart';
 import '../../mobile/mobile_controller.dart';
 import '../router.dart';
+import '../theme/platform.dart';
 import 'nav_destination.dart';
 
 /// Phone layout: four tabs, a floating player card above the tab bar, and sync
@@ -36,8 +41,22 @@ class MobileShell extends StatefulWidget {
   State<MobileShell> createState() => _MobileShellState();
 }
 
-class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
+class _MobileShellState extends State<MobileShell>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   int _index = 0;
+
+  /// Fades a tab in when it becomes the visible one. Rests at 1, which is free
+  /// — `FadeTransition` skips its layer entirely at full opacity — so this
+  /// costs nothing except during the [_tabFade] it is running. See
+  /// [_fadesBetweenTabs] for why it only runs on Android.
+  ///
+  /// Built in [initState] rather than lazily in the field, even though Apple
+  /// never touches it. A `late` initialiser would first run inside [dispose],
+  /// where creating a ticker means an inherited-widget lookup from an element
+  /// that is already defunct — an assertion failure in every debug build on
+  /// iOS, in exchange for saving an unstarted controller on the one platform
+  /// that would not use it.
+  late final AnimationController _arrival;
 
   /// In the order [mobileDestinations] presents them, which is the contract
   /// between this list and the tab bar.
@@ -61,6 +80,7 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _arrival = AnimationController(vsync: this, duration: _tabFade, value: 1);
     // The tab bar draws [mobileDestinations] and this list answers for it, so
     // the two lengths are a contract rather than a coincidence. A destination
     // added without a page is a RangeError on first tap; a page added without a
@@ -83,10 +103,14 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
   /// The tab is returned to its root on the way, because arriving somewhere by
   /// being sent should look the same as arriving there by tapping — and the tab
   /// may well be several screens deep from something done half an hour ago.
+  ///
+  /// No haptic here, unlike [_select]: nobody's thumb is on the glass. A buzz
+  /// that answers a tap is confirmation; a buzz that answers a redirect the
+  /// app decided on by itself is the phone talking to nobody.
   void _goToTab(int index) {
     if (index < 0 || index >= _pages.length || !mounted) return;
     _navigatorKeys[index].currentState?.popUntil((route) => route.isFirst);
-    if (index != _index) setState(() => _index = index);
+    if (index != _index) _showTab(index);
   }
 
   @override
@@ -94,10 +118,37 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
     ShellNavigation.register(null);
     ShellNavigation.registerTabs(null);
     WidgetsBinding.instance.removeObserver(this);
+    _arrival.dispose();
     super.dispose();
   }
 
+  /// Swaps the visible tab and, on Android, fades the new one in.
+  void _showTab(int next) {
+    setState(() => _index = next);
+    if (!_fadesBetweenTabs) return;
+    // Read through [AppMotion.of] rather than trusting the controller's own
+    // duration, because "reduce motion" can be turned on while the app is
+    // running. Zero is handled by hand rather than handed to `forward`: an
+    // `AnimationController` with a zero duration still schedules a tick, and
+    // a one-frame flash at opacity 0 is exactly the flicker the setting exists
+    // to remove.
+    final duration = AppMotion.of(context, _tabFade);
+    if (duration == Duration.zero) {
+      _arrival.value = 1;
+      return;
+    }
+    _arrival
+      ..duration = duration
+      ..forward(from: 0);
+  }
+
   void _select(int next) {
+    // The tab bar is the one control on the phone that is pressed without
+    // being looked at — a thumb finds the bottom edge by feel — so it answers
+    // by feel. `toggle` rather than `tap`: this is a selection moving between
+    // fixed choices, which is what `selectionClick` is for, and it keeps the
+    // transport taps in the player above distinguishable from navigation.
+    Haptics.toggle();
     if (next == _index) {
       // Tapping the tab you are already on returns it to its root. Standard
       // behaviour everywhere, and the only way back out of a deep stack
@@ -105,7 +156,7 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
       _navigatorKeys[next].currentState?.popUntil((route) => route.isFirst);
       return;
     }
-    setState(() => _index = next);
+    _showTab(next);
   }
 
   @override
@@ -120,75 +171,103 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    // No `extendBody`, and no inset threaded into the body's MediaQuery.
-    //
-    // Both existed to serve a translucent bar: the pages ran full height
-    // underneath it and had to be told how much of themselves was behind glass.
-    // The chrome is opaque now, so the Scaffold takes the room out of the body
-    // for us and adding it back would only leave a gap above the tab bar.
-    return Scaffold(
-      backgroundColor: context.music.canvas,
-      body: IndexedStack(
-        index: _index,
-        children: [
-          for (var i = 0; i < _pages.length; i++)
-            // Android's back gesture reaches the root navigator, which only
-            // knows about the shell — so without this, back would close the
-            // app while an album was open inside a tab. `enabled` is what
-            // stops the two tabs nobody is looking at from answering.
-            NavigatorPopHandler(
-              enabled: i == _index,
-              onPopWithResult: (_) => _navigatorKeys[i].currentState?.maybePop(),
-              child: Navigator(
-                key: _navigatorKeys[i],
-                onGenerateRoute: (settings) => PageRouteBuilder<void>(
-                  settings: settings,
-                  transitionDuration: Duration.zero,
-                  reverseTransitionDuration: Duration.zero,
-                  pageBuilder: (_, _, _) => _pages[i],
-                ),
+    Widget body = IndexedStack(
+      index: _index,
+      children: [
+        for (var i = 0; i < _pages.length; i++)
+          // Android's back gesture reaches the root navigator, which only
+          // knows about the shell — so without this, back would close the
+          // app while an album was open inside a tab. `enabled` is what
+          // stops the two tabs nobody is looking at from answering.
+          NavigatorPopHandler(
+            enabled: i == _index,
+            onPopWithResult: (_) => _navigatorKeys[i].currentState?.maybePop(),
+            child: Navigator(
+              key: _navigatorKeys[i],
+              // Zero, and it stays zero, but not for the reason it looks like.
+              //
+              // This builder only ever produces a tab's *root* page — it
+              // ignores `settings` and returns `_pages[i]` whatever is asked
+              // for — and a navigator's first route is pushed already
+              // complete, so neither duration has ever been able to run. They
+              // are a statement of intent about a transition that does not
+              // exist. What actually changes tab is the [IndexedStack] above,
+              // and that is where the ease belongs; see [_fadesBetweenTabs].
+              //
+              // Left at zero rather than deleted because a non-zero value here
+              // would be a promise the next reader would spend an afternoon
+              // trying to see on a device.
+              onGenerateRoute: (settings) => PageRouteBuilder<void>(
+                settings: settings,
+                transitionDuration: Duration.zero,
+                reverseTransitionDuration: Duration.zero,
+                pageBuilder: (_, _, _) => _pages[i],
               ),
             ),
-        ],
-      ),
+          ),
+      ],
+    );
+    if (_fadesBetweenTabs) {
+      body = FadeTransition(opacity: _arrival, child: body);
+    }
+
+    return Scaffold(
+      backgroundColor: context.music.canvas,
+      // `extendBody`, reversing the decision that stood here.
+      //
+      // What that decision said was true of the layout it described: the
+      // chrome was opaque, so letting pages run underneath it would only have
+      // hidden a strip of every list behind a solid bar, and the Scaffold
+      // subtracting the chrome from the body was the honest arrangement.
+      //
+      // What changed is the chrome. On a phone this block is 150-160pt —
+      // roughly a fifth of the viewport — permanently subtracted from every
+      // screen before a single row is drawn, and no amount of shrinking makes
+      // a fifth of the screen free. The fix is not to make it smaller, it is
+      // to stop it *costing* anything: content now scrolls beneath it, the
+      // tab bar is translucent on Apple so you can see it doing so, and the
+      // last row of a list passes under the bar instead of stopping short of
+      // it. See `_TabBar` for why Android is treated differently.
+      //
+      // The inset the pages still need has not gone away; it has moved. With
+      // `extendBody` the Scaffold publishes the measured height of this whole
+      // block — mini player, tab bar, home indicator, whatever the block
+      // happens to be this frame — into the body's own `MediaQuery` as
+      // `padding.bottom`. `listBottomPadding` already reads exactly that, and
+      // `SafeArea(bottom: true)` already honours it, so every screen picks the
+      // new number up without being edited and without this shell inventing an
+      // InheritedWidget nobody would remember to read. The one thing that
+      // *is* now wrong lives in the callers: a screen passing
+      // `extra: AppSizes.miniPlayerHeight` is adding the player a second time,
+      // on top of a measurement that already includes it.
+      extendBody: true,
+      body: body,
       // The player sits directly above the tabs, inside the same slot, so the
-      // Scaffold treats the whole block as one piece of chrome and the pages
-      // never run underneath either half of it.
+      // Scaffold treats the whole block as one piece of chrome — one measured
+      // height, published once, in the note above.
       //
-      // That still holds now that the player is an inset card rather than a
-      // full-bleed strip, and it is worth saying why, because "floating" sounds
-      // like it should mean "over the content". It does not: the card is in the
-      // `bottomNavigationBar` slot, so the Scaffold takes its full height —
-      // gaps included — out of the body, and what shows through around it is
-      // the Scaffold's own canvas rather than the last row of a list. Nothing
-      // is hidden behind it, which is the same reason there is still no
-      // `extendBody` above.
+      // The left/right safe-area inset used to be taken here, for the block as
+      // a whole, on the argument that the card and the tab bar should measure
+      // their gutters from the same edge. The gutter argument survives; taking
+      // it here does not. An inset applied to the block moves the tab bar's
+      // *background* inboard too, and with `extendBody` that leaves a strip of
+      // scrolling list either side of the bar in landscape on a notched phone
+      // — content passing through what is supposed to be furniture. So the
+      // card keeps its inset here and the bar takes its own, inside its
+      // decoration, where it insets the labels without shortening the surface
+      // they stand on. Both still measure from the same edge; only the paint
+      // reaches past it.
       //
-      // Left and right are handled once here, for the block as a whole. This
-      // was written for the strip and needed re-reading rather than reusing,
-      // because the card's own inset looks like it might have replaced it. It
-      // has not: in landscape a notch or sensor housing sits on a side edge and
-      // is several times [AppSpace.sm] wide, so a 12pt gutter would put the
-      // artwork under the cutout instead of beside it. Keeping the inset here
-      // rather than inside the card also means the card and the tab bar measure
-      // from the same edge, which is the only reason the gap around the card
-      // reads as a gap and not as a misalignment.
-      //
-      // Bottom stays false; `_TabBar`'s own `SafeArea(top: false)` below
-      // already reserves the home-indicator strip, and it composes safely with
-      // this one because a `SafeArea` zeroes out the padding it consumes for
-      // whatever is nested inside it, so the same inset is never applied
-      // twice.
-      bottomNavigationBar: SafeArea(
-        top: false,
-        bottom: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const MiniPlayer(),
-            _TabBar(index: _index, onSelect: _select),
-          ],
-        ),
+      // Bottom stays untouched at this level: `_TabBar`'s own
+      // `SafeArea(top: false)` reserves the home-indicator strip, and it is
+      // the last thing in the column, which is the only place that strip can
+      // honestly be reserved.
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SafeArea(top: false, bottom: false, child: MiniPlayer()),
+          _TabBar(index: _index, onSelect: _select),
+        ],
       ),
     );
   }
@@ -198,19 +277,58 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
 /// phone the glyph is doing most of the work and the label is confirming it.
 const double _tabIconSize = 23;
 
+/// How long a tab takes to arrive. Under Material's own fade-through, and
+/// deliberately: this is navigation between four peers, not a reveal.
+const Duration _tabFade = Duration(milliseconds: 120);
+
+/// Whether changing tab should fade rather than cut.
+///
+/// Android only. Material's fade-through is the platform's way of saying "you
+/// are somewhere else now" between peer destinations, and a hard cut there
+/// reads as a screenshot being swapped. Apple's tab controller has never
+/// animated and an iPhone user reads a fade between tabs as lag, so iOS keeps
+/// the cut it already had. Off on a desktop preview for the same reason
+/// [AppTouch] gates on the device: motion is behaviour, and the override that
+/// forces a mobile role onto a Windows machine is for looking at styling.
+///
+/// The fade is one opacity layer over the body for [_tabFade] and nothing at
+/// rest, which is what makes it affordable over four live screens; a true
+/// cross-fade would mean painting the outgoing tab as well, and an
+/// [IndexedStack] paints one child by design.
+bool get _fadesBetweenTabs => AppTouch.isPhone && !AppPlatform.isAppleDevice;
+
 /// The tab bar.
 ///
-/// A solid surface and one hairline. There is no blur here and there is not
-/// meant to be: a translucent bar over a scrolling list of album artwork means
-/// the labels sit on whatever colour happens to be passing underneath, and the
-/// design separates chrome from content with surface value instead.
+/// Two treatments, and the split is not cosmetic.
 ///
-/// It keeps [MusicTheme.playerSurface] even though the player above it no
-/// longer does. That is not leftover: the bar is still the quiet half of this
-/// block, and one step off the canvas is what a piece of furniture standing
-/// under a saturated card should be. Giving both of them the accent would leave
-/// the phone with no chrome at all, only a coloured region at the bottom of the
-/// screen.
+/// **Apple.** A [BackdropFilter] under a partly transparent surface, so the
+/// list you were reading stays visible, blurred, behind the labels. This
+/// reverses the note that used to stand here — "there is no blur and there is
+/// not meant to be", on the grounds that labels over passing album artwork sit
+/// on whatever colour happens to be underneath. That objection is real and is
+/// answered rather than ignored: the fill is still [MusicTheme.playerSurface],
+/// still opaque enough ([_frostedFill] / [_glassFill]) to hold the label
+/// contrast on its own, and the blur is what stops the artwork behind it from
+/// contributing any edge for the type to compete with. What the old note got
+/// wrong is that it was arguing against translucency while the bar was also
+/// stealing a fixed strip of every screen; translucency was the only thing
+/// that made giving the strip back possible.
+///
+/// Which Apple material is not a free choice — see [AppPlatform.material].
+/// [AppleMaterial.frostedBlur] is the flat translucency of iOS 18 and earlier;
+/// [AppleMaterial.liquidGlass] is iOS 26's, which is the same blur pushed
+/// further, saturated so colour survives the blur, thinner in fill, and lit
+/// along its leading edge. Running either on the other's OS looks wrong in
+/// opposite directions, so this asks rather than picks.
+///
+/// **Android.** Opaque [MusicTheme.playerSurface] and a hairline: exactly what
+/// stood here before, kept deliberately. Blurred chrome is an Apple idiom, and
+/// a Material app whose navigation bar is frosted glass reads as an iOS port
+/// wearing the wrong icons. Material separates a navigation bar from content
+/// by surface value, which is what this already does, and the surface stays
+/// [MusicTheme.playerSurface] rather than the accent because the bar is the
+/// quiet half of this block — the player card above it is the coloured one,
+/// and two saturated surfaces would leave the phone with no chrome at all.
 class _TabBar extends StatelessWidget {
   const _TabBar({required this.index, required this.onSelect});
 
@@ -224,34 +342,153 @@ class _TabBar extends StatelessWidget {
     );
     final music = context.music;
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: music.playerSurface,
-        border: Border(top: BorderSide(color: music.playerBorder)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: AppSizes.tabBarHeight,
-          child: Row(
-            children: [
-              for (var i = 0; i < mobileDestinations.length; i++)
-                Expanded(
-                  child: _Tab(
-                    destination: i == ShellNavigation.libraryTab
-                        ? mobileDestinations[i].withBadge(pending)
-                        : mobileDestinations[i],
-                    selected: i == index,
-                    onTap: () => onSelect(i),
-                  ),
+    // `SafeArea` here rather than around the whole bar: it insets the labels
+    // and reserves the home-indicator strip, while the decoration outside it
+    // keeps running to the physical edge. See the note in the shell's
+    // `bottomNavigationBar` for why that distinction started mattering.
+    //
+    // Each tab clears [AppTouch.minTarget] in both directions without needing
+    // a constraint to say so, and it is worth writing the arithmetic down
+    // because only one half of it is obvious. Vertically:
+    // [AppSizes.tabBarHeight] is 56, against a floor of 48. Horizontally: four
+    // `Expanded` tabs across the narrowest phone anyone runs this on — 320pt —
+    // is 80pt each, and a fifth destination would still leave 64.
+    final Widget row = SafeArea(
+      top: false,
+      child: SizedBox(
+        height: AppSizes.tabBarHeight,
+        child: Row(
+          children: [
+            for (var i = 0; i < mobileDestinations.length; i++)
+              Expanded(
+                child: _Tab(
+                  destination: i == ShellNavigation.libraryTab
+                      ? mobileDestinations[i].withBadge(pending)
+                      : mobileDestinations[i],
+                  selected: i == index,
+                  onTap: () => onSelect(i),
                 ),
-            ],
+              ),
+          ],
+        ),
+      ),
+    );
+
+    if (!AppPlatform.isCupertino) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: music.playerSurface,
+          border: Border(top: BorderSide(color: music.playerBorder)),
+        ),
+        child: row,
+      );
+    }
+
+    final glass = AppPlatform.usesLiquidGlass;
+    // Clipped, because a `BackdropFilter` with nothing bounding it filters the
+    // entire layer behind it rather than its own rectangle — the whole screen
+    // goes soft and the cost goes with it.
+    return ClipRect(
+      child: BackdropFilter(
+        filter: glass ? _liquidGlassFilter : _frostedBlurFilter,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: music.playerSurface.withValues(
+              alpha: glass ? _glassFill : _frostedFill,
+            ),
+            border: Border(
+              top: BorderSide(
+                // Glass is lit along its edge rather than outlined: a hairline
+                // of near-white at [_glassEdgeInk] reads as light catching the
+                // lip of the material, where `playerBorder` — a divider colour
+                // — reads as a rule drawn on top of it. Frosted blur keeps the
+                // rule, because flat translucency is a surface and surfaces
+                // have borders.
+                color: glass
+                    ? music.textPrimary.withValues(alpha: _glassEdgeInk)
+                    : music.playerBorder,
+              ),
+            ),
           ),
+          child: row,
         ),
       ),
     );
   }
 }
+
+/// The Apple materials, built once rather than per frame.
+///
+/// Sigmas are logical pixels of blur radius. 18 is enough that a 44pt album
+/// cover passing behind the bar has no recognisable edge left; 28 is the
+/// heavier pass iOS 26 uses, where the material is thinner in fill and the
+/// blur is doing more of the separating.
+const double _frostedSigma = 18;
+const double _glassSigma = 28;
+
+/// How much of the surface survives. Thinner glass is the point of Liquid
+/// Glass — it is meant to look like a lens rather than a panel — and the
+/// saturation below is what stops the thinner fill washing the colour out.
+const double _frostedFill = 0.78;
+const double _glassFill = 0.58;
+
+/// The lit lip on Liquid Glass, as an alpha over [MusicTheme.textPrimary].
+const double _glassEdgeInk = 0.12;
+
+final ui.ImageFilter _frostedBlurFilter = ui.ImageFilter.blur(
+  sigmaX: _frostedSigma,
+  sigmaY: _frostedSigma,
+);
+
+/// Blur, then saturate.
+///
+/// The order matters and it is the reason this is a compose rather than two
+/// widgets: blurring averages neighbouring pixels, which desaturates, so a
+/// heavy blur over a record sleeve returns grey. Pushing saturation back up
+/// *after* the average is what gives Liquid Glass its tinted look — the bar
+/// takes on the colour of what is behind it instead of turning it to fog.
+///
+/// 1.4 is a stretch you can see on a sleeve and cannot see on a grey list —
+/// past about 1.6 a saturated cover starts bleeding colour up into the labels.
+const double _glassSaturation = 1.4;
+
+final ui.ImageFilter _liquidGlassFilter = ui.ImageFilter.compose(
+  outer: ui.ColorFilter.matrix(_saturationMatrix(_glassSaturation)),
+  inner: ui.ImageFilter.blur(sigmaX: _glassSigma, sigmaY: _glassSigma),
+);
+
+/// The standard luminance-preserving saturation matrix, written out rather
+/// than pasted as twenty magic numbers.
+///
+/// Rec. 709 weights. Every row is `lum * (1 - s)` with `s` added on the
+/// diagonal, which is what makes it luminance-preserving: a grey input comes
+/// out unchanged and only chroma is stretched, so the bar over a black-and-
+/// white sleeve looks exactly as it did before.
+List<double> _saturationMatrix(double s) {
+  const lumR = 0.2126;
+  const lumG = 0.7152;
+  const lumB = 0.0722;
+  final r = lumR * (1 - s);
+  final g = lumG * (1 - s);
+  final b = lumB * (1 - s);
+  return <double>[
+    r + s, g, b, 0, 0, //
+    r, g + s, b, 0, 0, //
+    r, g, b + s, 0, 0, //
+    0, 0, 0, 1, 0, //
+  ];
+}
+
+/// The ripple, on Android only.
+///
+/// The theme sets `NoSplash.splashFactory` and paints both splash and
+/// highlight transparent, for a reason that is correct about a dense desktop
+/// track table and wrong about a phone's navigation bar — so these three are
+/// stated locally rather than by turning the global setting off. The tint is
+/// the accent because the selected tab is already the accent: the ripple is
+/// the tab arriving at the colour it is about to hold.
+const double _rippleInk = 0.14;
+const double _pressInk = 0.06;
 
 class _Tab extends StatelessWidget {
   const _Tab({
@@ -269,6 +506,36 @@ class _Tab extends StatelessWidget {
     final music = context.music;
     final color = selected ? music.accent : music.textSecondary;
 
+    final content = Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Icon(
+              selected ? destination.selectedIcon : destination.icon,
+              size: _tabIconSize,
+              color: color,
+            ),
+            if (destination.badgeCount > 0)
+              Positioned(
+                right: -6,
+                top: -3,
+                child: _Badge(count: destination.badgeCount),
+              ),
+          ],
+        ),
+        const SizedBox(height: AppSpace.xxs),
+        Text(
+          destination.label,
+          style: AppType.caption.copyWith(
+            color: color,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+          ),
+        ),
+      ],
+    );
+
     return Semantics(
       button: true,
       selected: selected,
@@ -283,39 +550,33 @@ class _Tab extends StatelessWidget {
       // TalkBack or VoiceOver.
       onTap: onTap,
       excludeSemantics: true,
-      child: GestureDetector(
-        onTap: onTap,
-        behavior: HitTestBehavior.opaque,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Icon(
-                  selected ? destination.selectedIcon : destination.icon,
-                  size: _tabIconSize,
-                  color: color,
-                ),
-                if (destination.badgeCount > 0)
-                  Positioned(
-                    right: -6,
-                    top: -3,
-                    child: _Badge(count: destination.badgeCount),
-                  ),
-              ],
-            ),
-            const SizedBox(height: AppSpace.xxs),
-            Text(
-              destination.label,
-              style: AppType.caption.copyWith(
-                color: color,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+      child: AppTouch.usesInk
+          // The `Material` is not decoration and it is not optional: `InkWell`
+          // paints its splash onto the nearest `Material` ancestor and asserts
+          // if there is none, and nothing above this in the phone's chrome is
+          // one — the bar is a `DecoratedBox`, the shell is a `Scaffold` body
+          // slot. `MaterialType.transparency` gives the ink somewhere to land
+          // without painting a surface over the bar's own.
+          ? Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: onTap,
+                splashFactory: InkRipple.splashFactory,
+                splashColor: music.accent.withValues(alpha: _rippleInk),
+                highlightColor: music.accent.withValues(alpha: _pressInk),
+                child: content,
               ),
+            )
+          // iOS says "that press registered" by changing what it draws, not by
+          // spreading a circle, and the icon and label already swap weight and
+          // colour on selection. So Apple keeps the bare detector — `opaque`
+          // so the gaps between glyph and label are still the tab and not a
+          // hole through to the bar behind it.
+          : GestureDetector(
+              onTap: onTap,
+              behavior: HitTestBehavior.opaque,
+              child: content,
             ),
-          ],
-        ),
-      ),
     );
   }
 }

@@ -1107,12 +1107,7 @@ class _MobileHome extends StatelessWidget {
         ),
 
         SliverToBoxAdapter(
-          child: SizedBox(
-            height: listBottomPadding(
-              context,
-              extra: AppSizes.miniPlayerHeight,
-            ).bottom,
-          ),
+          child: SizedBox(height: listBottomPadding(context).bottom),
         ),
       ],
     );

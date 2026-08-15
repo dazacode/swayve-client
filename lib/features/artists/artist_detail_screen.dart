@@ -145,8 +145,11 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
               gutter - AppSpace.xs,
               AppSpace.md,
               gutter - AppSpace.xs,
-              listBottomPadding(context, extra: AppSizes.miniPlayerHeight)
-                  .bottom,
+              // Nothing added for the mini player, for the reason written out
+              // on the album poster: this page is pushed inside the tab's
+              // navigator rather than over the shell, so the chrome is already
+              // taken out of the height it is laid out in.
+              listBottomPadding(context).bottom,
             ),
             sliver: TrackListSliver(
               tracks: artist.tracks,

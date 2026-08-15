@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/collections.dart';
+import '../../core/utils/touch.dart';
 import '../theme/music_theme.dart';
 import '../tokens/app_space.dart';
 
@@ -38,7 +39,7 @@ class LikeButton extends StatelessWidget {
     this.color,
     this.dimColor,
     this.iconSize = 18,
-    this.target = 32,
+    this.target,
     super.key,
   });
 
@@ -50,7 +51,7 @@ class LikeButton extends StatelessWidget {
     Color? color,
     Color? dimColor,
     double iconSize = 18,
-    double target = 32,
+    double? target,
     Key? key,
   }) : this(
           state: liked ? LikeState.all : LikeState.none,
@@ -81,11 +82,36 @@ class LikeButton extends StatelessWidget {
 
   final double iconSize;
 
-  /// The tap target. Short of the 44pt minimum by default and deliberately: a
-  /// list row this dense cannot spend 44 on something that is not the row's own
-  /// action, and the row itself is already a target. Callers with room — an
-  /// album header — pass [AppSizes.minTouchTarget].
-  final double target;
+  /// The tap target, or null for whatever the device this is running on needs.
+  ///
+  /// This used to default to a flat 32, with a note saying a list row this
+  /// dense cannot spend 44 on something that is not the row's own action. That
+  /// is a true statement about a mouse, which lands exactly where it is
+  /// pointed, and it was written as though it were a statement about width. It
+  /// isn't: a thumb lands within about a centimetre of where it aimed, so the
+  /// same 32 on a phone is a heart people miss, hit the row underneath instead,
+  /// and stop reaching for.
+  ///
+  /// So null now resolves through [AppTouch.minTarget] — 44 on Apple, 48 on
+  /// Android, and the same 32 the pointer build was drawn to on the desktop,
+  /// which is why nothing on Windows moves. What grows is the *box*: [iconSize]
+  /// is not touched, and an 18pt heart in a 48pt square is still an 18pt heart.
+  ///
+  /// Callers that want a particular size still get it — an album header passes
+  /// [AppSizes.minTouchTarget] to make its heart deliberately larger than the
+  /// floor. On a phone an explicit value is raised to the minimum if it falls
+  /// under it, because a caller asking for 28 is asking for a proportion of a
+  /// header and not for a control a thumb cannot hit. That floor is phone-only
+  /// on purpose: applied everywhere it would round the desktop's own small
+  /// hearts up to 32 and change a shipping layout to serve a device it isn't.
+  final double? target;
+
+  /// [target] once the device has had its say. See that field for the argument.
+  double get _resolvedTarget {
+    final wanted = target ?? AppTouch.minTarget;
+    if (!AppTouch.isPhone) return wanted;
+    return wanted < AppTouch.minTarget ? AppTouch.minTarget : wanted;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -112,8 +138,8 @@ class LikeButton extends StatelessWidget {
         onTap: onPressed,
         behavior: HitTestBehavior.opaque,
         child: SizedBox(
-          width: target,
-          height: target,
+          width: _resolvedTarget,
+          height: _resolvedTarget,
           child: Center(child: _glyph(on, off)),
         ),
       ),
