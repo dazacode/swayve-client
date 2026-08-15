@@ -13,6 +13,7 @@ import '../../core/utils/haptics.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../design/design.dart';
 import 'queue_sheet.dart';
+import 'seek_hold.dart';
 import 'sleep_timer_sheet.dart';
 
 /// The full-screen player, set as a poster.
@@ -631,6 +632,14 @@ class _SeekLineState extends State<_SeekLine> {
   /// being given.
   double? _dragFraction;
 
+  /// Where a released drag is held until the stream agrees, in milliseconds.
+  ///
+  /// Milliseconds rather than the fraction this line otherwise works in, so the
+  /// tolerance means the same thing here as it does on the other two scrubbers
+  /// — a fraction's tolerance would be a different amount of time on every
+  /// song. See [SeekHold] for the frame this exists to remove.
+  final _held = SeekHold();
+
   double _fractionAt(double dx) =>
       widget.width <= 0 ? 0 : (dx / widget.width).clamp(0.0, 1.0);
 
@@ -638,6 +647,7 @@ class _SeekLineState extends State<_SeekLine> {
     final target = Duration(
       milliseconds: (duration.inMilliseconds * fraction).round(),
     );
+    _held.hold(target.inMilliseconds.toDouble());
     widget.player.seek(target);
   }
 
@@ -668,12 +678,14 @@ class _SeekLineState extends State<_SeekLine> {
         final totalMs = duration.inMilliseconds;
         final streamed = snapshot.data ?? Duration.zero;
 
+        // Held after the finger lifts, so the line does not paint one frame
+        // back at the old position before the controller's own held target
+        // arrives on the next tick.
+        final settledMs = _held.resolve(streamed.inMilliseconds.toDouble());
         final fraction = _dragFraction ??
-            (totalMs <= 0
-                ? 0.0
-                : (streamed.inMilliseconds / totalMs).clamp(0.0, 1.0));
+            (totalMs <= 0 ? 0.0 : (settledMs / totalMs).clamp(0.0, 1.0));
         final position = _dragFraction == null
-            ? streamed
+            ? Duration(milliseconds: settledMs.round())
             : Duration(milliseconds: (totalMs * fraction).round());
         final remaining = duration - position;
 
@@ -728,6 +740,9 @@ class _SeekLineState extends State<_SeekLine> {
                 onHorizontalDragEnd: totalMs <= 0
                     ? null
                     : (_) {
+                        // Seek first, so the hold is armed before the drag
+                        // value is dropped — the other order leaves one frame
+                        // with neither.
                         _seekTo(_dragFraction ?? fraction, duration);
                         setState(() => _dragFraction = null);
                       },

@@ -69,6 +69,13 @@ class PlayerController extends ChangeNotifier {
       _lastError = _describePlaybackError(error);
       notifyListeners();
     });
+
+    // Subscribed here rather than folded into the `map` on [positionStream],
+    // because that stream has several listeners at once — the desktop strip,
+    // the mini player and Now Playing can all be alive together — and a `map`
+    // with a side effect in it would run the settle once per listener. One
+    // subscription owned by the controller keeps the decision in one place.
+    _positionSubscription = _player.positionStream.listen(_settleSeek);
   }
 
   /// just_audio's front end, which is not the same thing as just_audio's
@@ -86,6 +93,7 @@ class PlayerController extends ChangeNotifier {
   StreamSubscription<int?>? _indexSubscription;
   StreamSubscription<PlayerState>? _stateSubscription;
   StreamSubscription<Object>? _errorSubscription;
+  StreamSubscription<Duration>? _positionSubscription;
 
   /// The running order — exactly what the player will play, in order.
   List<Track> _queue = const [];
@@ -169,6 +177,68 @@ class PlayerController extends ChangeNotifier {
     return [for (var i = _index + 1; i < _queue.length; i++) i];
   }
 
+  /// Where a seek asked to go, until the engine has actually got there.
+  ///
+  /// This is what stops the scrubber flickering. `seek` returns as soon as the
+  /// request is made, but the position stream goes on reporting the *old*
+  /// position for as long as the backend takes to move — a few frames on a
+  /// local file, longer over the network. Every scrubber in the product
+  /// released its drag value the instant it called `seek`, so the bar snapped
+  /// back to where the song used to be, sat there for a tick or two, then
+  /// jumped forward: drag to the middle of a six-minute song and it visibly
+  /// bounces between the middle and thirteen seconds.
+  ///
+  /// Holding the target here rather than in each scrubber means the three of
+  /// them — the full-screen player, the desktop strip and Now Playing's own
+  /// line — cannot disagree about it, and a fourth one added later gets it
+  /// without knowing the problem exists.
+  Duration? _seekTarget;
+
+  /// When the current seek was asked for, so a target can never stick forever
+  /// if the engine simply never reports near it.
+  DateTime? _seekAt;
+
+  /// How close the engine has to land before the target is released.
+  ///
+  /// The stream ticks roughly five times a second during playback, so anything
+  /// under about a quarter of a second is the same instant as far as a seek is
+  /// concerned. Too tight and the target is held until the timeout on a backend
+  /// that lands a hair off; too loose and the bar releases while the engine is
+  /// still audibly somewhere else.
+  static const _seekSettled = Duration(milliseconds: 500);
+
+  /// The longest a target is held with no sign of the engine arriving.
+  ///
+  /// A seek that never lands — a source that failed, a track changed underneath
+  /// it — must not leave the scrubber frozen at a position nothing is playing.
+  static const _seekGivesUp = Duration(seconds: 3);
+
+  /// What the interface should draw: the seek's destination while one is in
+  /// flight, and the engine's own answer the rest of the time.
+  Duration _displayed(Duration raw) => _seekTarget ?? raw;
+
+  /// Releases the target once the engine agrees, or once it has had long
+  /// enough not to.
+  void _settleSeek(Duration raw) {
+    final target = _seekTarget;
+    if (target == null) return;
+    final arrived = (raw - target).abs() <= _seekSettled;
+    final waited = _seekAt != null &&
+        DateTime.now().difference(_seekAt!) > _seekGivesUp;
+    if (!arrived && !waited) return;
+    _seekTarget = null;
+    _seekAt = null;
+  }
+
+  /// Forgets any seek in flight. Called wherever the position becomes
+  /// meaningless — a new queue, a jump to another song, stopping altogether —
+  /// because a target left over from the last track would pin the new one's
+  /// scrubber to a time it has no reason to be at.
+  void _clearSeek() {
+    _seekTarget = null;
+    _seekAt = null;
+  }
+
   /// Playback position, sampled for display.
   ///
   /// The backend scales its emission rate to the length of the track, so a
@@ -181,13 +251,16 @@ class PlayerController extends ChangeNotifier {
   ///
   /// A tenth of a second is finer than the eye resolves on a progress bar and
   /// an order of magnitude less work.
-  Stream<Duration> get positionStream => _player.positionStream.distinct(
+  Stream<Duration> get positionStream => _player.positionStream
+      .map(_displayed)
+      .distinct(
         (previous, next) =>
             (next - previous).abs() < const Duration(milliseconds: 100),
       );
 
   /// The unsampled stream, for anything that needs every update.
-  Stream<Duration> get rawPositionStream => _player.positionStream;
+  Stream<Duration> get rawPositionStream =>
+      _player.positionStream.map(_displayed);
   Stream<Duration> get bufferedPositionStream => _player.bufferedPositionStream;
   Stream<PlayerState> get playerStateStream => _player.playerStateStream;
 
@@ -334,6 +407,7 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> next() async {
     if (!hasNext) return;
+    _clearSeek();
     await _player.seekToNext();
   }
 
@@ -472,17 +546,34 @@ class PlayerController extends ChangeNotifier {
   /// music-player behaviour — otherwise steps back a track.
   Future<void> previous() async {
     if (_player.position > const Duration(seconds: 3) || !hasPrevious) {
-      await _player.seek(Duration.zero);
+      // Restarting the song is a seek like any other, and the bar has to hold
+      // at zero rather than sliding back from wherever it was.
+      await seek(Duration.zero);
       return;
     }
+    _clearSeek();
     await _player.seekToPrevious();
   }
 
-  Future<void> seek(Duration position) => _player.seek(position);
+  /// Moves playback, and holds the scrubber at the destination until the engine
+  /// actually gets there.
+  ///
+  /// The hold is the whole point — see [_seekTarget]. Without it the bar shows
+  /// where the song used to be for as long as the backend takes to move, which
+  /// on a drag reads as a flicker between the old position and the new one.
+  Future<void> seek(Duration position) async {
+    _seekTarget = position;
+    _seekAt = DateTime.now();
+    // So anything reading the position off a rebuild rather than off the stream
+    // is holding the same answer as the scrubber beside it.
+    notifyListeners();
+    await _player.seek(position);
+  }
 
   /// Jumps straight to a position in the queue, e.g. from the queue sheet.
   Future<void> jumpTo(int index) async {
     if (index < 0 || index >= _queue.length || index == _index) return;
+    _clearSeek();
     await _player.seek(Duration.zero, index: index);
     _index = index;
     _registerPlay();
@@ -490,6 +581,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> stop() async {
+    _clearSeek();
     await _player.stop();
     _sleepTimer?.cancel();
     _sleepTimer = null;
@@ -616,6 +708,7 @@ class PlayerController extends ChangeNotifier {
     unawaited(_indexSubscription?.cancel());
     unawaited(_stateSubscription?.cancel());
     unawaited(_errorSubscription?.cancel());
+    unawaited(_positionSubscription?.cancel());
     unawaited(_player.dispose());
     super.dispose();
   }

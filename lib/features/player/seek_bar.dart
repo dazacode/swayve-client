@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
 import '../../design/design.dart';
+import 'seek_hold.dart';
 
 /// Where the two timestamps sit relative to the line.
 enum SeekLabels {
@@ -56,6 +57,11 @@ class _SeekBarState extends State<SeekBar> {
   /// gesture it is being given.
   double? _dragValue;
 
+  /// And after the finger lifts, until the stream agrees. See [SeekHold]:
+  /// dropping the drag value the instant the gesture ends paints one frame back
+  /// where the song used to be, which is the flicker.
+  final _held = SeekHold();
+
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<Duration>(
@@ -70,8 +76,11 @@ class _SeekBarState extends State<SeekBar> {
         final positionMs = position.inMilliseconds
             .clamp(0, duration.inMilliseconds)
             .toDouble();
-        final value = _dragValue ?? positionMs;
-        final remaining = duration - position;
+        final value = _dragValue ?? _held.resolve(positionMs);
+        // Both figures are read off the value actually on the bar, so the
+        // elapsed time and the handle cannot disagree for a tick.
+        final shown = Duration(milliseconds: value.round());
+        final remaining = duration - shown;
 
         final line = AppSlider(
           min: 0,
@@ -85,11 +94,14 @@ class _SeekBarState extends State<SeekBar> {
               : (next) => setState(() => _dragValue = next),
           onChangeEnd: (next) {
             widget.player.seek(Duration(milliseconds: next.round()));
-            setState(() => _dragValue = null);
+            setState(() {
+              _held.hold(next);
+              _dragValue = null;
+            });
           },
         );
 
-        final elapsed = formatDuration(position);
+        final elapsed = formatDuration(shown);
         final left = remaining.isNegative
             ? formatDuration(duration)
             : '-${formatDuration(remaining)}';

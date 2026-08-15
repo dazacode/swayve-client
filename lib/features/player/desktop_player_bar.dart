@@ -11,6 +11,7 @@ import '../../core/utils/formatting.dart';
 import '../../design/design.dart';
 import '../library/track_list_view.dart';
 import 'queue_sheet.dart';
+import 'seek_hold.dart';
 
 /// The transport strip pinned to the bottom of the desktop window.
 ///
@@ -376,6 +377,11 @@ class _StripSeekBarState extends State<_StripSeekBar> {
   /// gesture it is being given.
   double? _dragging;
 
+  /// And keeps following it after the pointer lifts, until the stream agrees.
+  /// See [SeekHold] — without this the bar paints one frame back where the song
+  /// used to be, which is what the flicker was.
+  final _held = SeekHold();
+
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<Duration>(
@@ -390,11 +396,15 @@ class _StripSeekBarState extends State<_StripSeekBar> {
         final positionMs = position.inMilliseconds
             .clamp(0, duration.inMilliseconds)
             .toDouble();
-        final value = _dragging ?? positionMs;
+        final settled = _held.resolve(positionMs);
+        final value = _dragging ?? settled;
 
         return Row(
           children: [
-            _Time(formatDuration(position), align: TextAlign.right),
+            _Time(
+              formatDuration(Duration(milliseconds: value.round())),
+              align: TextAlign.right,
+            ),
             const SizedBox(width: AppSpace.xs),
             Expanded(
               child: AppSlider(
@@ -409,7 +419,10 @@ class _StripSeekBarState extends State<_StripSeekBar> {
                     : (next) => setState(() => _dragging = next),
                 onChangeEnd: (next) {
                   widget.player.seek(Duration(milliseconds: next.round()));
-                  setState(() => _dragging = null);
+                  setState(() {
+                    _held.hold(next);
+                    _dragging = null;
+                  });
                 },
               ),
             ),
