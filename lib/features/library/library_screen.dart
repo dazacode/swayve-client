@@ -3,60 +3,81 @@ import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
 import '../../core/database/app_database.dart';
+import '../../core/models/music_library.dart';
+import '../../core/models/track.dart';
+import '../../core/models/track_availability.dart';
+import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
+import '../../core/services/player_controller.dart';
+import '../../core/utils/formatting.dart';
 import '../../core/utils/haptics.dart';
 import '../../core/utils/touch.dart';
 import '../../core/widgets/adaptive.dart';
+import '../../core/widgets/app_page.dart';
 import '../../design/design.dart';
+import '../../mobile/mobile_controller.dart';
 import '../albums/albums_screen.dart';
 import '../artists/artists_screen.dart';
+import '../player/play_actions.dart';
 import '../sync/manual_download_intro.dart';
 import '../sync/sync_status_chip.dart';
+import 'on_device_screen.dart';
 import 'songs_screen.dart';
+import 'track_list_view.dart';
 
-/// The phone's Library tab: songs, albums and artists behind one masthead, so
-/// the tab bar stays at three items.
+/// Two screens behind one name: the phone's *saved music*, and the computer's
+/// whole catalogue.
 ///
-/// Editorial register. The section names *are* the page's headline — set at
-/// hero scale, uncropped, under whatever selects them.
+/// ## What Library means on the phone, and why it changed
 ///
-/// ## Why the masthead stopped being the control
+/// It used to mean "every song your PC has told this phone about", set out as
+/// Songs / Albums / Artists behind a segmented control. That was the right
+/// screen for a product with one computer in it and no other way to reach
+/// music. It is the wrong screen now: a phone can see its own downloads, a
+/// machine in the next room, and somebody else's shelf, and lumping all three
+/// into one alphabetical list of songs describes none of them. Browsing
+/// everything within reach is what the Explore tab is for.
 ///
-/// This screen used to say, in as many words, that "a pill segmented control
-/// would say the same thing in a tenth of the space and read like a settings
-/// screen", and it drew the three sections as [PosterTabs]: hero type, left
-/// gutter only, the word you are not on cut by the right edge. On the desktop
-/// that judgement is still right and is still what runs. A pointer lands where
-/// it is aimed, the window is wide enough to show all three words at once, and
-/// the crop is a composition rather than a promise — nothing about it is
-/// pretending to be a gesture.
+/// So Library is now what a person has *saved*, which is exactly two things:
 ///
-/// On a phone the same drawing was three separate problems.
+/// * **On device** — audio files physically here. The only music in the product
+///   that plays with everything else switched off.
+/// * **Liked** — songs hearted from anywhere. A like is a fact about a song,
+///   not about a file, so a liked song may live on this phone, on a computer,
+///   or in a library belonging to somebody else.
 ///
-/// * **The crop advertised a swipe that did not exist.** [PosterTabs] is a
-///   `SingleChildScrollView` of tap targets with no controller, no snapping and
-///   no link between where it is scrolled and what is selected. Dragging the
-///   strip selected nothing; selecting scrolled nothing. A half-visible word at
-///   the screen edge is the strongest "swipe here" an interface has, and this
-///   one was decorative.
-/// * **It was a Metro pivot.** Oversized words in a row, the next one bleeding
-///   off the edge, is the Windows Phone pivot control — an idiom that reads as
-///   another platform's furniture on both iOS and Android, and one neither
-///   platform's users have been taught to drag.
-/// * **It cost the fold.** At [AppType.heroFor] on a phone that is 44px at
-///   weight 900, and directly beneath it the songs list drew its genre strip
-///   through the same widget at display scale. Two stacked mastheads took
-///   roughly 200pt above any music.
+/// Both are counted and both open, and the two are deliberately set in
+/// different registers rather than as a matching pair of tiles. On device is a
+/// row: it is a promise about offline playback, its songs are all in one place
+/// by definition, and there is nothing about any one of them worth reading on
+/// this page. Liked is a heading with the newest of its songs underneath it,
+/// because it is the collection whose songs come from *everywhere* — which is
+/// why each of those rows names the library it belongs to, and why one of them
+/// may be somewhere you cannot reach this minute.
 ///
-/// So on phones the *selecting* is handed to the platform's own segmented
-/// control — Apple's sliding segments, Material's `SegmentedButton`, via
-/// [AdaptiveSegmentedControl] — and the editorial type stays, underneath it,
-/// showing only the section you are actually on and no longer clipped. A
-/// native control selects; editorial type introduces. Neither is asked to be
-/// the other, which is what the old masthead was doing badly.
+/// ### A liked song whose library is asleep stays on the page
 ///
-/// The swipe the crop used to imply is now real (see `_settleSwipe`), so the
-/// gesture and the control agree in both directions.
+/// It is drawn a step back with the word *Offline* beside its library's name,
+/// and it is never removed. Quietly dropping it would mean a collection that
+/// shrinks when somebody shuts a laptop — a person's own list of favourite
+/// songs, editing itself according to what is plugged in. The row keeps its
+/// heart and keeps its tap, which explains where the song is and offers to go
+/// looking for the machine (§11: a library that is away is a fact, not a
+/// fault).
+///
+/// ## The desktop, which is unchanged
+///
+/// The computer still gets the three shelves behind an editorial masthead:
+/// hero type, left gutter only, the word you are not on cut by the right edge.
+/// A pointer lands where it is aimed, the window is wide enough to show all
+/// three words at once, and the crop is a composition rather than a promise.
+/// The computer also has no "saved" to speak of — it owns every file it lists,
+/// so "what have I downloaded" is not a question it can be asked.
+///
+/// What has gone from the phone along with the shelves is the swipe between
+/// them, and the [AdaptiveSegmentedControl] that used to select them. Both
+/// belonged to a screen that was three views of one list; there is one view
+/// here now.
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key, this.pushed = false});
 
@@ -71,6 +92,17 @@ class LibraryScreen extends StatefulWidget {
 
 class _LibraryScreenState extends State<LibraryScreen> {
   static const _labels = ['Songs', 'Albums', 'Artists'];
+
+  /// How many liked songs the tab sets out before handing over to the
+  /// collection's own screen.
+  ///
+  /// Enough to fill the fold under the heading and to make the shape of the
+  /// list obvious — several songs, several libraries, one of them possibly
+  /// away — without turning a tab that is meant to answer *what have I saved*
+  /// into a scroll through nine hundred rows. The screen behind "See all" is
+  /// the one built for reading the whole collection, and it has the play and
+  /// shuffle controls this page has nowhere to put.
+  static const _likedPreview = 8;
 
   int _segment = 0;
 
@@ -107,74 +139,225 @@ class _LibraryScreenState extends State<LibraryScreen> {
     });
   }
 
-  // ------------------------------------------------------------------- swipe
-  //
-  // The sections are swipeable on a phone, which is the gesture the old
-  // cropped masthead spent its composition advertising and never had.
-  //
-  // ## Why this is a drag on the [IndexedStack] and not a `PageView`
-  //
-  // A `PageView` is the obvious answer and it is the wrong one *here*, for the
-  // same reason [_visited] exists. A plain `PageView` builds all three
-  // listings — every song, every album, every artist — before the first frame
-  // of whichever one you asked for, which is precisely what this screen was
-  // changed to stop doing. `PageView.builder` fixes the building and breaks
-  // the other half: it disposes the pages either side of the current one, so
-  // every scroll position in the library is thrown away on each swipe. Keeping
-  // them would mean `AutomaticKeepAliveClientMixin` inside all three listing
-  // screens, and those are three other screens with their own reasons for
-  // being shaped the way they are.
-  //
-  // A drag over the stack keeps both properties for about twenty lines: the
-  // laziness is untouched, every scroll position survives, the desktop path is
-  // byte-for-byte the one that shipped, and the arrival is the same instant
-  // switch a tap on the control already produced. What is given up is the
-  // page following the finger — the content cuts rather than sliding — which
-  // is a real loss and a smaller one than a library that forgets where you
-  // were every time you look at the albums.
-  //
-  // The recogniser lives above three vertical lists, and a vertical
-  // `Scrollable` only ever claims vertical drags, so the two do not compete.
-
-  /// How far this drag has travelled, so a slow deliberate drag commits too.
-  double _dragDx = 0;
-
-  /// A flick, in logical pixels per second.
-  static const _flingVelocity = 320.0;
-
-  /// How much of the width a drag has to cross to count without a flick.
-  static const _commitFraction = 0.25;
-
-  void _settleSwipe(DragEndDetails details) {
-    final travelled = _dragDx;
-    _dragDx = 0;
-
-    final velocity = details.primaryVelocity ?? 0;
-    final flung = velocity.abs() >= _flingVelocity;
-    final dragged =
-        travelled.abs() >= MediaQuery.sizeOf(context).width * _commitFraction;
-    if (!flung && !dragged) return;
-
-    // A flick decides on its own direction rather than on where the finger
-    // ended up: a fast flick that starts left and finishes slightly right of
-    // where it began is still a flick left.
-    final backwards = flung ? velocity > 0 : travelled > 0;
-    final next = _segment + (backwards ? -1 : 1);
-    if (next < 0 || next >= _labels.length) return;
-
-    // Fired here rather than in [_select] because the segmented control
-    // already buzzes for its own taps, and one gesture must not produce two.
-    Haptics.toggle();
-    _select(next);
-  }
-
   @override
   Widget build(BuildContext context) {
-    // Four numbers, not the store. Starting a song notifies it and none of
-    // these move when it does — so the library no longer rebuilds behind the
-    // player. The two collection lengths are re-derived only when the library
-    // reloads, so reading them here is the same cost as reading the two counts
-    // this already took.
+    // The one branch in this file, and it is a whole screen rather than a
+    // handful of flags: the phone shows a person's saved music and the computer
+    // shows its own catalogue, and those are two compositions that happen to
+    // share a name rather than one composition at two sizes.
+    //
+    // Both halves of the test do work. [AppTouch.isPhone] is the layout
+    // question — is there a thumb — and it is the one this screen has always
+    // asked. The role is the *provider* question: the saved view is built on
+    // `MobileController`, which only the mobile half of the app registers, and
+    // `MUSICSYNC_TOUCH=true` on a desktop turns the first flag on without
+    // bringing that controller with it. Asking both means the preview flag
+    // still previews rather than crashing, and a desktop driven with
+    // `MUSICSYNC_ROLE=mobile` keeps the desktop composition it has always had.
+    final phone = AppTouch.isPhone && context.read<AppRole>().isMobile;
+    return phone ? _phone(context) : _desktop(context);
+  }
+
+  // -------------------------------------------------------------------- phone
+
+  Widget _phone(BuildContext context) {
+    final gutter = Layout.gutter(Layout.of(context));
+    final music = context.music;
+
+    // Watched, not read. Everything on this screen that is about *reach* —
+    // what can be played this second, how many libraries are answering, which
+    // rows are drawn a step back — moves when a machine wakes or sleeps, and
+    // this is the notification that says so.
+    final mobile = context.watch<MobileController>();
+
+    // Three facts, not the store. Starting a song notifies it and none of these
+    // move when it does. The liked list is the store's own cached one, so it is
+    // identity-stable across every notification that is not a like — which is
+    // what stops a record of `(int, int, List)` comparing unequal to itself.
+    final (downloaded, likedCount, liked) =
+        context.select<LibraryStore, (int, int, List<Track>)>(
+      (library) => (
+        library.downloadedCount,
+        library.likedCount,
+        library.likedTracks,
+      ),
+    );
+
+    final available = mobile.availableTrackCount;
+    // Every library this phone can reach, itself included. Not
+    // `connectedLibraryCount`, which leaves this device out: Explore's own
+    // reach line counts the phone as one of the sources it is describing, and
+    // with a single computer paired this page used to say "Libraries 1" while
+    // the next tab said "across 2 libraries" about the same moment. Whether the
+    // phone is a library is a product question with one answer — it is, and
+    // that is the premise the whole tab is built on — so both screens now ask
+    // the controller rather than each doing their own arithmetic.
+    final reachable = mobile.reachableLibraryCount;
+
+    return SafeArea(
+      bottom: false,
+      child: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                widget.pushed ? gutter - AppSpace.xs : gutter,
+                AppSpace.xs,
+                gutter - AppSpace.xs,
+                0,
+              ),
+              child: Row(
+                children: [
+                  if (widget.pushed) ...[
+                    TransportButton(
+                      icon: AppIcons.back,
+                      semanticLabel: 'Back',
+                      onPressed: () => Navigator.of(context).maybePop(),
+                    ),
+                    const SizedBox(width: AppSpace.xxs),
+                  ],
+                  const Spacer(),
+                  const SyncStatusChip(),
+                ],
+              ),
+            ),
+          ),
+
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(gutter, AppSpace.xs, gutter, 0),
+            sliver: SliverToBoxAdapter(
+              child: _Masthead(
+                onDevice: downloaded,
+                available: available,
+                libraries: reachable,
+              ),
+            ),
+          ),
+
+          if (_showIntro)
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(gutter, AppSpace.lg, gutter, 0),
+              sliver: SliverToBoxAdapter(
+                child: ManualDownloadIntroCard(onDismiss: _dismissIntro),
+              ),
+            ),
+
+          // On device, as a row rather than as a tile beside a matching one.
+          //
+          // A pair of equal rounded cards side by side is the shape every
+          // template reaches for, and it would say the wrong thing here: these
+          // are not two categories of the same kind of object. One is a promise
+          // about offline playback, and the other is a record of what somebody
+          // liked. So they are set in two registers — this collection behind a
+          // row, and the liked songs in the open underneath it.
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              gutter - AppSpace.xs,
+              AppSpace.lg,
+              gutter - AppSpace.xs,
+              0,
+            ),
+            sliver: SliverToBoxAdapter(
+              child: _CollectionRow(
+                icon: Icons.smartphone_rounded,
+                title: Availability.onDevice,
+                count: downloaded,
+                // Not "0 songs". An empty download folder is not a failed one
+                // — it is a phone that has been listening over Wi‑Fi and has
+                // never needed anything else (§11).
+                empty: 'Nothing downloaded yet',
+                onTap: () => OnDeviceScreen.open(context),
+              ),
+            ),
+          ),
+
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(gutter, AppSpace.xl, gutter, 0),
+            sliver: SliverToBoxAdapter(
+              // The other collection's count and way in, carried by its own
+              // heading rather than by a second row above the songs it is
+              // introducing. "Liked / 12 songs ›" sitting directly on top of
+              // "Liked songs / 12" would be the same collection announced
+              // twice in two registers.
+              child: SectionHeader(
+                title: 'Liked songs',
+                count: liked.isEmpty ? null : likedCount,
+                actionLabel: liked.isEmpty ? null : 'See all',
+                onAction: liked.isEmpty
+                    ? null
+                    : () => AppNavigator.openLikedSongs(context),
+              ),
+            ),
+          ),
+
+          if (liked.isEmpty)
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(gutter, AppSpace.sm, gutter, 0),
+              sliver: SliverToBoxAdapter(
+                // Not [EmptyState]: that is a centred page-sized composition
+                // and this is one empty section on a screen with content above
+                // it. A sentence in the ground's secondary ink is the whole of
+                // what needs saying.
+                child: Text(
+                  'Heart a song anywhere in Swayve and it is kept here, '
+                  'whichever library it came from.',
+                  style: AppType.body.copyWith(color: music.textSecondary),
+                ),
+              ),
+            )
+          else
+            SliverPadding(
+              // The rows carry 8pt of their own padding, so the list is inset
+              // by that much less than the headings above it and every title
+              // lines up with them.
+              padding: EdgeInsets.fromLTRB(
+                gutter - AppSpace.xs,
+                AppSpace.sm,
+                gutter - AppSpace.xs,
+                0,
+              ),
+              sliver: SliverList.builder(
+                // The newest likes, not all of them. The order is the store's
+                // — most recently hearted first — so this is a truncation and
+                // never a filter: nothing is dropped for being unplayable, and
+                // "See all" above leads to every one of them. A tap still
+                // queues the whole collection from wherever it was pressed,
+                // which is why the rows are handed [liked] rather than the
+                // eight of it they draw.
+                itemCount: liked.length.clamp(0, _likedPreview),
+                itemBuilder: (context, index) => _SavedSongRow(
+                  key: ValueKey(liked[index].id),
+                  track: liked[index],
+                  tracks: liked,
+                  index: index,
+                  mobile: mobile,
+                ),
+              ),
+            ),
+
+          SliverToBoxAdapter(
+            child: SizedBox(height: listBottomPadding(context).bottom),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------ desktop
+
+  /// Songs, albums and artists behind one masthead — the computer's Library,
+  /// exactly as it shipped.
+  ///
+  /// The section names *are* the page's headline, set at hero scale with the
+  /// one you are not on cut by the right edge of the window. See the class
+  /// comment for why that crop is right under a pointer and wrong under a
+  /// thumb.
+  Widget _desktop(BuildContext context) {
+    // Six numbers, not the store. Starting a song notifies it and none of these
+    // move when it does — so the library no longer rebuilds behind the player.
+    // The two collection lengths are re-derived only when the library reloads,
+    // so reading them here is the same cost as reading the two counts this
+    // already took.
     final (downloaded, total, listed, albumCount, artistCount, liked) =
         context.select<LibraryStore, (int, int, int, int, int, int)>(
       (library) => (
@@ -188,7 +371,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
     final gutter = Layout.gutter(Layout.of(context));
     final pending = total - downloaded;
-    final phone = AppTouch.isPhone;
 
     // What is *listed*, not what the library holds. All three count the same
     // filtered set, so a phone hiding songs it does not have shows a number
@@ -228,61 +410,26 @@ class _LibraryScreenState extends State<LibraryScreen> {
             child: const UtilityLabel('Your library'),
           ),
           const SizedBox(height: AppSpace.xs),
-          if (phone) ...[
-            // Gutters on both sides now, which is the point: there is nothing
-            // left to crop. The control is the full width of the column so all
-            // three words are legible and each segment is a third of the
-            // screen — a target a thumb cannot miss, where the old strip asked
-            // it to land on a specific 44px word.
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: gutter),
-              child: AdaptiveSegmentedControl(
-                labels: _labels,
-                index: _segment,
-                onChanged: _select,
-              ),
+          Padding(
+            // No right gutter, deliberately. On the desktop the section you
+            // are not on is meant to be cut by the edge of the window: that
+            // crop is the composition, and closing it up would turn a
+            // masthead back into a tidy little control.
+            padding: EdgeInsets.only(left: gutter),
+            child: PosterTabs(
+              labels: _labels,
+              index: _segment,
+              onChanged: _select,
+              // The section names are this page's headline, so they take the
+              // hero ramp rather than the display one — the masthead is the
+              // composition, not a control sitting above it.
+              style: AppType.heroFor(MediaQuery.sizeOf(context).width),
+              // Superscript figures beside each word, which is where the size
+              // of a collection belongs on a page like this. It also frees the
+              // line below to say only what this machine is actually holding.
+              counts: counts,
             ),
-            const SizedBox(height: AppSpace.md),
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: gutter),
-              // Cross-faded rather than cut, because the Apple control's thumb
-              // slides and a headline that hard-swaps under a sliding thumb
-              // reads as two unrelated things happening. Under reduce-motion
-              // `AppMotion.of` collapses this to zero and it becomes the cut
-              // again, which is correct rather than a special case.
-              child: AnimatedSwitcher(
-                duration: AppMotion.of(context, AppMotion.fast),
-                child: _SectionTitle(
-                  // Keyed on the section so the switcher sees a new child; the
-                  // count changing on the same section must not restart a fade.
-                  key: ValueKey(_segment),
-                  label: _labels[_segment],
-                  count: counts[_segment],
-                ),
-              ),
-            ),
-          ] else
-            Padding(
-              // No right gutter, deliberately. On the desktop the section you
-              // are not on is meant to be cut by the edge of the window: that
-              // crop is the composition, and closing it up would turn a
-              // masthead back into a tidy little control. See the note on the
-              // class for why the same crop is wrong under a thumb.
-              padding: EdgeInsets.only(left: gutter),
-              child: PosterTabs(
-                labels: _labels,
-                index: _segment,
-                onChanged: _select,
-                // The section names are this page's headline, so they take the
-                // hero ramp rather than the display one — the masthead is the
-                // composition, not a control sitting above it.
-                style: AppType.heroFor(MediaQuery.sizeOf(context).width),
-                // Superscript figures beside each word, which is where the size
-                // of a collection belongs on a page like this. It also frees the
-                // line below to say only what this phone is actually holding.
-                counts: counts,
-              ),
-            ),
+          ),
           Padding(
             padding: EdgeInsets.fromLTRB(
               gutter,
@@ -295,9 +442,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
               runSpacing: AppSpace.xs,
               children: [
                 // The section's own count now rides on the masthead as a
-                // superscript, so this line is left to say only what the phone
-                // is holding — which is the thing the masthead cannot.
-                UtilityLabel('On device', trailing: '$downloaded'),
+                // superscript, so this line is left to say only what the
+                // device is holding — which is the thing the masthead cannot.
+                UtilityLabel(Availability.onDevice, trailing: '$downloaded'),
                 if (pending > 0) UtilityLabel('To sync', trailing: '$pending'),
               ],
             ),
@@ -325,71 +472,30 @@ class _LibraryScreenState extends State<LibraryScreen> {
               gutter - AppSpace.xs,
               AppSpace.md,
             ),
-            child: _LikedShelf(count: liked),
+            child: _CollectionRow(
+              icon: Icons.favorite_rounded,
+              title: 'Liked songs',
+              count: liked,
+              empty: 'Nothing yet',
+              onTap: () => AppNavigator.openLikedSongs(context),
+            ),
           ),
           if (_showIntro)
             Padding(
               padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.md),
               child: ManualDownloadIntroCard(onDismiss: _dismissIntro),
             ),
-          Expanded(child: _sections(phone)),
+          Expanded(
+            child: IndexedStack(
+              index: _segment,
+              children: [
+                for (var i = 0; i < _labels.length; i++)
+                  _visited.contains(i) ? _page(i) : const SizedBox.shrink(),
+              ],
+            ),
+          ),
         ],
       ),
-    );
-  }
-
-  /// The three listings, and — on a phone — the drag that moves between them.
-  ///
-  /// The gesture is left off when this screen has been *pushed*. Pushed, it is
-  /// a `CupertinoPageRoute` on Apple (see `mobile_sync_screen`), and that route
-  /// puts its own horizontal drag recogniser along the left edge for the back
-  /// swipe. Ours would sit deeper in the hit-test path, be entered into the
-  /// arena first, and win — so the section swipe would quietly cost the reader
-  /// the way back. Between "swipe between sections" and "swipe to go back" on
-  /// a screen you arrived at from somewhere else, back wins.
-  ///
-  /// ## Where it does not fire, and why that is the right way round
-  ///
-  /// The same arena rule that would have eaten the back swipe applies inside
-  /// the songs list: `MusicTrackRow` wraps every phone row in a `Dismissible`
-  /// for swipe-to-like and swipe-to-menu, that recogniser is deeper than this
-  /// one, and the deeper of two horizontal drags is entered into the arena
-  /// first and wins. So a drag that *starts on a song row* likes the song
-  /// rather than changing section; on the albums and artists grids, which have
-  /// no row gesture, the drag runs everywhere.
-  ///
-  /// That is not a bug this widget should be routing around. A drag beginning
-  /// on an object is about that object — every phone list ever built has
-  /// taught that — and a page-level gesture that could reach in and take it
-  /// would be the more surprising of the two. Nor is it avoidable by picking a
-  /// different mechanism: a `PageView` here would lose to the same
-  /// `Dismissible` for the same reason, and a raw `Listener`, which sidesteps
-  /// the arena entirely, would fire *as well as* the row — one swipe that both
-  /// likes a song and changes section is worse than one that does neither.
-  ///
-  /// What the reader is left with is the section switcher itself, which is a
-  /// third of the screen wide and is *also* draggable on Apple, since a
-  /// sliding segmented control's thumb takes a drag as well as a tap.
-  Widget _sections(bool phone) {
-    final stack = IndexedStack(
-      index: _segment,
-      children: [
-        for (var i = 0; i < _labels.length; i++)
-          _visited.contains(i) ? _page(i) : const SizedBox.shrink(),
-      ],
-    );
-
-    if (!phone || widget.pushed) return stack;
-
-    return GestureDetector(
-      // Deliberately *not* opaque: the rows underneath have to keep their own
-      // taps and long presses. Deferring to the child still enters this
-      // recogniser in the arena, because the hit test that reaches a row also
-      // passes through here on the way.
-      onHorizontalDragStart: (_) => _dragDx = 0,
-      onHorizontalDragUpdate: (details) => _dragDx += details.delta.dx,
-      onHorizontalDragEnd: _settleSwipe,
-      child: stack,
     );
   }
 
@@ -400,107 +506,126 @@ class _LibraryScreenState extends State<LibraryScreen> {
       };
 }
 
-/// The section you are on, set as the page's headline.
+/// The phone's masthead: what this library is, and how much of it there is.
 ///
-/// This is the half of the old masthead worth keeping. The word is still hero
-/// type at full weight and the count is still the raised figure beside it —
-/// the superscript is what makes a heading read as editorial rather than as a
-/// label with a number stuck on — but there is only ever one word, it is the
-/// one you are actually looking at, and no part of it is cut off. Naming the
-/// other two sections is now the segmented control's job, and it does it in a
-/// line of 14px type instead of in two-thirds of the fold.
-///
-/// The row fills its width rather than shrink-wrapping. That is for the
-/// `AnimatedSwitcher` above it: the default switcher stacks the outgoing and
-/// incoming children centred on one another, and three headlines of three
-/// different widths would visibly slide sideways as they crossed. Same width
-/// for all three, and the centring is a no-op.
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle({required this.label, required this.count, super.key});
+/// Three figures, all of them counting something a person has or can reach —
+/// never something they are missing (§11). "Available now" moves as machines
+/// wake and sleep, and that is a property of music kept on other computers
+/// rather than a fault to be reported: the number goes up when you get home.
+/// What is held on this phone leads, because the songs behind that figure are
+/// the only ones that survive everything being switched off.
+class _Masthead extends StatelessWidget {
+  const _Masthead({
+    required this.onDevice,
+    required this.available,
+    required this.libraries,
+  });
 
-  final String label;
-  final int count;
+  final int onDevice;
+  final int available;
+
+  /// Libraries answering right now, this phone included — the same figure
+  /// Explore's "across N libraries" sentence counts.
+  final int libraries;
 
   @override
   Widget build(BuildContext context) {
-    final music = context.music;
-    final style = AppType.heroFor(MediaQuery.sizeOf(context).width);
-
-    return Semantics(
-      header: true,
-      label: '$label, $count',
-      excludeSemantics: true,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Flexible(
-            child: Text(
-              label,
-              style: style.copyWith(color: music.textPrimary),
-              maxLines: 1,
-              softWrap: false,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          const SizedBox(width: AppSpace.xxs),
-          Padding(
-            // Raised to sit against the cap height rather than the baseline,
-            // the same fraction [PosterTabs] uses — a superscript, the way a
-            // magazine sets a footnote.
-            padding: EdgeInsets.only(top: (style.fontSize ?? 44) * 0.16),
-            child: Text(
-              '$count',
-              style: AppType.utility.copyWith(color: music.textSecondary),
-            ),
-          ),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const UtilityLabel('Your library'),
+        const SizedBox(height: AppSpace.xs),
+        Text(
+          // The word, not the tab's name. "Library" is written along the
+          // bottom of the screen already; what this page needs to say is the
+          // thing that is new about it — that these are the songs you kept,
+          // and not everything a computer happens to hold.
+          'Saved',
+          style: AppType.heroFor(MediaQuery.sizeOf(context).width),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: AppSpace.sm),
+        Wrap(
+          spacing: AppSpace.lg,
+          runSpacing: AppSpace.xs,
+          children: [
+            // The shared word for this figure, not this screen's own version of
+            // it. It read "On Sean's iPhone" here, "On device" on Home and "On
+            // Sean's iPhone" again on Explore — one number wearing three
+            // labels, which reads as three different measurements. The phone's
+            // name is still on Explore, where it names a *library* in a list of
+            // them; here it is a count of what is held, and the count has one
+            // name everywhere (§45).
+            UtilityLabel(Availability.onDevice, trailing: '$onDevice'),
+            UtilityLabel('Available now', trailing: '$available'),
+            // Above one, because the one is always this phone and "Libraries 1"
+            // on a phone with nothing paired is a figure about nothing.
+            if (libraries > 1)
+              UtilityLabel('Libraries', trailing: '$libraries'),
+          ],
+        ),
+      ],
     );
   }
 }
 
-/// The way into the liked songs, on the phone.
+/// The way into one saved collection.
 ///
 /// Composed as a track row is — a square at the leading edge, two lines beside
 /// it, the whole thing one target — so that it reads as a piece of the library
-/// rather than as a settings entry. What stands in for the artwork is a filled
-/// heart on a raised square: there is no cover to show, and a grid of borrowed
-/// covers behind a collection is a picture of four arbitrary records rather
-/// than of the collection.
+/// rather than as a settings entry. What stands in for the artwork is a glyph
+/// on a raised square: there is no cover to show, and a grid of borrowed covers
+/// behind a collection is a picture of four arbitrary records rather than of
+/// the collection.
 ///
-/// The heart is the ground's primary ink, not the accent and not red. The
+/// The glyph is the ground's primary ink, not the accent and not red. The
 /// accent means "this is the live thing" and is the playing record's own
 /// colour, so a heart wearing it would change hue with the music and claim to
 /// be playing; red is the product's [MusicTheme.negative], which means
 /// something failed. What is left is ink, and ink is right: a like is the
 /// strongest thing you have said about a song, and in a product that spends its
 /// one colour on playback, strongest means full-strength ink.
-class _LikedShelf extends StatelessWidget {
-  const _LikedShelf({required this.count});
+class _CollectionRow extends StatelessWidget {
+  const _CollectionRow({
+    required this.icon,
+    required this.title,
+    required this.count,
+    required this.empty,
+    required this.onTap,
+  });
 
+  final IconData icon;
+  final String title;
   final int count;
+
+  /// What the second line says when the collection has nothing in it.
+  ///
+  /// Written by the caller rather than shared, because "nothing yet" is the
+  /// right sentence for a collection somebody builds by hearting songs and the
+  /// wrong one for a collection they build by downloading them.
+  final String empty;
+
+  final VoidCallback onTap;
 
   static const _tile = AppSizes.rowArtwork;
 
   @override
   Widget build(BuildContext context) {
     final music = context.music;
-    final subtitle = count == 0
-        ? 'Nothing yet'
-        : '$count ${count == 1 ? 'song' : 'songs'}';
-
-    void open() => AppNavigator.openLikedSongs(context);
+    final subtitle = count == 0 ? empty : pluralize(count, 'song');
 
     return Semantics(
       button: true,
-      label: 'Liked songs, $subtitle',
+      label: '$title, $subtitle',
       // The node carries the tap itself: excluding the children is what makes
       // this read as one collection rather than as a glyph, a name and a count,
       // and it takes the gesture detector's own action with it.
-      onTap: open,
+      onTap: onTap,
       excludeSemantics: true,
       child: GestureDetector(
-        onTap: open,
+        onTap: onTap,
         behavior: HitTestBehavior.opaque,
         child: Padding(
           padding: const EdgeInsets.symmetric(
@@ -516,11 +641,7 @@ class _LikedShelf extends StatelessWidget {
                   color: music.surfaceRaised,
                   borderRadius: ArtworkShape.collection.radius(_tile),
                 ),
-                child: Icon(
-                  Icons.favorite_rounded,
-                  size: 20,
-                  color: music.textPrimary,
-                ),
+                child: Icon(icon, size: 20, color: music.textPrimary),
               ),
               const SizedBox(width: AppSpace.sm),
               Expanded(
@@ -529,7 +650,7 @@ class _LikedShelf extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'Liked songs',
+                      title,
                       style: AppType.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -550,5 +671,153 @@ class _LikedShelf extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// One saved song, with the library it belongs to written under it.
+///
+/// A widget of its own rather than a call to [MusicTrackRow] inside the item
+/// builder, and the reason is that [PlayerController] has to be *selected* per
+/// row. `SliverList.builder` calls its builder with the sliver's own element,
+/// so a `context.select` in there watches on behalf of the whole list: one song
+/// starting would rebuild every row on screen. Here each row is its own element
+/// and watches for itself.
+///
+/// ## The third line
+///
+/// Two lines is all [MusicTrackRow] has, so the artist and the library share
+/// the second one — "Kanye West · Sean's PC". The alternative was to spend the
+/// line on the library alone, which reads well in a mockup and badly in a
+/// list: the artist is what tells one *Intro* from another, and a saved-songs
+/// screen that has stopped naming artists has stopped being about music.
+///
+/// When the library holding the song is not answering, the word *Offline*
+/// follows it and the whole row steps back to the disabled ink. Never the
+/// colour alone (§50) — the word is there, it is in the row's spoken label as a
+/// sentence, and the row is still a target: pressing it explains where the song
+/// is and offers to go looking for the machine.
+///
+/// Nothing is drawn at the trailing edge — no duration, and none of the sync
+/// marks the full song lists carry. This is eight rows introducing a
+/// collection, not the collection itself, and the one thing worth knowing about
+/// each of them at this length is already on the second line. The screen behind
+/// "See all" is where the same songs appear with everything a list gives them.
+class _SavedSongRow extends StatelessWidget {
+  const _SavedSongRow({
+    required this.track,
+    required this.tracks,
+    required this.index,
+    required this.mobile,
+    super.key,
+  });
+
+  final Track track;
+
+  /// The whole list, which is what a tap starts playing.
+  final List<Track> tracks;
+
+  final int index;
+  final MobileController mobile;
+
+  /// What the queue is called once one of these rows starts playing. The same
+  /// name the liked songs screen uses, so a queue does not change its title
+  /// depending on which way in was taken.
+  static const _queueTitle = 'Liked songs';
+
+  @override
+  Widget build(BuildContext context) {
+    final standing = mobile.standingFor(track);
+    final source = mobile.libraryFor(track);
+    final unavailable = standing.isUnavailable;
+
+    final isCurrent = context.select<PlayerController, bool>(
+      (player) => player.current?.id == track.id,
+    );
+    final isPlaying = isCurrent &&
+        context.select<PlayerController, bool>((player) => player.isPlaying);
+
+    return MusicTrackRow(
+      track: track,
+      isCurrent: isCurrent,
+      isPlaying: isPlaying,
+      subtitle: _subtitle(track, source, standing),
+      dimmed: unavailable,
+      // Spoken as a sentence rather than as the row's own middot-separated
+      // line: a screen reader saying "Alex's Library dot Offline" is reading
+      // punctuation aloud.
+      dimmedLabel: source == null
+          ? 'offline'
+          : '${source.name} is offline',
+      // Always true, and honestly so: this list *is* the liked list, so a row
+      // still in it is still liked. Unliking removes the song from the store's
+      // cached list, which rebuilds the sliver — the heart does not have to
+      // out-guess that.
+      liked: true,
+      onToggleLike: () {
+        // Answered in the hand, and answered on screen, before anything is
+        // sent anywhere. The store writes the like to this device first and
+        // tells the computer afterwards.
+        Haptics.toggle();
+        context.read<LibraryStore>().toggleLiked(track.id);
+      },
+      // A song that cannot be played answers the tap by saying why, rather than
+      // starting a queue that would silently skip it — the player *would* skip
+      // it, and a tap that appears to do nothing looks like a bug in the app
+      // rather than a computer being asleep.
+      onTap: unavailable
+          ? () => showUnavailableTrack(context, track, standing)
+          : () => playAndShow(
+                context,
+                tracks,
+                startIndex: index,
+                queueTitle: _queueTitle,
+              ),
+      onMore: () {
+        Haptics.press();
+        showTrackActions(
+          context,
+          track,
+          queueTitle: _queueTitle,
+          standing: standing,
+        );
+      },
+      onContextMenu: () => showTrackActions(
+        context,
+        track,
+        queueTitle: _queueTitle,
+        standing: standing,
+      ),
+    );
+  }
+
+  /// The artist, the library the song belongs to, and — when that library is
+  /// away — the one word for it.
+  ///
+  /// The phone names itself with a preposition ("On Sean's iPhone") and every
+  /// other library is named plainly ("Sean's PC"). That asymmetry is the point:
+  /// one of them is a place the music *is* and the rest are places it lives.
+  ///
+  /// A library this phone can no longer identify — a song stamped with a
+  /// computer that has since been forgotten — contributes nothing rather than
+  /// an invented name. The word that follows still says what matters.
+  static String _subtitle(
+    Track track,
+    MusicLibrary? source,
+    TrackStanding standing,
+  ) {
+    final where = source == null
+        ? null
+        : source.isOnThisDevice
+            ? 'On ${source.name}'
+            : source.name;
+
+    return [
+      track.artist,
+      ?where,
+      // [TrackStanding.label] is the product's own word for this, and it is
+      // "Offline" — never "not available", which reads as an accusation
+      // against the app rather than as a fact about a machine that is asleep.
+      if (standing.isUnavailable) standing.label,
+    ].join(' · ');
   }
 }

@@ -1,6 +1,13 @@
 import 'dart:convert';
 
+import 'music_library.dart';
+
 /// A computer the phone has paired with (or a phone the desktop has approved).
+///
+/// The credential half of a library: an address, a token, and the terms the
+/// far end agreed to. What a person sees — the name, the size, whether it is
+/// answering — is [MusicLibrary], which is built from this plus a link state
+/// the database has no business holding.
 class PairedDevice {
   const PairedDevice({
     required this.id,
@@ -10,6 +17,9 @@ class PairedDevice {
     this.host,
     this.port,
     this.lastSeen,
+    this.kind = LibraryKind.myComputer,
+    this.grant = LibraryGrant.full,
+    this.trackCount = 0,
   });
 
   /// Stable identifier generated once per install.
@@ -26,6 +36,24 @@ class PairedDevice {
   final DateTime pairedAt;
   final DateTime? lastSeen;
 
+  /// Whose library this is.
+  ///
+  /// Defaults to [LibraryKind.myComputer] because that is what every pairing
+  /// made before sharing existed was, and a default that guessed otherwise
+  /// would demote somebody's own PC on the first launch after an upgrade.
+  final LibraryKind kind;
+
+  /// What this computer allows the phone to do with its music.
+  final LibraryGrant grant;
+
+  /// How many songs it said it had, last time it was asked.
+  ///
+  /// Kept so a library can still say how big it is with its computer asleep.
+  /// The mirror in `tracks` can answer this too, but only for music this phone
+  /// has already been told about — a library that has never finished a first
+  /// sync would read as empty rather than as unread.
+  final int trackCount;
+
   Uri baseUri({String? overrideHost, int? overridePort}) {
     return Uri(
       scheme: 'http',
@@ -40,6 +68,9 @@ class PairedDevice {
     String? host,
     int? port,
     DateTime? lastSeen,
+    LibraryKind? kind,
+    LibraryGrant? grant,
+    int? trackCount,
   }) {
     return PairedDevice(
       id: id,
@@ -49,6 +80,9 @@ class PairedDevice {
       port: port ?? this.port,
       pairedAt: pairedAt,
       lastSeen: lastSeen ?? this.lastSeen,
+      kind: kind ?? this.kind,
+      grant: grant ?? this.grant,
+      trackCount: trackCount ?? this.trackCount,
     );
   }
 }

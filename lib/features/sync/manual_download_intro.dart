@@ -2,12 +2,18 @@
 /// own songs.
 ///
 /// Someone who has just answered "let me choose what to sync" is handed a
-/// library in which nothing is downloaded and no next move is obvious. Every
-/// song is listed, so the app looks finished; the two controls that actually
-/// bring a song over are a small arrow inside a row and a button on an album's
-/// own screen, and neither announces itself. That is worth saying once, in the
-/// place where the controls are — and worth saying exactly once, which is why
-/// the flag behind it is spent rather than merely read.
+/// Library tab holding nothing, and no next move is obvious. What they are
+/// missing is not a gesture but a place: Library is what this person has
+/// already saved, so the songs they have just decided to pick from are not in
+/// it — they are in Explore, under whichever library holds them. That is worth
+/// saying once, and exactly once, which is why the flag behind it is spent
+/// rather than merely read.
+///
+/// The card used to teach a download arrow "beside every song", drawn as though
+/// it were on the rows underneath it. Library's rows deliberately do not carry
+/// one — everything it lists is already here — so the card was pointing at a
+/// control that was not on the screen it was printed on. It now names where the
+/// controls are instead of describing ones in view.
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -66,17 +72,26 @@ class ManualDownloadIntroCard extends StatelessWidget {
         const UtilityLabel('Bringing music over yourself'),
         const SizedBox(height: AppSpace.xs),
         Text(
-          "Every song on your PC is listed here, including the ones that are "
-          'not on this phone yet. Two controls bring them over.',
+          'Nothing arrives on this phone unless you ask for it. This tab is '
+          'what you have saved already — everything you can reach but have not '
+          'brought over yet is in Explore, which is where you pick it out.',
           style: AppType.body.copyWith(color: context.music.textSecondary),
         ),
         const SizedBox(height: AppSpace.md),
-        // The real glyph, at the size it is drawn in a row, rather than a
-        // description of it. Naming a control is the slower way to be found
-        // again; recognising it is instant.
+        // The real glyphs, at the size they are drawn where they live, rather
+        // than descriptions of them. Naming a control is the slower way to be
+        // found again; recognising it is instant. The first is the tab bar's
+        // own Explore icon, so the sentence and the thing to press look the
+        // same.
+        const _Affordance(
+          icon: Icons.explore_rounded,
+          text: 'Explore lists every library you are connected to, and '
+              'everything on them.',
+        ),
+        const SizedBox(height: AppSpace.xs),
         const _Affordance(
           icon: Icons.arrow_circle_down_rounded,
-          text: 'Beside every song. Tap it and that one song downloads.',
+          text: 'Beside a song there. Tap it and that one song downloads.',
         ),
         const SizedBox(height: AppSpace.xs),
         const _Affordance(
@@ -86,8 +101,9 @@ class ManualDownloadIntroCard extends StatelessWidget {
         ),
         const SizedBox(height: AppSpace.sm),
         Text(
-          'Nothing else downloads on its own, so this phone holds only what '
-          'you asked for.',
+          'What you download lands back here under ${Availability.onDevice}, '
+          'and nothing else downloads on its own — so this phone holds only '
+          'what you asked for.',
           style: AppType.caption.copyWith(color: context.music.textDisabled),
         ),
         const SizedBox(height: AppSpace.xs),

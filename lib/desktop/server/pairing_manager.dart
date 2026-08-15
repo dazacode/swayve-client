@@ -3,6 +3,7 @@ import 'dart:math';
 
 import '../../core/database/app_database.dart';
 import '../../core/models/device.dart';
+import '../../core/models/music_library.dart';
 import '../../core/networking/protocol.dart';
 
 /// A pairing code that is currently valid.
@@ -60,10 +61,24 @@ class PairingManager {
   ///
   /// Returns null when the code is wrong or has expired — the caller turns that
   /// into a 401 rather than leaking which of the two it was.
+  /// Exchanges a valid code for a device token, on the terms in [grant].
+  ///
+  /// [grant] is the seam sharing will arrive through, and it is a parameter
+  /// now rather than later so that the rest of the path is already built and
+  /// exercised. Everything downstream of here — the pairing reply, the `403`
+  /// on a refused download, the phone's own gating of its download buttons —
+  /// reads whatever is stored, so narrowing access becomes a question of what
+  /// this computer decides to hand out rather than a change to the protocol.
+  ///
+  /// It defaults to [LibraryGrant.full] because that is what this computer
+  /// does today: a person pairing their own phone with their own machine is
+  /// granting themselves everything, and there is no interface here yet for
+  /// saying anything else.
   PairedDevice? redeem({
     required String code,
     required String deviceId,
     required String deviceName,
+    LibraryGrant grant = LibraryGrant.full,
   }) {
     final current = session;
     if (current == null) return null;
@@ -77,6 +92,7 @@ class PairingManager {
       token: _randomToken(),
       pairedAt: DateTime.now(),
       lastSeen: DateTime.now(),
+      grant: grant,
     );
     _db.upsertDevice(device);
 

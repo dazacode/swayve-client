@@ -3,12 +3,20 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 // wholesale Material import would shadow half of it; all that is wanted from
 // Material here is the route that reads `PageTransitionsTheme`.
 import 'package:material_ui/material_ui.dart' show MaterialPageRoute;
+import 'package:provider/provider.dart';
+
+import '../mobile/mobile_controller.dart';
 
 import '../core/models/collections.dart';
+import '../core/models/music_library.dart';
 import '../core/models/track.dart';
 import '../core/utils/touch.dart';
 import '../features/albums/album_detail_screen.dart';
+import '../features/albums/albums_screen.dart';
 import '../features/artists/artist_detail_screen.dart';
+import '../features/artists/artists_screen.dart';
+import '../features/explore/explore_screen.dart';
+import '../features/explore/library_detail_screen.dart';
 import '../features/library/liked_songs_screen.dart';
 import '../features/metadata/album_editor_screen.dart';
 import '../features/metadata/artist_editor_screen.dart';
@@ -46,6 +54,52 @@ abstract final class AppNavigator {
     return _push(
       context,
       _slideRoute((_) => ArtistDetailScreen(artistKey: artist.key)),
+    );
+  }
+
+  /// Every album in the library, as a page of its own.
+  ///
+  /// Reached from Explore's "Recently added" heading — the shelf shows the
+  /// twenty newest and this is where the other four hundred are. Pushed inside
+  /// the shell like an album or an artist, because it is a place in the
+  /// library rather than a moment over it.
+  static Future<void> openAlbums(BuildContext context) {
+    return _push(context, _slideRoute((_) => const AlbumsScreen()));
+  }
+
+  /// Every artist, for the same reason and from the same kind of heading.
+  static Future<void> openArtists(BuildContext context) {
+    return _push(context, _slideRoute((_) => const ArtistsScreen()));
+  }
+
+  /// Every song filed under one genre.
+  ///
+  /// Takes the word rather than a model because there is no genre model to
+  /// take: a genre is a string on some of the files, counted at the moment
+  /// somebody asks. [GenreScreen] does the counting.
+  static Future<void> openGenre(BuildContext context, String genre) {
+    return _push(context, _slideRoute((_) => GenreScreen(genre: genre)));
+  }
+
+  /// One library — this phone, a computer, or somebody else's collection — on
+  /// its own.
+  ///
+  /// The phone-only half of Explore. Pushed inside the shell rather than
+  /// presented over it, exactly as an album is: a library is somewhere you go
+  /// in the app, so the tab bar it was reached from stays where it is and the
+  /// music keeps playing underneath.
+  ///
+  /// Takes the [MusicLibrary] rather than its id, and the screen re-resolves it
+  /// by id on every build. What is passed is therefore a *fallback* — what the
+  /// library looked like when it was tapped — which is what keeps the page
+  /// standing when the pairing behind it is forgotten while it is open.
+  static Future<void> openLibraryDetail(
+    BuildContext context,
+    MusicLibrary library,
+  ) {
+    return _push(
+      context,
+      _slideRoute((_) => LibraryDetailScreen(library: library)),
     );
   }
 
@@ -118,16 +172,33 @@ abstract final class AppNavigator {
     return _push(context, _slideRoute((_) => const MobileSyncScreen()));
   }
 
-  /// Opens the pairing screen, resolving to true if a computer was paired.
+  /// Opens the pairing screen, resolving to true if a library was connected.
   ///
   /// The answer matters: pairing is the one moment where it is worth asking how
   /// this phone should sync, and the caller cannot know whether that moment
   /// arrived without being told.
+  ///
+  /// Checked against the registry as well as read off the route, because the
+  /// route's answer is only as good as the way somebody left the screen. The
+  /// success state is presented as an iOS sheet, and a sheet can be flicked
+  /// away — which resolves the route with no value at all, since a pop result
+  /// cannot be set in advance of the gesture that causes it. Dismissing the
+  /// confirmation of a library you have just connected is not a decision to
+  /// discard it, so the registry is asked directly rather than a successful
+  /// pairing being reported as a cancelled one.
+  ///
+  /// Mobile-only in practice — both call sites are the phone's — so the
+  /// controller is read inside the method rather than at the top of the file,
+  /// where the desktop would have to have one.
   static Future<bool> openPairing(BuildContext context) async {
+    final mobile = context.read<MobileController>();
+    final before = mobile.devices.length;
+
     final paired = await Navigator.of(context, rootNavigator: true).push<bool>(
       _sheetRoute<bool>((_) => const PairingScreen()),
     );
-    return paired ?? false;
+    if (paired ?? false) return true;
+    return mobile.devices.length > before;
   }
 
   /// True while the full player is on screen.
@@ -216,9 +287,14 @@ abstract final class ShellNavigation {
   }
 
   /// The phone's tabs, in the order the bar draws them.
+  ///
+  /// The three names describe what the phone *is* — a player that remembers
+  /// (Home), a collection somebody built (Library), and everything currently
+  /// within reach (Explore) — rather than three ways of looking at one
+  /// computer's files.
   static const int homeTab = 0;
   static const int libraryTab = 1;
-  static const int searchTab = 2;
+  static const int exploreTab = 2;
 
   /// Shows a phone tab, returning false when there is no tabbed shell to show
   /// it in — the desktop, or a screen under test.

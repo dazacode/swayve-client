@@ -20,13 +20,14 @@ enum TrackAvailability {
   /// which is the promise the product is built around.
   onDevice,
 
-  /// Not here, but the device that holds it is connected — so it plays, over
+  /// Not here, but the library that holds it is connected — so it plays, over
   /// the network, starting now.
   streamable,
 
-  /// Not here, and the device that holds it cannot be reached. Nothing can be
-  /// done about this from the phone except go back within range of the machine
-  /// the music is on.
+  /// Not here, and the library that holds it cannot be reached. Nothing can be
+  /// done about this from the phone except go back within range of the library
+  /// the music is in. Not an error: a library that is away is the ordinary
+  /// state of a computer somebody has walked out on (§11).
   unavailable;
 
   /// Whether pressing play on this song would produce sound.
@@ -78,28 +79,39 @@ class TrackStanding {
   bool get isUnavailable => availability == TrackAvailability.unavailable;
 
   /// The short label a row wears, in the product's own vocabulary.
+  ///
+  /// None of the three words describes a failure, and that is deliberate
+  /// (§11). Music spread across several libraries is *reachable* or it is not,
+  /// the same way a record is on the shelf or lent to a friend — so the word
+  /// for the third case names where the music is rather than accusing the app
+  /// of having lost it. "Not available" read as a fault; "Offline" is a fact
+  /// about a library that will be back the moment its machine wakes up.
   String get label => switch (availability) {
-        TrackAvailability.onDevice => 'On device',
+        TrackAvailability.onDevice => 'On this device',
         TrackAvailability.streamable => 'Streaming',
-        TrackAvailability.unavailable => 'Not available',
+        TrackAvailability.unavailable => 'Offline',
       };
 
-  /// Why this song cannot be played, and what to do about it — one sentence,
-  /// naming the machine when we know what it is called.
+  /// Where this song is, and what would bring it within reach — one sentence,
+  /// naming the library when we know what it is called.
   ///
   /// Empty for anything playable. The instruction is always *reconnect*, never
-  /// "download": the phone cannot download from a device it cannot reach
+  /// "download": the phone cannot download from a library it cannot reach
   /// either, and offering the impossible thing first is how an error message
   /// sends somebody round in a circle.
+  ///
+  /// Stated as a location rather than as a refusal. "This song is in Sean's
+  /// PC" is the same fact as "this song is not available", and only one of the
+  /// two leaves somebody knowing what to do about it.
   String get reason {
     if (availability != TrackAvailability.unavailable) return '';
     final where = deviceName;
     if (where == null) {
-      return 'This song is stored on a device this phone is no longer '
-          'connected to. Pair with it again to play or stream it.';
+      return 'This song is in a library this phone is no longer connected to. '
+          'Connect it again to listen.';
     }
-    return 'This song is stored on $where. Reconnect to it to play or '
-        'stream it.';
+    return 'This song is on $where, which is not connected right now. '
+        'Reconnect to listen.';
   }
 }
 

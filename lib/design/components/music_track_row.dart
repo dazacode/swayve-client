@@ -10,6 +10,7 @@ import '../tokens/app_space.dart';
 import '../tokens/app_type.dart';
 import 'like_button.dart';
 import 'music_artwork.dart';
+import 'status_label.dart';
 
 /// One song, in a list.
 ///
@@ -63,10 +64,12 @@ class MusicTrackRow extends StatefulWidget {
   /// say, or a queue that hasn't been given a library to resolve against.
   final VoidCallback? onArtworkTap;
 
-  /// Sends the artist line to their page, instead of playing. Only wired when
-  /// [subtitle] is left at its default — a caller supplying its own subtitle
-  /// text is not necessarily naming the artist, so there is nothing to send
-  /// this to.
+  /// Sends the second line to the artist's page, instead of playing.
+  ///
+  /// Wired whenever it is supplied, including under a custom [subtitle]. The
+  /// rows that compose their own second line lead it with the artist and then
+  /// name the song's library after it, so the target is still the right one;
+  /// a caller whose subtitle is something else entirely passes null.
   final VoidCallback? onArtistTap;
 
   /// Everything that can be done to this song, as a menu.
@@ -133,8 +136,12 @@ class MusicTrackRow extends StatefulWidget {
   /// slot's own labels with it. A state drawn in grey and spoken nowhere would
   /// be exactly the colour-only signal §50 forbids.
   ///
-  /// Defaults to a bare "not available" when the caller has nothing more
-  /// specific to say.
+  /// Defaults to the product's own word for the state — [Availability.offline]
+  /// — when the caller has nothing more specific to say. It used to default to
+  /// "not available", which is the framing §11 exists to remove: a library that
+  /// is asleep has not failed, and a row that announces a failure teaches
+  /// people the app has mislaid their music. Both callers pass a label naming
+  /// the library, so this is the floor rather than the usual answer.
   final String? dimmedLabel;
 
   /// Album pages pass false: inside one album every row would carry the same
@@ -282,7 +289,7 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
       // given none of what the grey type gives everybody else (§50).
       label: widget.dimmed
           ? '${track.title}, ${track.artist}, '
-              '${widget.dimmedLabel ?? 'not available'}'
+              '${widget.dimmedLabel ?? Availability.offline}'
           : '${track.title}, ${track.artist}',
       onTap: widget.onTap,
       // Spoken, because on a phone the ellipsis is no longer drawn and a
@@ -334,7 +341,20 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
                   overflow: TextOverflow.ellipsis,
                 ),
                 _RowHotspot(
-                  onTap: widget.subtitle == null ? widget.onArtistTap : null,
+                  // Whether the second line leads somewhere is the caller's
+                  // decision, not something inferred from whether it supplied
+                  // the text.
+                  //
+                  // This used to be `subtitle == null ? onArtistTap : null`,
+                  // on the reasoning that a caller writing its own second line
+                  // is not necessarily naming an artist. True in general — and
+                  // it silently disabled artist navigation across the whole
+                  // phone the moment rows began naming their source, because
+                  // the composed line is "Kendrick Lamar · Studio PC", which
+                  // does still start with the artist. A caller whose subtitle
+                  // is not an artist passes null instead, which is the same
+                  // decision made where the answer is actually known.
+                  onTap: widget.onArtistTap,
                   semanticLabel: 'Go to artist, ${track.artist}',
                   child: Text(
                     widget.subtitle ?? track.artist,
@@ -349,14 +369,15 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
 
           // The equaliser sits between the title and the trailing slot so it
           // reads as belonging to the song rather than to the row's controls.
+          //
+          // It stays inside this node, unlike the trailing slot below, because
+          // it is decoration for a fact the node already states: `selected` is
+          // what tells a reader this is the song that is playing, and a second
+          // announcement for the same thing would only make the row longer to
+          // hear.
           if (widget.isCurrent) ...[
             const SizedBox(width: AppSpace.xs),
             EqualizerGlyph(animating: widget.isPlaying, color: current),
-          ],
-
-          if (widget.trailing != null) ...[
-            const SizedBox(width: AppSpace.sm),
-            widget.trailing!,
           ],
         ],
       ),
@@ -397,6 +418,25 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
           child: Row(
             children: [
               Expanded(child: body),
+
+              // Outside [body], and that is the whole point of it being here
+              // rather than in the row above.
+              //
+              // The trailing slot is where a song's *state* lives — on this
+              // phone, streaming, coming down now, or on a library that is
+              // asleep — and on the phone it is also where the download button
+              // lives. Inside `body` it was a descendant of an
+              // `excludeSemantics` node, so every one of those words was
+              // dropped and the button did not exist to assistive technology
+              // at all: the one control in the row that a screen reader could
+              // neither hear nor press. The like and overflow buttons were
+              // moved out for exactly this reason and this slot was left
+              // behind, which is the kind of omission that only shows up when
+              // something asks the row what it says out loud.
+              if (widget.trailing != null) ...[
+                const SizedBox(width: AppSpace.sm),
+                widget.trailing!,
+              ],
 
               // The heart sits between the song and the overflow, and that
               // order is the argument for having it at all. To its left is what

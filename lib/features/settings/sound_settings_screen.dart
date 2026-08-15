@@ -149,9 +149,14 @@ class _QualitySection extends StatelessWidget {
             // the reassuring one.
             if (sound.nowPlayingSource case final source?) ...[
               const SizedBox(height: AppSpace.xs),
+              // Not "your computer". This screen is shared with the desktop and
+              // has no [MobileController] to ask for a library's name — and on
+              // the phone the master may be sitting on somebody else's machine
+              // anyway, so the sentence names the library rather than claiming
+              // whose it is (§9).
               SettingsNote(
-                'Converted to fit this device. Your computer still has '
-                '${source.detailLine}.',
+                'Converted to fit this device. The library it came from still '
+                'has ${source.detailLine}.',
                 quiet: true,
               ),
             ],

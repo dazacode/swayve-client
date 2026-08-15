@@ -7,6 +7,7 @@ import '../../app/router.dart';
 import '../../app/theme/platform.dart';
 import '../../core/app_info.dart';
 import '../../core/models/device.dart';
+import '../../core/models/music_library.dart';
 import '../../core/models/sync_status.dart';
 import '../../core/models/track.dart';
 import '../../core/networking/protocol.dart';
@@ -19,7 +20,7 @@ import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
 import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
 import '../../mobile/sync/sync_run.dart';
-import '../library/library_screen.dart';
+import '../explore/explore_screen.dart';
 import 'sync_setup_sheet.dart';
 
 /// The phone's sync details screen, reached from the status chip.
@@ -81,10 +82,13 @@ class _MobileSyncScreenState extends State<MobileSyncScreen> {
                 ],
               )
             : EmptyState(
-                headline: 'NO PC\nYET.',
-                message: 'Open Swayve on your PC and choose "Pair phone". '
-                    'Scan the code it shows with this phone. Both need to be '
-                    'on the same Wi‑Fi.',
+                headline: 'NO LIBRARY\nYET.',
+                // Not "your computer": the machine holding the music may be a
+                // friend's, and this sentence is read by somebody standing in
+                // front of whichever one it is (§9).
+                message: 'Open Swayve on the computer holding the music and '
+                    'choose "Pair phone". Scan the code it shows with this '
+                    'phone. Both need to be on the same Wi‑Fi.',
                 actionLabel: 'Scan QR code',
                 onAction: _pair,
               ),
@@ -102,9 +106,13 @@ class _MobileSyncScreenState extends State<MobileSyncScreen> {
   /// everything" has already started and this screen is exactly where someone
   /// would want to watch it from. "Let me choose" starts nothing, and leaving
   /// someone on a screen whose every control is about syncing the whole library
-  /// is the opposite of the choice they just made — so they go to the library,
-  /// which is where the controls that download one song or one album actually
-  /// live, and where the explanation of them is waiting.
+  /// is the opposite of the choice they just made — so they go to Explore,
+  /// which is where the music they have not downloaded yet is listed and where
+  /// the controls that bring over one song or one album actually live.
+  ///
+  /// Library used to be that place and no longer is: it lists what this person
+  /// has already saved — On device and Liked — so sending somebody there to
+  /// pick out music they do not have yet would open an empty room.
   Future<void> _pair() async {
     final paired = await AppNavigator.openPairing(context);
     if (!paired || !mounted) return;
@@ -117,23 +125,25 @@ class _MobileSyncScreenState extends State<MobileSyncScreen> {
 
     final choice = await showSyncSetupSheet(context);
     if (choice != SyncSetupChoice.chooseManually || !mounted) return;
-    await _openLibrary(context);
+    await _openExplore(context);
   }
 }
 
-/// Sends someone to their library, where the controls they just chose to use
+/// Sends someone to Explore, where the controls they just chose to use
 /// actually are.
 ///
-/// The Library tab is shown rather than a library being pushed on top of this
-/// screen. Pushing one would leave the app holding two: the new one in front,
-/// and the real one still sitting behind its own tab with its own scroll
-/// position — so tapping Library afterwards would appear to lose the place you
+/// The Explore tab is shown rather than a copy of it being pushed on top of
+/// this screen. Pushing one would leave the app holding two: the new one in
+/// front, and the real one still sitting behind its own tab with its own scroll
+/// position — so tapping Explore afterwards would appear to lose the place you
 /// were just in.
 ///
-/// The fallback matters for the desktop and for tests, where there is no tabbed
-/// shell to move around in and pushing is the only thing that can be done.
-Future<void> _openLibrary(BuildContext context) async {
-  if (ShellNavigation.goToTab(ShellNavigation.libraryTab)) {
+/// The fallback matters for tests and for any host without a tab bar, where
+/// pushing is the only thing that can be done. It pushes Explore rather than
+/// the Library screen it used to: Library lists what has been saved already,
+/// and the whole point of the choice that led here is to go and find the rest.
+Future<void> _openExplore(BuildContext context) async {
+  if (ShellNavigation.goToTab(ShellNavigation.exploreTab)) {
     // This screen sits pushed inside whichever tab opened it, and switching
     // tabs does not disturb that. Left alone, it would be waiting there the
     // next time that tab was tapped — a question already answered, asked again
@@ -150,18 +160,18 @@ Future<void> _openLibrary(BuildContext context) async {
   // would freeze this page on whichever ground was up when the flow started,
   // and someone who changes theme while it is open would be left looking at
   // the other ground's canvas until they navigated away.
-  Widget buildLibrary(BuildContext routeContext) => Scaffold(
+  Widget buildExplore(BuildContext routeContext) => Scaffold(
         backgroundColor: routeContext.music.canvas,
-        body: const LibraryScreen(pushed: true),
+        body: const ExploreScreen(),
       );
 
   await Navigator.of(context).pushReplacement<void, void>(
     AppPlatform.isCupertino
-        ? CupertinoPageRoute<void>(builder: buildLibrary)
+        ? CupertinoPageRoute<void>(builder: buildExplore)
         : PageRouteBuilder<void>(
             transitionDuration: AppMotion.of(context, AppMotion.standard),
             reverseTransitionDuration: AppMotion.of(context, AppMotion.fast),
-            pageBuilder: (routeContext, _, _) => buildLibrary(routeContext),
+            pageBuilder: (routeContext, _, _) => buildExplore(routeContext),
             transitionsBuilder: (context, animation, _, child) {
               final curved =
                   CurvedAnimation(parent: animation, curve: AppMotion.curve);
@@ -180,7 +190,12 @@ Future<void> _openLibrary(BuildContext context) async {
   );
 }
 
-/// The computer, named, with one word for how things stand with it.
+/// The library, named, with one word for how things stand with it.
+///
+/// The shape §11 asks for: a name, a status word, and — when it is away — when
+/// it was last around. "Offline" beside "Last connected 2 hours ago" is a
+/// machine somebody switched off two hours ago, which is the whole story; the
+/// same word on its own invites the reading that something is broken.
 class _ComputerHeader extends StatelessWidget {
   const _ComputerHeader({required this.mobile});
 
@@ -204,9 +219,11 @@ class _ComputerHeader extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Named for what it is doing rather than for what it is, once there can
-        // be more than one of them. "Your PC" over one of three computers would
-        // be claiming the others are something else.
-        UtilityLabel(mobile.devices.length > 1 ? 'Syncing with' : 'Your PC'),
+        // be more than one of them. "Your library" over one of three would be
+        // claiming the others are something else.
+        UtilityLabel(
+          mobile.devices.length > 1 ? 'Syncing with' : 'Your library',
+        ),
         const SizedBox(height: AppSpace.xs),
         Row(
           crossAxisAlignment: CrossAxisAlignment.end,
@@ -248,9 +265,16 @@ class _ComputerHeader extends StatelessWidget {
         ),
         if (mobile.link == LinkState.offline) ...[
           const SizedBox(height: AppSpace.xs),
+          if (mobile.server!.lastSeen case final seen?)
+            Text(
+              'Last connected ${formatRelativeTime(seen).toLowerCase()}.',
+              style: AppType.metadata.copyWith(
+                color: context.music.textSecondary,
+              ),
+            ),
           Text(
-            'Your PC is not answering. Everything already on this phone plays '
-            'as normal.',
+            'Its music comes back the next time it is connected. Everything '
+            'already on this phone plays as normal.',
             style: AppType.metadata.copyWith(
               color: context.music.textSecondary,
             ),
@@ -282,7 +306,12 @@ class _UpdateNeeded extends StatelessWidget {
         const StatusLabel('Update needed', tone: StatusTone.caution),
         const SizedBox(height: AppSpace.xs),
         Text(
-          onThisPhone ? 'Update this phone' : 'Update your PC',
+          // The library by name wherever one is known. "Your computer" is a
+          // guess about ownership on a phone that can reach several libraries,
+          // and it is the wrong guess for anything shared (§9).
+          onThisPhone
+              ? 'Update this phone'
+              : 'Update ${mobile.server?.name ?? 'the other library'}',
           style: AppType.section,
         ),
         const SizedBox(height: AppSpace.xs),
@@ -448,8 +477,8 @@ class _WhatIsLeft extends StatelessWidget {
           const StatusLabel('Library up to date', tone: StatusTone.positive),
           const SizedBox(height: AppSpace.xs),
           Text(
-            'Everything on your PC is on this phone. New music you add there '
-            'appears here on its own.',
+            'Everything in ${mobile.server?.name ?? 'this library'} is on this '
+            'phone. New music you add there appears here on its own.',
             style: AppType.body.copyWith(color: context.music.textSecondary),
           ),
         ] else ...[
@@ -570,7 +599,9 @@ class _UpcomingPreview extends StatelessWidget {
             child: Row(
               children: [
                 MusicArtwork(
-                  size: AppSizes.rowArtwork - 8,
+                  // A step down from a full row's artwork: this is a preview of
+                  // what is coming, not a row somebody acts on.
+                  size: AppSizes.rowArtwork - AppSpace.xs,
                   shape: ArtworkShape.album,
                   path: track.artworkPath,
                   label: track.album,
@@ -631,7 +662,7 @@ class _OnThisPhone extends StatelessWidget {
         const SectionHeader(title: 'On this phone', expressive: false),
         const SizedBox(height: AppSpace.sm),
         Text(
-          '${pluralize(downloaded, 'song')} on device',
+          '${pluralize(downloaded, 'song')} downloaded',
           style: AppType.section,
         ),
         const SizedBox(height: AppSpace.xxs),
@@ -670,7 +701,8 @@ class _OnThisPhone extends StatelessWidget {
           const SizedBox(height: AppSpace.sm),
           Text(
             '${pluralize(orphaned.length, 'song')} on this phone '
-            '${orphaned.length == 1 ? 'is' : 'are'} no longer on your PC.',
+            '${orphaned.length == 1 ? 'is' : 'are'} no longer in '
+            '${mobile.server?.name ?? 'the library they came from'}.',
             style: AppType.metadata.copyWith(
               color: context.music.textSecondary,
             ),
@@ -694,12 +726,12 @@ class _OnThisPhone extends StatelessWidget {
   }
 }
 
-/// Every computer this phone is registered with.
+/// Every library this phone is connected to.
 ///
 /// The screen's second subject, and the reason it is no longer only about one
-/// machine. A phone can be paired with a laptop and a desktop; each holds part
-/// of the library, each is reached separately, and which of them happen to be
-/// awake is what decides how much of the library can be played right now.
+/// machine. A phone can be paired with a laptop and a desktop; each is a
+/// library of its own, each is reached separately, and which of them happen to
+/// be awake is what decides how much music can be played right now.
 ///
 /// One of them is marked as the one the sync controls above act on. That is a
 /// smaller distinction than it looks: streaming and downloading both follow the
@@ -719,7 +751,7 @@ class _Devices extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SectionHeader(
-          title: 'Your devices',
+          title: 'Your libraries',
           count: devices.length,
           actionLabel: mobile.isBusy ? null : 'Check all',
           onAction: mobile.isBusy ? null : () => mobile.connectAll(),
@@ -734,9 +766,9 @@ class _Devices extends StatelessWidget {
           ),
         const SizedBox(height: AppSpace.sm),
         Text(
-          'Music stays on the device it was added to until you sync it here. '
-          'Anything on a connected device is listed and streams without being '
-          'downloaded first.',
+          'Music stays in the library it was added to until you download it '
+          'here. Anything in a connected library is listed and streams without '
+          'being downloaded first.',
           style: AppType.caption.copyWith(color: context.music.textDisabled),
         ),
         const SizedBox(height: AppSpace.md),
@@ -744,7 +776,7 @@ class _Devices extends StatelessWidget {
           alignment: Alignment.centerLeft,
           child: OutlinedButton(
             onPressed: onAdd,
-            child: const Text('Add a device'),
+            child: const Text('Add a library'),
           ),
         ),
       ],
@@ -752,8 +784,22 @@ class _Devices extends StatelessWidget {
   }
 }
 
-/// One registered computer: what it is called, whether it is answering, and
-/// what can be done about it.
+/// One library: what it is called, whether it is answering, what it lets this
+/// phone do, and — when it is away — when it last was.
+///
+/// The "last connected" line only appears while the library is away, which is
+/// the only time it says anything. Beside "Offline" it turns a status into a
+/// history: a machine seen ten minutes ago is one somebody has just shut, and a
+/// machine last seen in March is one worth going to look at (§11).
+///
+/// The glyph, the tone and the word all come from Explore rather than from a
+/// switch written here. This row and Explore's [LibraryRow] describe the same
+/// objects, and a second private mapping is how one library ends up wearing a
+/// computer icon on one screen and a person icon on the next — or the same
+/// state painted two different colours. [LibraryRow.iconFor] and
+/// [LibraryRow.toneFor] are public for exactly this reason, and the word beside
+/// the dot is [MusicLibrary.statusLabel], which knows about lapsed access where
+/// a link state alone does not.
 class _DeviceRow extends StatelessWidget {
   const _DeviceRow({
     required this.mobile,
@@ -764,26 +810,57 @@ class _DeviceRow extends StatelessWidget {
   final MobileController mobile;
   final PairedDevice device;
 
-  /// Whether this is the computer the sync controls act on.
+  /// Whether this is the library the sync controls act on.
   final bool isActive;
+
+  /// What a library permits, said only when it permits less than everything.
+  ///
+  /// [LibraryGrant.full] is the ordinary case — a person's own computer serving
+  /// their own phone — and annotating it would put a line of terms and
+  /// conditions under every row on the screen for no information. What is worth
+  /// saying is the exception: this one will not let you keep a copy, or the
+  /// access somebody gave you has an end.
+  ///
+  /// Deliberately not the raw booleans in the row's own voice. "Listening only"
+  /// tells somebody why the download arrow beside a song from here does
+  /// nothing, which is the question the restriction actually raises.
+  static String? _grantNote(LibraryGrant grant) {
+    final parts = <String>[
+      if (!grant.allowStreaming && !grant.allowDownload)
+        'Nothing shared from here right now'
+      else if (!grant.allowDownload)
+        'Listening only — its songs cannot be downloaded'
+      else if (!grant.allowStreaming)
+        'Downloads only — its songs do not stream',
+      // Only the *future* end date. A grant that has already lapsed is what
+      // [MusicLibrary.statusLabel] is saying two lines above this note, and
+      // repeating it here would put "Access ended" on the row twice.
+      if (!grant.hasExpired() && !grant.isPermanent) 'Access has an end date',
+    ];
+    return parts.isEmpty ? null : parts.join('. ');
+  }
 
   @override
   Widget build(BuildContext context) {
     final music = context.music;
-    final (label, tone) = switch (mobile.linkFor(device.id)) {
-      LinkState.connected => ('Connected', StatusTone.positive),
-      LinkState.searching => ('Looking for it', StatusTone.neutral),
-      LinkState.incompatible => ('Update needed', StatusTone.caution),
-      LinkState.offline || LinkState.unpaired => (
-          Availability.offline,
-          StatusTone.neutral
-        ),
-    };
+    final library = mobile.libraryForDevice(device);
+    final label = library.statusLabel;
+    final tone = LibraryRow.toneFor(library);
+    final grantNote = _grantNote(library.grant);
+
+    // Only worth saying while the library is away: "last connected" beside
+    // "Connected" would be a fact about a moment that is still going on.
+    final seen = library.lastConnectedAt;
+    final lastConnected = library.isReachable || seen == null
+        ? null
+        : 'Last connected ${formatRelativeTime(seen).toLowerCase()}';
 
     return Semantics(
       button: true,
       selected: isActive,
       label: '${device.name}, $label'
+          '${grantNote == null ? '' : ', $grantNote'}'
+          '${lastConnected == null ? '' : ', $lastConnected'}'
           '${isActive ? ', syncing with this one' : ''}',
       excludeSemantics: true,
       child: GestureDetector(
@@ -794,9 +871,9 @@ class _DeviceRow extends StatelessWidget {
           child: Row(
             children: [
               Icon(
-                Icons.computer_rounded,
+                LibraryRow.iconFor(library),
                 size: 20,
-                color: mobile.isReachable(device.id)
+                color: library.isReachable
                     ? music.textPrimary
                     : music.textDisabled,
               ),
@@ -833,6 +910,27 @@ class _DeviceRow extends StatelessWidget {
                     ),
                     const SizedBox(height: AppSpace.xxs),
                     StatusLabel(label, tone: tone),
+                    if (lastConnected != null) ...[
+                      const SizedBox(height: AppSpace.xxs),
+                      Text(
+                        lastConnected,
+                        style: AppType.caption.copyWith(
+                          color: music.textDisabled,
+                        ),
+                      ),
+                    ],
+                    // A step louder than the timestamp above it. What a library
+                    // will not let you do changes what the rest of the app can
+                    // offer for its music, so it is not a footnote.
+                    if (grantNote != null) ...[
+                      const SizedBox(height: AppSpace.xxs),
+                      Text(
+                        grantNote,
+                        style: AppType.caption.copyWith(
+                          color: music.textSecondary,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -844,19 +942,39 @@ class _DeviceRow extends StatelessWidget {
     );
   }
 
+  /// The menu for one library: what it is, how it stands, and what can be done
+  /// about it.
+  ///
+  /// The message under the title used to be `192.168.1.20:45777`, which is the
+  /// single clearest breach of the premise this product is built on — a person
+  /// choosing music was shown an address and a port because the row happened to
+  /// know them. Nobody has ever acted on that line. What they can act on is
+  /// whether the library is answering and, if not, how long it has been away,
+  /// which is what decides whether "Reconnect" is worth pressing.
+  ///
+  /// The address itself is not deleted, only moved: it is in the Advanced
+  /// drawer at the foot of this screen, which is where §46 puts hosts, ports
+  /// and protocol versions and where somebody diagnosing a stubborn connection
+  /// will look for them.
   Future<void> _open(BuildContext context) async {
-    final connected = mobile.isReachable(device.id);
+    final library = mobile.libraryForDevice(device);
+    final connected = library.isReachable;
+    final seen = library.lastConnectedAt;
+    final grantNote = _grantNote(library.grant);
 
     await showAdaptiveMenu(
       context,
       title: device.name,
-      message: device.host == null
-          ? null
-          : '${device.host}:${device.port ?? kDefaultServerPort}',
+      message: [
+        library.statusLabel,
+        if (!connected && seen != null)
+          'Last connected ${formatRelativeTime(seen).toLowerCase()}',
+        ?grantNote,
+      ].join(' · '),
       actions: [
         if (!connected)
           AdaptiveAction(
-            label: 'Look for it',
+            label: 'Reconnect to ${device.name}',
             subtitle: 'Both need to be awake and on the same Wi‑Fi.',
             icon: Icons.refresh_rounded,
             onPressed: () async {
@@ -866,7 +984,7 @@ class _DeviceRow extends StatelessWidget {
                 context,
                 mobile.isReachable(device.id)
                     ? '${device.name} is connected.'
-                    : "${device.name} isn't answering.",
+                    : '${device.name} is still away.',
               );
             },
           ),
@@ -894,8 +1012,8 @@ class _DeviceRow extends StatelessWidget {
       context,
       title: 'Disconnect ${device.name}?',
       message: 'Songs downloaded from it stay on this phone and keep playing. '
-          'Anything still stored only on it stops being playable until you '
-          'pair with it again.',
+          'Anything kept only there stops being playable until you connect it '
+          'again.',
       confirmLabel: 'Disconnect',
       isDestructive: true,
     );
@@ -942,6 +1060,15 @@ class _SettingRow extends StatelessWidget {
   }
 }
 
+/// The one thing about syncing that is a preference rather than an action.
+///
+/// It used to carry a second switch — a copy of Settings' "Show hidden tracks"
+/// — and two homes for one setting is one too many: the pair could be read as
+/// two different switches, and whichever was seen second looked like it had
+/// already been flipped by something else. That setting is about what the
+/// *library* lists rather than about what the sync fetches, so it lives in
+/// Settings, next to the counts that make it mean something, and this screen
+/// says where to find it instead of offering it again.
 class _SyncSettings extends StatelessWidget {
   const _SyncSettings({required this.mobile});
 
@@ -955,17 +1082,15 @@ class _SyncSettings extends StatelessWidget {
         AdaptiveSwitchRow(
           title: 'Sync automatically',
           subtitle: 'Download new music whenever the app opens near one of '
-              'your devices.',
+              'your libraries.',
           value: mobile.autoSync,
           onChanged: mobile.setAutoSync,
         ),
         const SizedBox(height: AppSpace.md),
-        AdaptiveSwitchRow(
-          title: 'Show hidden tracks',
-          subtitle: 'List songs from devices that are not connected. They are '
-              'greyed out until you reconnect to the device holding them.',
-          value: mobile.showHiddenTracks,
-          onChanged: mobile.setShowHiddenTracks,
+        Text(
+          'Whether music from libraries that are away is listed is in '
+          'Settings, under Your music.',
+          style: AppType.caption.copyWith(color: context.music.textDisabled),
         ),
       ],
     );
@@ -991,7 +1116,7 @@ class _AdvancedSection extends StatelessWidget {
       children: [
         const _DetailRow(label: 'This phone', value: kAppVersion),
         _DetailRow(
-          label: server?.name ?? 'Your PC',
+          label: server?.name ?? 'Your library',
           value: mobile.serverVersion.isEmpty ? 'Unknown' : mobile.serverVersion,
         ),
         if (server?.host != null)

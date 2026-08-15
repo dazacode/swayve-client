@@ -66,7 +66,7 @@ class SyncProfile {
   static const original = SyncProfile._(
     id: 'original',
     label: 'Original files',
-    summary: 'Every song exactly as it is on your computer. Largest, and the '
+    summary: 'Every song exactly as the library holds it. Largest, and the '
         'only setting where a lossless album stays lossless on your phone.',
     rule: ConversionRule.none,
   );

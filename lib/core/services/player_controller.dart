@@ -297,9 +297,12 @@ class PlayerController extends ChangeNotifier {
       // them to do the one thing that also cannot happen right now.
       _lastError = tracks.isEmpty
           ? null
-          : 'None of this is on this device, and the devices holding it are '
-              'not connected. Reconnect to one of them, or sync these songs '
-              'while you are in range.';
+          // "Libraries", and "download" rather than "sync": sync is the
+          // background operation that keeps a whole library in step, and what
+          // is being suggested here is keeping these particular songs.
+          : 'None of this is on this device, and the libraries holding it are '
+              'not connected. Reconnect to one of them, or download these '
+              'songs while you are in range.';
       notifyListeners();
       return;
     }

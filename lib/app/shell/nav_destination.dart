@@ -205,8 +205,14 @@ final desktopDestinations = <NavDestination>[
 /// sync client second.
 ///
 /// ```text
-/// Home   Library   Search   Settings
+/// Home   Library   Explore   Settings
 /// ```
+///
+/// Each answers one question, and they are deliberately different questions:
+/// what have I been listening to, what have I saved, and what can I reach right
+/// now. The third used to be called Search, which named the control rather than
+/// the place — searching is one thing you do in Explore, alongside seeing which
+/// libraries are answering and browsing any of them.
 ///
 /// Three of those are music and the fourth is not, which is the whole question
 /// this list had to answer. Settings used to be a glyph in the corner of Home,
@@ -222,7 +228,7 @@ final desktopDestinations = <NavDestination>[
 /// does not, so the phone spends a tab and the desktop spends a gap.
 ///
 /// It is appended rather than inserted, and that ordering is load-bearing:
-/// `ShellNavigation.homeTab`, `libraryTab` and `searchTab` are index constants
+/// `ShellNavigation.homeTab`, `libraryTab` and `exploreTab` are index constants
 /// other screens navigate by — the sync screen sends people to `libraryTab`
 /// when a download finishes — and appending is what keeps all three pointing
 /// where they always did. Inserting Settings anywhere else would compile,
@@ -239,9 +245,9 @@ const mobileDestinations = <NavDestination>[
     selectedIcon: Icons.library_music_rounded,
   ),
   NavDestination(
-    label: 'Search',
-    icon: Icons.search_outlined,
-    selectedIcon: Icons.search_rounded,
+    label: 'Explore',
+    icon: Icons.explore_outlined,
+    selectedIcon: Icons.explore_rounded,
   ),
   NavDestination(
     label: 'Settings',

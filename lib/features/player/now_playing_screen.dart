@@ -6,12 +6,14 @@ import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
 import '../../core/models/track.dart';
+import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/utils/haptics.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../design/design.dart';
+import '../../mobile/mobile_controller.dart';
 import 'queue_sheet.dart';
 import 'seek_hold.dart';
 import 'sleep_timer_sheet.dart';
@@ -593,16 +595,36 @@ class _Headline extends StatelessWidget {
         // The one thing a streaming app never has to say: where this audio is
         // coming from. Silent when the file is on the device, because that is
         // the normal case.
+        //
+        // Named where the name is known. "ON PC" was true of a phone that
+        // could be paired with exactly one computer and is a guess on one that
+        // can reach several — the music might be on a home server or in
+        // somebody else's library, and saying which is the difference between
+        // a label and an answer. The controller is asked for only on the phone,
+        // the same guard every shared screen uses, because the computer does
+        // not register one; that branch is unreachable there anyway, since a
+        // computer's own files are always playable offline.
         if (!track.isPlayableOffline) ...[
           const SizedBox(height: AppSpace.sm),
           Text(
-            Availability.onPc.toUpperCase(),
+            _sourceLabel(context, track).toUpperCase(),
             style: AppType.utility
                 .copyWith(color: PosterSurface.inkSoftOf(context)),
           ),
         ],
       ],
     );
+  }
+
+  /// What to call the place this audio is coming from.
+  ///
+  /// The library's own name when this phone knows it, and the state word
+  /// otherwise — which covers the computer, where there is no registry to ask,
+  /// and a song whose library has since been forgotten.
+  String _sourceLabel(BuildContext context, Track track) {
+    if (!context.read<AppRole>().isMobile) return Availability.streaming;
+    final from = context.watch<MobileController>().libraryFor(track);
+    return from?.name ?? Availability.streaming;
   }
 }
 

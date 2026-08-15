@@ -6,6 +6,7 @@ import '../core/app_info.dart';
 import '../core/audio/sync_profile.dart';
 import '../core/database/app_database.dart';
 import '../core/models/device.dart';
+import '../core/models/music_library.dart';
 import '../core/models/sync_status.dart';
 import '../core/models/track.dart';
 import '../core/models/track_availability.dart';
@@ -106,6 +107,16 @@ class MobileController extends ChangeNotifier {
   /// does not. Missing means "not yet asked", which reads as offline.
   final Map<String, LinkState> _links = {};
 
+  /// What each registered library last said it speaks.
+  ///
+  /// Per library rather than the single scalar this used to be, because likes
+  /// are delivered to whichever library holds the song — so the question "can
+  /// this peer keep a like" has to be answerable about any of them, not only
+  /// the one the Sync screen happens to be about. Missing means the oldest
+  /// protocol there has ever been, which is the safe reading: it means "do not
+  /// try", and a like stays in the outbox instead of being posted at a wall.
+  final Map<String, int> _protocols = {};
+
   /// The computer the sync controls act on.
   ///
   /// Syncing is a conversation with one library at a time — a progress bar that
@@ -124,13 +135,6 @@ class MobileController extends ChangeNotifier {
   Compatibility _updateNeeded = Compatibility.ok;
   String _serverVersion = '';
 
-  /// What the paired computer last said it speaks.
-  ///
-  /// Kept because one feature has to ask: a like is only sent to a computer
-  /// that can keep it, and asking first is cleaner than posting to every
-  /// computer and reading the 404s. Assumed to be the oldest protocol there has
-  /// ever been until a status reply says otherwise.
-  int _serverProtocol = 1;
   bool _stopping = false;
   bool _pausedByBackground = false;
 
@@ -171,6 +175,131 @@ class MobileController extends ChangeNotifier {
     return null;
   }
 
+  // ------------------------------------------------------------- the libraries
+
+  /// Every source of music this player can currently reach for, this phone
+  /// included.
+  ///
+  /// The list Explore is built from, and the one place the product's own idea
+  /// of a "library" is assembled. It is derived rather than stored: three of
+  /// each entry's fields come off the devices table, one is counted out of the
+  /// mirror, and the link state is true only until somebody leaves the house.
+  ///
+  /// This phone comes first and always exists, because it is the only entry
+  /// that cannot be taken away — and because a list of sources that omits the
+  /// music you are actually holding describes the wrong product.
+  List<MusicLibrary> get libraries => [
+        thisDeviceLibrary,
+        for (final device in _devices) libraryForDevice(device),
+      ];
+
+  /// The phone's own downloaded music, as a library.
+  MusicLibrary get thisDeviceLibrary => MusicLibrary.onThisDevice(
+        name: _identity.name,
+        trackCount: _library.downloadedCount,
+      );
+
+  /// One registered computer, seen as a library.
+  ///
+  /// The count prefers what the computer itself said over what the mirror
+  /// holds, and falls back to the mirror when it has said nothing yet. A
+  /// library part-way through its first sync would otherwise advertise the
+  /// fraction that had arrived.
+  MusicLibrary libraryForDevice(PairedDevice device) {
+    // Counted only when the library has never said how big it is. The walk is
+    // over the whole track table and this method is called per row on screens
+    // that name a song's source, so doing it unconditionally cost a full pass
+    // per row per rebuild to produce a number that was then thrown away.
+    final count = device.trackCount > 0
+        ? device.trackCount
+        : _library.allTracks.where((t) => t.originDeviceId == device.id).length;
+    return MusicLibrary(
+      id: device.id,
+      name: device.name,
+      kind: device.kind,
+      grant: device.grant,
+      trackCount: count,
+      link: linkFor(device.id),
+      addedAt: device.pairedAt,
+      lastConnectedAt: device.lastSeen,
+    );
+  }
+
+  /// Which library holds [track], including this phone when it has the file.
+  ///
+  /// Answers the question a row asks — "where is this from" — with one object
+  /// rather than making every call site pair a device lookup with a check on
+  /// the sync state.
+  MusicLibrary? libraryFor(Track track) {
+    if (track.isPlayableOffline) return thisDeviceLibrary;
+    final device = deviceForTrack(track);
+    return device == null ? null : libraryForDevice(device);
+  }
+
+  /// Libraries that can serve music this second, this phone included.
+  List<MusicLibrary> get reachableLibraries =>
+      libraries.where((l) => l.isReachable).toList();
+
+  /// How many songs this player can play right now, from anywhere.
+  ///
+  /// The honest version of what used to be said as a count of what was
+  /// missing. It is a statement about reach rather than about failure, and it
+  /// moves as machines wake and sleep — which is a property of libraries that
+  /// live on other computers, not a fault.
+  int get availableTrackCount =>
+      _library.allTracks.where((t) => standingFor(t).isPlayable).length;
+
+  /// How many separate libraries are currently answering, this phone aside.
+  int get connectedLibraryCount =>
+      _devices.where((d) => isReachable(d.id)).length;
+
+  /// How many libraries this player can reach right now, this phone included.
+  ///
+  /// The number every "across N libraries" sentence counts, and it exists as
+  /// one getter because three screens were each adding one to
+  /// [connectedLibraryCount] in their own way and a fourth was not — so with a
+  /// single computer paired, one tab said "1 library" while the next said
+  /// "across 2". Whether the phone counts as a library is a product question
+  /// with one answer (it does; that is the whole premise), and it should be
+  /// answered here rather than at each call site.
+  int get reachableLibraryCount => connectedLibraryCount + 1;
+
+  /// Whether a copy of [track] may be taken onto this phone.
+  ///
+  /// Three questions in one, and they have to be asked together: the file must
+  /// not already be here, the library holding it must be reachable, and it must
+  /// permit downloading. The third is new and is the reason this exists — a
+  /// shared library may allow streaming and refuse copies, and every download
+  /// affordance in the interface has to read the same answer or the app will
+  /// offer a button that fails.
+  ///
+  /// Asked of the device rather than of a composed [MusicLibrary], and that is
+  /// not a style choice. This runs inside the build of every visible row, and
+  /// the controller notifies several times a second during a sync; going
+  /// through [libraryForDevice] would count the whole track table once per row
+  /// per notification to answer a question that is two booleans and a
+  /// timestamp. The composed object is for describing a library, not for
+  /// interrogating one.
+  bool canDownload(Track track) {
+    if (track.isPlayableOffline) return false;
+    final device = deviceForTrack(track);
+    if (device == null) return false;
+    return isReachable(device.id) && device.grant.allowsDownloadNow();
+  }
+
+  /// Whether [track] may be streamed from the library that holds it.
+  ///
+  /// The other half of [canDownload], and the half that was missing: a grant
+  /// can permit downloading and refuse streaming, and an expired grant permits
+  /// neither. Without this the phone would draw a row as playable, hand the
+  /// player a URL, and have the far end refuse it — with the library described
+  /// as "Access ended" on the screen next door.
+  ///
+  /// Cheap for the same reason [canDownload] is, and for the same call site:
+  /// [standingFor] runs for every row in every list.
+  bool _canStream(PairedDevice device) =>
+      isReachable(device.id) && device.grant.allowsStreamingNow();
+
   /// The computer holding [track]'s audio, when this phone still knows it.
   ///
   /// Falls back to the active computer for rows stamped with nothing — a
@@ -198,7 +327,11 @@ class MobileController extends ChangeNotifier {
       return const TrackStanding(TrackAvailability.unavailable);
     }
     return TrackStanding(
-      isReachable(device.id)
+      // Reachable *and* permitted. A library that is awake and has said this
+      // phone may not stream from it is exactly as unable to produce sound as
+      // one that is asleep, and drawing the row as playable would promise
+      // something the far end has already said it will refuse.
+      _canStream(device)
           ? TrackAvailability.streamable
           : TrackAvailability.unavailable,
       deviceName: device.name,
@@ -212,7 +345,7 @@ class MobileController extends ChangeNotifier {
   /// than stalling on a socket that will never open.
   Uri? streamUriFor(Track track) {
     final device = deviceForTrack(track);
-    if (device == null || !isReachable(device.id)) return null;
+    if (device == null || !_canStream(device)) return null;
     if (device.host == null || device.port == null) return null;
     return apiUri(
       device.baseUri(),
@@ -724,13 +857,21 @@ class MobileController extends ChangeNotifier {
       // `libraryVersion` proves the pairing is still valid, which is what
       // actually matters before syncing.
       await client.libraryVersion();
-      final seen = device.copyWith(lastSeen: DateTime.now());
+      final seen = device.copyWith(
+        lastSeen: DateTime.now(),
+        // How big this library says it is, written down every time it answers.
+        // Explore reads it to describe a library that has since gone to sleep,
+        // and a source that forgot its own size the moment it went offline
+        // would read as broken rather than as away.
+        trackCount: status.trackCount,
+      );
       await _remember(seen);
       _replaceDevice(seen);
+      // Recorded for every library, not only the active one — see [_protocols].
+      _protocols[device.id] = status.protocolVersion;
       if (isActive) {
         _updateNeeded = Compatibility.ok;
         _serverVersion = status.appVersion;
-        _serverProtocol = status.protocolVersion;
       }
       _setLink(device.id, LinkState.connected);
       _lastCheckedAt = DateTime.now();
@@ -766,17 +907,23 @@ class MobileController extends ChangeNotifier {
   }
 
   String _incompatibilityMessage(Compatibility verdict, ServerStatus status) {
+    // The library's own name, and only "that library" when it has not given
+    // one. The machine on the other end is not assumed to be this person's, so
+    // there is no "your computer" to send them to — but there is almost always
+    // a name, because a status reply carries one.
     final named = status.appVersion.isEmpty
-        ? 'your computer'
+        ? (status.deviceName.isEmpty
+            ? 'that library'
+            : status.deviceName)
         : '${status.deviceName} (version ${status.appVersion})';
 
     return switch (verdict) {
       Compatibility.updateThisDevice =>
         'This phone is running Swayve $kAppVersion, which is too old for '
-            '$named. Update the app on this phone to start syncing again.',
+            '$named. Update the app on this phone to connect again.',
       Compatibility.updatePeer =>
-        'The Swayve app on $named is too old for this phone. Update it on '
-            'your computer to start syncing again.',
+        'The Swayve app on $named is too old for this phone. Update it there '
+            'to connect again.',
       Compatibility.ok => '',
     };
   }
@@ -826,6 +973,12 @@ class MobileController extends ChangeNotifier {
         port: port,
         pairedAt: DateTime.now(),
         lastSeen: DateTime.now(),
+        // What this computer says the token may do, and how big it says it is.
+        // Both are read at pairing because it is the one moment the far end is
+        // certain to be talking to us — and because Explore has to be able to
+        // describe a library that goes to sleep immediately afterwards.
+        grant: result.grant,
+        trackCount: result.server.trackCount,
       );
 
       // Added to the registry rather than replacing it. A phone used to be
@@ -894,7 +1047,6 @@ class MobileController extends ChangeNotifier {
     _plan = null;
     _updateNeeded = Compatibility.ok;
     _serverVersion = '';
-    _serverProtocol = 1;
     _error = null;
     _db.setSetting(SettingKeys.pairedServerId, device.id);
     notifyListeners();
@@ -918,13 +1070,13 @@ class MobileController extends ChangeNotifier {
         if (device.id != deviceId) device,
     ];
     _links.remove(deviceId);
+    _protocols.remove(deviceId);
 
     if (_server?.id == deviceId) {
       _server = _devices.firstOrNull;
       _plan = null;
       _updateNeeded = Compatibility.ok;
       _serverVersion = '';
-      _serverProtocol = 1;
       if (_server == null) {
         _db.deleteSetting(SettingKeys.pairedServerId);
         _link = LinkState.unpaired;
@@ -982,28 +1134,60 @@ class MobileController extends ChangeNotifier {
   /// phone, the like is safely on disk either way, and telling somebody their
   /// heart has not synced yet would be raising an alarm about a thing that is
   /// working exactly as designed.
-  Future<void> _flushLikes() async {
-    if (_flushingLikes) return;
-    final device = _server;
-    if (device == null || _link != LinkState.connected) return;
+  /// The library that should be told about a like, when there is one.
+  ///
+  /// Whichever one holds the song. This used to be the active computer for
+  /// every like regardless, which was wrong the moment a phone could be paired
+  /// with two: hearting something on the laptop while the desktop was the
+  /// active one posted the like to the desktop, which answered 404 because it
+  /// has never heard of that track — and the like was then dropped as
+  /// undeliverable rather than kept for the machine that wanted it.
+  ///
+  /// Null when the song has no known library, when that library is asleep, or
+  /// when it is too old to keep likes. All three mean the same thing here: not
+  /// now, leave it in the outbox.
+  PairedDevice? _likeDestination(PendingLike like) {
+    final track = _library.trackById(like.trackId);
+    final device = track == null ? null : deviceForTrack(track);
+    if (device == null || !isReachable(device.id)) return null;
 
     // Asked rather than attempted. A computer from before protocol
     // [kLikesProtocol] answers 404 to every one of these, and posting a
     // library's worth of likes at a wall to find that out would be slower and
     // no more informative than reading the version it already told us.
-    if (_serverProtocol < kLikesProtocol) return;
+    if ((_protocols[device.id] ?? 1) < kLikesProtocol) return null;
+    return device;
+  }
+
+  Future<void> _flushLikes() async {
+    if (_flushingLikes) return;
+    if (_devices.isEmpty) return;
     if (LikeOutbox.load(_db).isEmpty) return;
 
-    final client = _clientFor(device);
-    if (client == null) return;
-
     _flushingLikes = true;
+    // One client per library, opened on demand and closed together at the end,
+    // so a queue holding likes for three computers does not open and tear down
+    // a connection per entry.
+    final clients = <String, LibraryClient>{};
     try {
       while (true) {
         final owed = LikeOutbox.load(_db).entries;
         if (owed.isEmpty) return;
 
+        // Whether this pass managed to deliver anything at all. Without it a
+        // queue whose every entry belongs to a sleeping computer would spin
+        // this loop forever: nothing is delivered, nothing is forgotten, and
+        // the outbox is never empty.
+        var delivered = false;
+
         for (final like in owed) {
+          final device = _likeDestination(like);
+          if (device == null) continue;
+
+          final client =
+              clients[device.id] ??= _clientFor(device) ?? _nullClient;
+          if (identical(client, _nullClient)) continue;
+
           try {
             await client.setLiked(
               trackId: like.trackId,
@@ -1014,9 +1198,13 @@ class MobileController extends ChangeNotifier {
           } on LibraryClientException {
             // Asleep, unreachable, or a pairing that was revoked. The queue is
             // the entire point: what is left stays where it is and goes out
-            // the next time this phone finds its computer.
-            return;
+            // the next time this phone finds that library. Only this library's
+            // entries are abandoned — the others may still be deliverable.
+            clients[device.id] = _nullClient;
+            continue;
           }
+
+          delivered = true;
 
           // Re-read rather than mutating the snapshot, because a tap during
           // the request above has already been written to disk and must not be
@@ -1032,12 +1220,26 @@ class MobileController extends ChangeNotifier {
               ..save(_db);
           }
         }
+
+        if (!delivered) return;
       }
     } finally {
       _flushingLikes = false;
-      client.close();
+      for (final client in clients.values) {
+        if (!identical(client, _nullClient)) client.close();
+      }
     }
   }
+
+  /// Stands in for "this library is not worth trying again on this pass".
+  ///
+  /// A sentinel rather than a nullable map value, so that "not looked up yet"
+  /// and "looked up and unusable" stay different answers — the first should be
+  /// resolved, the second should be skipped.
+  static final LibraryClient _nullClient = LibraryClient(
+    baseUri: Uri(scheme: 'http', host: '127.0.0.1', port: 1),
+    token: '',
+  );
 
   // ------------------------------------------------------------------- sync
 
@@ -1218,9 +1420,9 @@ class MobileController extends ChangeNotifier {
       _error = _link == LinkState.incompatible
           ? _error
           : unreachable.length == tracks.length && tracks.length > 1
-              ? 'None of these songs can be fetched right now — the computers '
-                  'holding them are not answering.'
-              : "Can't reach the computer holding this music right now.";
+              ? 'None of these songs can be downloaded right now — the '
+                  'libraries holding them are not connected.'
+              : "Can't reach the library holding this music right now.";
       notifyListeners();
       return;
     }

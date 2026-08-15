@@ -229,7 +229,7 @@ class _LabelSection extends StatelessWidget {
           runSpacing: AppSpace.sm,
           children: const [
             StatusLabel(Availability.onDevice, tone: StatusTone.positive),
-            StatusLabel(Availability.onPc),
+            StatusLabel(Availability.streaming, tone: StatusTone.active),
             StatusLabel(Availability.syncing, tone: StatusTone.active),
             StatusLabel(Availability.offline, tone: StatusTone.caution),
             StatusLabel(Availability.failed, tone: StatusTone.negative),
@@ -623,7 +623,7 @@ class _EmptySection extends StatelessWidget {
           height: 220,
           child: EmptyState(
             headline: "Can't\nreach it.",
-            message: 'Your PC is asleep or on another network. '
+            message: 'That library is asleep or on another network. '
                 'Music already on this device still plays.',
             tone: EmptyTone.warning,
           ),

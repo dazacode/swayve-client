@@ -98,11 +98,22 @@ class StatusLabel extends StatelessWidget {
 /// words everywhere in the app. Nothing in the interface says `cached`,
 /// `remote` or `LAN`.
 abstract final class Availability {
-  /// Held on this device; plays with the computer switched off.
+  /// Held on this device; plays with everything else switched off.
+  ///
+  /// The single label for that figure, everywhere it is counted — Home,
+  /// Library, Explore and Settings each had their own wording for it ("On
+  /// device", "On this phone", "On Sean's iPhone"), which made one number look
+  /// like four different measurements.
   static const onDevice = 'On device';
 
-  /// Lives on the computer; needs it awake to play.
-  static const onPc = 'On PC';
+  /// Playing over the network, from a library that is answering.
+  ///
+  /// Replaces the old `onPc`, which was the wrong shape once a phone could
+  /// reach more than one library and none of them was necessarily a PC — the
+  /// music might be on a home server, or on somebody else's machine. Where the
+  /// library's name is known the interface says the name; this is what it says
+  /// when it is describing the *state* rather than the place.
+  static const streaming = 'Streaming';
 
   /// Coming across now.
   static const syncing = 'Syncing';
@@ -110,7 +121,7 @@ abstract final class Availability {
   /// Known to the library, not yet held.
   static const available = 'Available';
 
-  /// The computer can't be reached.
+  /// The library holding it can't be reached.
   static const offline = 'Offline';
 
   /// The transfer failed.

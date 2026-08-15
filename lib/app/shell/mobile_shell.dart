@@ -6,10 +6,10 @@ import 'package:provider/provider.dart';
 import '../../core/utils/haptics.dart';
 import '../../core/utils/touch.dart';
 import '../../design/design.dart';
+import '../../features/explore/explore_screen.dart';
 import '../../features/home/home_screen.dart';
 import '../../features/library/library_screen.dart';
 import '../../features/player/mini_player.dart';
-import '../../features/search/search_screen.dart';
 import '../../features/settings/settings_screen.dart';
 import '../../mobile/mobile_controller.dart';
 import '../router.dart';
@@ -63,7 +63,11 @@ class _MobileShellState extends State<MobileShell>
   static const _pages = <Widget>[
     HomeScreen(),
     LibraryScreen(),
-    SearchScreen(),
+    // Explore, not Search. The desktop keeps `SearchScreen` as its own
+    // destination — one computer, one library, one set of results — while the
+    // phone's third tab is the wider question that search is only part of:
+    // which libraries this player can reach at all, and what is on them.
+    ExploreScreen(),
     // `embedded` exactly as [DesktopShell] passes it, and for the same two
     // reasons: the flag drops the screen's own `Scaffold`, which here would be
     // a second one inside this one, and its back button, which a tab root has

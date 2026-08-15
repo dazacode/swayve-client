@@ -277,7 +277,7 @@ class SignalPath {
       // rather than letting a bitrate badge imply it was always this size.
       final origin = sourceSpec!;
       if (origin.codec.isLossless) {
-        return 'Made from the lossless copy on your computer to save space '
+        return 'Made from the lossless copy in the library to save space '
             'here. Compressed once${output.isLossyLink ? ', then again by the '
                 'wireless link' : ' — the wire adds nothing on top'}.';
       }

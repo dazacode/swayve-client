@@ -33,7 +33,18 @@ library;
 /// [kMinCompatibleProtocol] therefore stays at 1, as it has through every bump
 /// so far. It moves when an old peer genuinely cannot work, and an old peer
 /// that simply keeps its likes on the phone is working.
-const int kProtocolVersion = 4;
+/// 5 added grants: a computer now says, when it hands out a token, what that
+/// token is allowed to do — stream, download, and until when. Additive in the
+/// same deliberate way. Downwards: a computer too old to send one is read as
+/// granting everything, which is precisely what it does, so nothing a person
+/// already had is taken away by updating their phone. Upwards: a phone too old
+/// to look for the grant ignores the extra key and behaves as it always has.
+///
+/// The enforcement that matters is the computer's, not the phone's. A grant
+/// the phone respects is a courtesy — it stops the interface offering a button
+/// that would fail — and it is written here first so that the day the desktop
+/// starts refusing a download, the phone is already asking the question.
+const int kProtocolVersion = 5;
 
 /// The protocol from which a peer can be told about a like.
 ///
@@ -41,6 +52,15 @@ const int kProtocolVersion = 4;
 /// because those checks are the whole compatibility story for this feature and
 /// a literal there would be unreadable the moment the version moves again.
 const int kLikesProtocol = 4;
+
+/// The protocol from which a computer states what a token may do.
+///
+/// Below it, silence means everything — see [LibraryGrant.fromJson], which is
+/// the one place that default lives.
+const int kGrantsProtocol = 5;
+
+/// The key a grant travels under, in the pairing reply and in `/api/status`.
+const String kGrantKey = 'grant';
 
 /// The oldest peer this build will still talk to.
 ///
@@ -107,6 +127,27 @@ const String kTokenQueryParam = 'token';
 /// Absent means "whatever you have" — which is how a build from before quality
 /// profiles existed asks, and it still gets the right answer.
 const String kProfileQueryParam = 'profile';
+
+/// Set by the phone when the bytes it is asking for are going to be *kept*.
+///
+/// The audio route serves both listening and keeping, and a library that
+/// permits one and not the other has no way to tell them apart from the request
+/// alone — the same range GET starts a stream and starts a download. So the
+/// phone declares its intent.
+///
+/// Stating the obvious about what this is worth: a phone that lied would get
+/// the bytes, and could keep them regardless. It is not a security boundary and
+/// nothing here pretends otherwise — the token already grants read access to
+/// the whole library over an unencrypted LAN. What it buys is that the two
+/// *honest* cases stay distinguishable, so a stream-only library can refuse a
+/// download the phone has already decided not to offer, and both ends agree on
+/// what happened instead of one silently doing something the other forbade.
+const String kDownloadIntentParam = 'download';
+
+/// HTTP 403. The token is valid and the answer is still no — the library does
+/// not permit this, or no longer permits anything. Deliberately not 401, which
+/// the phone treats as "this pairing is dead" and would act on by unpairing.
+const int kForbiddenStatus = 403;
 
 /// Headers describing the bytes actually being sent, which are not necessarily
 /// the bytes on the computer's disk.

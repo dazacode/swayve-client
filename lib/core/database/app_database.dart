@@ -6,6 +6,7 @@ import '../audio/audio_quality.dart';
 import '../models/artist_profile.dart';
 import '../models/device.dart';
 import '../models/intake.dart';
+import '../models/music_library.dart';
 import '../models/track.dart';
 import '../models/track_edit.dart';
 
@@ -20,7 +21,7 @@ class AppDatabase {
 
   final Database _db;
 
-  static const _schemaVersion = 8;
+  static const _schemaVersion = 9;
 
   static AppDatabase open(String path) {
     final db = sqlite3.open(path);
@@ -105,13 +106,18 @@ class AppDatabase {
       ''')
       ..execute('''
         CREATE TABLE IF NOT EXISTS devices (
-          id        TEXT PRIMARY KEY,
-          name      TEXT NOT NULL,
-          token     TEXT NOT NULL,
-          host      TEXT,
-          port      INTEGER,
-          paired_at INTEGER NOT NULL,
-          last_seen INTEGER
+          id                TEXT PRIMARY KEY,
+          name              TEXT NOT NULL,
+          token             TEXT NOT NULL,
+          host              TEXT,
+          port              INTEGER,
+          paired_at         INTEGER NOT NULL,
+          last_seen         INTEGER,
+          kind              TEXT NOT NULL DEFAULT 'myComputer',
+          allow_streaming   INTEGER NOT NULL DEFAULT 1,
+          allow_download    INTEGER NOT NULL DEFAULT 1,
+          access_expires_at INTEGER,
+          track_count       INTEGER NOT NULL DEFAULT 0
         )
       ''')
       ..execute(_createEditsTable)
@@ -232,6 +238,47 @@ class AppDatabase {
         "UPDATE tracks SET origin_device_id = "
         "(SELECT value FROM settings WHERE key = 'paired_server_id') "
         'WHERE origin_device_id IS NULL',
+      );
+    }
+
+    if (from < 9) {
+      // A paired device stops being "the computer" and becomes a library: one
+      // authorised source among several, which may belong to somebody else and
+      // may not permit everything.
+      //
+      // Every default here is chosen to describe what the app already does
+      // rather than what it is about to be able to do. A pairing that existed
+      // before this migration was, by definition, this person's own computer
+      // serving its whole library to anybody holding a valid token, forever —
+      // so `myComputer`, both permissions on, and no expiry are not neutral
+      // guesses, they are the truth about those rows. Anything stricter would
+      // take away downloads that worked before the update.
+      //
+      // Guarded one column at a time for the reason spelled out at version 8:
+      // this runs outside a transaction, so a process killed midway comes back
+      // to a database holding some of these columns and still claiming to be
+      // at 8.
+      for (final column in const [
+        "kind TEXT NOT NULL DEFAULT 'myComputer'",
+        'allow_streaming INTEGER NOT NULL DEFAULT 1',
+        'allow_download INTEGER NOT NULL DEFAULT 1',
+        'access_expires_at INTEGER',
+        'track_count INTEGER NOT NULL DEFAULT 0',
+      ]) {
+        final name = column.split(' ').first;
+        if (!_hasColumn('devices', name)) {
+          _db.execute('ALTER TABLE devices ADD COLUMN $column');
+        }
+      }
+
+      // What each library holds, taken from the mirror this phone already has.
+      // Without it every connected computer would read "0 songs" in Explore
+      // until its next sync finished, which is the one screen whose whole job
+      // is to say how much music is within reach.
+      _db.execute(
+        'UPDATE devices SET track_count = ('
+        '  SELECT COUNT(*) FROM tracks WHERE tracks.origin_device_id = devices.id'
+        ') WHERE track_count = 0',
       );
     }
   }
@@ -1296,10 +1343,20 @@ class AppDatabase {
   }
 
   void upsertDevice(PairedDevice device) => _db.execute(
-        'INSERT INTO devices (id, name, token, host, port, paired_at, last_seen) '
-        'VALUES (?,?,?,?,?,?,?) '
+        'INSERT INTO devices (id, name, token, host, port, paired_at, last_seen, '
+        'kind, allow_streaming, allow_download, access_expires_at, track_count) '
+        'VALUES (?,?,?,?,?,?,?,?,?,?,?,?) '
         'ON CONFLICT(id) DO UPDATE SET name = excluded.name, token = excluded.token, '
-        'host = excluded.host, port = excluded.port, last_seen = excluded.last_seen',
+        'host = excluded.host, port = excluded.port, last_seen = excluded.last_seen, '
+        'kind = excluded.kind, allow_streaming = excluded.allow_streaming, '
+        'allow_download = excluded.allow_download, '
+        'access_expires_at = excluded.access_expires_at, '
+        // The count a library reports is the one thing here a re-pairing must
+        // not be allowed to zero. Re-pairing writes a fresh token before any
+        // sync has run, and `excluded.track_count` at that moment is whatever
+        // the caller happened to know — which for the pairing path is nothing.
+        'track_count = CASE WHEN excluded.track_count > 0 '
+        'THEN excluded.track_count ELSE devices.track_count END',
         [
           device.id,
           device.name,
@@ -1308,11 +1365,43 @@ class AppDatabase {
           device.port,
           device.pairedAt.millisecondsSinceEpoch,
           device.lastSeen?.millisecondsSinceEpoch,
+          device.kind.name,
+          device.grant.allowStreaming ? 1 : 0,
+          device.grant.allowDownload ? 1 : 0,
+          device.grant.expiresAt?.millisecondsSinceEpoch,
+          device.trackCount,
         ],
       );
 
   void deleteDevice(String id) =>
       _db.execute('DELETE FROM devices WHERE id = ?', [id]);
+
+  /// Records how big a library said it was.
+  ///
+  /// Its own statement, not a count of the mirror. The two differ while a
+  /// first sync is still running, and during that window the honest number is
+  /// the one the computer gave — a library that reads "12 songs" halfway
+  /// through arriving looks like a library that has lost most of itself.
+  void setDeviceTrackCount(String id, int count) => _db.execute(
+        'UPDATE devices SET track_count = ? WHERE id = ?',
+        [count, id],
+      );
+
+  /// Replaces what a library is permitted to do.
+  ///
+  /// Separate from [upsertDevice] because a grant changes for a different
+  /// reason than an address does: one is the far end changing its mind, the
+  /// other is a laptop getting a new DHCP lease.
+  void setDeviceGrant(String id, LibraryGrant grant) => _db.execute(
+        'UPDATE devices SET allow_streaming = ?, allow_download = ?, '
+        'access_expires_at = ? WHERE id = ?',
+        [
+          grant.allowStreaming ? 1 : 0,
+          grant.allowDownload ? 1 : 0,
+          grant.expiresAt?.millisecondsSinceEpoch,
+          id,
+        ],
+      );
 
   // --------------------------------------------------------------- mapping
 
@@ -1401,6 +1490,20 @@ class AppDatabase {
         lastSeen: row['last_seen'] == null
             ? null
             : DateTime.fromMillisecondsSinceEpoch(row['last_seen'] as int),
+        // Guarded through [_override] rather than read straight off the row:
+        // the desktop's pairing manager selects specific columns in places, and
+        // a missing column here should read as "the old behaviour" rather than
+        // throw. Absent means unrestricted, exactly as it does on the wire.
+        kind: LibraryKind.fromName(_override(row, 'kind') as String?),
+        grant: LibraryGrant(
+          allowStreaming: (_override(row, 'allow_streaming') as int?) != 0,
+          allowDownload: (_override(row, 'allow_download') as int?) != 0,
+          expiresAt: switch (_override(row, 'access_expires_at')) {
+            final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
+            _ => null,
+          },
+        ),
+        trackCount: (_override(row, 'track_count') as int?) ?? 0,
       );
 }
 

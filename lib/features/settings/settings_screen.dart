@@ -839,6 +839,7 @@ class _DesktopSettings extends StatelessWidget {
         _DeviceNameSection(
           title: 'This computer',
           hint: 'Shown on your phone when pairing',
+          example: 'My PC',
           name: desktop.identity.name,
           onRename: desktop.rename,
         ),
@@ -1134,7 +1135,8 @@ class _MobileSettings extends StatelessWidget {
       children: [
         _DeviceNameSection(
           title: 'This phone',
-          hint: 'What your computer lists this device as',
+          hint: 'What your libraries list this phone as',
+          example: 'My iPhone',
           name: mobile.identity.name,
           onRename: mobile.rename,
         ),
@@ -1167,7 +1169,7 @@ class _MobileSettings extends StatelessWidget {
               ? null
               : ProgressLine(
                   value: storage.fractionUsed,
-                  height: 4,
+                  height: AppSpace.xxs,
                   color: storage.isOverBudget
                       ? context.music.negative
                       : context.music.accent,
@@ -1186,7 +1188,7 @@ class _MobileSettings extends StatelessWidget {
             ),
             if (mobile.isPaired) ...[
               SettingsRow(
-                label: mobile.devices.length > 1 ? 'Devices' : 'Computer',
+                label: mobile.devices.length > 1 ? 'Libraries' : 'Library',
                 value: mobile.devices.length > 1
                     ? '${mobile.connectedCount} of ${mobile.devices.length} '
                         'connected'
@@ -1204,15 +1206,15 @@ class _MobileSettings extends StatelessWidget {
             children: [
               if (!mobile.isPaired) ...[
                 const SettingsNote(
-                  'No computer connected. Everything already downloaded still '
-                  'plays; a computer is only needed to receive new songs.',
+                  'No library connected. Everything already downloaded still '
+                  'plays; a library is only needed to find new music.',
                 ),
                 const SizedBox(height: AppSpace.md),
               ],
               SettingsActions([
                 SettingsAction(
                   label:
-                      mobile.isPaired ? 'Your devices' : 'Connect a computer',
+                      mobile.isPaired ? 'Your libraries' : 'Connect a library',
                   onPressed: () => AppNavigator.openSync(context),
                 ),
               ]),
@@ -1226,12 +1228,19 @@ class _MobileSettings extends StatelessWidget {
   }
 }
 
-/// What the phone's library lists, as opposed to what it holds.
+/// How much music this phone can reach, and how much of it it is listing.
 ///
-/// One switch, and the numbers that make it mean something. The default is off,
-/// and the section exists to make that default legible rather than to hide it:
-/// a phone that quietly lists only a fifth of somebody's music, with no
-/// explanation anywhere, is a phone they will assume has lost the rest.
+/// The section that states §11 in numbers. It used to open with a switch called
+/// "Show hidden tracks" over a count of songs "on other devices", which framed
+/// a perfectly ordinary situation — some of your libraries are asleep — as
+/// something the app was withholding. What it says now is a fact about reach:
+/// this is what is on the phone, this is what can be played this second and
+/// across how many libraries, and this is what is waiting somewhere else.
+///
+/// The reach figure is counted rather than inferred from the download state,
+/// because streaming is the whole point of a paired library: a song on a
+/// computer that is awake plays now and is not on this phone, and any count
+/// that only knew about downloads would call it missing.
 class _LibrarySection extends StatelessWidget {
   const _LibrarySection({required this.mobile, required this.library});
 
@@ -1240,35 +1249,66 @@ class _LibrarySection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final elsewhere = library.trackCount - library.downloadedCount;
+    final onPhone = library.downloadedCount;
+    final available = mobile.availableTrackCount;
+
+    // This phone always counts as one, and it is the one that cannot go away —
+    // which is a product question with a single answer, so it is answered on
+    // the controller rather than re-added here. Four screens each doing this
+    // arithmetic privately is how "1 library" on one tab came to sit beside
+    // "across 2 libraries" on the next.
+    final reach = mobile.reachableLibraryCount;
+
+    // Everything the phone knows about that nothing can currently serve. Not
+    // the same number as `hiddenCount`, which is what the listings are holding
+    // back — a liked song from a sleeping library stays on screen and is
+    // counted here, because this row is about reach and that one is about
+    // what is drawn.
+    final away = library.trackCount - available;
     final showing = mobile.showHiddenTracks;
 
     return SettingsSection(
-      title: 'Library',
+      title: 'Your music',
       rows: [
+        // The shared word for this figure, not a fifth wording of it. Home,
+        // Library, Explore and this row were each counting the same songs and
+        // labelling them differently, which read as four measurements rather
+        // than one number.
+        SettingsRow(
+          label: Availability.onDevice,
+          value: pluralize(onPhone, 'song'),
+        ),
+        SettingsRow(
+          label: 'Available now',
+          value: pluralize(available, 'song'),
+          subtitle: reach == 1
+              ? 'This phone only — no other library is connected.'
+              : 'Across ${pluralize(reach, 'library', 'libraries')}.',
+        ),
+        if (away > 0)
+          SettingsRow(
+            label: 'In libraries that are away',
+            value: pluralize(away, 'song'),
+          ),
         SettingsSwitchRow(
-          title: 'Show hidden tracks',
-          subtitle: 'List songs from devices that are switched off or out of '
-              'range. They cannot be played until you reconnect.',
+          title: 'List music from libraries that are away',
+          subtitle: 'Shows songs whose library is not connected. They sit '
+              'greyed out until it is back, and say which one to reconnect to.',
           value: showing,
           onChanged: mobile.setShowHiddenTracks,
         ),
-        SettingsRow(
-          label: 'On this phone',
-          value: pluralize(library.downloadedCount, 'song'),
-        ),
-        if (elsewhere > 0)
-          SettingsRow(
-            label: 'On other devices',
-            value: pluralize(elsewhere, 'song'),
-          ),
       ],
+      // The second sentence is not a hedge. Liked music is never dropped from a
+      // listing, whatever this switch says, so "off" cannot honestly promise
+      // that everything on screen plays — and a promise the library breaks four
+      // rows later is worse than the caveat.
       footer: SettingsNote(
         showing
-            ? 'Unreachable songs are shown greyed out, and say which device to '
-                'reconnect to.'
-            : 'Off, everything in your library can be played: what is on this '
-                'phone, and what is on a connected device, which streams.',
+            ? 'Your whole collection is listed, whether or not it can be '
+                'played this second.'
+            : 'Off, the list is what plays now: what is on this phone, and what '
+                'is in a connected library, which streams. Anything you have '
+                'liked stays listed either way.',
       ),
     );
   }
@@ -1276,6 +1316,12 @@ class _LibrarySection extends StatelessWidget {
 
 /// Way in to the download settings, showing the two numbers that decide how
 /// much of a library fits on the phone.
+///
+/// "Download" is the word for one song, one album or one playlist being made to
+/// exist on this device (§12); "sync" is reserved for the background job that
+/// keeps a whole library in step, and it has a screen of its own. The footer
+/// here is the one place the difference is spelled out, because it is the
+/// difference between music that plays on a plane and music that does not.
 class _DownloadsSection extends StatelessWidget {
   const _DownloadsSection();
 
@@ -1308,6 +1354,10 @@ class _DownloadsSection extends StatelessWidget {
             onTap: open,
           ),
       ],
+      footer: const SettingsNote(
+        'Downloading a song keeps a copy on this phone, so it plays with every '
+        'library switched off.',
+      ),
     );
   }
 }
@@ -1498,8 +1548,8 @@ class _LockScreenSectionState extends State<_LockScreenSection> {
 /// The two things on a phone that throw something away.
 ///
 /// At the bottom, away from the switches. Both are recoverable in the way that
-/// matters — the music is still on the computer — and both say so, because a
-/// destructive button over someone's music library should never leave them
+/// matters — the music is still in the library it came from — and both say so,
+/// because a destructive button over someone's music should never leave them
 /// guessing how much it takes.
 class _RemoveSection extends StatelessWidget {
   const _RemoveSection({required this.mobile});
@@ -1517,7 +1567,7 @@ class _RemoveSection extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SettingsNote(
-            'Nothing here touches your computer. Anything removed can be '
+            'Nothing here touches your libraries. Anything removed can be '
             'downloaded again.',
           ),
           const SizedBox(height: AppSpace.md),
@@ -1530,7 +1580,7 @@ class _RemoveSection extends StatelessWidget {
             ),
             if (mobile.isPaired)
               SettingsAction(
-                label: 'Disconnect computer',
+                label: 'Disconnect a library',
                 tone: SettingsActionTone.quiet,
                 onPressed: () => _confirmUnpair(context),
               ),
@@ -1548,8 +1598,8 @@ class _RemoveSection extends StatelessWidget {
     final confirmed = await showAdaptiveConfirm(
       context,
       title: 'Remove ${pluralize(count, 'song')}?',
-      message: 'Frees $size on this phone. The songs stay in your library and '
-          'on your computer, so you can download them again whenever you want.',
+      message: 'Frees $size on this phone. The songs stay in the libraries they '
+          'came from, so you can download them again whenever you want.',
       confirmLabel: 'Remove',
       isDestructive: true,
     );
@@ -1561,11 +1611,18 @@ class _RemoveSection extends StatelessWidget {
   }
 
   Future<void> _confirmUnpair(BuildContext context) async {
+    // Named, because there can be more than one and this only ever disconnects
+    // the one the sync controls are pointed at. A button that said "computer"
+    // over a phone paired with a laptop and a desktop would be asking somebody
+    // to guess which of the two they were about to lose.
+    final name = mobile.server?.name;
+
     final confirmed = await showAdaptiveConfirm(
       context,
-      title: 'Disconnect computer?',
+      title: name == null ? 'Disconnect this library?' : 'Disconnect $name?',
       message: 'Your downloaded music stays on this phone and keeps playing. '
-          "You'll need to pair again to sync new songs.",
+          'Anything kept only there stops being playable until you connect it '
+          'again.',
       confirmLabel: 'Disconnect',
       isDestructive: true,
     );
@@ -1663,12 +1720,17 @@ class _ColourSection extends StatelessWidget {
   /// currently in force — reading the live accent would put whatever is playing
   /// into the row twice and make the first swatch mean "the one you already
   /// have" rather than "the house colour".
+  ///
+  /// Three of the eight are the status hues the product already owns, written
+  /// as their names rather than as their hex values. They were identical
+  /// literals sitting a few lines from the constants that define them, which is
+  /// the arrangement where a palette change lands everywhere except here.
   static const _seeds = <Color>[
     AppColors.accent,
-    Color(0xFFE5484D),
+    AppColors.negative,
     Color(0xFFF76B15),
-    Color(0xFFE7B23C),
-    Color(0xFF3ECF7E),
+    AppColors.caution,
+    AppColors.positive,
     Color(0xFF16C0C0),
     Color(0xFF8E4EC6),
     Color(0xFFE93D82),
@@ -1859,16 +1921,30 @@ class _SoundSection extends StatelessWidget {
   }
 }
 
+/// What this machine calls itself, on whichever machine is asking.
+///
+/// Shared by both roles, which is why the example is passed in rather than
+/// written here. The field used to be prompted with "My PC" on both — on the
+/// desktop that is the right shape of answer, and under a section headed "This
+/// phone" it was suggesting the user name their iPhone after a computer, in the
+/// one place in the product where "device" is supposed to mean the thing in
+/// their hand (§9).
 class _DeviceNameSection extends StatefulWidget {
   const _DeviceNameSection({
     required this.title,
     required this.hint,
+    required this.example,
     required this.name,
     required this.onRename,
   });
 
   final String title;
   final String hint;
+
+  /// The greyed-out suggestion in the empty field — a name of the same shape as
+  /// the one being asked for.
+  final String example;
+
   final String name;
   final Future<void> Function(String name) onRename;
 
@@ -1900,7 +1976,7 @@ class _DeviceNameSectionState extends State<_DeviceNameSection> {
               Expanded(
                 child: AppTextField(
                   controller: _controller,
-                  hint: 'My PC',
+                  hint: widget.example,
                   onSubmitted: widget.onRename,
                 ),
               ),

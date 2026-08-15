@@ -17,6 +17,14 @@
 /// one every streaming app makes hardest. It ends by turning off the syncing
 /// that would have quietly undone it, and by putting someone where they can act
 /// on it.
+///
+/// There is now a third case, and it is not an answer at all. A library grants
+/// what it grants: one that permits streaming and refuses copies has turned
+/// every question here into a question about nothing, so the sheet says that
+/// once and closes rather than offering a "download everything" that would fail
+/// on the first song. Nothing on this sheet names *whose* the music is, either —
+/// the machine holding it may be a computer in the next room or somebody else's
+/// laptop, and it is called by its own name in both cases.
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -61,6 +69,16 @@ Future<SyncSetupChoice?> showSyncSetupSheet(BuildContext context) async {
   );
 }
 
+/// The library's name as the first word of a sentence.
+///
+/// The name is interpolated into copy in both positions — "as soon as Sean's PC
+/// answers" and "Sean's PC keeps the originals" — and the fallback for a library
+/// whose name the phone does not know is the common noun "the library", which
+/// is the one that reads wrong at the start of a sentence. A real name is
+/// already capitalised and comes back untouched.
+String _opening(String name) =>
+    name.isEmpty ? name : '${name[0].toUpperCase()}${name.substring(1)}';
+
 class _SyncSetupSheet extends StatefulWidget {
   const _SyncSetupSheet({required this.loading});
 
@@ -90,30 +108,48 @@ class _SyncSetupSheetState extends State<_SyncSetupSheet> {
     final profile = mobile.downloadProfile;
     final projected = _projectedBytes(pending, profile);
 
-    // Three states, not two: the library is still being read, the computer
-    // never said what it has, or the numbers are real. Only the last of them
-    // can put a size on either choice, and neither choice needs one to be made.
+    // The library these answers are about, called by its own name wherever the
+    // phone knows one. "Sean's PC" is a thing somebody recognises; "your PC" is
+    // an assumption this product no longer makes, because the machine holding
+    // the music may not be theirs at all.
+    final source = mobile.server;
+    final name = source?.name ?? 'the library';
+
+    // What it agreed this phone may do with the music. A library that permits
+    // streaming and refuses copies turns every question below into a question
+    // about nothing.
+    final allowsDownload = source?.grant.allowDownload ?? true;
+
+    // Three states, not two: the library is still being read, it never said
+    // what it has, or the numbers are real. Only the last of them can put a
+    // size on either choice, and neither choice needs one to be made.
     final counted = _ready && mobile.plan != null;
     final everythingDetail = counted
         ? 'All ${pluralize(pending.length, 'song')} come over at '
             '${profile.label}, about ${formatBytes(projected)}. It can be '
             'stopped part-way, and whatever has arrived stays.'
         : _ready
-            ? 'Your whole library comes over at ${profile.label} as soon as '
-                'your PC answers.'
+            ? 'Everything comes over at ${profile.label} as soon as $name '
+                'answers.'
             : 'Working out how much there is to bring over…';
+    // Explore, not Library. Library is what this person has already saved — On
+    // device and Liked — so it is the one tab that will *not* be listing the
+    // songs this choice leaves behind. Explore is where every library and
+    // everything on it is listed, which is where the picking actually happens.
     final chooseDetail = counted
         ? 'Nothing is downloaded now. All '
-            '${pluralize(pending.length, 'song')} still appear in your '
-            'library, and you bring them over a song or an album at a time.'
-        : 'Nothing is downloaded now. Your library still lists every song on '
-            'your PC, and you bring them over a song or an album at a '
-            'time.';
+            '${pluralize(pending.length, 'song')} stay listed in Explore, and '
+            'you bring them over a song or an album at a time.'
+        : 'Nothing is downloaded now. Every song $name has stays listed in '
+            'Explore, and you bring them over a song or an album at a time.';
 
     return DraggableScrollableSheet(
       expand: false,
-      initialChildSize: 0.85,
-      minChildSize: 0.5,
+      // The stream-only sheet is four lines and a button. Opening it at the
+      // full height of the download questions would be a screen of empty space
+      // pretending there was something in it.
+      initialChildSize: allowsDownload ? 0.85 : 0.45,
+      minChildSize: allowsDownload ? 0.5 : 0.3,
       maxChildSize: 0.95,
       builder: (context, scrollController) => ListView(
         controller: scrollController,
@@ -127,7 +163,7 @@ class _SyncSetupSheetState extends State<_SyncSetupSheet> {
           Center(
             child: Container(
               width: 36,
-              height: 4,
+              height: AppSpace.xxs,
               decoration: BoxDecoration(
                 color: context.music.dividerStrong,
                 borderRadius: AppRadii.allPill,
@@ -135,77 +171,101 @@ class _SyncSetupSheetState extends State<_SyncSetupSheet> {
             ),
           ),
           const SizedBox(height: AppSpace.xl),
-          Text('How should this phone sync?', style: AppType.heading),
-          const SizedBox(height: AppSpace.xs),
-          Text(
-            _summary(
-              ready: _ready,
-              planKnown: mobile.plan != null,
-              count: pending.length,
-              bytes: projected,
+          if (!allowsDownload) ...[
+            // Every answer on this sheet is about which copies to take and how
+            // much of the phone they may fill, and this library has not agreed
+            // to any copies being taken. Asking anyway would end in a
+            // "download everything" that fails on the first song, so the sheet
+            // says what it knows and gets out of the way.
+            const Text('Nothing to bring over', style: AppType.heading),
+            const SizedBox(height: AppSpace.xs),
+            Text(
+              '${_opening(name)} allows listening but not downloading, so '
+              'there is nothing for this phone to copy. Its music plays while '
+              'the two can reach each other.',
+              style: AppType.body.copyWith(color: context.music.textSecondary),
             ),
-            style: AppType.body.copyWith(color: context.music.textSecondary),
-          ),
-          const SizedBox(height: AppSpace.xl),
-          _QualitySection(
-            profile: profile,
-            // The whole library when nothing is queued yet, hidden songs
-            // included: this is sizing a sync that has not been planned, and
-            // what it would fetch is everything the phone does not hold.
-            tracks: pending.isEmpty ? library.allTracks : pending,
-            onChanged: mobile.setDownloadProfile,
-          ),
-          const SizedBox(height: AppSpace.xl),
-          _LimitSection(mobile: mobile),
-          const SizedBox(height: AppSpace.xl),
-          AdaptiveSwitchRow(
-            title: 'Keep it up to date on its own',
-            subtitle: 'New music added on your PC arrives whenever this app is '
-                'open near it. Off means nothing downloads until you ask.',
-            value: mobile.autoSync,
-            onChanged: mobile.setAutoSync,
-          ),
-          const SizedBox(height: AppSpace.xl),
-          const Divider(),
-          const SizedBox(height: AppSpace.lg),
-          // Two options, weighted the same, because they are the same size of
-          // decision. The old shape — a filled button over an apologetic "not
-          // now" link — asked the question and answered it in the same breath,
-          // and picking your own music is not a refusal to sync.
-          if (counted && pending.isEmpty)
+            const SizedBox(height: AppSpace.xl),
             FilledButton(
               onPressed: () => _finish(context, null),
               child: const Text('Done'),
-            )
-          else ...[
-            _ChoiceRow(
-              title: 'Download everything now',
-              detail: everythingDetail,
-              onTap: _ready
-                  ? () => _finish(context, SyncSetupChoice.downloadEverything)
-                  : null,
             ),
+          ] else ...[
+            const Text('How should this phone sync?', style: AppType.heading),
+            const SizedBox(height: AppSpace.xs),
+            Text(
+              _summary(
+                ready: _ready,
+                planKnown: mobile.plan != null,
+                count: pending.length,
+                bytes: projected,
+                name: name,
+              ),
+              style: AppType.body.copyWith(color: context.music.textSecondary),
+            ),
+            const SizedBox(height: AppSpace.xl),
+            _QualitySection(
+              profile: profile,
+              name: name,
+              // The whole library when nothing is queued yet, hidden songs
+              // included: this is sizing a sync that has not been planned, and
+              // what it would fetch is everything the phone does not hold.
+              tracks: pending.isEmpty ? library.allTracks : pending,
+              onChanged: mobile.setDownloadProfile,
+            ),
+            const SizedBox(height: AppSpace.xl),
+            _LimitSection(mobile: mobile),
+            const SizedBox(height: AppSpace.xl),
+            AdaptiveSwitchRow(
+              title: 'Keep it up to date on its own',
+              subtitle: 'New music added to $name arrives whenever this app is '
+                  'open near it. Off means nothing downloads until you ask.',
+              value: mobile.autoSync,
+              onChanged: mobile.setAutoSync,
+            ),
+            const SizedBox(height: AppSpace.xl),
             const Divider(),
-            _ChoiceRow(
-              title: 'Let me choose what to sync',
-              detail: chooseDetail,
-              // The consequence stated rather than performed. Leaving "keep it
-              // up to date on its own" switched on would contradict the choice
-              // within a minute of it being made: the next time the app opened
-              // near the computer it would quietly fetch the whole library
-              // anyway, which is the thing that was just declined.
-              note: 'Keeping up to date on its own switches off with this, so '
-                  'nothing arrives unasked. Downloads can turn it back on.',
-              onTap: () => _finish(context, SyncSetupChoice.chooseManually),
+            const SizedBox(height: AppSpace.lg),
+            // Two options, weighted the same, because they are the same size of
+            // decision. The old shape — a filled button over an apologetic "not
+            // now" link — asked the question and answered it in the same breath,
+            // and picking your own music is not a refusal to sync.
+            if (counted && pending.isEmpty)
+              FilledButton(
+                onPressed: () => _finish(context, null),
+                child: const Text('Done'),
+              )
+            else ...[
+              _ChoiceRow(
+                title: 'Download everything now',
+                detail: everythingDetail,
+                onTap: _ready
+                    ? () => _finish(context, SyncSetupChoice.downloadEverything)
+                    : null,
+              ),
+              const Divider(),
+              _ChoiceRow(
+                title: 'Let me choose what to sync',
+                detail: chooseDetail,
+                // The consequence stated rather than performed. Leaving "keep
+                // it up to date on its own" switched on would contradict the
+                // choice within a minute of it being made: the next time the
+                // app opened near the library it would quietly fetch the whole
+                // thing anyway, which is what was just declined.
+                note: 'Keeping up to date on its own switches off with this, so '
+                    'nothing arrives unasked. Downloads can turn it back on.',
+                onTap: () => _finish(context, SyncSetupChoice.chooseManually),
+              ),
+            ],
+            const SizedBox(height: AppSpace.lg),
+            Text(
+              'All of this lives in Downloads afterwards, and a sync can be '
+              'stopped at any time without losing what has already arrived.',
+              style:
+                  AppType.caption.copyWith(color: context.music.textDisabled),
+              textAlign: TextAlign.center,
             ),
           ],
-          const SizedBox(height: AppSpace.lg),
-          Text(
-            'All of this lives in Downloads afterwards, and a sync can be '
-            'stopped at any time without losing what has already arrived.',
-            style: AppType.caption.copyWith(color: context.music.textDisabled),
-            textAlign: TextAlign.center,
-          ),
         ],
       ),
     );
@@ -234,19 +294,20 @@ class _SyncSetupSheetState extends State<_SyncSetupSheet> {
     required bool planKnown,
     required int count,
     required int bytes,
+    required String name,
   }) {
-    if (!ready) return 'Reading your library…';
+    if (!ready) return 'Reading the library…';
     // "Nothing to bring over" and "we never found out" both leave the same
     // empty list, and only one of them is good news. Saying the phone already
-    // holds everything when the computer simply went quiet would be the sheet's
+    // holds everything when the library simply went quiet would be the sheet's
     // one outright untruth.
     if (!planKnown) {
-      return 'Your PC went quiet before it could say what it has. The answers '
-          'below still hold, and take effect as soon as the two find each '
-          'other again.';
+      return '${_opening(name)} went quiet before it could say what it has. '
+          'The answers below still hold, and take effect as soon as the two '
+          'find each other again.';
     }
     if (count == 0) {
-      return 'Everything on your PC is already on this phone.';
+      return 'Everything $name has is already on this phone.';
     }
     return '${pluralize(count, 'song')} to bring over, about '
         '${formatBytes(bytes)} at the quality below.';
@@ -353,11 +414,17 @@ class _ChoiceRow extends StatelessWidget {
 class _QualitySection extends StatelessWidget {
   const _QualitySection({
     required this.profile,
+    required this.name,
     required this.tracks,
     required this.onChanged,
   });
 
   final SyncProfile profile;
+
+  /// What the library is called, so the reassurance names the machine keeping
+  /// the originals rather than assuming whose it is.
+  final String name;
+
   final List<Track> tracks;
   final ValueChanged<SyncProfile> onChanged;
 
@@ -369,7 +436,7 @@ class _QualitySection extends StatelessWidget {
         const SectionHeader(title: 'Quality', expressive: false),
         const SizedBox(height: AppSpace.xxs),
         Text(
-          'Your PC keeps the originals either way.',
+          '${_opening(name)} keeps the originals either way.',
           style: AppType.metadata.copyWith(color: context.music.textSecondary),
         ),
         const SizedBox(height: AppSpace.xs),

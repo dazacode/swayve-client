@@ -11,10 +11,10 @@ import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
-import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
 import '../../design/design.dart';
 import '../../desktop/desktop_controller.dart';
+import '../../mobile/mobile_controller.dart';
 import '../library/like_actions.dart';
 import '../library/track_list_view.dart';
 import '../player/play_actions.dart';
@@ -1024,10 +1024,30 @@ class _HeaderActions extends StatelessWidget {
   }
 }
 
-/// Home on a phone: a greeting, the records you were just listening to, the
-/// songs that have just arrived, and one way into the sound tuner.
+/// Home on a phone: a greeting, the records you were just listening to, and the
+/// songs that have just arrived. Nothing else.
 ///
-/// This is a rebuild, and it gives up a register the phone used to have. The
+/// ## Why it stays this short
+///
+/// Home answers one question — *what have I been listening to* — and it answers
+/// it about music from everywhere at once. A card on the shelf may be a file on
+/// this phone, a song streaming from a computer in the next room, or something
+/// from a library belonging to somebody else; none of that is written on the
+/// card, because none of it changes what the song is. Where music lives only
+/// becomes worth saying when it affects whether it will play, and the two
+/// screens that exist to say it — Library and Explore — are one tap away.
+///
+/// The temptation on a landing screen is to keep adding shelves to it, and this
+/// page has already had that argument twice. The recently-added *albums* shelf
+/// and the *artists* shelf were removed because a landing screen that lists
+/// everything the app contains is a table of contents; the sound engineer's
+/// promotional card was removed for a nearer reason still — it is a settings
+/// feature advertising itself on the screen somebody opened to listen to music,
+/// and the tuner has a tab of its own to be found on. What is left is a
+/// greeting, what you were playing, and what has just arrived.
+///
+/// This is also a rebuild, and it gives up a register the phone used to have.
+/// The
 /// old page was a magazine cover — a stacked uppercase masthead at page scale,
 /// then one album release running edge to edge in its own colour, then four
 /// shelves under it. That composition was good at exactly one thing, saying
@@ -1084,7 +1104,18 @@ class _MobileHome extends StatelessWidget {
         ),
 
         if (recent.isNotEmpty) ...[
-          _header('Recently played', pad),
+          // No "See all", and deliberately none.
+          //
+          // It used to lead to the Library tab, on the reasoning that what you
+          // have been playing is usually what you have kept. That stopped being
+          // true of the destination: Library is Saved — On device and Liked —
+          // and there is no recently-played list on it, or anywhere else in the
+          // product. An affordance that promises the rest of this shelf and
+          // lands somewhere unrelated is worse than a heading with nothing at
+          // the other end of it, because the second one is honest about there
+          // being no more to see. If a listening history ever gets a page, this
+          // is where it points.
+          _header('Recently played', pad, null),
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.only(top: AppSpace.md),
@@ -1094,17 +1125,21 @@ class _MobileHome extends StatelessWidget {
         ],
 
         if (newSongs.isNotEmpty) ...[
-          _header('New songs', pad),
+          // To Explore, not to Library. "See all" on a section of the four
+          // newest songs means *the rest of the songs*, and the rest of the
+          // songs is no longer what Library holds — Library is what this person
+          // has saved, and the whole catalogue, across every source currently
+          // within reach, is Explore's.
+          _header(
+            'Recently added',
+            pad,
+            () => ShellNavigation.goToTab(ShellNavigation.exploreTab),
+          ),
           SliverPadding(
             padding: EdgeInsets.fromLTRB(gutter, AppSpace.md, gutter, 0),
             sliver: SliverToBoxAdapter(child: _SongCard(tracks: newSongs)),
           ),
         ],
-
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(gutter, AppSpace.xl, gutter, 0),
-          sliver: const SliverToBoxAdapter(child: _SoundEngineerCard()),
-        ),
 
         SliverToBoxAdapter(
           child: SizedBox(height: listBottomPadding(context).bottom),
@@ -1113,7 +1148,8 @@ class _MobileHome extends StatelessWidget {
     );
   }
 
-  /// A section heading with "See all" at the other end of the row.
+  /// A section heading, with "See all" at the other end of the row when there
+  /// is somewhere for it to go.
   ///
   /// No count beside the title, which every other [SectionHeader] on the phone
   /// carries. The number is honest on a section that shows everything it has —
@@ -1121,10 +1157,16 @@ class _MobileHome extends StatelessWidget {
   /// four of forty. "See all" is what says there is more, and it says it as a
   /// place to go rather than as a figure to interpret.
   ///
-  /// Both headings lead to the Library tab rather than pushing a screen: the
-  /// library is a place in this app, not a page, and pushing it would leave two
-  /// libraries with two scroll positions (see [ShellNavigation.goToTab]).
-  static Widget _header(String title, EdgeInsets padding) {
+  /// [onAction] is nullable because one of the two sections has no destination:
+  /// see the call sites. Where there is one it is a *tab* rather than a pushed
+  /// screen — a tab is a place in this app, not a page, and pushing one would
+  /// leave two copies of it with two scroll positions (see
+  /// [ShellNavigation.goToTab]).
+  static Widget _header(
+    String title,
+    EdgeInsets padding,
+    VoidCallback? onAction,
+  ) {
     return SliverPadding(
       padding: EdgeInsets.fromLTRB(
         padding.left,
@@ -1135,8 +1177,8 @@ class _MobileHome extends StatelessWidget {
       sliver: SliverToBoxAdapter(
         child: SectionHeader(
           title: title,
-          actionLabel: 'See all',
-          onAction: () => ShellNavigation.goToTab(ShellNavigation.libraryTab),
+          actionLabel: onAction == null ? null : 'See all',
+          onAction: onAction,
         ),
       ),
     );
@@ -1162,9 +1204,17 @@ class _MobileHome extends StatelessWidget {
 /// list of songs rather than one record at page scale. Keeping the cover on
 /// top of the shelf would have been the worst of both.
 ///
-/// Two counts rather than the desktop's three. Songs and albums are what a
-/// library *is*; "on device" is what a phone specifically has to answer, and it
-/// is the one of the pair somebody actually checks before going out.
+/// Two counts rather than the desktop's three, and neither of them is the size
+/// of a computer's library any more.
+///
+/// It used to read *SONGS / 1,284* beside *ON DEVICE / 37*, where the first
+/// number was every row the phone's mirror held — including songs on a machine
+/// that had been asleep for a week. That is a figure about a filing system.
+/// What a person standing at a bus stop wants to know is how much music they
+/// can play, and there are exactly two answers worth having: what is on this
+/// phone whatever happens, and what is within reach right now. The second moves
+/// as machines wake and sleep, which is a property of music kept on other
+/// computers rather than a fault to report — it goes up when you get home (§11).
 class _MobileMasthead extends StatelessWidget {
   const _MobileMasthead({required this.library});
 
@@ -1172,6 +1222,37 @@ class _MobileMasthead extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Phone only, and this widget is only built on the phone — see
+    // [HomeScreen], which chooses between the two compositions on the role.
+    //
+    // A signature rather than the figure itself, and subscribed for the
+    // comparison rather than for the value — which is why it goes nowhere.
+    //
+    // `select` re-runs its selector on *every* notification in order to compare
+    // the answer, so what it costs is the body and not the return type. This
+    // used to select `availableTrackCount`, which walks the whole track table
+    // and asks the registry where each song stands: a full pass per
+    // notification, and the controller notifies several times a second during a
+    // sync. What can actually move that number from this controller's side is
+    // which libraries are answering and whether their access has lapsed, so
+    // that is what is watched — a handful of strings off the devices table with
+    // no track table in it.
+    //
+    // The other half of the number — songs arriving on this phone — is the
+    // store's, and [HomeScreen] watches the store whole, so a download landing
+    // rebuilds this line through the parent and the figure below is re-read.
+    final _ = context.select<MobileController, String>(
+      (mobile) => [
+        for (final device in mobile.devices)
+          '${device.id}/${mobile.linkFor(device.id).name}/'
+              '${device.grant.hasExpired()}',
+      ].join('|'),
+    );
+    // Read, not watched: the subscription above is what decides when this
+    // rebuilds, and the figure is derived from the same controller in the same
+    // frame.
+    final available = context.read<MobileController>().availableTrackCount;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -1191,8 +1272,15 @@ class _MobileMasthead extends StatelessWidget {
           spacing: AppSpace.lg,
           runSpacing: AppSpace.xxs,
           children: [
-            UtilityLabel('Songs', trailing: '${library.trackCount}'),
-            UtilityLabel('On device', trailing: '${library.downloadedCount}'),
+            // [Availability.onDevice] rather than the words "On device" written
+            // here. It is one figure — the songs this phone is holding — and it
+            // used to be labelled four different ways on four screens, which
+            // made one measurement look like four (§45).
+            UtilityLabel(
+              Availability.onDevice,
+              trailing: '${library.downloadedCount}',
+            ),
+            UtilityLabel('Available now', trailing: '$available'),
           ],
         ),
       ],
@@ -1575,7 +1663,7 @@ class _FeatureProgress extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// New songs
+// Recently added
 // ---------------------------------------------------------------------------
 
 /// The four newest songs, as one card of rows.
@@ -1668,7 +1756,7 @@ class _SongCardRow extends StatelessWidget {
           context,
           queue,
           startIndex: index,
-          queueTitle: 'New songs',
+          queueTitle: 'Recently added',
         );
 
     return Padding(
@@ -1756,111 +1844,6 @@ class _SongCardRow extends StatelessWidget {
             onPressed: () => showTrackActions(context, track),
           ),
         ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Sound Engineer
-// ---------------------------------------------------------------------------
-
-/// The one promotion on the page: the listening test that tunes the equaliser
-/// to the ears using it.
-///
-/// It earns a card rather than a settings row because it is the only thing in
-/// the product that a person would never find by looking for it — nobody opens
-/// Settings hoping to be given a hearing test — and because what it changes is
-/// how every song afterwards sounds. It goes to [AppNavigator.openSoundTuner],
-/// which is the test itself, and not to `openSound`, which is the equaliser's
-/// settings page: "tune now" promises the thing that does the tuning for you.
-///
-/// **The gradient.** The reference paints this card with a two-stop
-/// lavender-to-pink gradient, and it is not used here. The design system names
-/// a 24pt radius on a full-height column as "the single most reliable way to
-/// make an application look like a template" and then bans gradient backgrounds
-/// outright in rule 6 — no `BackdropFilter`, no glass, no gradient backgrounds,
-/// no big shadows, separate with surface value, space and type. That rule is
-/// load-bearing in a product whose entire colour language is *flat fields taken
-/// from records*: a lavender-to-pink ramp is the one thing on the page that
-/// came from neither the artwork nor the ground, and it would be the first
-/// thing anybody's eye lands on. The weight is bought instead from
-/// `accentWash`, which is a flat 14% of the live accent — so the card is tinted
-/// by whatever is playing, the way everything else that is tinted at all is,
-/// and it is still unmistakably the loudest block on the page.
-///
-/// The accent appears twice on this card, in the wash and in the button, which
-/// is the most any single card in the product spends. It is the whole of the
-/// page's accent budget and nothing else on Home takes any: the shelf's play
-/// controls are drawn in their own poster's ink, and the heart is drawn in the
-/// page's.
-class _SoundEngineerCard extends StatelessWidget {
-  const _SoundEngineerCard();
-
-  @override
-  Widget build(BuildContext context) {
-    final music = context.music;
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: music.accentWash,
-        borderRadius: AppRadii.allLarge,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpace.md),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // A flat ink tile with the glyph knocked out of it, not a pastel
-            // rounded square with a tinted icon inside. The second is the stock
-            // template mark, and on a card that is already accent-tinted it
-            // would be a tint on a tint.
-            Container(
-              width: AppSizes.minTouchTarget,
-              height: AppSizes.minTouchTarget,
-              decoration: BoxDecoration(
-                color: music.textPrimary,
-                borderRadius: AppRadii.allMedium,
-              ),
-              child: Icon(
-                Icons.graphic_eq_rounded,
-                size: 22,
-                color: music.canvas,
-              ),
-            ),
-            const SizedBox(width: AppSpace.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('Sound Engineer', style: AppType.title),
-                  const SizedBox(height: AppSpace.xxs),
-                  Text(
-                    'Personalize how your music sounds to your ears.',
-                    style: AppType.metadata.copyWith(
-                      color: music.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpace.sm),
-                  // [AppButton] rather than a shape built here. The reference's
-                  // button is a full pill; this one is the product's 6pt corner,
-                  // because pill rounding in this design system is reserved for
-                  // shapes where it carries meaning — a transport control, a
-                  // selected filter chip, a progress track — and a promotional
-                  // call to action is none of those. Drawing a bespoke pill in
-                  // this file would also be the one thing "the app's only
-                  // button" exists to prevent.
-                  AppButton(
-                    label: 'Tune now',
-                    size: AppButtonSize.small,
-                    onPressed: () => AppNavigator.openSoundTuner(context),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -1961,7 +1944,7 @@ class _ScanningState extends StatelessWidget {
   }
 }
 
-/// What the phone shows before it has met a computer.
+/// What the phone shows before it has been connected to any library.
 class _MobileEmptyState extends StatelessWidget {
   const _MobileEmptyState();
 
@@ -1969,9 +1952,13 @@ class _MobileEmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     return EmptyState(
       headline: 'NOTHING\nHERE YET.',
-      message: 'Open Swayve on your PC, choose Pair Phone, and scan the '
-          'code. Your music transfers over Wi‑Fi and stays on this phone.',
-      actionLabel: 'Connect',
+      // The machine is described by what it holds rather than by whose it is.
+      // This is the first sentence a person reads in the app, and "your PC"
+      // would teach them at the outset that a library is something they own —
+      // which is the assumption the whole model was rewritten to drop.
+      message: 'Connect a library to start listening. Open Swayve on the '
+          'computer holding your music, choose Pair Phone, and scan the code.',
+      actionLabel: 'Connect a library',
       onAction: () => AppNavigator.openSync(context),
     );
   }

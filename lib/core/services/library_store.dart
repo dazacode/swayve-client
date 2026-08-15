@@ -131,8 +131,15 @@ class LibraryStore extends ChangeNotifier {
   List<Track> get downloadedTracks =>
       _allTracks.where((t) => t.syncState == SyncState.downloaded).toList();
 
-  int get downloadedCount =>
-      _allTracks.where((t) => t.syncState == SyncState.downloaded).length;
+  /// How many songs this device is holding.
+  ///
+  /// Held rather than counted on demand. It is read inside the build of every
+  /// row on any screen that names a song's source — through
+  /// `MobileController.thisDeviceLibrary` — and a walk of the whole library per
+  /// row, per rebuild, to produce one integer is the kind of cost that does not
+  /// show up until somebody has ten thousand songs and a sync running.
+  int get downloadedCount => _downloadedCount;
+  int _downloadedCount = 0;
 
   /// Bytes of audio this device is holding.
   ///
@@ -246,7 +253,22 @@ class LibraryStore extends ChangeNotifier {
     final hidden = _isHidden;
     _tracks = hidden == null || _showHidden
         ? [..._allTracks]
-        : _allTracks.where((t) => !hidden(t)).toList();
+        // A liked song is never filtered out, whatever the rule says.
+        //
+        // The rule is about what can be played this second; a like is a
+        // statement that this song is part of somebody's collection, and the
+        // two must not be allowed to cancel each other out. Liking a track from
+        // a friend's library and watching it disappear when they shut their
+        // laptop would make the heart feel like it had not saved anything —
+        // which is the fastest way to teach somebody never to like remote music
+        // again.
+        //
+        // It stays listed and it stays inert: the row still draws dimmed, still
+        // says which library holds it, and still explains itself on a tap. What
+        // changes is only that it is *there* to say so.
+        : _allTracks.where((t) => t.liked || !hidden(t)).toList();
+    _downloadedCount =
+        _allTracks.where((t) => t.syncState == SyncState.downloaded).length;
     _albums = groupIntoAlbums(_tracks);
     _artists = groupIntoArtists(_tracks, profiles: _artistProfiles);
     _recentlyAddedAlbums = ([..._albums]
@@ -366,10 +388,32 @@ class LibraryStore extends ChangeNotifier {
     for (var i = 0; i < _tracks.length; i++) {
       if (_tracks[i].hash == current.hash) _tracks[i] = relike(_tracks[i]);
     }
-    _rebuildLiked();
+
+    if (_changesVisibility(current)) {
+      // Liking something out of reach is what puts it *into* the list, and
+      // unliking it is what takes it out again — patching the rows in place
+      // would leave the library one heart-tap out of date until something else
+      // happened to re-derive it.
+      _rederive();
+    } else {
+      _rebuildLiked();
+    }
 
     likeSink?.call(relike(current), liked);
     notifyListeners();
+  }
+
+  /// Whether changing this track's like would change whether it is listed.
+  ///
+  /// True only for the songs the visibility rule would otherwise hide, since
+  /// those are the only ones whose presence depends on the heart — see
+  /// [_rederive]. Asked before re-deriving rather than re-deriving always,
+  /// because grouping the whole library into albums and artists on every tap of
+  /// a heart would rebuild every list in the app for a change that, almost
+  /// always, moves nothing.
+  bool _changesVisibility(Track track) {
+    if (!isFiltering) return false;
+    return _isHidden?.call(track) ?? false;
   }
 
   /// Flips a like. What a heart button actually does.
@@ -426,7 +470,15 @@ class LibraryStore extends ChangeNotifier {
     for (var i = 0; i < _tracks.length; i++) {
       _tracks[i] = apply(_tracks[i]);
     }
-    _rebuildLiked();
+
+    // One re-derive for the whole record if any of its songs were out of
+    // reach, rather than one per song — which is the same economy the rest of
+    // this method is written for.
+    if (published.values.any(_changesVisibility)) {
+      _rederive();
+    } else {
+      _rebuildLiked();
+    }
 
     final sink = likeSink;
     if (sink != null) {

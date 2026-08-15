@@ -150,9 +150,13 @@ class LibraryServer {
         return _json(
           {
             'error': 'upgrade_required',
-            'message': 'This computer is running Swayve '
+            // Written here and read on the phone, which is why it names
+            // itself rather than saying "this computer": on the other end this
+            // is one library among several, and "this computer" there means
+            // whichever one the reader happens to be thinking of.
+            'message': '${status.deviceName} is running Swayve '
                 '${status.appVersion} and needs a newer version of the phone '
-                'app to sync with.',
+                'app to connect.',
             'minProtocol': kMinCompatibleProtocol,
             'protocol': kProtocolVersion,
             'appVersion': status.appVersion,
@@ -173,12 +177,41 @@ class LibraryServer {
       final device = _pairing.deviceForToken(token);
       if (device == null) return _json({'error': 'unknown_token'}, status: 401);
 
+      // Access that was granted for a week and has run out. 403 rather than
+      // 401, and the difference matters: the phone reads 401 as "this pairing
+      // is dead" and offers to forget the library, which is wrong here. The
+      // pairing is intact, the terms have lapsed, and the fix is to be given
+      // access again rather than to start over.
+      if (device.grant.hasExpired()) {
+        return _json(
+          {'error': 'access_expired'},
+          status: kForbiddenStatus,
+        );
+      }
+
       // A phone renamed in its own settings says so on every request, so the
       // paired-devices list here follows along instead of showing whatever it
       // was called on the day it paired.
       _pairing.touch(device, name: request.headers[kDeviceNameHeader]);
       return inner(request, device);
     };
+  }
+
+  /// Turns away a request to keep a copy from a library that only lends.
+  ///
+  /// Null when the request may proceed. Applied to the variant route
+  /// unconditionally — nothing asks what a file would convert to except a
+  /// download — and to the audio route only when the phone says it is keeping
+  /// the bytes, so that streaming from a lend-only library still works.
+  Response? _refuseDownload(PairedDevice device) {
+    if (device.grant.allowDownload) return null;
+    return _json(
+      {
+        'error': 'download_not_permitted',
+        'message': 'This library allows listening but not downloading.',
+      },
+      status: kForbiddenStatus,
+    );
   }
 
   String? _tokenFrom(Request request) {
@@ -225,6 +258,15 @@ class LibraryServer {
     return _json({
       'token': device.token,
       'server': status.toJson(),
+      // What the token that was just issued is allowed to do.
+      //
+      // A person's own computer grants everything, which is what
+      // [PairedDevice.grant] defaults to and what this app has always done. It
+      // is sent explicitly all the same: the phone has to be able to tell
+      // "unrestricted" from "too old to say", and the day a computer starts
+      // handing out narrower terms, the only thing that changes is what
+      // `redeem` stored — not this route.
+      kGrantKey: device.grant.toJson(),
     });
   }
 
@@ -305,6 +347,9 @@ class LibraryServer {
 
   /// Describes what would be sent, and produces it, without sending it.
   Future<Response> _handleVariant(Request request, PairedDevice device) async {
+    final refusal = _refuseDownload(device);
+    if (refusal != null) return refusal;
+
     final id = request.params['id'];
     final track = id == null ? null : _db.trackById(id);
     if (track == null) return _json({'error': 'not_found'}, status: 404);
@@ -349,6 +394,13 @@ class LibraryServer {
   }
 
   Future<Response> _handleAudio(Request request, PairedDevice device) async {
+    // Only when the phone says it is keeping these bytes. A stream-only
+    // library still streams, which is the point of being stream-only.
+    if (request.url.queryParameters[kDownloadIntentParam] == '1') {
+      final refusal = _refuseDownload(device);
+      if (refusal != null) return refusal;
+    }
+
     final id = request.params['id'];
     final track = id == null ? null : _db.trackById(id);
     if (track == null) return _json({'error': 'not_found'}, status: 404);

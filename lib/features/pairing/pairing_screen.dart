@@ -6,18 +6,34 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/models/device.dart';
+import '../../core/models/music_library.dart';
 import '../../core/networking/discovery.dart';
 import '../../core/networking/protocol.dart';
+import '../../core/utils/formatting.dart';
+import '../../core/widgets/adaptive.dart';
+import '../../core/widgets/app_button.dart';
+import '../../core/widgets/app_input.dart';
 import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
 
-/// Connects the phone to a computer.
+/// Connects this phone to a library.
 ///
-/// One path is the point of the screen: hold the camera up to the code on your
-/// PC. Discovery and typed details are the fallbacks for a device with no
-/// camera or a code that won't scan, and they are presented as fallbacks —
-/// quieter, further down, and with the addresses and ports they need kept
-/// behind an Advanced disclosure rather than shown to everybody who pairs.
+/// The screen used to be called "Connect to your PC", and that name decided
+/// more than it looked like it did. A library is whatever holds the music and
+/// has agreed to serve it — the computer in the next room, a machine under the
+/// stairs, or somebody else's laptop for the afternoon. Nothing here may assume
+/// the far end belongs to the person holding the phone, because the model no
+/// longer does: a [MusicLibrary] carries a [LibraryKind] and a [LibraryGrant]
+/// precisely so that "your PC" stops being the only sentence the interface can
+/// write.
+///
+/// Two ways in, and they are the two a person can actually perform: hold the
+/// camera up to the code, or type the six characters printed beside it. The
+/// libraries answering on this network are offered underneath as a shortcut —
+/// useful, but not the thing to reach for first, because it only works when
+/// both machines are on the same Wi‑Fi and it still needs the code. Addresses
+/// and ports are real, still here, and behind an [AdvancedDisclosure], which is
+/// the only place in the product they are allowed to appear.
 class PairingScreen extends StatefulWidget {
   const PairingScreen({super.key});
 
@@ -32,11 +48,19 @@ class _PairingScreenState extends State<PairingScreen> {
   List<DiscoveredServer> _discovered = const [];
   bool _discovering = false;
 
-  /// Set the moment a code is accepted, so the screen can say so before it
-  /// goes away. A QR scan gives no physical feedback of its own — the camera
-  /// looks identical before and after — so without this the only evidence that
-  /// anything happened is the screen closing, which reads as a cancelled scan.
-  String? _pairedWith;
+  /// The library this screen just connected, once it has.
+  ///
+  /// Set the moment a code is accepted, and the screen becomes a statement
+  /// about that library rather than a camera. A QR scan gives no physical
+  /// feedback of its own — the preview looks identical before and after — so
+  /// without this the only evidence anything happened is the screen closing,
+  /// which reads as a cancelled scan.
+  ///
+  /// It is the whole [MusicLibrary] rather than a name because the success
+  /// state has three things to say and two of them are on this object: how much
+  /// music is over there, and what the far end agreed this phone may do with
+  /// it.
+  MusicLibrary? _connected;
 
   bool get _cameraAvailable => Platform.isIOS || Platform.isAndroid;
 
@@ -70,7 +94,7 @@ class _PairingScreenState extends State<PairingScreen> {
   }
 
   Future<void> _onDetect(BarcodeCapture capture) async {
-    if (_handling) return;
+    if (_handling || _connected != null) return;
     final raw = capture.barcodes
         .map((barcode) => barcode.rawValue)
         .firstWhere((value) => value != null && value.isNotEmpty,
@@ -103,26 +127,57 @@ class _PairingScreenState extends State<PairingScreen> {
       return;
     }
 
-    // Connected, and shown as connected. The camera stops first: leaving a
-    // live preview running under a success panel wastes the battery and looks
-    // like the app is still hunting for a code it has already found.
+    setState(() => _handling = false);
+    await _announce(fallbackName: payload.deviceName);
+  }
+
+  /// Turns the screen into the success state.
+  ///
+  /// The camera stops first: leaving a live preview running under a panel that
+  /// says the library is connected wastes the battery and looks like the app is
+  /// still hunting for a code it has already found.
+  ///
+  /// This used to be a 900ms notice followed by an automatic pop, which asked
+  /// somebody to read a name, a count and a status in under a second and then
+  /// took all three away. Connecting a library is the one moment the phone can
+  /// say what it has just gained, so it says it and waits to be told to move
+  /// on.
+  Future<void> _announce({required String fallbackName}) async {
     await _scanner?.stop();
     if (!mounted) return;
+
+    final mobile = context.read<MobileController>();
+    final device = mobile.server;
+
     HapticFeedback.heavyImpact();
     setState(() {
-      _handling = false;
-      _pairedWith = mobile.server?.name ?? payload.deviceName;
+      // `pairWith` and `pairManually` both make the computer they just accepted
+      // the active one before returning true, so `server` is the library that
+      // was connected. The fallback is for the case that cannot happen — a name
+      // with nothing behind it beats an empty screen.
+      _connected = device == null
+          ? MusicLibrary(
+              // No id to give it: the registry is where library ids come from,
+              // and this branch is the one where the registry did not answer.
+              id: '',
+              name: fallbackName,
+              kind: LibraryKind.myComputer,
+              trackCount: 0,
+            )
+          : mobile.libraryForDevice(device);
     });
-
-    // Long enough to be read, short enough not to be a wait. What comes next —
-    // choosing how this phone syncs — is a screen of its own.
-    await Future<void>.delayed(const Duration(milliseconds: 900));
-    if (!mounted) return;
-    Navigator.of(context).pop(true);
   }
+
+  /// Leaves, telling whoever opened this screen that a library was connected.
+  ///
+  /// The result is what makes the sync question get asked, so every way out of
+  /// the success state carries it — the button and the close control alike.
+  void _finish() => Navigator.of(context).pop(_connected != null);
 
   @override
   Widget build(BuildContext context) {
+    final connected = _connected;
+
     return Scaffold(
       backgroundColor: context.music.canvas,
       body: SafeArea(
@@ -140,11 +195,14 @@ class _PairingScreenState extends State<PairingScreen> {
                   TransportButton(
                     icon: Icons.close_rounded,
                     semanticLabel: 'Close',
-                    onPressed: () => Navigator.of(context).maybePop(),
+                    onPressed: _finish,
                   ),
                   const SizedBox(width: AppSpace.xs),
+                  // The title names the flow and does not move when the flow
+                  // succeeds. What changed is said underneath, at the scale it
+                  // deserves, rather than by quietly rewriting the chrome.
                   const Expanded(
-                    child: Text('Connect to your PC', style: AppType.section),
+                    child: Text('Connect Library', style: AppType.section),
                   ),
                 ],
               ),
@@ -157,59 +215,80 @@ class _PairingScreenState extends State<PairingScreen> {
                   AppSpace.md,
                   AppSpace.xxl,
                 ),
-                children: [
-                  if (_pairedWith != null)
-                    _PairedNotice(name: _pairedWith!)
-                  else if (_cameraAvailable) ...[
-                    _ScannerFrame(
-                      controller: _scanner!,
-                      onDetect: _onDetect,
-                      busy: _handling,
-                    ),
-                    const SizedBox(height: AppSpace.md),
-                    Text(
-                      _handling
-                          ? 'Code read. Connecting…'
-                          : 'On your PC, open Swayve → Sync → Pair phone, '
-                              'then point your camera at the code.',
-                      style: AppType.body.copyWith(
-                        color: context.music.textSecondary,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ] else
-                    const _NoCameraNotice(),
-                  if (_error != null) ...[
-                    const SizedBox(height: AppSpace.lg),
-                    _ProblemNotice(message: _error!),
-                  ],
-                  // Everything below is a way of finding a computer. Once one
-                  // is found, showing more of them is noise.
-                  if (_pairedWith == null) ...[
-                    const SizedBox(height: AppSpace.xxl),
-                    _DiscoveredSection(
-                      servers: _discovered,
-                      busy: _discovering,
-                      onRefresh: _discover,
-                      onSelect: (server) => _openManualEntry(
-                        host: server.host,
-                        port: server.port,
-                        name: server.status.deviceName,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpace.lg),
-                    // A fallback, offered as one. Given equal weight to the
-                    // camera it would read as a second way of doing the normal
-                    // thing, which it is not.
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton(
-                        onPressed: () => _openManualEntry(),
-                        child: const Text('Enter details manually'),
-                      ),
-                    ),
-                  ],
-                ],
+                children: connected != null
+                    ? [
+                        _ConnectedLibrary(
+                          library: connected,
+                          onStart: _finish,
+                        ),
+                      ]
+                    : [
+                        if (_cameraAvailable) ...[
+                          _ScannerFrame(
+                            controller: _scanner!,
+                            onDetect: _onDetect,
+                            busy: _handling,
+                          ),
+                          const SizedBox(height: AppSpace.md),
+                          Text(
+                            _handling
+                                ? 'Code read. Connecting…'
+                                : 'Point the camera at the code on the '
+                                    'computer holding the music. In Swayve '
+                                    'there, choose Sync → Pair phone.',
+                            style: AppType.body.copyWith(
+                              color: context.music.textSecondary,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: AppSpace.lg),
+                          // The second way in, offered as a genuine second way
+                          // rather than as an apology. A code that will not
+                          // scan — a screen too far away, a camera the phone
+                          // will not open, a library read out over the phone —
+                          // is the ordinary case for this button, not a
+                          // failure.
+                          Center(
+                            child: Text(
+                              'or',
+                              style: AppType.body.copyWith(
+                                color: context.music.textDisabled,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: AppSpace.sm),
+                          AppButton(
+                            label: 'Enter pairing code',
+                            variant: AppButtonVariant.secondary,
+                            expand: true,
+                            onPressed:
+                                _handling ? null : () => _openPairingCode(),
+                          ),
+                        ] else ...[
+                          const _NoCameraNotice(),
+                          const SizedBox(height: AppSpace.lg),
+                          AppButton(
+                            label: 'Enter pairing code',
+                            expand: true,
+                            onPressed: () => _openPairingCode(),
+                          ),
+                        ],
+                        if (_error != null) ...[
+                          const SizedBox(height: AppSpace.lg),
+                          _ProblemNotice(message: _error!),
+                        ],
+                        const SizedBox(height: AppSpace.xxl),
+                        _NetworkSection(
+                          servers: _discovered,
+                          busy: _discovering,
+                          onRefresh: _discover,
+                          onSelect: (server) => _openPairingCode(
+                            host: server.host,
+                            port: server.port,
+                            name: server.status.deviceName,
+                          ),
+                        ),
+                      ],
               ),
             ),
           ],
@@ -218,21 +297,28 @@ class _PairingScreenState extends State<PairingScreen> {
     );
   }
 
-  void _openManualEntry({String? host, int? port, String? name}) {
-    showModalBottomSheet<void>(
+  /// The typed way in, and the only place an address is ever asked for.
+  ///
+  /// Picking a library off the network list arrives here too, with the address
+  /// already filled in and out of sight: what is left to do is the same six
+  /// characters either way.
+  Future<void> _openPairingCode({String? host, int? port, String? name}) async {
+    final connected = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       builder: (sheetContext) => Padding(
         padding: EdgeInsets.only(
           bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
         ),
-        child: _ManualEntrySheet(
+        child: _PairingCodeSheet(
           initialHost: host,
           initialPort: port,
-          computerName: name,
+          libraryName: name,
         ),
       ),
     );
+    if (connected != true || !mounted) return;
+    await _announce(fallbackName: name ?? 'Library');
   }
 }
 
@@ -287,7 +373,7 @@ class _ScannerFrame extends StatelessWidget {
               Container(
                 color: context.music.scrim,
                 alignment: Alignment.center,
-                child: const CircularProgressIndicator(),
+                child: const AdaptiveSpinner(size: 28),
               ),
           ],
         ),
@@ -313,48 +399,115 @@ class _CameraUnavailable extends StatelessWidget {
         const SizedBox(height: AppSpace.xs),
         Text(
           'This phone would not open its camera. Check that Swayve is '
-          'allowed to use it, or connect by entering the details manually '
-          'below.',
+          'allowed to use it, or connect with a pairing code instead.',
           style: AppType.metadata.copyWith(color: context.music.textSecondary),
         ),
         const SizedBox(height: AppSpace.sm),
-        _Advanced(
-          children: [_DetailRow(label: 'Camera error', value: code)],
+        AdvancedDisclosure(
+          children: [DetailRow(label: 'Camera error', value: code)],
         ),
       ],
     );
   }
 }
 
-/// The moment the code was accepted, stated plainly.
-class _PairedNotice extends StatelessWidget {
-  const _PairedNotice({required this.name});
+/// The library that was just connected, and the one thing left to do about it.
+///
+/// The composition is the point: the name at display scale because a library is
+/// a place and this one now has a name in this app; the size of it, because
+/// that is the answer to "did it work" that a status word cannot give; the
+/// status itself in words as well as colour; and a single action that leaves.
+class _ConnectedLibrary extends StatelessWidget {
+  const _ConnectedLibrary({required this.library, required this.onStart});
 
-  final String name;
+  final MusicLibrary library;
+  final VoidCallback onStart;
 
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
+    final terms = _grantNote(library.grant);
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpace.xxl),
+      padding: const EdgeInsets.only(top: AppSpace.lg, bottom: AppSpace.xxl),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const StatusLabel(
-            'Connected',
-            tone: StatusTone.positive,
-          ),
-          const SizedBox(height: AppSpace.md),
-          Text(name, style: AppType.displayFor(width)),
-          const SizedBox(height: AppSpace.sm),
-          Text(
-            'This phone is paired with it. Your music can come across now.',
-            style: AppType.body.copyWith(color: context.music.textSecondary),
+          Text(library.name, style: AppType.displayFor(width)),
+          if (library.trackCount > 0) ...[
+            const SizedBox(height: AppSpace.sm),
+            Text(
+              pluralize(library.trackCount, 'song'),
+              style: AppType.body.copyWith(color: context.music.textSecondary),
+            ),
+          ],
+          const SizedBox(height: AppSpace.lg),
+          const StatusLabel('Library connected', tone: StatusTone.positive),
+          if (terms != null) ...[
+            const SizedBox(height: AppSpace.sm),
+            // Said once, in a sentence, and only when the library kept
+            // something back. A permanent notice about what is *not* allowed
+            // would make a working library read as a broken one, and there is
+            // nothing to act on here — the terms are the far end's to change.
+            Text(
+              terms,
+              style:
+                  AppType.metadata.copyWith(color: context.music.textSecondary),
+            ),
+          ],
+          const SizedBox(height: AppSpace.xl),
+          AppButton(
+            label: 'Start listening',
+            expand: true,
+            size: AppButtonSize.large,
+            onPressed: onStart,
           ),
         ],
       ),
     );
+  }
+
+  /// What this library allowed, when it did not allow everything.
+  ///
+  /// [LibraryGrant.full] is the normal case — a person's own computer handing
+  /// their own phone the lot — and it gets no sentence at all. Anything less is
+  /// stated plainly at the moment of connecting, because it is the moment it
+  /// can be understood: a download button that quietly does nothing three days
+  /// later is the alternative.
+  static String? _grantNote(LibraryGrant grant) {
+    if (grant == LibraryGrant.full) return null;
+
+    final now = DateTime.now();
+    if (grant.hasExpired(now: now)) {
+      return 'Access to this library has already ended. Ask for it again to '
+          'listen.';
+    }
+
+    final permission = switch ((grant.allowStreaming, grant.allowDownload)) {
+      (true, false) => 'This library allows listening but not downloading.',
+      (false, true) =>
+        'This library allows downloading but not listening over the network.',
+      (false, false) =>
+        'This library has not allowed listening or downloading yet.',
+      (true, true) => null,
+    };
+
+    final ends = grant.expiresAt;
+    final window =
+        ends == null ? null : 'Access lasts ${_remaining(ends, now)}.';
+
+    final said = [permission, window].whereType<String>().join(' ');
+    // A grant that differs from `full` in no way this sentence can describe is
+    // not a grant that has anything to say. Better silence than an empty line.
+    return said.isEmpty ? null : said;
+  }
+
+  /// How long is left, in the units a person would use for it.
+  static String _remaining(DateTime ends, DateTime now) {
+    final left = ends.difference(now);
+    if (left.inHours < 1) return 'less than an hour';
+    if (left.inHours < 24) return pluralize(left.inHours, 'hour');
+    return pluralize(left.inDays, 'day');
   }
 }
 
@@ -369,8 +522,8 @@ class _NoCameraNotice extends StatelessWidget {
         const UtilityLabel('No camera here'),
         const SizedBox(height: AppSpace.xs),
         Text(
-          'This device has no camera to scan with. Pick your PC below, or '
-          'enter its details by hand.',
+          'This device has no camera to scan with. Pick a library below, or '
+          'type in the pairing code.',
           style: AppType.body.copyWith(color: context.music.textSecondary),
         ),
       ],
@@ -400,13 +553,15 @@ class _ProblemNotice extends StatelessWidget {
   }
 }
 
-/// The computers answering on this network.
+/// The libraries answering on this Wi‑Fi.
 ///
-/// A name and how much music is on it. The address that was used to find it is
-/// carried into the manual sheet, where it belongs to a field rather than to a
-/// line of caption text under a computer's name.
-class _DiscoveredSection extends StatelessWidget {
-  const _DiscoveredSection({
+/// A shortcut rather than a way in of its own: choosing one fills in where it
+/// is, and the six characters are still needed, because being able to see a
+/// library is not the same as being allowed into it. The address that found it
+/// travels into the sheet, where it belongs to a field behind Advanced rather
+/// than to a line of caption text under a name.
+class _NetworkSection extends StatelessWidget {
+  const _NetworkSection({
     required this.servers,
     required this.busy,
     required this.onRefresh,
@@ -424,7 +579,7 @@ class _DiscoveredSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SectionHeader(
-          title: 'On this network',
+          title: 'Libraries on this network',
           count: servers.isEmpty ? null : servers.length,
           actionLabel: busy ? null : 'Refresh',
           onAction: busy ? null : onRefresh,
@@ -433,29 +588,29 @@ class _DiscoveredSection extends StatelessWidget {
         const SizedBox(height: AppSpace.sm),
         if (busy && servers.isEmpty)
           Text(
-            'Looking for your PC…',
+            'Looking for libraries…',
             style: AppType.metadata.copyWith(
               color: context.music.textSecondary,
             ),
           )
         else if (servers.isEmpty)
           Text(
-            'No computers answered. Make sure Swayve is open on your PC '
-            'and both are on the same Wi‑Fi.',
+            'Nothing answered here. A library shows up when Swayve is open on '
+            'the computer holding it and both are on the same Wi‑Fi.',
             style: AppType.metadata.copyWith(
               color: context.music.textSecondary,
             ),
           )
         else
           for (final server in servers)
-            _ComputerRow(server: server, onTap: () => onSelect(server)),
+            _LibraryRow(server: server, onTap: () => onSelect(server)),
       ],
     );
   }
 }
 
-class _ComputerRow extends StatelessWidget {
-  const _ComputerRow({required this.server, required this.onTap});
+class _LibraryRow extends StatelessWidget {
+  const _LibraryRow({required this.server, required this.onTap});
 
   final DiscoveredServer server;
   final VoidCallback onTap;
@@ -469,7 +624,7 @@ class _ComputerRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
         child: Row(
           children: [
-            Icon(Icons.computer_rounded,
+            Icon(Icons.library_music_rounded,
                 size: 20, color: context.music.textSecondary),
             const SizedBox(width: AppSpace.sm),
             Expanded(
@@ -491,8 +646,7 @@ class _ComputerRow extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(Icons.chevron_right_rounded,
-                size: 20, color: context.music.textDisabled),
+            Icon(AppIcons.forward, size: 20, color: context.music.textDisabled),
           ],
         ),
       ),
@@ -500,30 +654,32 @@ class _ComputerRow extends StatelessWidget {
   }
 }
 
-/// Typing it in: the fallback when the camera can't do it.
+/// Typing the code in.
 ///
-/// The pairing code is the field somebody actually has in front of them. The
-/// address and port are machine details, so they sit under Advanced — already
-/// filled in when a computer was picked from the list, and opened for you when
-/// there is nothing to fill them with.
-class _ManualEntrySheet extends StatefulWidget {
-  const _ManualEntrySheet({
+/// The pairing code is the field somebody actually has in front of them — six
+/// characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, printed beside the QR on
+/// the other machine and good for five minutes. Where the library is at is a
+/// machine detail, so it sits under Advanced: already filled in when a library
+/// was picked off the network list, and opened for you when there is nothing to
+/// fill it with.
+class _PairingCodeSheet extends StatefulWidget {
+  const _PairingCodeSheet({
     this.initialHost,
     this.initialPort,
-    this.computerName,
+    this.libraryName,
   });
 
   final String? initialHost;
   final int? initialPort;
 
-  /// The name of the computer picked from the list, when there was one.
-  final String? computerName;
+  /// The name of the library picked from the list, when there was one.
+  final String? libraryName;
 
   @override
-  State<_ManualEntrySheet> createState() => _ManualEntrySheetState();
+  State<_PairingCodeSheet> createState() => _PairingCodeSheetState();
 }
 
-class _ManualEntrySheetState extends State<_ManualEntrySheet> {
+class _PairingCodeSheetState extends State<_PairingCodeSheet> {
   late final TextEditingController _host =
       TextEditingController(text: widget.initialHost ?? '');
   late final TextEditingController _port = TextEditingController(
@@ -531,13 +687,13 @@ class _ManualEntrySheetState extends State<_ManualEntrySheet> {
   );
   final _code = TextEditingController();
 
+  /// Held so that a failure which can only be fixed inside the drawer can open
+  /// it. Telling somebody a field is empty while it is hidden is the bug this
+  /// exists to prevent.
+  final _advanced = GlobalKey<AdvancedDisclosureState>();
+
   bool _busy = false;
   String? _error;
-
-  /// Open only when there is nothing to connect to yet. Picking a computer
-  /// from the list fills both fields, and a form that opens showing an IP
-  /// address someone did not ask to see is the thing this is avoiding.
-  late bool _showAddress = (widget.initialHost ?? '').isEmpty;
 
   @override
   void dispose() {
@@ -553,15 +709,15 @@ class _ManualEntrySheetState extends State<_ManualEntrySheet> {
     final code = _code.text.trim().toUpperCase();
 
     if (host.isEmpty) {
+      _advanced.currentState?.open();
       setState(() {
-        // No point telling someone a field is empty while it is hidden.
-        _showAddress = true;
-        _error = "Enter your PC's address as well as the pairing code.";
+        _error = 'This library has to be told where to look, as well as given '
+            'the code. The address is the field under Advanced.';
       });
       return;
     }
     if (code.isEmpty) {
-      setState(() => _error = 'Enter the pairing code shown on your PC.');
+      setState(() => _error = 'Enter the six-character pairing code.');
       return;
     }
 
@@ -575,9 +731,10 @@ class _ManualEntrySheetState extends State<_ManualEntrySheet> {
     if (!mounted) return;
 
     if (ok) {
-      // The sheet, then the pairing screen under it — and the screen carries
-      // the result, so whoever opened it knows to offer the sync setup.
-      Navigator.of(context).pop();
+      // Only the sheet closes. The screen underneath is where the success is
+      // said, because it has the room to say it and because a sheet that
+      // announced a connection and then dismissed itself would be the 900ms
+      // flash this flow was built to stop being.
       Navigator.of(context).pop(true);
     } else {
       setState(() {
@@ -589,7 +746,7 @@ class _ManualEntrySheetState extends State<_ManualEntrySheet> {
 
   @override
   Widget build(BuildContext context) {
-    final name = widget.computerName;
+    final name = widget.libraryName;
 
     return SafeArea(
       child: Padding(
@@ -599,48 +756,61 @@ class _ManualEntrySheetState extends State<_ManualEntrySheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              name == null ? 'Enter details manually' : 'Connect to $name',
+              name == null ? 'Enter pairing code' : 'Connect to $name',
               style: AppType.section,
             ),
             const SizedBox(height: AppSpace.xs),
             Text(
-              'On your PC, open Swayve → Sync → Pair phone. The six '
-              'characters shown there are the pairing code.',
+              'Open Swayve on the computer holding the music and choose '
+              'Sync → Pair phone. The six characters shown there are the '
+              'pairing code, and they last five minutes.',
               style: AppType.metadata.copyWith(
                 color: context.music.textSecondary,
               ),
             ),
             const SizedBox(height: AppSpace.lg),
-            TextField(
+            AppTextField(
               controller: _code,
+              label: 'Pairing code',
+              // Drawn from the same alphabet the desktop generates from —
+              // `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, which has no I, O, 0 or 1
+              // in it. A placeholder showing characters that can never appear
+              // in a real code teaches the wrong thing at a glance.
+              hint: 'K7M2QX',
               autofocus: true,
-              textCapitalization: TextCapitalization.characters,
-              autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'Pairing code',
-                hintText: 'ABC123',
-              ),
+              // The code is printed in capitals and read back in capitals. The
+              // field matches rather than correcting on submit, so what is on
+              // screen is what is being sent.
+              inputFormatters: [
+                TextInputFormatter.withFunction(
+                  (previous, next) =>
+                      next.copyWith(text: next.text.toUpperCase()),
+                ),
+              ],
+              onSubmitted: (_) {
+                if (!_busy) _submit();
+              },
             ),
             const SizedBox(height: AppSpace.md),
-            _Advanced(
-              open: _showAddress,
-              onChanged: (open) => setState(() => _showAddress = open),
+            AdvancedDisclosure(
+              key: _advanced,
+              // Open only when there is nothing to connect to yet. Picking a
+              // library off the list fills both fields, and a form that opens
+              // showing an IP address nobody asked to see is the whole thing
+              // this drawer exists to avoid.
+              initiallyOpen: (widget.initialHost ?? '').isEmpty,
               children: [
-                TextField(
+                AppTextField(
                   controller: _host,
-                  keyboardType: TextInputType.text,
-                  autocorrect: false,
-                  decoration: const InputDecoration(
-                    labelText: 'Address',
-                    hintText: '192.168.1.20',
-                  ),
+                  label: 'Address',
+                  hint: '192.168.1.20',
                 ),
                 const SizedBox(height: AppSpace.sm),
-                TextField(
+                AppTextField(
                   controller: _port,
+                  label: 'Port',
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: const InputDecoration(labelText: 'Port'),
                 ),
               ],
             ),
@@ -649,138 +819,14 @@ class _ManualEntrySheetState extends State<_ManualEntrySheet> {
               _ProblemNotice(message: _error!),
             ],
             const SizedBox(height: AppSpace.lg),
-            FilledButton(
+            AppButton(
+              label: 'Connect',
+              expand: true,
+              busy: _busy,
               onPressed: _busy ? null : _submit,
-              child: Text(_busy ? 'Connecting…' : 'Connect'),
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// The collapsed drawer that technical detail lives in.
-///
-/// §46: addresses, ports and error codes are never deleted — somebody
-/// troubleshooting a network needs every one of them — but nothing about a
-/// working music library should open by showing them.
-class _Advanced extends StatefulWidget {
-  const _Advanced({
-    required this.children,
-    this.open,
-    this.onChanged,
-  });
-
-  final List<Widget> children;
-
-  /// Externally controlled openness, for the one caller that has to be able to
-  /// open the drawer itself. Null leaves it to this widget.
-  final bool? open;
-  final ValueChanged<bool>? onChanged;
-
-  @override
-  State<_Advanced> createState() => _AdvancedState();
-}
-
-class _AdvancedState extends State<_Advanced> {
-  bool _open = false;
-
-  bool get _isOpen => widget.open ?? _open;
-
-  void _toggle() {
-    final next = !_isOpen;
-    widget.onChanged?.call(next);
-    if (widget.open == null) setState(() => _open = next);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Semantics(
-          button: true,
-          expanded: _isOpen,
-          label: 'Advanced',
-          excludeSemantics: true,
-          child: InkWell(
-            onTap: _toggle,
-            borderRadius: AppRadii.allSmall,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const UtilityLabel('Advanced'),
-                  const SizedBox(width: AppSpace.xxs),
-                  AnimatedRotation(
-                    turns: _isOpen ? 0.25 : 0,
-                    duration: AppMotion.of(context, AppMotion.fast),
-                    curve: AppMotion.curve,
-                    child: Icon(
-                      Icons.chevron_right_rounded,
-                      size: 16,
-                      color: context.music.textDisabled,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        AnimatedCrossFade(
-          firstChild: const SizedBox(width: double.infinity),
-          secondChild: Padding(
-            padding: const EdgeInsets.only(top: AppSpace.xs),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: widget.children,
-            ),
-          ),
-          crossFadeState:
-              _isOpen ? CrossFadeState.showSecond : CrossFadeState.showFirst,
-          duration: AppMotion.of(context, AppMotion.fast),
-          sizeCurve: AppMotion.curve,
-        ),
-      ],
-    );
-  }
-}
-
-/// One line of technical detail: what it is, and what it says.
-class _DetailRow extends StatelessWidget {
-  const _DetailRow({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpace.xxs),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: AppType.metadata.copyWith(
-                color: context.music.textSecondary,
-              ),
-            ),
-          ),
-          const SizedBox(width: AppSpace.md),
-          Flexible(
-            child: SelectableText(
-              value,
-              style: AppType.monoSmall.copyWith(
-                color: context.music.textSecondary,
-              ),
-              textAlign: TextAlign.right,
-            ),
-          ),
-        ],
       ),
     );
   }

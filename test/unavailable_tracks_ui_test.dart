@@ -152,12 +152,17 @@ void main() {
       // The greying is a colour, and a colour is never allowed to be the only
       // carrier of a state (§50). The word travels on the row, and the
       // instruction — reconnect, and to what — on the mark beside it.
+      //
+      // The wording moved with the reframing of a paired computer into a
+      // library: a song out of reach is "offline" rather than "not available",
+      // because availability is an ordinary property of music kept on another
+      // machine and not a fault the app is reporting.
       expect(
-        find.bySemanticsLabel(RegExp('On The Studio PC.*not available')),
+        find.bySemanticsLabel(RegExp('On The Studio PC.*offline')),
         findsOneWidget,
       );
       expect(
-        find.bySemanticsLabel(RegExp('reconnect to Studio PC')),
+        find.bySemanticsLabel(RegExp('Reconnect to Studio PC')),
         findsOneWidget,
       );
       handle.dispose();

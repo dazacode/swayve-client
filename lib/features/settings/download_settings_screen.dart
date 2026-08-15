@@ -55,11 +55,16 @@ class _QualitySection extends StatelessWidget {
     final library = context.watch<LibraryStore>();
     final current = mobile.downloadProfile;
 
+    // Named where the phone knows a name. A converted copy is only a reassuring
+    // thing to hear about if it is obvious the original survived somewhere, and
+    // "your computer" is a guess about ownership this product no longer makes —
+    // the machine holding the master may be somebody else's (§9).
+    final origin = mobile.server?.name ?? 'The library it came from';
+
     return SettingsSection(
       title: 'Download quality',
-      header: const SettingsNote(
-        'What arrives on this phone. Your computer keeps the originals either '
-        'way.',
+      header: SettingsNote(
+        'What arrives on this phone. $origin keeps the originals either way.',
       ),
       rows: [
         for (final profile in SyncProfile.values)
@@ -223,9 +228,13 @@ class _FreeUpBlock extends StatelessWidget {
     final confirmed = await showAdaptiveConfirm(
       context,
       title: 'Remove ${pluralize(count, 'song')}?',
+      // "The libraries they came from", plural and unnamed: a clean-up spans
+      // whatever the phone has downloaded, which on a player paired with more
+      // than one library is not a single machine to name — and none of them is
+      // assumed to be this person's own (§9).
       message: 'The ones played longest ago are removed from this phone. '
-          'Nothing is deleted from your computer, and you can download them '
-          'again at any time.',
+          'Nothing is deleted from the libraries they came from, and you can '
+          'download them again at any time.',
       confirmLabel: 'Remove',
       isDestructive: true,
     );

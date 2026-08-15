@@ -8,6 +8,7 @@ import '../../core/audio/audio_quality.dart';
 import '../../core/audio/sync_profile.dart';
 import '../../core/models/artist_profile.dart';
 import '../../core/models/device.dart';
+import '../../core/models/music_library.dart';
 import '../../core/models/track.dart';
 import '../../core/networking/protocol.dart';
 import '../../core/utils/cancellation.dart';
@@ -19,6 +20,14 @@ enum ClientErrorKind {
 
   /// The pairing is no longer valid.
   unauthorized,
+
+  /// The pairing is fine and the library said no anyway.
+  ///
+  /// Held apart from [unauthorized] because the two lead somewhere different:
+  /// one means pair again, the other means this library lends but does not
+  /// give, or the access it gave has run out. Offering "pair again" for the
+  /// second would send somebody round a loop that cannot help them.
+  notPermitted,
 
   /// The computer answered but couldn't produce the file.
   missing,
@@ -44,12 +53,20 @@ class LibraryClientException implements Exception {
 
   /// A sentence suitable for showing directly in the interface.
   String get userMessage => switch (kind) {
+        // "Library", not "your computer". These sentences are shown on the
+        // phone about a machine that is not necessarily the phone owner's — it
+        // may be a home server or somebody else's library — and the caller
+        // names it where it knows the name.
         ClientErrorKind.unreachable =>
-          "Can't reach your computer. Make sure it's awake and on the same Wi‑Fi.",
+          "Can't reach that library. Make sure it's awake and on the same Wi‑Fi.",
         ClientErrorKind.unauthorized =>
-          'This computer no longer recognises this phone. Pair again to continue.',
-        ClientErrorKind.missing =>
-          'That file is no longer on your computer.',
+          'That library no longer recognises this phone. Connect again to '
+              'continue.',
+        // Whatever the library said, in its own words when it sent any.
+        ClientErrorKind.notPermitted => message,
+        // Not "file". What somebody put in a library is a song; the file is an
+        // implementation detail of where it was kept.
+        ClientErrorKind.missing => 'That song is no longer in the library.',
         ClientErrorKind.corrupt =>
           'The transfer was incomplete, so it was discarded. Try again.',
         ClientErrorKind.storageFull =>
@@ -265,7 +282,7 @@ class LibraryClient {
 
   /// Reads a 426 body into an exception carrying the server's own wording.
   static LibraryClientException _upgradeRequired(String body) {
-    var message = 'The app on your computer needs a newer version of this '
+    var message = 'The app on that library needs a newer version of this '
         'phone app. Update this phone to keep syncing.';
     try {
       final json = jsonDecode(body);
@@ -281,8 +298,15 @@ class LibraryClient {
 
   // ---------------------------------------------------------------- pairing
 
-  /// Exchanges a pairing code for a long-lived token.
-  static Future<({String token, ServerStatus server})> pair({
+  /// Exchanges a pairing code for a long-lived token, and for the terms that
+  /// token comes with.
+  ///
+  /// The grant is read here rather than looked up later because it is the one
+  /// moment the computer is guaranteed to be talking to us. A computer below
+  /// [kGrantsProtocol] sends nothing and [LibraryGrant.fromJson] reads that as
+  /// unrestricted — which is exactly what such a computer does.
+  static Future<({String token, ServerStatus server, LibraryGrant grant})>
+      pair({
     required Uri baseUri,
     required String code,
     required String deviceId,
@@ -322,6 +346,7 @@ class LibraryClient {
       return (
         token: json['token']! as String,
         server: ServerStatus.fromJson(json['server']! as Map<String, Object?>),
+        grant: LibraryGrant.fromJson(json[kGrantKey]),
       );
     } on SocketException catch (error) {
       throw LibraryClientException(
@@ -379,6 +404,7 @@ class LibraryClient {
       json = await _getJson(ApiRoutes.artists);
     } on LibraryClientException catch (error) {
       if (error.kind == ClientErrorKind.unauthorized ||
+          error.kind == ClientErrorKind.notPermitted ||
           error.kind == ClientErrorKind.updateRequired) {
         rethrow;
       }
@@ -437,6 +463,7 @@ class LibraryClient {
       rethrow;
     } on LibraryClientException catch (error) {
       if (error.kind == ClientErrorKind.unauthorized ||
+          error.kind == ClientErrorKind.notPermitted ||
           error.kind == ClientErrorKind.updateRequired) {
         rethrow;
       }
@@ -651,9 +678,14 @@ class LibraryClient {
       final request = await _client.getUrl(
         _uri(
           ApiRoutes.trackAudio(trackId),
-          query: profile.convertsAnything
-              ? {kProfileQueryParam: profile.id}
-              : null,
+          query: {
+            if (profile.convertsAnything) kProfileQueryParam: profile.id,
+            // These bytes are being kept, not listened to once. The streaming
+            // path — `MobileController.streamUriFor` — deliberately does not
+            // send this, which is what lets a library permit one and refuse
+            // the other.
+            kDownloadIntentParam: '1',
+          },
         ),
       );
       _stampVersion(request, deviceName: deviceName);
@@ -688,6 +720,13 @@ class LibraryClient {
           throw LibraryClientException(
             ClientErrorKind.unauthorized,
             'Pairing rejected.',
+          );
+        case kForbiddenStatus:
+          final refusal = await response.transform(utf8.decoder).join();
+          throw LibraryClientException(
+            ClientErrorKind.notPermitted,
+            _messageFrom(refusal) ??
+                'This library allows listening but not downloading.',
           );
         case 404:
         case 410:
@@ -845,6 +884,12 @@ class LibraryClient {
         throw LibraryClientException(
           ClientErrorKind.unauthorized,
           'Pairing rejected.',
+        );
+      }
+      if (response.statusCode == kForbiddenStatus) {
+        throw LibraryClientException(
+          ClientErrorKind.notPermitted,
+          _messageFrom(body) ?? 'This library does not allow that.',
         );
       }
       if (response.statusCode == 404 || response.statusCode == 410) {

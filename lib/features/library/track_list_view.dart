@@ -32,6 +32,7 @@ class TrackListSliver extends StatelessWidget {
     this.queueTitle,
     this.showArtwork = true,
     this.numbered = false,
+    this.showSource = true,
     super.key,
   });
 
@@ -46,6 +47,25 @@ class TrackListSliver extends StatelessWidget {
   /// Numbers the rows from the track's own position on the record, falling
   /// back to its place in this list for anything untagged.
   final bool numbered;
+
+  /// Whether each row names the library its song belongs to.
+  ///
+  /// On by default, because the ordinary list in this product mixes sources: a
+  /// liked collection, an album, an artist, a genre and a set of search results
+  /// can each hold songs from this phone, from a computer in the next room and
+  /// from somebody else's shelf, and which of those it is decides whether the
+  /// song will still play in an hour. §5 asks for that to be *drawn* and not
+  /// only spoken.
+  ///
+  /// Turned off where the answer is the same on every row — the On device page,
+  /// one library's own page, the source-grouped runs of search results — because
+  /// a subtitle that never varies is the page's own heading repeated once per
+  /// row rather than information.
+  ///
+  /// It withholds the library's *name* only. A song that cannot be played still
+  /// carries the word for that, on every screen, because that is a fact about
+  /// the song and not about the page it is being read on.
+  final bool showSource;
 
   @override
   Widget build(BuildContext context) {
@@ -79,6 +99,7 @@ class TrackListSliver extends StatelessWidget {
           showArtwork: showArtwork,
           numbered: numbered,
           queueTitle: queueTitle,
+          showSource: showSource,
           mobile: mobile,
         );
       },
@@ -113,6 +134,7 @@ class _Row extends StatelessWidget {
     required this.showArtwork,
     required this.numbered,
     required this.queueTitle,
+    required this.showSource,
     required this.mobile,
     super.key,
   });
@@ -128,6 +150,7 @@ class _Row extends StatelessWidget {
   final bool showArtwork;
   final bool numbered;
   final String? queueTitle;
+  final bool showSource;
   final MobileController? mobile;
 
   @override
@@ -143,10 +166,16 @@ class _Row extends StatelessWidget {
       track: track,
       isCurrent: isCurrent,
       isPlaying: isPlaying,
+      subtitle: _subtitle(standing),
       dimmed: standing.isUnavailable,
+      // Said as a place, not as a failure (§11). A row that announces "not
+      // available" reads as a song the app has mislaid; one that announces
+      // where the song is has told the listener both the state and the way out
+      // of it in the same breath, and it is the truth: the music is on a
+      // machine that happens to be asleep.
       dimmedLabel: standing.deviceName == null
-          ? 'not available'
-          : 'not available, reconnect to ${standing.deviceName}',
+          ? 'in a library that is not connected'
+          : 'on ${standing.deviceName}, offline',
       showArtwork: showArtwork,
       index: numbered ? (track.trackNumber ?? index + 1) : null,
       trailing: _TrackTrailing(
@@ -196,6 +225,71 @@ class _Row extends StatelessWidget {
       onArtistTap: () => _openArtist(context, track),
     );
   }
+
+  /// The artist, the library the song belongs to, and — when that library is
+  /// away — the one word for it.
+  ///
+  /// The visible half of §5. A saved song from a library that is asleep stays
+  /// listed, and it has to be *marked* as well as spoken: grey type and a
+  /// crossed-out cloud are a colour and a shape, and neither of them names the
+  /// machine to go back to. This is the line that does — "Kanye West · Alex's
+  /// Library · Offline" — and it is composed exactly as the Library tab's own
+  /// liked preview composes it, so a song does not describe itself one way
+  /// there and another way here.
+  ///
+  /// The artist keeps the line rather than losing it to the source.
+  /// [MusicTrackRow] has two lines and this is the second of them, so naming
+  /// the library means sharing it: the artist is what tells one *Intro* from
+  /// another, and a list of songs that has stopped naming artists has stopped
+  /// being about music.
+  ///
+  /// [TrackListSliver.showSource] withholds the *name* and never the state.
+  /// The name is what a page can already have said in its own heading; the word
+  /// *Offline* is a fact about this song at this moment, and dropping it would
+  /// leave the row saying "unplayable" in grey type and a crossed-out cloud and
+  /// in nothing else — which is the colour-only signal §50 forbids.
+  ///
+  /// Null when there is nothing to add, and null is what keeps
+  /// [MusicTrackRow]'s artist line a link to the artist:
+  ///
+  /// * on the computer, which owns every file it lists and has no
+  ///   `MobileController` to ask;
+  /// * on a page that has turned the source off, for every song it can play;
+  /// * for a song whose library this phone has forgotten but can still play.
+  ///   An invented name would be worse than none, and the row is otherwise
+  ///   ordinary.
+  ///
+  /// Resolved from the standing rather than by asking the controller which
+  /// library a song belongs to, which is the same answer for less work: that
+  /// call composes a `MusicLibrary` per row, and for a library that has not yet
+  /// said how big it is the composition counts the whole track table. The two
+  /// agree by construction — a song held here belongs to this phone, and every
+  /// other song belongs to the device [TrackStanding] has already named.
+  String? _subtitle(TrackStanding standing) {
+    final mobile = this.mobile;
+    if (mobile == null) return null;
+
+    // The phone names itself with a preposition ("On Sean's iPhone") and every
+    // other library is named plainly ("Alex's Library"). That asymmetry is the
+    // point: one of them is a place the music *is* and the rest are places it
+    // lives.
+    final where = !showSource
+        ? null
+        : track.isPlayableOffline
+            ? 'On ${mobile.thisDeviceLibrary.name}'
+            : standing.deviceName;
+
+    if (where == null && !standing.isUnavailable) return null;
+
+    return [
+      track.artist,
+      ?where,
+      // [TrackStanding.label] is the product's own word for this, and it is
+      // "Offline" — never "not available", which reads as an accusation
+      // against the app rather than as a fact about a machine that is asleep.
+      if (standing.isUnavailable) standing.label,
+    ].join(' · ');
+  }
 }
 
 /// A scrollable list of songs, for a screen that is only a list.
@@ -205,6 +299,7 @@ class TrackListView extends StatelessWidget {
     this.queueTitle,
     this.showArtwork = true,
     this.numbered = false,
+    this.showSource = true,
     this.padding,
     super.key,
   });
@@ -213,6 +308,10 @@ class TrackListView extends StatelessWidget {
   final String? queueTitle;
   final bool showArtwork;
   final bool numbered;
+
+  /// See [TrackListSliver.showSource].
+  final bool showSource;
+
   final EdgeInsets? padding;
 
   @override
@@ -232,6 +331,7 @@ class TrackListView extends StatelessWidget {
             queueTitle: queueTitle,
             showArtwork: showArtwork,
             numbered: numbered,
+            showSource: showSource,
           ),
         ),
       ],
@@ -272,20 +372,31 @@ class _TrackTrailing extends StatelessWidget {
           ),
           const SizedBox(width: AppSpace.xxs),
         ],
-        Text(
-          formatDuration(track.duration),
-          // Resolved rather than read off the poster and left null when there
-          // isn't one. This used to pass `maybeOf(context)?.inkSoft` straight
-          // in, on the reasoning that a null colour would leave `monoSmall`'s
-          // own baked-in `textSecondary` in place — which was true right up
-          // until the type tokens stopped carrying a colour. Now a null there
-          // means "inherit", and what gets inherited is the ground's *primary*
-          // ink, so every duration in the product would have quietly come out
-          // at the weight of the song title beside it. [PosterSurface.inkSoftOf]
-          // says the same thing honestly: the poster's soft ink inside one, and
-          // the ground's secondary text colour on an ordinary page.
-          style: AppType.monoSmall.copyWith(
-            color: PosterSurface.inkSoftOf(context),
+        // Drawn, not spoken. Now that this slot is outside the row's
+        // `excludeSemantics` node its children each get a node of their own,
+        // and a running time is the one thing here that would be pure
+        // verbosity: it says nothing about what can be done with the song, and
+        // announcing it would put a second stop between every row and the next
+        // for a reader who is scanning a list of two hundred. The affordance
+        // beside it keeps its voice, because that one carries a state and
+        // sometimes a button.
+        ExcludeSemantics(
+          child: Text(
+            formatDuration(track.duration),
+            // Resolved rather than read off the poster and left null when there
+            // isn't one. This used to pass `maybeOf(context)?.inkSoft` straight
+            // in, on the reasoning that a null colour would leave `monoSmall`'s
+            // own baked-in `textSecondary` in place — which was true right up
+            // until the type tokens stopped carrying a colour. Now a null there
+            // means "inherit", and what gets inherited is the ground's
+            // *primary* ink, so every duration in the product would have
+            // quietly come out at the weight of the song title beside it.
+            // [PosterSurface.inkSoftOf] says the same thing honestly: the
+            // poster's soft ink inside one, and the ground's secondary text
+            // colour on an ordinary page.
+            style: AppType.monoSmall.copyWith(
+              color: PosterSurface.inkSoftOf(context),
+            ),
           ),
         ),
       ],
@@ -350,17 +461,30 @@ class _SyncAffordance extends StatelessWidget {
           color: poster?.ink.withValues(alpha: 0.4) ?? music.textDisabled,
         ),
         standing.deviceName == null
-            ? 'Not available. The device holding this song is not connected'
-            : 'Not available. Reconnect to ${standing.deviceName} to play it',
+            ? 'Offline. The library holding this song is not connected'
+            : 'Offline. Reconnect to ${standing.deviceName} to play it',
       );
     }
 
-    // Held on a computer that *is* answering. Not a download button and not a
+    // Whether a copy may be taken at all, asked once and used by every branch
+    // below. It is not the same question as "is this song here yet": a shared
+    // library can be perfectly reachable, stream everything it has, and still
+    // refuse to hand over files. Drawing a download arrow on one of its songs
+    // would be a button whose only possible outcome is a failure, so the arrow
+    // appears only where the answer is yes (§C).
+    final mayDownload = mobile.canDownload(track);
+
+    // Held in a library that *is* answering. Not a download button and not a
     // tick: the song plays right now, over the network, and it is not on this
-    // phone. Its own mark, so a library shown with hidden tracks on can be
+    // phone. Its own mark, so a library shown with offline music listed can be
     // read at a glance for which songs survive walking out of the door.
     if (standing.isStreamable && track.syncState == SyncState.remote) {
-      return _streamable(context, poster: poster, music: music);
+      return _streamable(
+        context,
+        poster: poster,
+        music: music,
+        mayDownload: mayDownload,
+      );
     }
 
     return switch (track.syncState) {
@@ -375,41 +499,89 @@ class _SyncAffordance extends StatelessWidget {
         ),
       SyncState.downloading =>
         _mark(const AdaptiveSpinner(size: 14), Availability.syncing),
-      SyncState.failed => _button(
-          context,
-          icon: Icons.error_outline_rounded,
-          color: poster?.ink ?? music.caution,
-          label: 'Transfer failed. Retry download',
-        ),
-      SyncState.remote => _button(
-          context,
-          icon: Icons.arrow_circle_down_rounded,
-          color: poster?.ink ?? music.accent,
-          label: 'Download to this device',
-        ),
+      // Recoverable, so `caution` rather than `negative` — and only offered as
+      // a retry while the library will still take the request.
+      SyncState.failed => mayDownload
+          ? _button(
+              context,
+              icon: Icons.error_outline_rounded,
+              color: poster?.ink ?? music.caution,
+              label: 'Download did not finish. Try again',
+            )
+          : _mark(
+              Icon(
+                Icons.error_outline_rounded,
+                size: 14,
+                color: poster?.ink.withValues(alpha: 0.4) ?? music.caution,
+              ),
+              'Download did not finish',
+            ),
+      SyncState.remote => mayDownload
+          ? _button(
+              context,
+              icon: Icons.arrow_circle_down_rounded,
+              color: poster?.ink ?? music.accent,
+              label: 'Download to this device',
+            )
+          : _mark(
+              Icon(
+                Icons.cloud_outlined,
+                size: 14,
+                color: poster?.ink.withValues(alpha: 0.4) ?? music.textDisabled,
+              ),
+              _listenOnlyLabel,
+            ),
     };
   }
 
-  /// A song that is playable from its computer but not held here.
+  /// A song that is playable from its library but not held here.
   ///
   /// Both marks in one square: the streaming glyph, and the download control
   /// beside nothing — the square is the download button, and the glyph sits
   /// inside it. Tapping still fetches the song, because "I can hear this now
   /// but I want it for the train" is exactly the thought this row provokes.
+  ///
+  /// Unless the library says no. A shared library that grants listening and
+  /// withholds copies gets the same glyph without the button behind it, and a
+  /// label that says so — the row reads as streamable, which is exactly what it
+  /// is, rather than as a download that keeps failing.
   Widget _streamable(
     BuildContext context, {
     required PosterPalette? poster,
     required MusicTheme music,
+    required bool mayDownload,
   }) {
+    if (!mayDownload) {
+      return _mark(
+        Icon(
+          Icons.cloud_outlined,
+          size: 14,
+          color: poster?.ink.withValues(alpha: 0.45) ?? music.textSecondary,
+        ),
+        _listenOnlyLabel,
+      );
+    }
+
     return _button(
       context,
       icon: Icons.cloud_download_outlined,
       color: poster?.ink ?? music.accent,
       label: standing.deviceName == null
-          ? 'Streaming from your computer. Download to this device'
+          ? 'Streaming from your library. Download to this device'
           : 'Streaming from ${standing.deviceName}. Download to this device',
     );
   }
+
+  /// What a stream-only library's songs say out loud.
+  ///
+  /// The permission is stated rather than the absence of a button, because a
+  /// control that is simply missing is indistinguishable from one that has not
+  /// loaded yet — and a screen reader would otherwise be told nothing at all
+  /// about a row everybody else can see is different (§50).
+  String get _listenOnlyLabel => standing.deviceName == null
+      ? 'Streaming. This library allows listening but not downloading'
+      : 'Streaming from ${standing.deviceName}. This library allows listening '
+          'but not downloading';
 
   Widget _mark(Widget child, String label) => Semantics(
         label: label,
@@ -467,17 +639,21 @@ void _openArtist(BuildContext context, Track track) {
   if (artist != null) AppNavigator.openArtist(context, artist);
 }
 
-/// Explains a song that cannot be played, and offers the one thing that fixes
-/// it.
+/// Says where a song is, and offers the one thing that brings it within reach.
 ///
 /// What tapping a greyed-out row does. It is deliberately a sheet rather than a
 /// snackbar: the message is two sentences and it comes with an action, and a
 /// toast that vanishes after four seconds is the wrong container for either.
 ///
 /// The action is *reconnect*, always. There is no "download it then" to offer —
-/// a computer that cannot be reached cannot send a file either — and no way for
-/// the phone to fix this by itself, so the sheet's job is to name the machine
+/// a library that cannot be reached cannot send a file either — and no way for
+/// the phone to fix this by itself, so the sheet's job is to name the library
 /// and go looking for it on the network when asked.
+///
+/// Nothing here is phrased as an error, because nothing has gone wrong. A
+/// library that is away is the ordinary condition of music kept on somebody
+/// else's machine, and the sheet reads as a location and a way back rather than
+/// as a report of a fault (§11).
 Future<void> showUnavailableTrack(
   BuildContext context,
   Track track,
@@ -495,7 +671,7 @@ Future<void> showUnavailableTrack(
     actions: [
       if (device != null && mobile != null)
         AdaptiveAction(
-          label: 'Look for ${device.name}',
+          label: 'Reconnect to ${device.name}',
           subtitle: 'Both need to be awake and on the same Wi‑Fi.',
           icon: Icons.refresh_rounded,
           onPressed: () async {
@@ -505,15 +681,15 @@ Future<void> showUnavailableTrack(
             showAppMessage(
               context,
               mobile.isReachable(device.id)
-                  ? '${device.name} is connected. This song can play now.'
-                  : "${device.name} still isn't answering.",
+                  ? '${device.name} is connected. This song plays now.'
+                  : '${device.name} is still away.',
             );
           },
         ),
       AdaptiveAction(
-        label: device == null ? 'Connect a device' : 'Your devices',
+        label: device == null ? 'Connect a library' : 'Your libraries',
         subtitle: device == null
-            ? 'Pair with the computer this music is stored on.'
+            ? 'Connect the library this music is kept in.'
             : null,
         icon: Icons.devices_rounded,
         onPressed: () => AppNavigator.openSync(context),
@@ -549,10 +725,28 @@ void showTrackActions(
   final where = standing ?? mobile?.standingFor(track) ?? TrackStanding.here;
   final reachable = where.isPlayable;
 
+  // Whether a copy may be taken, asked of the library rather than inferred
+  // from the sync state. False for a song already here, false for a library
+  // that is away, and false for a shared library that lends its music without
+  // giving copies of it away — and the menu must not offer a download in any
+  // of those three cases (§C).
+  final mayDownload = mobile != null && mobile.canDownload(track);
+
+  // The one case worth explaining rather than silently omitting: the song
+  // plays, right now, and there is still no download button on it. Said once,
+  // in the sheet's own message, instead of as a dead menu row.
+  final listenOnly = mobile != null &&
+      where.isStreamable &&
+      !mayDownload &&
+      track.syncState != SyncState.downloaded;
+
   showAdaptiveMenu(
     context,
     title: track.title,
-    message: track.artist,
+    message: listenOnly
+        ? '${track.artist}\n${where.deviceName ?? 'This library'} allows '
+            'listening but not downloading.'
+        : track.artist,
     actions: [
       // The two playback actions are replaced rather than removed when the
       // song cannot be played. A menu that silently loses its first two items
@@ -573,7 +767,7 @@ void showTrackActions(
       ] else
         AdaptiveAction(
           label: where.deviceName == null
-              ? 'Not available here'
+              ? 'Find its library'
               : 'Reconnect to ${where.deviceName}',
           subtitle: where.reason,
           icon: Icons.cloud_off_rounded,
@@ -597,9 +791,12 @@ void showTrackActions(
         icon: liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
         onPressed: () => library.toggleLiked(track.id),
       ),
-      if (mobile != null && track.syncState != SyncState.downloaded && reachable)
+      // "Download", never "sync this song" (§12). Syncing is what the whole
+      // library does in the background; this is one song being made to exist
+      // on this device, which is a different promise and deserves its own word.
+      if (mayDownload)
         AdaptiveAction(
-          label: 'Download to phone',
+          label: 'Download to this device',
           subtitle: where.isStreamable && where.deviceName != null
               ? 'Keeps playing when ${where.deviceName} is not around.'
               : null,
@@ -613,7 +810,7 @@ void showTrackActions(
         AdaptiveAction(
           label: 'Remove download',
           subtitle: 'Frees space. It stays in your library and can be '
-              'synced again.',
+              'downloaded again.',
           icon: Icons.delete_outline_rounded,
           isDestructive: true,
           onPressed: () => mobile.removeDownload(track),

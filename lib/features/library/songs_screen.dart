@@ -180,12 +180,17 @@ class _SongsScreenState extends State<SongsScreen> {
       // own state. The way out is offered here rather than left in Settings.
       final empty = hidden > 0 && !showingHidden
           ? EmptyState(
-              headline: 'NOTHING\nIN RANGE.',
-              message: '${pluralize(hidden, 'song')} in your library '
-                  '${hidden == 1 ? 'is' : 'are'} on devices that are not '
-                  'connected. Reconnect to one to stream them, or list them '
+              // Not "nothing in range", which reads like a radio failing to
+              // find a station. The music exists, this phone knows exactly what
+              // and where it is, and none of it is currently within reach —
+              // which is a sentence about geography rather than about a fault
+              // (§11).
+              headline: 'YOUR MUSIC\nIS ELSEWHERE.',
+              message: '${pluralize(hidden, 'song')} '
+                  '${hidden == 1 ? 'lives' : 'live'} in libraries that are not '
+                  'connected right now. Connect one to listen, or list them '
                   'here to see what is where.',
-              actionLabel: 'Show hidden tracks',
+              actionLabel: 'Show everything',
               onAction: toggleHidden,
             )
           : const EmptyState(
@@ -229,7 +234,7 @@ class _SongsScreenState extends State<SongsScreen> {
         if (onPhone && hidden > 0 && !showingHidden)
           Padding(
             padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.sm),
-            child: _HiddenNote(count: hidden, onShow: toggleHidden),
+            child: _ElsewhereNote(count: hidden, onShow: toggleHidden),
           ),
         // Hidden rather than reduced to a lone "All" tab: a library where no
         // file carries genre metadata has nothing for a genre picker to pick
@@ -444,9 +449,13 @@ class _Toolbar extends StatelessWidget {
         // changes *what is in the list* while those two only change its order.
         if (hiddenControl)
           HoverTip(
+            // The two states are named for what the *list* contains, not for
+            // what the app is withholding. "Hidden tracks" made the quieter
+            // half of somebody's library sound like something being kept from
+            // them; it is simply music whose library is away (§11).
             message: showingHidden
-                ? 'Hide songs that cannot be played'
-                : 'Show songs on devices that are not connected',
+                ? 'List only what plays right now'
+                : 'List music from libraries that are away',
             child: TransportButton(
               icon: showingHidden
                   ? Icons.visibility_rounded
@@ -455,9 +464,9 @@ class _Toolbar extends StatelessWidget {
               // two glyphs are a single shape apart and a reader gets no
               // benefit at all from "toggle".
               semanticLabel: showingHidden
-                  ? 'Showing hidden tracks. Hide songs that cannot be played'
-                  : 'Hidden tracks are hidden. Show songs on devices that are '
-                      'not connected',
+                  ? 'Listing every library. Show only what plays right now'
+                  : 'Listing what plays right now. Show music from libraries '
+                      'that are away',
               onPressed: onToggleHidden,
             ),
           ),
@@ -487,8 +496,22 @@ class _Toolbar extends StatelessWidget {
 /// panel would make an ordinary state read as a fault. It is set at caption
 /// weight for the same reason: it is a footnote about the list, and it must not
 /// compete with the songs underneath it.
-class _HiddenNote extends StatelessWidget {
-  const _HiddenNote({required this.count, required this.onShow});
+///
+/// This line used to read "687 songs not available right now", and that
+/// sentence is the reason §11 exists. It described a working app in the
+/// vocabulary of a broken one: nothing is *unavailable*, the music is simply
+/// kept somewhere this phone cannot see from here, and it comes back the moment
+/// that machine is around. What the line names now is a place — songs in
+/// libraries that are away — which is both the truth and an explanation.
+///
+/// [count] is what the library is holding back rather than a count of
+/// everything out of reach, and the wording is careful to claim only that.
+/// A liked song from a sleeping library stays listed however this switch is
+/// set (see `LibraryStore`), so it is drawn dimmed in the list *and* is not
+/// part of this number — which is exactly right for a line whose subject is
+/// "what you are not seeing".
+class _ElsewhereNote extends StatelessWidget {
+  const _ElsewhereNote({required this.count, required this.onShow});
 
   final int count;
   final VoidCallback onShow;
@@ -497,8 +520,8 @@ class _HiddenNote extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: '$count songs are hidden because the devices holding them are not '
-          'connected. Show them',
+      label: '${pluralize(count, 'song')} in libraries that are not connected '
+          'right now, so they are not listed. Show them',
       excludeSemantics: true,
       child: GestureDetector(
         onTap: onShow,
@@ -515,7 +538,7 @@ class _HiddenNote extends StatelessWidget {
               const SizedBox(width: AppSpace.xs),
               Expanded(
                 child: Text(
-                  '${pluralize(count, 'song')} not available right now',
+                  '${pluralize(count, 'song')} in libraries that are away',
                   style: AppType.caption.copyWith(
                     color: context.music.textDisabled,
                   ),
