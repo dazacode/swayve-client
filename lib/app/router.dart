@@ -24,6 +24,7 @@ import '../features/metadata/track_editor_screen.dart';
 import '../features/pairing/pairing_screen.dart';
 import '../features/settings/download_settings_screen.dart';
 import '../features/player/now_playing_screen.dart';
+import '../features/settings/plugins_settings_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/settings/sound_settings_screen.dart';
 import '../features/sound/sound_tuner_screen.dart';
@@ -127,6 +128,11 @@ abstract final class AppNavigator {
 
   static Future<void> openDownloads(BuildContext context) {
     return _push(context, _slideRoute((_) => const DownloadSettingsScreen()));
+  }
+
+  /// The Plugins screen: importing bundles and managing what's installed.
+  static Future<void> openPlugins(BuildContext context) {
+    return _push(context, _slideRoute((_) => const PluginsSettingsScreen()));
   }
 
   /// Raises the listening test over everything.

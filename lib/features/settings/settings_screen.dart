@@ -9,6 +9,7 @@ import '../../core/app_info.dart';
 import '../../core/services/accent_controller.dart';
 import '../../core/database/app_database.dart';
 import '../../core/networking/protocol.dart';
+import '../../core/plugins/plugin_manager.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/device_identity.dart';
 import '../../core/services/library_store.dart';
@@ -708,6 +709,7 @@ class SettingsScreen extends StatelessWidget {
           const _AppearanceSection(),
           const _ColourSection(),
           const _SoundSection(),
+          const _PluginsSection(),
           const _AboutSection(),
         ],
       ),
@@ -1943,6 +1945,33 @@ class _SoundSection extends StatelessWidget {
           label: 'Playing through',
           value: sound.route.name,
           onTap: open,
+        ),
+      ],
+    );
+  }
+}
+
+/// One row, common to both shells: how many plugins are installed, going to
+/// the screen that imports, enables, disables and deletes them.
+///
+/// Not nested inside `_DesktopSettings`/`_MobileSettings` like `_DownloadsSection`
+/// is — importing and running a plugin isn't a per-role concern the way
+/// downloads and storage are, so it sits at the outer level beside Appearance
+/// and Sound instead.
+class _PluginsSection extends StatelessWidget {
+  const _PluginsSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final count = context.watch<PluginManager>().installed.length;
+
+    return SettingsSection(
+      title: 'Plugins',
+      rows: [
+        SettingsRow(
+          label: 'Manage plugins',
+          value: count == 0 ? 'None installed' : '$count installed',
+          onTap: () => AppNavigator.openPlugins(context),
         ),
       ],
     );

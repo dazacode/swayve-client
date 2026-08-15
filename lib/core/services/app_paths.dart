@@ -97,4 +97,19 @@ class AppPaths {
 
   String audioFile(String trackId, String format) =>
       p.join(audioDir.path, '$trackId.$format');
+
+  /// Every installed plugin's isolated storage, one subdirectory each.
+  ///
+  /// Created lazily by [pluginDir], matching how [transcodeDir] and
+  /// [relayDir] are never made in [forRoot] — most installs run with no
+  /// plugins at all, and an empty `plugins/` folder next to the library would
+  /// be created for a feature nobody has touched yet.
+  Directory get pluginsDir => Directory(p.join(root.path, 'plugins'));
+
+  /// One plugin's own directory, named by its reverse-DNS id.
+  ///
+  /// Plugin ids are filesystem-safe by construction — the manifest validator
+  /// requires reverse-DNS segments — so no extra sanitisation happens here.
+  Directory pluginDir(String pluginId) =>
+      Directory(p.join(pluginsDir.path, pluginId));
 }

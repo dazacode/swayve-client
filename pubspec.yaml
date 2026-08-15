@@ -69,6 +69,14 @@ dependencies:
   sqlite3: ^3.5.1
   shared_preferences: ^2.5.5
   uuid: ^4.6.0
+  archive: ^3.6.1
+  swayve_plugin_sdk:
+    path: swayve-plugins/packages/swayve_plugin_sdk
+  # The first-party plugin catalogue, in one dependency. This app never
+  # depends on an individual plugin package like `youtube_music` directly —
+  # see lib/core/plugins/compiled_plugins.dart for why.
+  swayve_plugin_registry:
+    path: swayve-plugins/packages/swayve_plugin_registry
   just_audio: ^0.10.6
   just_audio_background: ^0.0.1-beta.17
   # Already pulled in by just_audio; named here because the sound settings use

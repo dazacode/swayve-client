@@ -1,0 +1,443 @@
+/// The host's own implementation of `SwayvePluginContext` — everything a
+/// running plugin is allowed to touch, permission-gated exactly as the SDK's
+/// `SwayvePermissionEnforcement` mixin models it.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:developer' as developer;
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
+import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
+
+import '../app_info.dart';
+
+/// One plugin's view of the host, built by `PluginManager` at activation time
+/// and torn down when the plugin is disabled or deleted.
+///
+/// Facility getters ([http], [storage], [credentials], [webView]) throw
+/// `SwayvePermissionDeniedException` synchronously — reading the getter is
+/// what throws, exactly as the SDK's contract requires — when the manifest's
+/// granted permissions don't cover them.
+class PluginHostContext
+    with SwayvePermissionEnforcement
+    implements SwayvePluginContext {
+  PluginHostContext({
+    required String pluginId,
+    required Set<SwayvePermission> grantedPermissions,
+    required Directory storageDir,
+  }) : _grantedPermissions = grantedPermissions,
+       _httpClient = _PluginHttpClient(),
+       _storage = _JsonFileStorage(
+         File(p.join(storageDir.path, 'storage.json')),
+       ),
+       _credentials = _JsonFileCredentialStore(
+         File(p.join(storageDir.path, 'credentials.json')),
+       ),
+       _log = _DeveloperPluginLogger(pluginId);
+
+  final Set<SwayvePermission> _grantedPermissions;
+
+  final _PluginHttpClient _httpClient;
+  final SwayvePluginStorage _storage;
+  final SwayveCredentialStore _credentials;
+  final SwayvePluginLogger _log;
+  final SwayveSettingsView _settings = const _EmptySettingsView();
+  final SwayveWebViewController _webView =
+      const _UnsupportedWebViewController();
+
+  @override
+  Set<SwayvePermission> get grantedPermissions => _grantedPermissions;
+
+  @override
+  SwayveHttpClient get http =>
+      guard(SwayvePermission.network, () => _httpClient);
+
+  @override
+  SwayvePluginStorage get storage =>
+      guard(SwayvePermission.localPluginStorage, () => _storage);
+
+  @override
+  SwayveCredentialStore get credentials =>
+      guard(SwayvePermission.externalAuth, () => _credentials);
+
+  @override
+  SwayveWebViewController get webView =>
+      guard(SwayvePermission.webview, () => _webView);
+
+  @override
+  SwayvePluginLogger get log => _log;
+
+  @override
+  SwayveSettingsView get settings => _settings;
+
+  @override
+  SwayveHostInfo get host => SwayveHostInfo(
+    swayveVersion: Version.tryParse(kAppVersion) ?? const Version(0, 0, 0),
+    swayvePluginApi: kSwayvePluginApiVersion,
+    platform: _currentPlatform(),
+    // No embed surface is wired up this pass — an honest empty set
+    // rather than a promise nothing here can keep.
+    supportedEmbeds: const {},
+    locale: Platform.localeName,
+  );
+
+  // ---------------------------------------------------------- registration
+  //
+  // Only valid during `initialize`, per the SDK contract; `PluginManager`
+  // discards the context (and everything registered on it) the moment the
+  // plugin is disabled or deleted. Nothing here is read by any UI yet — a
+  // future Explore-integration pass is what gives these lists a reader.
+
+  final List<SwayveSearchProvider> registeredSearchProviders = [];
+  final List<SwayveCatalogProvider> registeredCatalogProviders = [];
+  final List<SwayveStreamProvider> registeredStreamProviders = [];
+  final List<SwayveMetadataProvider> registeredMetadataProviders = [];
+  final List<SwayveLyricsProvider> registeredLyricsProviders = [];
+  final List<SwayveScrobbleProvider> registeredScrobbleProviders = [];
+  final List<SwayveArtworkProvider> registeredArtworkProviders = [];
+  final List<SwayvePlaylistProvider> registeredPlaylistProviders = [];
+  final List<SwayveAuthProvider> registeredAuthProviders = [];
+
+  @override
+  void registerSearchProvider(SwayveSearchProvider provider) =>
+      registeredSearchProviders.add(provider);
+
+  @override
+  void registerCatalogProvider(SwayveCatalogProvider provider) =>
+      registeredCatalogProviders.add(provider);
+
+  @override
+  void registerStreamProvider(SwayveStreamProvider provider) =>
+      registeredStreamProviders.add(provider);
+
+  @override
+  void registerMetadataProvider(SwayveMetadataProvider provider) =>
+      registeredMetadataProviders.add(provider);
+
+  @override
+  void registerLyricsProvider(SwayveLyricsProvider provider) =>
+      registeredLyricsProviders.add(provider);
+
+  @override
+  void registerScrobbleProvider(SwayveScrobbleProvider provider) =>
+      registeredScrobbleProviders.add(provider);
+
+  @override
+  void registerArtworkProvider(SwayveArtworkProvider provider) =>
+      registeredArtworkProviders.add(provider);
+
+  @override
+  void registerPlaylistProvider(SwayvePlaylistProvider provider) =>
+      registeredPlaylistProviders.add(provider);
+
+  @override
+  void registerAuthProvider(SwayveAuthProvider provider) =>
+      registeredAuthProviders.add(provider);
+
+  /// Releases what this context itself owns — the HTTP client's underlying
+  /// connections. Not part of `SwayvePluginContext`; `PluginManager` calls
+  /// this after `plugin.dispose()` returns.
+  void dispose() => _httpClient.close();
+
+  SwayvePlatform _currentPlatform() {
+    if (Platform.isAndroid) return SwayvePlatform.android;
+    if (Platform.isIOS) return SwayvePlatform.ios;
+    if (Platform.isMacOS) return SwayvePlatform.macos;
+    if (Platform.isLinux) return SwayvePlatform.linux;
+    return SwayvePlatform.windows;
+  }
+}
+
+// ---------------------------------------------------------------------- http
+
+/// Wraps `package:http` into the SDK's `SwayveHttpClient` contract: a
+/// non-2xx status comes back as a response, transport failures become
+/// `SwayvePluginUnavailableException`, and a blown deadline becomes
+/// `SwayvePluginTimeoutException`.
+///
+/// Host-side allow-listing of the manifest's declared hosts is not enforced
+/// here — the SDK's isolation model puts that on the plugin's own review
+/// (principle 4), and nothing this pass wires up yet reads a manifest's
+/// `network.hosts` back at request time.
+class _PluginHttpClient implements SwayveHttpClient {
+  final http.Client _client = http.Client();
+
+  @override
+  Future<SwayveHttpResponse> get(
+    Uri url, {
+    Map<String, String>? headers,
+    Duration? timeout,
+    SwayveCancellationToken? cancel,
+  }) => _send(() => _client.get(url, headers: headers), url, timeout, cancel);
+
+  @override
+  Future<SwayveHttpResponse> post(
+    Uri url, {
+    Map<String, String>? headers,
+    Object? body,
+    Duration? timeout,
+    SwayveCancellationToken? cancel,
+  }) {
+    Object? sendBody = body;
+    final sendHeaders = {...?headers};
+    if (body != null && body is! String && body is! List<int>) {
+      sendBody = jsonEncode(body);
+      sendHeaders.putIfAbsent('content-type', () => 'application/json');
+    }
+    return _send(
+      () => _client.post(url, headers: sendHeaders, body: sendBody),
+      url,
+      timeout,
+      cancel,
+    );
+  }
+
+  Future<SwayveHttpResponse> _send(
+    Future<http.Response> Function() send,
+    Uri url,
+    Duration? timeout,
+    SwayveCancellationToken? cancel,
+  ) async {
+    cancel?.throwIfCancelled();
+    final budget = timeout ?? SwayveTimeouts.request;
+    try {
+      final response = cancel == null
+          ? await send().timeout(budget)
+          : await Future.any<http.Response>([
+              send().timeout(budget),
+              cancel.whenCancelled.then(
+                (_) => throw const SwayvePluginCancelledException(),
+              ),
+            ]);
+      return SwayveHttpResponse(
+        statusCode: response.statusCode,
+        headers: response.headers,
+        bodyBytes: response.bodyBytes,
+      );
+    } on SwayvePluginCancelledException {
+      rethrow;
+    } on TimeoutException {
+      throw SwayvePluginTimeoutException(
+        'The request to $url timed out.',
+        limit: budget,
+      );
+    } catch (error) {
+      throw SwayvePluginUnavailableException(
+        'The request to $url failed.',
+        cause: error,
+      );
+    }
+  }
+
+  void close() => _client.close();
+}
+
+// ------------------------------------------------------------------ storage
+
+/// A plugin's isolated key-value store, backed by one JSON file inside its
+/// own directory under `AppPaths.pluginDir`.
+///
+/// Read-modify-write, with no in-memory cache: storage calls are rare enough
+/// (preferences, cursors) that re-reading the file every time is simpler than
+/// keeping a cache coherent, and it means two `PluginHostContext`s for the
+/// same plugin — which should never happen, but never is a promise worth
+/// keeping cheaply — can't silently diverge.
+class _JsonFileStorage implements SwayvePluginStorage {
+  _JsonFileStorage(this._file);
+
+  final File _file;
+
+  @override
+  Future<String?> read(String key) {
+    _checkKey(key);
+    return _readAll().then((data) {
+      final value = data[key];
+      return value is String ? value : null;
+    });
+  }
+
+  @override
+  Future<void> write(String key, String value) {
+    _checkKey(key);
+    return _mutate((data) => data[key] = value);
+  }
+
+  @override
+  Future<void> delete(String key) {
+    _checkKey(key);
+    return _mutate((data) => data.remove(key));
+  }
+
+  @override
+  Future<void> clear() => _writeAll(const {});
+
+  /// Throws synchronously — before any I/O starts — so a malformed key never
+  /// reads as "the value doesn't exist yet".
+  void _checkKey(String key) {
+    if (!SwayvePluginStorage.keyPattern.hasMatch(key)) {
+      throw ArgumentError.value(
+        key,
+        'key',
+        'must match ${SwayvePluginStorage.keyPattern.pattern}',
+      );
+    }
+  }
+
+  Future<void> _mutate(void Function(Map<String, Object?> data) apply) async {
+    final data = await _readAll();
+    apply(data);
+    await _writeAll(data);
+  }
+
+  Future<Map<String, Object?>> _readAll() async {
+    if (!_file.existsSync()) return {};
+    try {
+      final raw = await _file.readAsString();
+      if (raw.isEmpty) return {};
+      final decoded = jsonDecode(raw);
+      return decoded is Map<String, Object?> ? decoded : {};
+    } catch (_) {
+      // A file this plugin cannot make sense of reads as empty rather than
+      // throwing — the same "possibly null" contract every read already
+      // carries.
+      return {};
+    }
+  }
+
+  Future<void> _writeAll(Map<String, Object?> data) async {
+    await _file.parent.create(recursive: true);
+    await _file.writeAsString(jsonEncode(data));
+  }
+}
+
+/// Secret storage for a plugin's own credentials.
+///
+/// **This is v1.** Values are written as plaintext JSON on local disk, inside
+/// the plugin's own directory — not a platform keychain, not a secure
+/// enclave. Isolation between plugins is real (each gets its own file, its
+/// own directory); resistance to anything with read access to the device's
+/// filesystem is not. The permission that guards this facility
+/// (`external_auth`) is about *which plugin* may ask for the secret, not
+/// about how the secret is stored.
+class _JsonFileCredentialStore implements SwayveCredentialStore {
+  _JsonFileCredentialStore(this._file);
+
+  final File _file;
+
+  @override
+  Future<String?> readSecret(String key) async {
+    final data = await _readAll();
+    final value = data[key];
+    return value is String ? value : null;
+  }
+
+  @override
+  Future<void> writeSecret(String key, String value) async {
+    final data = await _readAll();
+    data[key] = value;
+    await _writeAll(data);
+  }
+
+  @override
+  Future<void> deleteSecret(String key) async {
+    final data = await _readAll();
+    data.remove(key);
+    await _writeAll(data);
+  }
+
+  Future<Map<String, Object?>> _readAll() async {
+    if (!_file.existsSync()) return {};
+    try {
+      final raw = await _file.readAsString();
+      if (raw.isEmpty) return {};
+      final decoded = jsonDecode(raw);
+      return decoded is Map<String, Object?> ? decoded : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _writeAll(Map<String, Object?> data) async {
+    await _file.parent.create(recursive: true);
+    await _file.writeAsString(jsonEncode(data));
+  }
+}
+
+// ------------------------------------------------------------------ settings
+
+/// No settings-editing UI exists yet, so every plugin reads defaults: `null`
+/// for every id, and a `changes` stream that never fires. Reading a setting
+/// this way is safe — it is exactly what "the user never set anything"
+/// already means to a plugin — it just never becomes anything else this pass.
+class _EmptySettingsView implements SwayveSettingsView {
+  const _EmptySettingsView();
+
+  @override
+  T? value<T>(String settingId) => null;
+
+  @override
+  Stream<void> get changes => const Stream.empty();
+}
+
+// ------------------------------------------------------------------- webview
+
+/// No web view surface is wired up this pass. `youtube_music` never calls
+/// this — it has no `authentication` capability, and its stream provider only
+/// checks `SwayveHostInfo.supportedEmbeds`, which this host reports as empty
+/// — so this is an honest capability declaration, not a stand-in for a
+/// working implementation.
+class _UnsupportedWebViewController implements SwayveWebViewController {
+  const _UnsupportedWebViewController();
+
+  @override
+  Future<Uri?> presentForResult(
+    Uri start, {
+    required bool Function(Uri url) isComplete,
+    Duration? timeout,
+  }) {
+    throw const SwayvePluginUnsupportedException(
+      'The in-app web view is not implemented yet.',
+    );
+  }
+}
+
+// --------------------------------------------------------------------- logger
+
+/// Routes every line through `dart:developer`'s `log()`, tagged with the
+/// plugin's id so a report carries evidence of which plugin misbehaved.
+class _DeveloperPluginLogger implements SwayvePluginLogger {
+  const _DeveloperPluginLogger(this._pluginId);
+
+  final String _pluginId;
+
+  @override
+  void debug(String message, {Object? error, StackTrace? stackTrace}) =>
+      _log(message, level: 500, error: error, stackTrace: stackTrace);
+
+  @override
+  void info(String message) => _log(message, level: 800);
+
+  @override
+  void warn(String message, {Object? error, StackTrace? stackTrace}) =>
+      _log(message, level: 900, error: error, stackTrace: stackTrace);
+
+  @override
+  void error(String message, {Object? error, StackTrace? stackTrace}) =>
+      _log(message, level: 1000, error: error, stackTrace: stackTrace);
+
+  void _log(
+    String message, {
+    required int level,
+    Object? error,
+    StackTrace? stackTrace,
+  }) => developer.log(
+    message,
+    name: _pluginId,
+    level: level,
+    error: error,
+    stackTrace: stackTrace,
+  );
+}

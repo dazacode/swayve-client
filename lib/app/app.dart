@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/database/app_database.dart';
+import '../core/plugins/plugin_manager.dart';
 import '../core/services/accent_controller.dart';
 import '../core/services/app_paths.dart';
 import '../core/services/app_role.dart';
@@ -91,6 +92,13 @@ class SwayveApp extends StatelessWidget {
               paths: AppPaths.instance,
             ),
           ),
+        // Plugin management is available on both shells — unlike the artist
+        // service above, nothing about importing or running a plugin is
+        // desktop-only.
+        ChangeNotifierProvider<PluginManager>(
+          create: (_) =>
+              PluginManager(database: database, paths: AppPaths.instance),
+        ),
       ],
       // Two values can change the theme, and this selects exactly those two.
       // Watching either controller wholesale would rebuild `MaterialApp` on

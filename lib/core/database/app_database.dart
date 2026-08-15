@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:sqlite3/sqlite3.dart';
@@ -5,6 +6,7 @@ import 'package:sqlite3/sqlite3.dart';
 import '../audio/audio_quality.dart';
 import '../models/artist_profile.dart';
 import '../models/device.dart';
+import '../models/installed_plugin.dart';
 import '../models/intake.dart';
 import '../models/invite.dart';
 import '../models/music_library.dart';
@@ -22,7 +24,7 @@ class AppDatabase {
 
   final Database _db;
 
-  static const _schemaVersion = 11;
+  static const _schemaVersion = 12;
 
   static AppDatabase open(String path) {
     final db = sqlite3.open(path);
@@ -131,6 +133,7 @@ class AppDatabase {
       ..execute(_createIntakeSourceIndex)
       ..execute(_createInvitesTable)
       ..execute(_createInvitesShortCodeIndex)
+      ..execute(_createPluginsTable)
       ..execute('PRAGMA user_version = $_schemaVersion');
   }
 
@@ -309,6 +312,13 @@ class AppDatabase {
       _db
         ..execute(_createInvitesTable)
         ..execute(_createInvitesShortCodeIndex);
+    }
+
+    if (from < 12) {
+      // Plugin management: what has been imported, and whether it is
+      // switched on. A dedicated table rather than a `settings` blob, same
+      // reasoning as `devices` — this is a list of records, not one value.
+      _db.execute(_createPluginsTable);
     }
   }
 
@@ -509,6 +519,22 @@ class AppDatabase {
   static const _createInvitesShortCodeIndex =
       'CREATE INDEX IF NOT EXISTS idx_invites_short_code '
       'ON invites(short_code)';
+
+  /// What has been imported, and whether it is switched on.
+  ///
+  /// `manifest_json` carries the whole parsed `plugin.json` verbatim, so the
+  /// settings screen can show capabilities and permissions without re-opening
+  /// the bundle it came from.
+  static const _createPluginsTable = '''
+    CREATE TABLE IF NOT EXISTS plugins (
+      id            TEXT PRIMARY KEY,
+      name          TEXT NOT NULL,
+      version       TEXT NOT NULL,
+      manifest_json TEXT NOT NULL,
+      enabled       INTEGER NOT NULL,
+      installed_at  INTEGER NOT NULL
+    )
+  ''';
 
   void dispose() => _db.close();
 
@@ -1488,6 +1514,58 @@ class AppDatabase {
           id,
         ],
       );
+
+  // --------------------------------------------------------------- plugins
+
+  List<InstalledPlugin> plugins() => _db
+      .select('SELECT * FROM plugins ORDER BY installed_at DESC')
+      .map(_rowToInstalledPlugin)
+      .toList();
+
+  InstalledPlugin? pluginById(String id) {
+    final rows = _db.select('SELECT * FROM plugins WHERE id = ?', [id]);
+    return rows.isEmpty ? null : _rowToInstalledPlugin(rows.first);
+  }
+
+  void upsertPlugin(InstalledPlugin plugin) => _db.execute(
+        'INSERT INTO plugins (id, name, version, manifest_json, enabled, '
+        'installed_at) '
+        'VALUES (?,?,?,?,?,?) '
+        'ON CONFLICT(id) DO UPDATE SET name = excluded.name, '
+        'version = excluded.version, manifest_json = excluded.manifest_json, '
+        'enabled = excluded.enabled',
+        [
+          plugin.id,
+          plugin.name,
+          plugin.version,
+          jsonEncode(plugin.manifestJson),
+          plugin.enabled ? 1 : 0,
+          plugin.installedAt.millisecondsSinceEpoch,
+        ],
+      );
+
+  void setPluginEnabled(String id, bool enabled) => _db.execute(
+        'UPDATE plugins SET enabled = ? WHERE id = ?',
+        [enabled ? 1 : 0, id],
+      );
+
+  void deletePlugin(String id) =>
+      _db.execute('DELETE FROM plugins WHERE id = ?', [id]);
+
+  InstalledPlugin _rowToInstalledPlugin(Row row) {
+    final rawManifest = jsonDecode(row['manifest_json'] as String);
+    return InstalledPlugin(
+      id: row['id'] as String,
+      name: row['name'] as String,
+      version: row['version'] as String,
+      manifestJson: rawManifest is Map<String, Object?>
+          ? rawManifest
+          : const <String, Object?>{},
+      enabled: (row['enabled'] as int) == 1,
+      installedAt:
+          DateTime.fromMillisecondsSinceEpoch(row['installed_at'] as int),
+    );
+  }
 
   // --------------------------------------------------------------- invites
 
