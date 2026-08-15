@@ -70,13 +70,24 @@ dependencies:
   shared_preferences: ^2.5.5
   uuid: ^4.6.0
   archive: ^3.6.1
+  # Pinned by `ref` rather than a floating branch so a fresh checkout — CI
+  # included — always resolves the exact swayve-plugins commit this app was
+  # last verified against. A `path:` dependency would be simpler locally but
+  # breaks anywhere the swayve-plugins working copy isn't sitting beside this
+  # one, CI runners included: they check out only this repo.
   swayve_plugin_sdk:
-    path: swayve-plugins/packages/swayve_plugin_sdk
+    git:
+      url: https://github.com/dazacode/swayve-plugins.git
+      path: packages/swayve_plugin_sdk
+      ref: 50cfbf19f17b421a73cf322aa3aac558274744cf
   # The first-party plugin catalogue, in one dependency. This app never
   # depends on an individual plugin package like `youtube_music` directly —
   # see lib/core/plugins/compiled_plugins.dart for why.
   swayve_plugin_registry:
-    path: swayve-plugins/packages/swayve_plugin_registry
+    git:
+      url: https://github.com/dazacode/swayve-plugins.git
+      path: packages/swayve_plugin_registry
+      ref: 50cfbf19f17b421a73cf322aa3aac558274744cf
   just_audio: ^0.10.6
   just_audio_background: ^0.0.1-beta.17
   # Already pulled in by just_audio; named here because the sound settings use

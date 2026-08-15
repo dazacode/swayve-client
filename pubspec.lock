@@ -924,16 +924,20 @@ packages:
   swayve_plugin_registry:
     dependency: "direct main"
     description:
-      path: "swayve-plugins/packages/swayve_plugin_registry"
-      relative: true
-    source: path
+      path: "packages/swayve_plugin_registry"
+      ref: "50cfbf19f17b421a73cf322aa3aac558274744cf"
+      resolved-ref: "50cfbf19f17b421a73cf322aa3aac558274744cf"
+      url: "https://github.com/dazacode/swayve-plugins.git"
+    source: git
     version: "0.1.0"
   swayve_plugin_sdk:
     dependency: "direct main"
     description:
-      path: "swayve-plugins/packages/swayve_plugin_sdk"
-      relative: true
-    source: path
+      path: "packages/swayve_plugin_sdk"
+      ref: "50cfbf19f17b421a73cf322aa3aac558274744cf"
+      resolved-ref: "50cfbf19f17b421a73cf322aa3aac558274744cf"
+      url: "https://github.com/dazacode/swayve-plugins.git"
+    source: git
     version: "0.1.0"
   synchronized:
     dependency: transitive
@@ -1122,9 +1126,11 @@ packages:
   youtube_music:
     dependency: transitive
     description:
-      path: "swayve-plugins/plugins/youtube_music"
-      relative: true
-    source: path
+      path: "plugins/youtube_music"
+      ref: "50cfbf19f17b421a73cf322aa3aac558274744cf"
+      resolved-ref: "50cfbf19f17b421a73cf322aa3aac558274744cf"
+      url: "https://github.com/dazacode/swayve-plugins.git"
+    source: git
     version: "0.1.0"
 sdks:
   dart: ">=3.12.2 <4.0.0"
