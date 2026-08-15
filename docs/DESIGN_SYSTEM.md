@@ -95,6 +95,8 @@ MusicTrackRow(track:, onTap:, onMore:, onContextMenu:, isCurrent:,
               showArtwork:, index:, subtitle:, trailing:)
 EqualizerGlyph(animating:)
 
+VinylDisc(size:, label:, artworkPath:, discImagePath:, spinning:, heroTag:)
+
 LikeButton(state:, onPressed:, semanticLabel:, color:, dimColor:)
 LikeButton.track(liked:, …)                   // the two-state form
 LikeState.none | .some | .all                 // outline / half / filled

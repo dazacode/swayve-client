@@ -512,22 +512,6 @@ class _Record extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = PosterSurface.maybeOf(context);
-    // Both fallbacks are for a [_Record] drawn outside a poster, which this
-    // screen never does but the component gallery does. They read the ground
-    // rather than [AppColors] for the obvious reason: a disc painted in the
-    // dark ground's near-white ink, on a light page, is a white circle that
-    // has disappeared into the paper, with a black spindle hole floating in
-    // the middle of nothing.
-    final ink = palette?.ink ?? context.music.textPrimary;
-    final field = palette?.field ?? context.music.canvas;
-
-    final label = size * 0.42;
-    final hole = math.max(size * 0.032, 7.0);
-    // The groove is the field showing through the ink, so it is the field's own
-    // colour held back — never a third hue invented for the purpose.
-    final groove = field.withValues(alpha: 0.14);
-
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onHorizontalDragEnd: (details) {
@@ -551,67 +535,17 @@ class _Record extends StatelessWidget {
         child: OverflowBox(
           alignment: Alignment.centerLeft,
           maxWidth: double.infinity,
-          child: Semantics(
-            image: true,
-            label: 'Artwork, ${track.album}',
-            child: SizedBox(
-              width: size,
-              height: size,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: ink,
-                    ),
-                    child: const SizedBox.expand(),
-                  ),
-                  _Groove(diameter: size * 0.93, color: groove),
-                  _Groove(diameter: size * 0.78, color: groove),
-                  _Groove(diameter: size * 0.60, color: groove),
-                  ClipOval(
-                    child: MusicArtwork(
-                      size: label,
-                      shape: ArtworkShape.album,
-                      path: track.artworkPath,
-                      label: track.album,
-                      heroTag: 'now-playing-artwork',
-                    ),
-                  ),
-                  Container(
-                    width: hole,
-                    height: hole,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: field,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          child: VinylDisc(
+            size: size,
+            label: track.album,
+            artworkPath: track.artworkPath,
+            // Turns while sound is coming out and stops dead on pause. Read
+            // here rather than passed down from the screen's own build, so the
+            // disc is the only thing that rebuilds when playback is toggled.
+            spinning: player.isPlaying,
+            heroTag: 'now-playing-artwork',
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// One hairline ring on the disc.
-class _Groove extends StatelessWidget {
-  const _Groove({required this.diameter, required this.color});
-
-  final double diameter;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: diameter,
-      height: diameter,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(color: color),
       ),
     );
   }

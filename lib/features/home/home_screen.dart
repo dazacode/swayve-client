@@ -434,9 +434,10 @@ class _FeatureCard extends StatelessWidget {
                       // become unreadable.
                       top: -width * 0.06,
                       right: -width * 0.11,
-                      child: _Disc(
-                        track: track,
+                      child: VinylDisc(
                         size: width * 0.62,
+                        label: track.album,
+                        artworkPath: track.artworkPath,
                         spinning: isPlaying,
                       ),
                     ),
@@ -540,133 +541,6 @@ class _FeatureCardCaption extends StatelessWidget {
   }
 }
 
-/// The record, as an object: an ink disc, three grooves, the cover clipped into
-/// a circular label and the spindle punched through in the field's colour.
-///
-/// Turns while the song is playing and stops dead when it is paused — a paused
-/// song over a spinning record is the interface lying about what the audio
-/// engine is doing.
-class _Disc extends StatefulWidget {
-  const _Disc({
-    required this.track,
-    required this.size,
-    required this.spinning,
-  });
-
-  final Track track;
-  final double size;
-  final bool spinning;
-
-  @override
-  State<_Disc> createState() => _DiscState();
-}
-
-class _DiscState extends State<_Disc> with SingleTickerProviderStateMixin {
-  // Slow. A record turning at anything like a readable speed is a novelty; at
-  // twelve seconds a revolution it is barely motion, which is what keeps it
-  // from competing with the music underneath it.
-  late final AnimationController _spin = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 12),
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.spinning) _spin.repeat();
-  }
-
-  @override
-  void didUpdateWidget(_Disc old) {
-    super.didUpdateWidget(old);
-    if (widget.spinning == old.spinning) return;
-    if (widget.spinning) {
-      _spin.repeat();
-    } else {
-      _spin.stop();
-    }
-  }
-
-  @override
-  void dispose() {
-    _spin.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = PosterSurface.maybeOf(context);
-    // Off a poster the disc is drawn in the page's own values, which is why the
-    // fallbacks are theme lookups rather than the dark constants: on the light
-    // ground a near-white record with a near-black spindle is the negative of
-    // what this composition means.
-    final ink = palette?.ink ?? context.music.textPrimary;
-    final field = palette?.field ?? context.music.canvas;
-
-    final size = widget.size;
-    final label = size * 0.44;
-    final hole = math.max(size * 0.035, 6.0);
-    // The groove is the field showing through the ink, never a third hue
-    // invented for the purpose.
-    final groove = field.withValues(alpha: 0.16);
-
-    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-
-    final disc = SizedBox(
-      width: size,
-      height: size,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          DecoratedBox(
-            decoration: BoxDecoration(shape: BoxShape.circle, color: ink),
-            child: const SizedBox.expand(),
-          ),
-          _Groove(diameter: size * 0.93, color: groove),
-          _Groove(diameter: size * 0.78, color: groove),
-          _Groove(diameter: size * 0.60, color: groove),
-          ClipOval(
-            child: MusicArtwork(
-              size: label,
-              shape: ArtworkShape.album,
-              path: widget.track.artworkPath,
-              label: widget.track.album,
-            ),
-          ),
-          Container(
-            width: hole,
-            height: hole,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: field),
-          ),
-        ],
-      ),
-    );
-
-    if (reduceMotion) return disc;
-
-    return RotationTransition(turns: _spin, child: disc);
-  }
-}
-
-/// One hairline ring on the disc.
-class _Groove extends StatelessWidget {
-  const _Groove({required this.diameter, required this.color});
-
-  final double diameter;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: diameter,
-      height: diameter,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(color: color),
-      ),
-    );
-  }
-}
 
 /// The play control on a poster field.
 ///
@@ -1528,9 +1402,10 @@ class _RecordCard extends StatelessWidget {
                       // this composition can become unreadable.
                       top: -width * 0.06,
                       right: -width * 0.14,
-                      child: _Disc(
-                        track: track,
+                      child: VinylDisc(
                         size: width * 0.80,
+                        label: track.album,
+                        artworkPath: track.artworkPath,
                         spinning: isPlaying,
                       ),
                     )
