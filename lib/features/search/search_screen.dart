@@ -368,7 +368,7 @@ class _Results extends StatelessWidget {
                 final album = results.albums[index];
                 return _ResultRow(
                   key: ValueKey('album:${album.key}'),
-                  title: album.name,
+                  title: album.displayName,
                   subtitle: album.artist,
                   artworkPath: album.artworkPath,
                   shape: ArtworkShape.album,

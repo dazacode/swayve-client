@@ -94,7 +94,7 @@ class AlbumLikeButton extends StatelessWidget {
 
     return LikeButton(
       state: state,
-      semanticLabel: 'Like the album ${album.name}',
+      semanticLabel: 'Like the album ${album.displayName}',
       color: color,
       dimColor: dimColor,
       iconSize: iconSize,

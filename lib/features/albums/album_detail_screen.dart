@@ -137,7 +137,7 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
             // artwork goes and the track number takes its place (§4).
             sliver: TrackListSliver(
               tracks: album.tracks,
-              queueTitle: album.name,
+              queueTitle: album.displayName,
               showArtwork: false,
               numbered: true,
             ),
@@ -185,7 +185,7 @@ class _AlbumPoster extends StatelessWidget {
           size: cover,
           shape: ArtworkShape.album,
           path: album.artworkPath,
-          label: album.name,
+          label: album.displayName,
         );
 
         final info = _AlbumInfo(album: album);
@@ -231,7 +231,7 @@ class _AlbumInfo extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          album.name,
+          album.displayName,
           style: AppType.displayFor(width).copyWith(color: ink),
           maxLines: 3,
           overflow: TextOverflow.ellipsis,
@@ -248,6 +248,11 @@ class _AlbumInfo extends StatelessWidget {
           spacing: AppSpace.lg,
           runSpacing: AppSpace.xs,
           children: [
+            UtilityLabel(
+              'Type',
+              trailing: album.releaseType.label,
+              color: ink,
+            ),
             UtilityLabel(
               'Tracks',
               trailing: '${album.tracks.length}',
@@ -291,7 +296,7 @@ class _AlbumActions extends StatelessWidget {
               onPressed: () => playAndShow(
                 context,
                 album.tracks,
-                queueTitle: album.name,
+                queueTitle: album.displayName,
                 shuffle: false,
               ),
             ),
@@ -302,7 +307,7 @@ class _AlbumActions extends StatelessWidget {
               onPressed: () => playAndShow(
                 context,
                 album.tracks,
-                queueTitle: album.name,
+                queueTitle: album.displayName,
                 shuffle: true,
               ),
             ),
@@ -336,7 +341,7 @@ class _AlbumActions extends StatelessWidget {
                     showAppMessage(
                       context,
                       'Downloading ${pluralize(pending, 'song')} from '
-                      '"${album.name}"…',
+                      '"${album.displayName}"…',
                     );
                   },
           ),
@@ -374,7 +379,7 @@ class _AlbumActions extends StatelessWidget {
                       context,
                       mobile: mobile,
                       tracks: album.tracks,
-                      title: 'Remove downloads from "${album.name}"?',
+                      title: 'Remove downloads from "${album.displayName}"?',
                       confirmLabel: 'Remove downloads',
                     ),
           ),

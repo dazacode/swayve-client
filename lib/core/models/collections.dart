@@ -31,6 +31,40 @@ enum LikeState {
   bool get isComplete => this == LikeState.all;
 }
 
+/// What a group of tracks counts as, going purely by how many there are.
+///
+/// A scanner never learns whether a release was marketed as an EP or an
+/// album — that is a business decision, not a fact in the tags — so this is
+/// a convention rather than a lookup: short releases read as singles or EPs
+/// on every streaming service, and this draws the same lines.
+enum ReleaseType {
+  single(label: 'Single'),
+  ep(label: 'EP'),
+  album(label: 'Album');
+
+  const ReleaseType({required this.label});
+
+  final String label;
+
+  /// 1 to 3 tracks is a single, 4 to 6 is an EP, 7 and up is an album.
+  static ReleaseType forTrackCount(int count) {
+    if (count <= 3) return ReleaseType.single;
+    if (count <= 6) return ReleaseType.ep;
+    return ReleaseType.album;
+  }
+}
+
+/// The words a scanner writes when a file names no album at all.
+///
+/// Kept narrow and local rather than pulled in from the health checker's
+/// wider list: this is only ever comparing against what
+/// `groupIntoAlbums` itself can produce, which is the literal fallback
+/// string the extractor writes, or nothing.
+bool _isUnnamedAlbum(String value) {
+  final trimmed = value.trim().toLowerCase();
+  return trimmed.isEmpty || trimmed == 'unknown album' || trimmed == 'unknown';
+}
+
 /// An album, derived from the track list rather than stored separately.
 ///
 /// Grouping is computed on demand: a personal library is small enough that
@@ -47,6 +81,26 @@ class Album {
   final String name;
   final String artist;
   final List<Track> tracks;
+
+  /// True when [name] is a placeholder rather than something a tagger wrote.
+  bool get isUnnamed => _isUnnamedAlbum(name);
+
+  /// What to put on screen in place of [name].
+  ///
+  /// A lone untagged file is not really an album that happens to be called
+  /// "Unknown Album" — it is one song with nowhere to belong, and the one
+  /// true thing about it is its own title. So that is what is shown instead
+  /// of the placeholder. A placeholder shared by several untagged files stays
+  /// as-is: that is a genuine bin, not a mistitled record, and inventing a
+  /// name for it would be a guess dressed up as a fact.
+  String get displayName {
+    if (!isUnnamed) return name;
+    if (tracks.length == 1) return tracks.first.title;
+    return name;
+  }
+
+  /// Single, EP or album, purely by track count. See [ReleaseType].
+  ReleaseType get releaseType => ReleaseType.forTrackCount(tracks.length);
 
   String? get artworkPath {
     for (final track in tracks) {

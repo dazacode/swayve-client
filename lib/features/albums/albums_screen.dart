@@ -66,8 +66,8 @@ class AlbumsScreen extends StatelessWidget {
                 album: album,
                 width: width,
                 onTap: () => AppNavigator.openAlbum(context, album),
-                onPlay: () =>
-                    playAndShow(context, album.tracks, queueTitle: album.name),
+                onPlay: () => playAndShow(context, album.tracks,
+                    queueTitle: album.displayName),
                 like: AlbumLikeButton(album: album),
               );
             },

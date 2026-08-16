@@ -702,7 +702,7 @@ class _RailItemState extends State<_RailItem> {
 
     return Semantics(
       button: true,
-      label: '${album.name}, ${album.artist}',
+      label: '${album.displayName}, ${album.artist}',
       // The node carries the tap itself, for the reason spelled out on
       // [_NavItem]: excluding the children is what makes the row read as one
       // album rather than as a cover, a title and a count, but it also drops
@@ -731,7 +731,7 @@ class _RailItemState extends State<_RailItem> {
                   size: _artwork,
                   shape: ArtworkShape.album,
                   path: album.artworkPath,
-                  label: album.name,
+                  label: album.displayName,
                 ),
                 const SizedBox(width: AppSpace.sm),
                 Expanded(
@@ -740,7 +740,7 @@ class _RailItemState extends State<_RailItem> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        album.name,
+                        album.displayName,
                         style: AppType.body.copyWith(
                           fontSize: 14,
                           fontWeight: FontWeight.w500,

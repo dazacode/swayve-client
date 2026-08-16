@@ -397,7 +397,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         if (album != null)
           AdaptiveAction(
             label: 'Go to album',
-            subtitle: album.name,
+            subtitle: album.displayName,
             icon: Icons.album_rounded,
             onPressed: () => AppNavigator.openAlbum(context, album),
           ),

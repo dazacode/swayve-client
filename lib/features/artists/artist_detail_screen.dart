@@ -400,7 +400,7 @@ class _PosterAlbumTileState extends State<_PosterAlbumTile> {
     // reach without seeing it is not a control.
     final tile = Semantics(
       button: true,
-      label: '${album.name}, ${album.artist}',
+      label: '${album.displayName}, ${album.artist}',
       onTap: () => AppNavigator.openAlbum(context, album),
       excludeSemantics: true,
       child: Stack(
@@ -409,7 +409,7 @@ class _PosterAlbumTileState extends State<_PosterAlbumTile> {
             size: widget.size,
             shape: ArtworkShape.album,
             path: album.artworkPath,
-            label: album.name,
+            label: album.displayName,
           ),
           // The pointer-only shortcut into playback, exactly as the canvas
           // tile has it. On touch the tap already opens the record, and there
@@ -424,11 +424,11 @@ class _PosterAlbumTileState extends State<_PosterAlbumTile> {
                 ignoring: !_hovered,
                 child: PosterPlayDisc(
                   size: PlayButton.small,
-                  label: 'Play ${album.name}',
+                  label: 'Play ${album.displayName}',
                   onPressed: () => playAndShow(
                     context,
                     album.tracks,
-                    queueTitle: album.name,
+                    queueTitle: album.displayName,
                   ),
                 ),
               ),
@@ -444,7 +444,7 @@ class _PosterAlbumTileState extends State<_PosterAlbumTile> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            album.name,
+            album.displayName,
             style: AppType.title.copyWith(color: ink),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

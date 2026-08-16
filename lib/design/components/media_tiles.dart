@@ -66,7 +66,7 @@ class _AlbumTileState extends State<AlbumTile> {
     // hearing both twice is worse than hearing them once.
     final tile = Semantics(
       button: true,
-      label: '${album.name}, ${album.artist}',
+      label: '${album.displayName}, ${album.artist}',
       onTap: widget.onTap,
       excludeSemantics: true,
       child: LayoutBuilder(
@@ -78,7 +78,7 @@ class _AlbumTileState extends State<AlbumTile> {
                 size: size,
                 shape: ArtworkShape.album,
                 path: album.artworkPath,
-                label: album.name,
+                label: album.displayName,
               ),
               if (widget.onPlay != null)
                 Positioned(
@@ -95,8 +95,13 @@ class _AlbumTileState extends State<AlbumTile> {
       ),
     );
 
+    // Full albums just get the artist; a single or EP says so, since that is
+    // the one fact about it that "Unknown Album" used to be hiding.
+    final subtitle = album.releaseType == ReleaseType.album
+        ? album.artist
+        : '${album.artist} · ${album.releaseType.label}';
     final caption = ExcludeSemantics(
-      child: MediaTileLabel(title: album.name, subtitle: album.artist),
+      child: MediaTileLabel(title: album.displayName, subtitle: subtitle),
     );
 
     return MouseRegion(
