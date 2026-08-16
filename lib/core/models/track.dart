@@ -489,7 +489,15 @@ class Track {
       json['hasArtwork'] == true;
 
   @override
-  String toString() => 'Track($title — $artist, ${hash.substring(0, 8)})';
+  String toString() {
+    // Taken defensively rather than sliced. Every hash this app mints is 64 hex
+    // characters, so the eight are always there in practice — but `toString` is
+    // what a failed `expect`, an assertion message and a crash report all reach
+    // for, and one that throws turns a legible failure into a RangeError from
+    // inside the reporter. A diagnostic must not be able to fail.
+    final short = hash.length <= 8 ? hash : hash.substring(0, 8);
+    return 'Track($title — $artist, $short)';
+  }
 }
 
 /// Audio containers the app will import.

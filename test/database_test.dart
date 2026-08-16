@@ -46,6 +46,77 @@ void main() {
     expect(db.allTracks(), isEmpty);
   });
 
+  group('looking many songs up at once', () {
+    test('it answers for every id that exists', () {
+      db.upsertTracks(<Track>[
+        _track(id: 'a', hash: 'h-a', title: 'First'),
+        _track(id: 'b', hash: 'h-b', title: 'Second'),
+        _track(id: 'c', hash: 'h-c', title: 'Third'),
+      ]);
+
+      final found = db.tracksByIds(<String>['a', 'c']);
+
+      expect(found.keys, unorderedEquals(<String>['a', 'c']));
+      expect(found['a']!.title, 'First');
+      expect(found['c']!.title, 'Third');
+    });
+
+    test('an id that does not exist is absent, not null', () {
+      db.upsertTrack(_track(id: 'a', hash: 'h-a'));
+
+      final found = db.tracksByIds(<String>['a', 'nobody']);
+
+      expect(found, hasLength(1));
+      expect(
+        found.containsKey('nobody'),
+        isFalse,
+        reason: 'So that map[id] reads exactly the way trackById(id) did.',
+      );
+    });
+
+    test('no ids costs no query', () {
+      expect(db.tracksByIds(const <String>[]), isEmpty);
+    });
+
+    test('it survives more ids than SQLite allows in one statement', () {
+      // The default host-parameter ceiling is 999. A caller handing over more
+      // than that used to be a failure rather than an answer.
+      final many = <Track>[
+        for (var i = 0; i < 1200; i++)
+          _track(id: 't$i', hash: 'h-$i', title: 'Song $i'),
+      ];
+      db.upsertTracks(many);
+
+      final found = db.tracksByIds(<String>[
+        for (var i = 0; i < 1200; i++) 't$i',
+      ]);
+
+      expect(found, hasLength(1200));
+      expect(found['t1199']!.title, 'Song 1199');
+    });
+
+    test('it reads the same row trackById would', () {
+      db.upsertTrack(
+        _track(id: 'a', hash: 'h-a', sourcePath: r'C:\Music\song.mp3'),
+      );
+
+      // Field by field rather than by equality: `Track` has no `==`, so two
+      // reads of one row are two objects. What matters is that the batch query
+      // and the single one project the same columns the same way — which is
+      // exactly what would drift if one of them grew a join the other lacked.
+      final batched = db.tracksByIds(<String>['a'])['a']!;
+      final single = db.trackById('a')!;
+      expect(batched.id, single.id);
+      expect(batched.hash, single.hash);
+      expect(batched.title, single.title);
+      expect(batched.sourcePath, single.sourcePath);
+      expect(batched.syncState, single.syncState);
+      expect(batched.liked, single.liked);
+      expect(batched.albumId, single.albumId);
+      expect(batched.explicit, single.explicit);
+    });
+  });
+
   test('tracks round-trip through storage', () {
     final track = _track(sourcePath: r'C:\Music\song.mp3');
     db.upsertTrack(track);

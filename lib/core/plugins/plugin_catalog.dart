@@ -135,6 +135,13 @@ class PluginCatalog extends ChangeNotifier {
   /// somebody asks for it — see [browseMore].
   static const _browseLimit = 50;
 
+  /// How many covers to fetch at once.
+  ///
+  /// Six is about what one radio keeps busy without the requests starving each
+  /// other. See [_fillArtwork] for why the whole page at once is slower than it
+  /// looks.
+  static const _artworkAtATime = 6;
+
   /// The last playable source resolved for a media id, and when it goes stale.
   ///
   /// Kept so that starting a queue of ten plugin tracks does not resolve the
@@ -306,6 +313,13 @@ class PluginCatalog extends ChangeNotifier {
     final rows = <Track>[];
     final ids = <String>[];
     final already = <String>{};
+    // Everything this device already knows about this batch, in one statement.
+    // Each row has to be merged with its existing copy — the downloaded file,
+    // its size, the cached cover, the play count — and asking per row turned a
+    // fifty-song page into fifty joins.
+    final existing = _db.tracksByIds([
+      for (final entry in found) entry.track.id.uri,
+    ]);
     for (final entry in found) {
       final id = entry.track.id.uri;
       // A plugin that returned the same item twice, or two plugins that mint
@@ -318,7 +332,7 @@ class PluginCatalog extends ChangeNotifier {
           entry.track,
           pluginId: entry.pluginId,
           seenAt: seenAt,
-          existing: _db.trackById(id),
+          existing: existing[id],
           albumArtist: albumArtist,
         ),
       );
@@ -356,16 +370,38 @@ class PluginCatalog extends ChangeNotifier {
     }
     if (wanted.isEmpty) return;
 
-    final updated = <Track>[];
-    await Future.wait([
-      for (final MapEntry(key: id, value: uri) in wanted.entries)
-        _cacheOne(id, uri).then((path) {
-          if (path == null) return;
-          final row = _db.trackById(id);
-          if (row == null || row.artworkPath == path) return;
-          updated.add(row.copyWith(artworkPath: path));
-        }),
-    ]);
+    // Downloaded a few at a time rather than all at once.
+    //
+    // `Future.wait` over the whole page opened fifty sockets from a phone,
+    // which is slower than it sounds: they contend for the same radio, the
+    // first image finishes no sooner than the last, and on a weak connection
+    // enough of them time out that the page ends up with holes in it. A small
+    // window keeps the link saturated and lets the covers land in roughly the
+    // order somebody is scrolling past them.
+    final paths = <String, String>{};
+    final queue = wanted.entries.toList();
+    for (var start = 0; start < queue.length; start += _artworkAtATime) {
+      final slice = queue.skip(start).take(_artworkAtATime);
+      await Future.wait([
+        for (final MapEntry(key: id, value: uri) in slice)
+          _cacheOne(id, uri).then((path) {
+            if (path != null) paths[id] = path;
+          }),
+      ]);
+      // Abandoned as soon as the answer stops being wanted, rather than after
+      // every image has been paid for. A search whose query has moved on is
+      // fetching decoration for a list nobody is looking at.
+      if (generation != null && generation != _searchGeneration) return;
+    }
+    if (paths.isEmpty) return;
+
+    // One statement for the rows, for the same reason as in [_file].
+    final rows = _db.tracksByIds(paths.keys);
+    final updated = <Track>[
+      for (final MapEntry(key: id, value: path) in paths.entries)
+        if (rows[id] case final row? when row.artworkPath != path)
+          row.copyWith(artworkPath: path),
+    ];
 
     if (updated.isEmpty) return;
     if (generation != null && generation != _searchGeneration) return;

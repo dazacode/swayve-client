@@ -619,6 +619,46 @@ class AppDatabase {
     return rows.isEmpty ? null : _rowToTrack(rows.first);
   }
 
+  /// The rows for [ids] that exist, keyed by id.
+  ///
+  /// One statement for the whole set, where the caller would otherwise run
+  /// [trackById] in a loop. That is the shape every batch arriving from a
+  /// plugin has: fifty search results or a browse page, each of which has to be
+  /// checked against what this device already knows before it can be written,
+  /// so that a download, its artwork and its play count are carried across
+  /// instead of erased. Fifty statements — each of them a join across three
+  /// tables — to answer one question about fifty ids is the difference between
+  /// a page that appears and a page that arrives.
+  ///
+  /// Ids absent from the table are absent from the result rather than mapped to
+  /// null, so `map[id]` reads the same way `trackById` did.
+  ///
+  /// Chunked, because SQLite has a hard ceiling on host parameters in one
+  /// statement (999 by default) and a caller with more ids than that would
+  /// otherwise get a failure rather than an answer.
+  Map<String, Track> tracksByIds(Iterable<String> ids) {
+    final wanted = ids.toList();
+    if (wanted.isEmpty) return const {};
+
+    final found = <String, Track>{};
+    const chunk = 500;
+    for (var start = 0; start < wanted.length; start += chunk) {
+      final slice = wanted.sublist(
+        start,
+        start + chunk > wanted.length ? wanted.length : start + chunk,
+      );
+      final holes = List.filled(slice.length, '?').join(',');
+      for (final row in _db.select(
+        '$_selectTracks WHERE t.id IN ($holes)',
+        slice,
+      )) {
+        final track = _rowToTrack(row);
+        found[track.id] = track;
+      }
+    }
+    return found;
+  }
+
   /// Songs whose exact bytes appear at more than one path, grouped by hash.
   ///
   /// The characteristic result of merging folders that grew up apart, and
