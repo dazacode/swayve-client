@@ -57,6 +57,7 @@ class SoundEnginePlatform extends JustAudioPlatform {
     required int queueIndex,
     required Duration fadeDuration,
     Duration position = Duration.zero,
+    Duration fadeElapsed = Duration.zero,
   }) async {
     await _lastPlayer?.crossfadeTo(
       queueIndex: queueIndex,
@@ -119,11 +120,13 @@ class SoundEnginePlayer extends AudioPlayerPlatform {
     required int queueIndex,
     required Duration fadeDuration,
     Duration position = Duration.zero,
+    Duration fadeElapsed = Duration.zero,
   }) async {
     await _channel.invokeMethod<void>('crossfadeTo', {
       'index': queueIndex,
       'durationMs': fadeDuration.inMilliseconds,
       'position': position.inMicroseconds,
+      'fadeElapsedMs': fadeElapsed.inMilliseconds,
     });
   }
 

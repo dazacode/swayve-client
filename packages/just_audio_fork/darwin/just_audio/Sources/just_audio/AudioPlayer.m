@@ -177,8 +177,9 @@
         } else if ([@"crossfadeTo" isEqualToString:call.method]) {
             int targetIndex = [request[@"index"] intValue];
             long long durationMs = [request[@"durationMs"] longLongValue];
+            long long fadeElapsedMs = request[@"fadeElapsedMs"] == (id)[NSNull null] ? 0 : [request[@"fadeElapsedMs"] longLongValue];
             long long positionUs = request[@"position"] == (id)[NSNull null] ? 0 : [request[@"position"] longLongValue];
-            [self crossfadeToIndex:targetIndex durationMs:durationMs positionMs:positionUs / 1000];
+            [self crossfadeToIndex:targetIndex durationMs:durationMs positionMs:positionUs / 1000 fadeElapsedMs:fadeElapsedMs];
             result(@{});
         } else if ([@"concatenatingInsertAll" isEqualToString:call.method]) {
             [self concatenatingInsertAll:(NSString *)request[@"id"] index:[request[@"index"] intValue] sources:(NSArray *)request[@"children"] shuffleOrder:(NSArray<NSNumber *> *)request[@"shuffleOrder"]];
@@ -1119,7 +1120,7 @@
 /// rather than reused from _indexedAudioSources[index] — an AVPlayerItem
 /// cannot be attached to two players at once, and the one already sitting in
 /// the queue either belongs to _player already or is about to.
-- (void)crossfadeToIndex:(int)index durationMs:(long long)durationMs positionMs:(long long)positionMs {
+- (void)crossfadeToIndex:(int)index durationMs:(long long)durationMs positionMs:(long long)positionMs fadeElapsedMs:(long long)fadeElapsedMs {
     if (_crossfadeSession) {
         [_crossfadeSession cancel];
         _crossfadeSession = nil;
@@ -1155,8 +1156,9 @@
 
     _crossfadeSession = [[CrossfadeSession alloc] initWithPrimary:_player
                                                           playerItem:item
-                                                         targetIndex:index
+                                                          targetIndex:index
                                                           durationMs:durationMs
+                                                          fadeElapsedMs:fadeElapsedMs
                                                           baseVolume:_volume];
 }
 

@@ -72,6 +72,7 @@ class JustAudioChannelCrossfade extends JustAudioPlatform {
     required int queueIndex,
     required Duration fadeDuration,
     Duration position = Duration.zero,
+    Duration fadeElapsed = Duration.zero,
   }) async {
     final id = _id;
     if (id == null) return;
@@ -81,6 +82,7 @@ class JustAudioChannelCrossfade extends JustAudioPlatform {
         'index': queueIndex,
         'durationMs': fadeDuration.inMilliseconds,
         'position': position.inMicroseconds,
+        'fadeElapsedMs': fadeElapsed.inMilliseconds,
       },
     );
   }

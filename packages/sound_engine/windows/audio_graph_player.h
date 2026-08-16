@@ -96,7 +96,8 @@ class AudioGraphPlayer : public std::enable_shared_from_this<AudioGraphPlayer> {
   // seek, or a newer crossfade — discard its own result.
   static winrt::fire_and_forget CrossfadeAsync(
       std::shared_ptr<AudioGraphPlayer> self, size_t index,
-      int64_t position_us, int duration_ms, uint64_t generation);
+      int64_t position_us, int duration_ms, int64_t fade_elapsed_ms,
+      uint64_t generation);
 
   // Drops an in-flight or connected crossfade without promoting it. There is
   // no clean meaning for "resume the fade" after a seek or a fresh load, so
@@ -139,6 +140,12 @@ class AudioGraphPlayer : public std::enable_shared_from_this<AudioGraphPlayer> {
   winrt::Windows::Media::Audio::AudioDeviceOutputNode device_output_{nullptr};
   winrt::Windows::Media::Audio::AudioFrameOutputNode frame_output_{nullptr};
   winrt::Windows::Media::Audio::AudioFrameInputNode frame_input_{nullptr};
+  // Stable copies used by the graph callback. The callback must never wait on
+  // mutex_ because a short platform-thread operation would become an audible
+  // missing quantum.
+  winrt::Windows::Media::Audio::AudioFrameOutputNode process_output_{nullptr};
+  winrt::Windows::Media::Audio::AudioFrameInputNode process_input_{nullptr};
+  std::atomic<bool> process_nodes_ready_{false};
   winrt::Windows::Media::Audio::MediaSourceAudioInputNode source_{nullptr};
   winrt::event_token quantum_token_{};
   winrt::event_token completed_token_{};
@@ -149,7 +156,7 @@ class AudioGraphPlayer : public std::enable_shared_from_this<AudioGraphPlayer> {
   // until PromoteCrossfadeLocked says so.
   winrt::Windows::Media::Audio::MediaSourceAudioInputNode incoming_source_{
       nullptr};
-  bool crossfade_active_ = false;
+  std::atomic<bool> crossfade_active_{false};
   size_t crossfade_target_index_ = 0;
   std::chrono::steady_clock::time_point crossfade_start_{};
   std::chrono::milliseconds crossfade_duration_{0};

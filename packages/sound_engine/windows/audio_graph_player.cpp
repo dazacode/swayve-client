@@ -193,6 +193,9 @@ void AudioGraphPlayer::Dispose() {
   source_ = nullptr;
   frame_input_ = nullptr;
   frame_output_ = nullptr;
+  process_nodes_ready_.store(false, std::memory_order_release);
+  process_output_ = nullptr;
+  process_input_ = nullptr;
   device_output_ = nullptr;
   graph_ = nullptr;
   graph_ready_ = false;
@@ -261,6 +264,9 @@ bool AudioGraphPlayer::EnsureGraphLocked() {
   frame_input_.AddOutgoingConnection(device_output_);
   frame_input_.OutgoingGain(volume_);
   frame_input_.Start();
+  process_output_ = frame_output_;
+  process_input_ = frame_input_;
+  process_nodes_ready_.store(true, std::memory_order_release);
 
   channel_count_.store(
       static_cast<int>(graph_.EncodingProperties().ChannelCount()));
@@ -283,37 +289,32 @@ void AudioGraphPlayer::ProcessQuantum() {
   // what a track change sounds like anyway.
   if (disposed_.load()) return;
 
-  AudioFrameOutputNode output{nullptr};
-  AudioFrameInputNode input{nullptr};
-  {
-    std::unique_lock<std::mutex> guard(mutex_, std::try_to_lock);
-    if (!guard.owns_lock()) return;
-    if (frame_output_ == nullptr || frame_input_ == nullptr) return;
-    output = frame_output_;
-    input = frame_input_;
+  if (!process_nodes_ready_.load(std::memory_order_acquire)) return;
+  const AudioFrameOutputNode output = process_output_;
+  const AudioFrameInputNode input = process_input_;
+  if (output == nullptr || input == nullptr) return;
 
-    // The ramp itself: two property sets, timed off a clock this thread
-    // already has to hand. Nothing here waits, so it belongs in the same
-    // try_to_lock section as everything else this method may not block on.
-    if (crossfade_active_) {
-      const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-          std::chrono::steady_clock::now() - crossfade_start_);
-      double t = crossfade_duration_.count() > 0
-                     ? static_cast<double>(elapsed.count()) /
-                           static_cast<double>(crossfade_duration_.count())
-                     : 1.0;
-      t = std::clamp(t, 0.0, 1.0);
-      // Equal-power rather than linear: a straight-line crossfade dips in
-      // perceived loudness at the midpoint, because two signals at 0.5 gain
-      // each don't sum to one signal at full gain.
-      constexpr double kHalfPi = 1.5707963267948966;
-      if (source_ != nullptr) source_.OutgoingGain(std::cos(t * kHalfPi));
-      if (incoming_source_ != nullptr) {
-        incoming_source_.OutgoingGain(std::sin(t * kHalfPi));
-      }
-      if (t >= 1.0) {
-        crossfade_finished_.store(true, std::memory_order_release);
-      }
+  // The ramp itself: two property sets, timed off a clock this thread already
+  // has to hand. This path deliberately takes no mutex; the platform thread
+  // may be opening a media source while the graph is rendering.
+  if (crossfade_active_.load(std::memory_order_acquire)) {
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - crossfade_start_);
+    double t = crossfade_duration_.count() > 0
+                   ? static_cast<double>(elapsed.count()) /
+                         static_cast<double>(crossfade_duration_.count())
+                   : 1.0;
+    t = std::clamp(t, 0.0, 1.0);
+    // Equal-power rather than linear: a straight-line crossfade dips in
+    // perceived loudness at the midpoint, because two signals at 0.5 gain
+    // each don't sum to one signal at full gain.
+    constexpr double kHalfPi = 1.5707963267948966;
+    if (source_ != nullptr) source_.OutgoingGain(std::cos(t * kHalfPi));
+    if (incoming_source_ != nullptr) {
+      incoming_source_.OutgoingGain(std::sin(t * kHalfPi));
+    }
+    if (t >= 1.0) {
+      crossfade_finished_.store(true, std::memory_order_release);
     }
   }
 
@@ -433,7 +434,7 @@ winrt::fire_and_forget AudioGraphPlayer::OpenAsync(
 
 winrt::fire_and_forget AudioGraphPlayer::CrossfadeAsync(
     std::shared_ptr<AudioGraphPlayer> self, size_t index, int64_t position_us,
-    int duration_ms, uint64_t generation) {
+    int duration_ms, int64_t fade_elapsed_ms, uint64_t generation) {
   co_await winrt::resume_background();
 
   std::string uri;
@@ -479,7 +480,8 @@ winrt::fire_and_forget AudioGraphPlayer::CrossfadeAsync(
 
   self->incoming_source_ = node;
   self->crossfade_target_index_ = index;
-  self->crossfade_start_ = std::chrono::steady_clock::now();
+  self->crossfade_start_ = std::chrono::steady_clock::now() -
+                           std::chrono::milliseconds(fade_elapsed_ms);
   self->crossfade_duration_ = std::chrono::milliseconds(duration_ms);
   self->crossfade_active_ = true;
   self->crossfade_finished_.store(false, std::memory_order_release);
@@ -691,6 +693,7 @@ void AudioGraphPlayer::HandleMethodCall(
   size_t crossfade_index = 0;
   int64_t crossfade_position = 0;
   int crossfade_ms = 0;
+  int64_t crossfade_elapsed_ms = 0;
   uint64_t crossfade_generation = 0;
 
   {
@@ -763,6 +766,9 @@ void AudioGraphPlayer::HandleMethodCall(
       }
       if (const auto* value = ValueOrNull(*args, "position")) {
         if (!value->IsNull()) position = value->LongValue();
+      }
+      if (const auto* value = ValueOrNull(*args, "fadeElapsedMs")) {
+        if (!value->IsNull()) crossfade_elapsed_ms = value->LongValue();
       }
 
       if (target_index >= 0 &&
@@ -862,7 +868,7 @@ void AudioGraphPlayer::HandleMethodCall(
   }
   if (crossfade_request) {
     CrossfadeAsync(crossfade_request, crossfade_index, crossfade_position,
-                    crossfade_ms, crossfade_generation);
+                    crossfade_ms, crossfade_elapsed_ms, crossfade_generation);
   }
 
   // Everything not handled above — pitch, skip-silence, the live-streaming

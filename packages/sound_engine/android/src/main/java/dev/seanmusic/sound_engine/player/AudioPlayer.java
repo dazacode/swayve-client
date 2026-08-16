@@ -556,6 +556,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                 Integer targetIndex = call.argument("index");
                 Long durationMs = getLong(call.argument("durationMs"));
                 Long positionUs = getLong(call.argument("position"));
+                Long fadeElapsedMs = getLong(call.argument("fadeElapsedMs"));
                 if (crossfadeSession != null) {
                     crossfadeSession.cancel();
                     crossfadeSession = null;
@@ -565,7 +566,8 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                     long positionMs = positionUs != null ? positionUs / 1000 : 0;
                     crossfadeSession = new CrossfadeSession(
                         context, player, queueUris.get(targetIndex), positionMs,
-                        targetIndex, durationMs, handler);
+                        targetIndex, durationMs,
+                        fadeElapsedMs != null ? fadeElapsedMs : 0L, handler);
                 }
                 result.success(new HashMap<String, Object>());
                 break;

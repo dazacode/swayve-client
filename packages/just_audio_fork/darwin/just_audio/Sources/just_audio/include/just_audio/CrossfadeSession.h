@@ -16,8 +16,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// ClippingAudioSource; this class only ever plays what it's handed.
 - (instancetype)initWithPrimary:(AVQueuePlayer *)primary
                       playerItem:(AVPlayerItem *)item
-                     targetIndex:(int)targetIndex
+                      targetIndex:(int)targetIndex
                       durationMs:(long long)durationMs
+                  fadeElapsedMs:(long long)fadeElapsedMs
                       baseVolume:(float)baseVolume;
 
 /// Tells this session the primary's own reported index just changed,

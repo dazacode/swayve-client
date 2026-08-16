@@ -29,7 +29,7 @@ import androidx.media3.exoplayer.ExoPlayer;
  * {@code postDelayed} is the natural fit rather than a new thread.
  */
 final class CrossfadeSession {
-    private static final long TICK_MS = 50;
+    private static final long TICK_MS = 16;
     private static final double HALF_PI = Math.PI / 2;
 
     private final ExoPlayer incoming;
@@ -49,6 +49,7 @@ final class CrossfadeSession {
         long positionMs,
         int targetIndex,
         long durationMs,
+        long fadeElapsedMs,
         Handler handler
     ) {
         this.primary = primary;
@@ -59,7 +60,7 @@ final class CrossfadeSession {
         // slider mid-fade would need its own coordination, and a crossfade is
         // short enough that the setting cannot plausibly move under it.
         this.baseVolume = primary.getVolume();
-        this.startElapsedMs = SystemClock.elapsedRealtime();
+        this.startElapsedMs = SystemClock.elapsedRealtime() - Math.max(0L, fadeElapsedMs);
 
         incoming = new ExoPlayer.Builder(context).build();
         if (positionMs > 0) {

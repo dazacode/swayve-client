@@ -1,7 +1,6 @@
 #import "./include/just_audio/CrossfadeSession.h"
 
-static const NSTimeInterval kTickInterval = 0.05; // 50ms — see class comment.
-static const NSTimeInterval kSafetyTimeoutSeconds = 3.0;
+static const NSTimeInterval kTickInterval = 1.0 / 60.0;
 
 @interface CrossfadeSession () {
     AVQueuePlayer *_primary;
@@ -30,21 +29,17 @@ static const NSTimeInterval kSafetyTimeoutSeconds = 3.0;
 /// that: iOS mixes multiple concurrent in-process AVPlayers automatically,
 /// the same way it mixes a notification sound over music from another app.
 ///
-/// AVQueuePlayer has no seekTo(index, position) the way ExoPlayer does —
-/// Android's CrossfadeSession forces a handoff with exactly that once its
-/// ramp finishes; there is no equivalent primitive here. So this class trusts
-/// the primary's own gapless advance (already in flight the entire time this
-/// fade has been running, since the primary is never paused) to reach the
-/// target on its own — notifyPrimaryIndex: is what actually ends a normal
-/// fade — and only forces itself closed after a generous safety timeout, on
-/// the theory that a primary stuck for multiple seconds past its own fade
-/// window is not going to arrive at all.
+/// The primary is kept playing during the fade, but it is still possible for
+/// queue advancement to lag behind the ramp. Once the ramp reaches its end we
+/// explicitly advance the queue; otherwise the secondary player can continue
+/// past the handoff and leave two tracks audible at once.
 @implementation CrossfadeSession
 
 - (instancetype)initWithPrimary:(AVQueuePlayer *)primary
                       playerItem:(AVPlayerItem *)item
-                     targetIndex:(int)targetIndex
+                      targetIndex:(int)targetIndex
                       durationMs:(long long)durationMs
+                  fadeElapsedMs:(long long)fadeElapsedMs
                       baseVolume:(float)baseVolume {
     self = [super init];
     if (!self) return nil;
@@ -55,7 +50,7 @@ static const NSTimeInterval kSafetyTimeoutSeconds = 3.0;
     // mid-fade would need its own coordination, and a crossfade is short
     // enough that the setting cannot plausibly move under it.
     _baseVolume = baseVolume;
-    _startTime = CFAbsoluteTimeGetCurrent();
+    _startTime = CFAbsoluteTimeGetCurrent() - MAX(0, fadeElapsedMs) / 1000.0;
     _finished = NO;
     _rampDone = NO;
 
@@ -92,12 +87,10 @@ static const NSTimeInterval kSafetyTimeoutSeconds = 3.0;
 
     if (t >= 1.0) {
         _rampDone = YES;
-        if (elapsed > _durationSeconds + kSafetyTimeoutSeconds) {
-            // The primary's own gapless advance should have reached the
-            // target well before now — see notifyPrimaryIndex:. Give up
-            // rather than leave two players live indefinitely.
-            [self finish];
+        if (_primary.currentItem != nil) {
+            [_primary advanceToNextItem];
         }
+        [self finish];
     }
 }
 

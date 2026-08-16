@@ -277,6 +277,7 @@ class _RecordingCrossfade extends JustAudioChannelCrossfade {
     required int queueIndex,
     required Duration fadeDuration,
     Duration position = Duration.zero,
+    Duration fadeElapsed = Duration.zero,
   }) async {
     calls.add(_CrossfadeCall(queueIndex, fadeDuration, position));
   }

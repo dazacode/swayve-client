@@ -89,6 +89,7 @@ typedef NativeCrossfadeCall = Future<void> Function({
   required int queueIndex,
   required Duration fadeDuration,
   Duration position,
+  Duration fadeElapsed,
 });
 
 /// What happens when the queue runs out.
@@ -145,7 +146,8 @@ class PlayerController extends ChangeNotifier {
       notifyListeners();
     });
 
-    _stateSubscription = _player.playerStateStream.listen((_) {
+    _stateSubscription = _player.playerStateStream.listen((state) {
+      _lastPlayerState = state;
       notifyListeners();
     });
 
@@ -214,6 +216,7 @@ class PlayerController extends ChangeNotifier {
   int _index = 0;
   String? _queueTitle;
   String? _lastError;
+  PlayerState? _lastPlayerState;
 
   bool _shuffle = false;
   PlayerRepeat _repeat = PlayerRepeat.off;
@@ -843,6 +846,11 @@ class PlayerController extends ChangeNotifier {
   /// already does.
   void _maybeArmCrossfade(Duration position) {
     if (!crossfadeSupported || !_crossfadeEnabled) return;
+    // A final position event can arrive after the engine has already declared
+    // the item complete. Without this gate a stale duration/position pair can
+    // arm a second player after the source has ended, leaving two sessions
+    // fighting over the output.
+    if (_lastPlayerState?.processingState == ProcessingState.completed) return;
     // Fading a track into itself is a different feature — repeat-one exists
     // to hear the same recording again, not a self-overlapping remix of it.
     if (!hasNext || _repeat == PlayerRepeat.one) return;
@@ -876,6 +884,7 @@ class PlayerController extends ChangeNotifier {
       _nativeCrossfade!(
         queueIndex: nextIndex,
         fadeDuration: _crossfadeDuration,
+        fadeElapsed: _crossfadeDuration - remaining,
       ),
     );
   }
