@@ -87,16 +87,18 @@ class Album {
 
   /// What to put on screen in place of [name].
   ///
-  /// A lone untagged file is not really an album that happens to be called
-  /// "Unknown Album" — it is one song with nowhere to belong, and the one
-  /// true thing about it is its own title. So that is what is shown instead
-  /// of the placeholder. A placeholder shared by several untagged files stays
-  /// as-is: that is a genuine bin, not a mistitled record, and inventing a
-  /// name for it would be a guess dressed up as a fact.
+  /// An untagged group is not really an album that happens to be called
+  /// "Unknown Album" — [groupIntoAlbums] only ever puts tracks here because
+  /// they share the same artist and the exact same missing-album
+  /// placeholder, not because anybody meant them to be one record. There is
+  /// no name worth guessing at for that, so the lead track's own title
+  /// stands in for it instead — true for one track and still the least
+  /// wrong answer for a handful of them, which is why this does not special-
+  /// case a group of size one.
   String get displayName {
     if (!isUnnamed) return name;
-    if (tracks.length == 1) return tracks.first.title;
-    return name;
+    if (tracks.isEmpty) return name;
+    return tracks.first.title;
   }
 
   /// Single, EP or album, purely by track count. See [ReleaseType].

@@ -63,17 +63,19 @@ void main() {
       expect(albums.single.releaseType, ReleaseType.single);
     });
 
-    test('several untagged tracks stay as the shared placeholder', () {
-      // Distinct artists so they land in the same "no album" bucket rather
-      // than being merged as one record — the same shape as several loose
-      // downloads by different people, none of which name an album.
+    test(
+        'several untagged tracks sharing an artist show the lead track, '
+        'not the placeholder', () {
       final albums = groupIntoAlbums([
-        track('t1', title: 'Song A', artist: 'Unknown Artist'),
-        track('t2', title: 'Song B', artist: 'Unknown Artist'),
+        track('t1', title: 'Song A', artist: 'Some Artist', trackNumber: 1),
+        track('t2', title: 'Song B', artist: 'Some Artist', trackNumber: 2),
+        track('t3', title: 'Song C', artist: 'Some Artist', trackNumber: 3),
       ]);
 
       expect(albums, hasLength(1));
-      expect(albums.single.displayName, 'Unknown Album');
+      expect(albums.single.name, 'Unknown Album');
+      expect(albums.single.displayName, 'Song A');
+      expect(albums.single.releaseType, ReleaseType.single);
     });
 
     test('a named album keeps its own name regardless of size', () {
