@@ -1,29 +1,30 @@
 /// The music video, where a plugin has one and this app cannot decode it
 /// itself.
 ///
-/// ## What this is, and what it deliberately is not
+/// ## What this is
 ///
 /// A plugin resolves a track to a `SwayvePlayableSource`. Most of those are a
 /// media URL and go to the audio engine like anything else. One kind is not: a
 /// `webEmbed` is a *page*, and the only thing a host can do with a page is
-/// render it. That is what this does — nothing more.
+/// render it.
 ///
-/// In particular it does not drive the embed. `SwayveWebEmbed.controls` lists
-/// what the host "may drive", and the YouTube Music plugin lists play, pause,
-/// seek, volume and position updates — but the SDK gives a host no way to know
-/// *how* to drive any of them, and it is right not to: principle 2 says the
-/// client has zero hardcoded knowledge of any specific plugin, and knowing
-/// that `player.playVideo()` is the incantation for this particular page would
-/// be exactly that knowledge. A generic host cannot speak a specific service's
-/// JavaScript API.
+/// It used to be the only thing this did. `SwayveWebEmbed.controls` could say
+/// that a page was pausable and nothing could act on it, because pausing a
+/// particular service's player means calling that service's JavaScript and a
+/// host that knew the call would be a host with hardcoded knowledge of one
+/// plugin — which principle 2 forbids. So the video arrived as a sealed
+/// rectangle: the service's chrome, the service's controls, and this app's
+/// transport standing down for the duration.
 ///
-/// So the embed keeps its own controls and the app's transport steps back
-/// while it is on screen. That is the honest arrangement rather than a
-/// shortfall: the page in front of somebody is the service's own player, with
-/// the service's own branding and terms, which is where they belong at the
-/// moment of playback. When a plugin can hand over real audio — a `directUrl`
-/// — the app's transport drives it, and this view is the *video*, which is
-/// what the toggle above it says.
+/// `SwayveEmbedBridge` is the way out, and it does not weaken principle 2 —
+/// it applies it. The plugin ships a page that loads its own player and
+/// re-exposes it under fixed names; this file calls those names. Nothing here
+/// knows whose player is behind the glass. The four calls below are the entire
+/// vocabulary, and they would drive a Vimeo or a Bandcamp embed unchanged.
+///
+/// A plugin that ships no document still works exactly as before: the page is
+/// navigated to, it brings its own controls, and [PluginVideoController.canDrive]
+/// is false so the interface offers none of its own.
 ///
 /// ## Only where there is a web view to render into
 ///
@@ -34,6 +35,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
@@ -43,43 +45,263 @@ import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
 import '../../design/design.dart';
 
+/// What the embedded player is doing, as far as this app has been told.
+@immutable
+class EmbedPlayback {
+  const EmbedPlayback({
+    this.ready = false,
+    this.playing = false,
+    this.position = Duration.zero,
+    this.duration,
+    this.ended = false,
+    this.error,
+  });
+
+  /// Whether the page has said it will accept calls.
+  ///
+  /// Nothing is sent before this. A call made earlier lands on a player that
+  /// does not exist yet, and the bridge deliberately queues nothing — a queue
+  /// would turn "the page never loaded" into "the first tap did nothing, twice".
+  final bool ready;
+
+  final bool playing;
+  final Duration position;
+
+  /// Null until the player has loaded enough to say, and for a live stream,
+  /// which has no end to measure against.
+  final Duration? duration;
+
+  /// Whether the item finished on its own.
+  final bool ended;
+
+  /// What went wrong, already a sentence.
+  final String? error;
+
+  EmbedPlayback copyWith({
+    bool? ready,
+    bool? playing,
+    Duration? position,
+    Duration? duration,
+    bool? ended,
+    String? error,
+    bool clearError = false,
+  }) =>
+      EmbedPlayback(
+        ready: ready ?? this.ready,
+        playing: playing ?? this.playing,
+        position: position ?? this.position,
+        duration: duration ?? this.duration,
+        ended: ended ?? this.ended,
+        error: clearError ? null : (error ?? this.error),
+      );
+}
+
+/// Drives one plugin embed, and reports what it is doing.
+///
+/// Owned by the screen rather than by [PluginVideoView], because the transport
+/// that drives it and the picture it drives are different parts of the layout
+/// and only one of them is a web view.
+class PluginVideoController extends ChangeNotifier {
+  PluginVideoController({required SwayveWebEmbed embed}) : _embed = embed;
+
+  SwayveWebEmbed _embed;
+  SwayveWebEmbed get embed => _embed;
+
+  WebViewController? _web;
+
+  EmbedPlayback _playback = const EmbedPlayback();
+  EmbedPlayback get playback => _playback;
+
+  /// Whether this app may draw its own transport for this embed.
+  ///
+  /// Both halves are required: a document with no declared controls promises
+  /// nothing, and declared controls with no document is a promise with no way
+  /// to keep it. When false the page keeps its own controls and the interface
+  /// says so rather than drawing buttons that would do nothing.
+  bool get canDrive => _embed.isDrivable;
+
+  bool get canSeek =>
+      canDrive && _embed.controls.contains(SwayveEmbedControl.seek);
+
+  /// Whether the page reports where it has got to.
+  ///
+  /// Without it there is no scrubber to draw, only a play button — which is
+  /// still worth having, and is why this is asked separately from [canSeek].
+  bool get reportsPosition =>
+      canDrive && _embed.controls.contains(SwayveEmbedControl.positionUpdates);
+
+  /// Points this at a different song without tearing the web view down.
+  void retarget(SwayveWebEmbed embed) {
+    if (embed.uri == _embed.uri) return;
+    _embed = embed;
+    _playback = const EmbedPlayback();
+    notifyListeners();
+  }
+
+  void play() => _call(SwayveEmbedBridge.play);
+
+  void pause() => _call(SwayveEmbedBridge.pause);
+
+  void seek(Duration to) {
+    if (!canSeek) return;
+    // Reported immediately rather than waited for. The page will confirm within
+    // a quarter of a second, and a scrubber that snaps back to where it was
+    // until it does is a scrubber that feels broken.
+    _emit(_playback.copyWith(position: to));
+    _call(
+      SwayveEmbedBridge.seek,
+      // Seconds, per the bridge — every web media API measures in them.
+      argument: '${to.inMilliseconds / 1000}',
+    );
+  }
+
+  void setMuted({required bool muted}) =>
+      _call(SwayveEmbedBridge.setMuted, argument: muted ? 'true' : 'false');
+
+  /// Calls one of the bridge's functions on the page.
+  ///
+  /// Silently does nothing before the page is ready, which is the honest
+  /// behaviour: there is no player yet, and the alternative — holding the call
+  /// until there is — makes a failed load indistinguishable from a slow one.
+  void _call(String function, {String? argument}) {
+    final web = _web;
+    if (web == null || !_playback.ready) return;
+    // Guarded on the page's side as well as this one. The object is defined by
+    // a document this app did not write, and a page that failed halfway through
+    // its own script would otherwise throw a ReferenceError into the console on
+    // every tap.
+    final object = SwayveEmbedBridge.objectName;
+    unawaited(
+      web.runJavaScript(
+        'if (window.$object && window.$object.$function) '
+        'window.$object.$function(${argument ?? ''});',
+      ),
+    );
+  }
+
+  /// Attaches the web view once it exists. Called by [PluginVideoView].
+  void _attach(WebViewController web) => _web = web;
+
+  void _emit(EmbedPlayback next) {
+    _playback = next;
+    notifyListeners();
+  }
+
+  /// Reads one message from the page.
+  ///
+  /// Exposed for tests because it is the app's one untrusted input: a string
+  /// from a page this app did not write. Everything a plugin author gets wrong
+  /// arrives here first.
+  @visibleForTesting
+  void receive(String raw) => _onMessage(raw);
+
+  /// Reads one message from the page.
+  ///
+  /// Everything here is defensive, and deliberately so: this is the one input
+  /// to the app that arrives as a string from a page written by a plugin
+  /// author. A malformed message is dropped rather than thrown over — a bad
+  /// event must not be able to take down the player it is describing.
+  void _onMessage(String raw) {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } catch (_) {
+      return;
+    }
+    if (decoded is! Map<String, Object?>) return;
+
+    final event = SwayveEmbedEvent.fromJson(decoded);
+    _emit(
+      switch (event.type) {
+        SwayveEmbedEventType.ready => _playback.copyWith(
+            ready: true,
+            clearError: true,
+          ),
+        SwayveEmbedEventType.error => _playback.copyWith(
+            playing: false,
+            error: event.message ?? 'The video could not be played.',
+          ),
+        SwayveEmbedEventType.ended => _playback.copyWith(
+            playing: false,
+            ended: true,
+            // Held at the end rather than reset to zero. "It finished" and "it
+            // is back at the start" are different things, and only one of them
+            // happened.
+            position: event.duration ?? _playback.position,
+            duration: event.duration ?? _playback.duration,
+          ),
+        SwayveEmbedEventType.state => _playback.copyWith(
+            playing: event.playing,
+            position: event.position,
+            duration: event.duration ?? _playback.duration,
+            ended: false,
+          ),
+      },
+    );
+  }
+
+  void _fail(String message) {
+    _emit(_playback.copyWith(playing: false, error: message));
+  }
+}
+
 /// Renders one plugin embed.
 ///
-/// Sized by its parent. The 16:9 frame is the caller's decision because the
-/// player's layout is what knows how much page is left — see
-/// `now_playing_screen.dart`.
+/// Sized by its parent. The frame is the caller's decision because the player's
+/// layout is what knows how much page is left — see `now_playing_screen.dart`.
 class PluginVideoView extends StatefulWidget {
-  const PluginVideoView({required this.embed, super.key});
+  const PluginVideoView({required this.controller, super.key});
 
-  final SwayveWebEmbed embed;
+  final PluginVideoController controller;
 
   @override
   State<PluginVideoView> createState() => _PluginVideoViewState();
 }
 
 class _PluginVideoViewState extends State<PluginVideoView> {
-  late final WebViewController _controller;
-  bool _failed = false;
+  late final WebViewController _web;
 
   @override
   void initState() {
     super.initState();
-    _controller = _build(widget.embed);
+    _web = _build();
+    widget.controller
+      .._attach(_web)
+      ..addListener(_onControllerChanged);
+    _load(widget.controller.embed);
   }
 
   @override
-  void didUpdateWidget(PluginVideoView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // A different song while the view is open. The page is replaced rather
-    // than the whole widget rebuilt, so the platform view is not torn down and
-    // stood back up between two videos.
-    if (oldWidget.embed.uri != widget.embed.uri) {
-      setState(() => _failed = false);
-      unawaited(_controller.loadRequest(widget.embed.uri));
-    }
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    super.dispose();
   }
 
-  WebViewController _build(SwayveWebEmbed embed) {
+  Uri _loaded = Uri();
+
+  void _onControllerChanged() {
+    // A different song while the view is open. The page is replaced rather than
+    // the whole widget rebuilt, so the platform view is not torn down and stood
+    // back up between two videos.
+    final embed = widget.controller.embed;
+    if (embed.uri != _loaded) _load(embed);
+  }
+
+  void _load(SwayveWebEmbed embed) {
+    _loaded = embed.uri;
+    final document = embed.document;
+    if (document == null) {
+      unawaited(_web.loadRequest(embed.uri));
+      return;
+    }
+    // Loaded under the embed's own address rather than as a bare string. A page
+    // served from `about:blank` has no origin, and a player API script checks
+    // one before it will run — so a document loaded without this renders a
+    // permanently empty frame with nothing in the log to say why.
+    unawaited(_web.loadHtmlString(document, baseUrl: embed.uri.toString()));
+  }
+
+  WebViewController _build() {
     // Inline playback, and no extra tap. Both are platform settings rather
     // than anything `WebViewController` itself exposes, which is why the two
     // implementation packages are named in the pubspec.
@@ -94,8 +316,7 @@ class _PluginVideoViewState extends State<PluginVideoView> {
           allowsInlineMediaPlayback: true,
           mediaTypesRequiringUserAction: const <PlaybackMediaTypes>{},
         ),
-      AndroidWebViewPlatform() =>
-        AndroidWebViewControllerCreationParams(),
+      AndroidWebViewPlatform() => AndroidWebViewControllerCreationParams(),
       _ => const PlatformWebViewControllerCreationParams(),
     };
 
@@ -108,6 +329,15 @@ class _PluginVideoViewState extends State<PluginVideoView> {
       // An embedded player is JavaScript from end to end; there is no version
       // of this that works with it off.
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      // Registered before anything loads, per the bridge's contract. A document
+      // that is ready the moment it parses would otherwise post its one `ready`
+      // event into nothing, and the player would sit there accepting no calls
+      // for a reason nobody could see.
+      ..addJavaScriptChannel(
+        SwayveEmbedBridge.channelName,
+        onMessageReceived: (message) =>
+            widget.controller._onMessage(message.message),
+      )
       ..setNavigationDelegate(
         NavigationDelegate(
           onWebResourceError: (error) {
@@ -115,7 +345,9 @@ class _PluginVideoViewState extends State<PluginVideoView> {
             // beacon — is not a video that failed, and reporting it would put
             // an error over a player that is about to start.
             if (!error.isForMainFrame!) return;
-            if (mounted) setState(() => _failed = true);
+            widget.controller._fail(
+              'The video would not load from ${widget.controller.embed.uri.host}.',
+            );
           },
           onNavigationRequest: (request) {
             final target = Uri.tryParse(request.url);
@@ -124,9 +356,14 @@ class _PluginVideoViewState extends State<PluginVideoView> {
             // end-screen link, a "watch on YouTube" button, an ad's
             // destination — none of those are this surface, and following one
             // would leave somebody inside a chromeless frame with no address
-            // bar and no way back. The plugin declared which hosts it talks
-            // to; anything off them is not part of playing this song.
-            if (target.host != widget.embed.uri.host) {
+            // bar and no way back.
+            //
+            // `about:` passes because it is what the engine navigates to while
+            // a document string is being installed, and refusing it would block
+            // the page this view exists to draw. It carries no content of its
+            // own, so nothing is being let through by allowing it.
+            if (target.scheme == 'about') return NavigationDecision.navigate;
+            if (target.host != widget.controller.embed.uri.host) {
               return NavigationDecision.prevent;
             }
             return NavigationDecision.navigate;
@@ -134,7 +371,7 @@ class _PluginVideoViewState extends State<PluginVideoView> {
         ),
       );
 
-    final userAgent = embed.userAgent;
+    final userAgent = widget.controller.embed.userAgent;
     if (userAgent != null) {
       // Replayed exactly as the plugin asked. A service that serves its embed
       // differently to different clients has said which one it wants, and
@@ -143,7 +380,6 @@ class _PluginVideoViewState extends State<PluginVideoView> {
       controller.setUserAgent(userAgent);
     }
 
-    unawaited(controller.loadRequest(embed.uri));
     return controller;
   }
 
@@ -152,30 +388,12 @@ class _PluginVideoViewState extends State<PluginVideoView> {
     super.didChangeDependencies();
     // The platform view is not drawn by Flutter and cannot read the theme, so
     // the ground has to be pushed to it — otherwise the engine's default white
-    // flashes over a near-black poster while the page loads. The same reason
-    // `InAppBrowser` does this, and the same reason it does it here rather
-    // than in `initState`: there is no inherited theme to ask yet at that
-    // point.
-    unawaited(_controller.setBackgroundColor(context.music.canvas));
+    // flashes over a near-black poster while the page loads.
+    unawaited(_web.setBackgroundColor(context.music.canvas));
   }
 
   @override
-  Widget build(BuildContext context) {
-    if (_failed) {
-      return _VideoUnavailable(host: widget.embed.uri.host);
-    }
-    // The album's own rounding, measured against the frame this is drawn at.
-    // A video sits where the record does and is the same kind of object on the
-    // page — a rectangle with a picture in it — so it wears the same corner,
-    // scaled the same proportional way rather than at a fixed number that
-    // would read as heavier here than on a row's thumbnail.
-    return LayoutBuilder(
-      builder: (context, constraints) => ClipRRect(
-        borderRadius: ArtworkShape.album.radius(constraints.maxWidth),
-        child: WebViewWidget(controller: _controller),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => WebViewWidget(controller: _web);
 }
 
 /// The page would not load.
@@ -185,29 +403,24 @@ class _PluginVideoViewState extends State<PluginVideoView> {
 /// wait, or whether this particular song simply is not watchable. The audio is
 /// unaffected and the way back to it is the same toggle that got here, which
 /// is why nothing in this state offers a button of its own.
-class _VideoUnavailable extends StatelessWidget {
-  const _VideoUnavailable({required this.host});
+class VideoUnavailable extends StatelessWidget {
+  const VideoUnavailable({required this.message, super.key});
 
-  final String host;
+  final String message;
 
   @override
   Widget build(BuildContext context) {
-    final poster = PosterSurface.maybeOf(context);
-    final ink = poster?.ink ?? context.music.textPrimary;
-
     return Container(
       alignment: Alignment.center,
       padding: const EdgeInsets.all(AppSpace.lg),
       decoration: BoxDecoration(
-        color: ink.withValues(alpha: 0.08),
+        color: Colors.black.withValues(alpha: 0.55),
         borderRadius: BorderRadius.circular(AppRadii.medium),
       ),
       child: Text(
-        'The video would not load from $host.',
+        message,
         textAlign: TextAlign.center,
-        style: AppType.metadata.copyWith(
-          color: PosterSurface.inkSoftOf(context),
-        ),
+        style: AppType.metadata.copyWith(color: Colors.white),
       ),
     );
   }

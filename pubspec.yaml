@@ -79,7 +79,7 @@ dependencies:
     git:
       url: https://github.com/dazacode/swayve-plugins.git
       path: packages/swayve_plugin_sdk
-      ref: d55450ed79403d7758677ca375360f0201217efb
+      ref: 2afaf84bf0813b4a23cb37b86f6a1876eb56e509
   # The first-party plugin catalogue, in one dependency. This app never
   # depends on an individual plugin package like `youtube_music` directly —
   # see lib/core/plugins/compiled_plugins.dart for why.
@@ -87,7 +87,7 @@ dependencies:
     git:
       url: https://github.com/dazacode/swayve-plugins.git
       path: packages/swayve_plugin_registry
-      ref: d55450ed79403d7758677ca375360f0201217efb
+      ref: 2afaf84bf0813b4a23cb37b86f6a1876eb56e509
   just_audio: ^0.10.6
   just_audio_background: ^0.0.1-beta.17
   # Already pulled in by just_audio; named here because the sound settings use
