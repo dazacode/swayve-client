@@ -23,6 +23,7 @@ void main() {
   late AppDatabase db;
   late LibraryStore library;
   late PlayerController player;
+  late _SilentPlayer engine;
 
   Track song(String id, {bool held = false}) => Track(
     id: id,
@@ -47,9 +48,10 @@ void main() {
     // the sources reach the platform, so what the engine does with them is
     // beside the point — but a real `AudioPlayer` needs a platform channel
     // that does not exist here.
+    engine = _SilentPlayer();
     player = PlayerController(
       library: library,
-      player: _SilentPlayer(),
+      player: engine,
       database: db,
     );
   });
@@ -298,6 +300,87 @@ void main() {
       );
     });
   });
+
+  group('a length the resolver stated', () {
+    /// Three minutes is what the row claims; the audio actually runs 3:07.
+    Future<void> resolveWith(Duration? stated, {String id = 'a'}) async {
+      player.playabilityCheck = (_) => true;
+      player.remoteResolver = (Track track) async => ResolvedSource(
+        uri: Uri.parse('https://x/${track.id}'),
+        duration: stated,
+      );
+      await player.playAll(<Track>[song(id)]);
+    }
+
+    test('is what the seek bar is drawn against', () async {
+      await resolveWith(const Duration(minutes: 3, seconds: 7));
+
+      expect(
+        player.duration,
+        const Duration(minutes: 3, seconds: 7),
+        reason: 'It is the only figure of the three that is a fact about the '
+            'bytes being decoded rather than a description of them.',
+      );
+    });
+
+    test('corrects the row it disagrees with', () async {
+      await resolveWith(const Duration(minutes: 3, seconds: 7));
+
+      expect(
+        library.trackById('a')!.duration,
+        const Duration(minutes: 3, seconds: 7),
+        reason: 'Written when the queue resolves rather than when the song is '
+            'reached, so a list of ten does not rewrite itself under whoever '
+            'is reading it one row at a time.',
+      );
+    });
+
+    test('a wrong length already stored is repaired, not kept', () async {
+      db.upsertTracks(<Track>[
+        song('a').copyWith(duration: const Duration(minutes: 6, seconds: 14)),
+      ]);
+      library.reload();
+
+      await resolveWith(const Duration(minutes: 3, seconds: 7));
+
+      expect(
+        library.trackById('a')!.duration,
+        const Duration(minutes: 3, seconds: 7),
+        reason: 'The engine used to write its own reading here, and a stream '
+            'reported at twice its real length became the stored length of '
+            'that song for good. Every later play then started from the wrong '
+            'figure instead of correcting it, so repairing on resolve is what '
+            'gets those rows back.',
+      );
+    });
+
+    test('the engine is not allowed to overwrite it', () async {
+      await resolveWith(const Duration(minutes: 3, seconds: 7));
+
+      // What a rendition whose container and codec disagree about a sample
+      // rate reports: exactly twice the truth.
+      engine.reportDuration(const Duration(minutes: 6, seconds: 14));
+      await Future<void>.delayed(Duration.zero);
+
+      expect(library.trackById('a')!.duration,
+          const Duration(minutes: 3, seconds: 7));
+      expect(player.duration, const Duration(minutes: 3, seconds: 7));
+    });
+
+    test('saying nothing leaves the old behaviour alone', () async {
+      await resolveWith(null);
+
+      engine.reportDuration(const Duration(minutes: 3, seconds: 7));
+      await Future<void>.delayed(Duration.zero);
+
+      expect(
+        library.trackById('a')!.duration,
+        const Duration(minutes: 3, seconds: 7),
+        reason: 'A plugin that does not state a length must not cost the host '
+            'the only other answer it has.',
+      );
+    });
+  });
 }
 
 /// Just enough of an [AudioPlayer] to accept a queue and say nothing.
@@ -370,8 +453,17 @@ class _SilentPlayer implements AudioPlayer {
   @override
   Duration get position => Duration.zero;
 
+  /// What the engine currently believes the audio runs to.
+  Duration? _duration_;
+
   @override
-  Duration? get duration => null;
+  Duration? get duration => _duration_;
+
+  /// Reports a duration the way a real engine does, once a source has loaded.
+  void reportDuration(Duration value) {
+    _duration_ = value;
+    _duration.add(value);
+  }
 
   @override
   int? get currentIndex => 0;

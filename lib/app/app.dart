@@ -319,6 +319,11 @@ class SwayveApp extends StatelessWidget {
           expiresAt: source.expiresIn == null
               ? null
               : DateTime.now().add(source.expiresIn!),
+          // The length of the audio actually being handed over, when the plugin
+          // knew it. It is a different fact from the one on the track — that
+          // describes the recording as the catalogue lists it, and a service
+          // that says 3:16 for an upload that runs 3:07 is an ordinary event.
+          duration: source.duration,
         );
       } on SwayvePluginException {
         // Already described where it matters: the row says the plugin cannot

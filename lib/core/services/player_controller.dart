@@ -21,6 +21,7 @@ class ResolvedSource {
     required this.uri,
     this.headers = const {},
     this.expiresAt,
+    this.duration,
   });
 
   final Uri uri;
@@ -38,6 +39,12 @@ class ResolvedSource {
   /// Null is the ordinary case: a file on a paired computer is served for as
   /// long as the computer is awake, and there is no moment to plan for.
   final DateTime? expiresAt;
+
+  /// How long the audio at [uri] runs, when whoever resolved it knew exactly.
+  ///
+  /// Null for a paired computer, which serves the file the library already has
+  /// a tagged length for, and for any plugin that does not say.
+  final Duration? duration;
 
   bool get isStale {
     final at = expiresAt;
@@ -379,12 +386,57 @@ class PlayerController extends ChangeNotifier {
     // the load settles.
     if (_loading || _player.currentIndex != _index) return;
 
+    // Not over an answer that came from whoever resolved the audio.
+    //
+    // That figure is a fact about the bytes; this one is the engine's reading
+    // of them, and the two are not equally good. For a file on this device
+    // they agree and it does not matter. For a stream they can disagree badly
+    // — a rendition whose container and codec disagree about a sample rate is
+    // reported at twice its real length — and the damage is not confined to
+    // the moment: this writes to the library, so one bad reading becomes the
+    // stored length of that song for good, and every later play starts from
+    // the wrong figure rather than correcting it.
+    //
+    // So where something authoritative exists, that is what the row gets, and
+    // it is written by [_recordStatedDuration] rather than here.
+    if (_resolved[track.id]?.duration != null) return;
+
     if ((track.duration - reported).abs() <= _durationDrift) return;
     // Marked only once there is something to write, so a track whose duration
     // arrives late still gets corrected on the report that carries it.
     if (!_timed.add(track.id)) return;
 
-    final corrected = track.copyWith(duration: reported);
+    _writeDuration(track, reported);
+  }
+
+  /// Writes the lengths the resolver stated, for the tracks it just resolved.
+  ///
+  /// Called once a queue's addresses are in hand rather than waiting for each
+  /// song to be played, because by then the figures are already here and the
+  /// rows they correct are the rows about to be drawn — a queue that lists ten
+  /// songs at the wrong length and fixes each one as it reaches it is a list
+  /// that rewrites itself under whoever is reading it.
+  void _recordStatedDuration(Iterable<Track> tracks) {
+    final db = _db;
+    if (db == null) return;
+
+    for (final track in tracks) {
+      final stated = _resolved[track.id]?.duration;
+      if (stated == null || stated <= Duration.zero) continue;
+      if ((track.duration - stated).abs() <= _durationDrift) continue;
+      // Marked with the same set the engine's answers use, so the two cannot
+      // both write to one song and take turns overwriting each other.
+      if (!_timed.add(track.id)) continue;
+      _writeDuration(track, stated);
+    }
+  }
+
+  /// Puts [length] on [track]'s row and everywhere the queue is holding a copy.
+  void _writeDuration(Track track, Duration length) {
+    final db = _db;
+    if (db == null) return;
+
+    final corrected = track.copyWith(duration: length);
     db.upsertTracks([corrected]);
     // The queue holds its own copies, and the one being played is the one the
     // mini player and Now Playing are reading. Left stale it would keep drawing
@@ -430,9 +482,30 @@ class PlayerController extends ChangeNotifier {
   Stream<Duration> get bufferedPositionStream => _player.bufferedPositionStream;
   Stream<PlayerState> get playerStateStream => _player.playerStateStream;
 
-  /// The track's real duration once known, falling back to the tagged value so
-  /// the seek bar isn't empty while loading.
+  /// How long the song being played actually runs.
+  ///
+  /// Three answers, in the order they deserve to be believed.
+  ///
+  /// **What resolved the audio said**, when it said anything. This is the only
+  /// one of the three that is a fact about the bytes being decoded rather than
+  /// a description of them, and it costs nothing — the plugin read it out of
+  /// the same response that carried the address.
+  ///
+  /// **What the engine reports**, which is exact for a file on this device and
+  /// is a moving target for anything else. It arrives late, it can be
+  /// provisional while a stream buffers, and — this is the part that showed —
+  /// a rendition whose container and codec disagree about a sample rate can
+  /// have it out by a factor of two. That is what put a three-minute song on a
+  /// six-minute scrubber, still counting down after the audio had stopped.
+  ///
+  /// **The tagged length**, last, because for anything that arrived over a
+  /// network it is somebody else's claim about a recording rather than about
+  /// this rendition of it. It is still worth having: it is the only one of the
+  /// three available before a source loads, which is what keeps the bar from
+  /// being empty for the first second of every song.
   Duration get duration {
+    final stated = _resolved[current?.id]?.duration;
+    if (stated != null && stated > Duration.zero) return stated;
     final reported = _player.duration;
     if (reported != null && reported > Duration.zero) return reported;
     return current?.duration ?? Duration.zero;
@@ -895,6 +968,8 @@ class PlayerController extends ChangeNotifier {
               _resolved.remove(track.id);
             }),
     ]);
+
+    _recordStatedDuration(pending);
   }
 
   /// Asks again for the current song's address, once.
