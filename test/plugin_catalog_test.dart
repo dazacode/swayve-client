@@ -957,6 +957,143 @@ void main() {
           'supplied no results, and played nothing.',
     );
   });
+
+  group('a search is paged rather than capped', () {
+    /// A plugin whose answer runs to three pages of two songs each.
+    Future<FakeSearchProvider> threePages() async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final search = FakeSearchProvider(
+        pages: <List<SwayveTrack>>[
+          <SwayveTrack>[
+            fakePluginTrack(pluginId: alpha, value: 'a1', title: 'Beat One'),
+            fakePluginTrack(pluginId: alpha, value: 'a2', title: 'Beat Two'),
+          ],
+          <SwayveTrack>[
+            fakePluginTrack(pluginId: alpha, value: 'a3', title: 'Beat Three'),
+            fakePluginTrack(pluginId: alpha, value: 'a4', title: 'Beat Four'),
+          ],
+          <SwayveTrack>[
+            fakePluginTrack(pluginId: alpha, value: 'a5', title: 'Beat Five'),
+          ],
+        ],
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(search: search),
+      });
+      return search;
+    }
+
+    test('the first page says there is more', () async {
+      await threePages();
+
+      await catalog.search('beat');
+
+      expect(library.search('beat').tracks, hasLength(2));
+      expect(
+        catalog.hasMoreResults,
+        isTrue,
+        reason: 'The provider handed back a cursor. Nothing used to read it, '
+            'so twenty results per plugin was the end of the answer however '
+            'much the service still had.',
+      );
+    });
+
+    test('asking for more adds to what is already there', () async {
+      await threePages();
+      await catalog.search('beat');
+
+      await catalog.searchMore();
+
+      expect(
+        library.search('beat').tracks.map((Track t) => t.title),
+        containsAll(<String>['Beat One', 'Beat Two', 'Beat Three', 'Beat Four']),
+        reason: 'A page is added to the answer, not swapped for it. Replacing '
+            'would move the rows out from under somebody mid-scroll.',
+      );
+    });
+
+    test('it stops when the provider stops', () async {
+      await threePages();
+      await catalog.search('beat');
+      await catalog.searchMore();
+      await catalog.searchMore();
+
+      expect(library.search('beat').tracks, hasLength(5));
+      expect(
+        catalog.hasMoreResults,
+        isFalse,
+        reason: 'The last page carries no cursor, which is the SDK\'s way of '
+            'saying that was all of it. A host that kept asking would restart '
+            'the shelf and file the first page again as though it were new.',
+      );
+    });
+
+    test('a further page is not asked for once it has ended', () async {
+      final search = await threePages();
+      await catalog.search('beat');
+      await catalog.searchMore();
+      await catalog.searchMore();
+      final asked = search.queries.length;
+
+      await catalog.searchMore();
+
+      expect(search.queries, hasLength(asked));
+    });
+
+    test('each page resumes from the cursor the last one gave', () async {
+      final search = await threePages();
+      await catalog.search('beat');
+      await catalog.searchMore();
+
+      expect(search.queries.first.cursor, isNull);
+      expect(
+        search.queries[1].cursor,
+        isNotNull,
+        reason: 'A continuation belongs to the provider that issued it. Asking '
+            'again with no cursor would hand back the first page a second '
+            'time, as though those songs were new.',
+      );
+    });
+
+    test('a new query forgets where the last one had got to', () async {
+      final search = await threePages();
+      await catalog.search('beat');
+      await catalog.searchMore();
+
+      await catalog.search('something else');
+
+      expect(
+        search.queries.last.cursor,
+        isNull,
+        reason: 'A cursor bookmarks one answer. Carrying it into a different '
+            'question would resume a search nobody is running.',
+      );
+    });
+
+    test('nothing to page is not something to ask about', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final search = FakeSearchProvider(
+        tracks: <SwayveTrack>[
+          fakePluginTrack(pluginId: alpha, value: 'one', title: 'Only Song'),
+        ],
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(search: search),
+      });
+
+      await catalog.search('song');
+      expect(catalog.hasMoreResults, isFalse);
+
+      await catalog.searchMore();
+      expect(
+        search.queries,
+        hasLength(1),
+        reason: 'A provider that cannot page returns no cursor, and a host '
+            'that asked anyway would be re-running the same search for the '
+            'same results on every scroll.',
+      );
+    });
+  });
 }
 
 /// A catalogue whose answer depends on the ordering it was asked for.

@@ -77,13 +77,28 @@ InstalledPlugin installFakePlugin(
 final class FakeSearchProvider implements SwayveSearchProvider {
   FakeSearchProvider({
     this.tracks = const <SwayveTrack>[],
+    this.pages,
     this.failure,
     this.partial = false,
     this.delay,
   });
 
-  /// What every query comes back with.
+  /// What every query comes back with, when this provider does not page.
   List<SwayveTrack> tracks;
+
+  /// Scripted pages, read in order, when this provider does page.
+  ///
+  /// A page carries a cursor whenever another entry follows it, which is the
+  /// SDK's own definition of "there is more" — and the last one carries none,
+  /// which is what a host has to notice in order to stop asking.
+  ///
+  /// Null leaves [tracks] answering every query with no cursor at all, which is
+  /// what a provider that cannot page looks like.
+  List<List<SwayveTrack>>? pages;
+
+  /// The cursor a page at [index] hands back, or null at the end.
+  static String? _cursorAfter(int index, int count) =>
+      index + 1 < count ? 'page-${index + 1}' : null;
 
   /// Thrown instead of answering, when set. Proves a broken plugin does not
   /// sink a search that other plugins answered.
@@ -108,7 +123,26 @@ final class FakeSearchProvider implements SwayveSearchProvider {
     if (delay != null) await Future<void>.delayed(delay!);
     final Object? thrown = failure;
     if (thrown != null) throw thrown;
-    return SwayveSearchResult(tracks: tracks, partial: partial);
+
+    final List<List<SwayveTrack>>? scripted = pages;
+    if (scripted == null) {
+      return SwayveSearchResult(tracks: tracks, partial: partial);
+    }
+
+    // A cursor this provider did not mint reads as the first page. That is the
+    // forgiving reading and the right one for a fake: a test that gets the
+    // cursor wrong should fail on the results it asserts rather than on an
+    // index nobody can see.
+    final String? cursor = query.cursor;
+    final int index =
+        cursor == null ? 0 : int.tryParse(cursor.split('-').last) ?? 0;
+    if (index >= scripted.length) return SwayveSearchResult.empty;
+
+    return SwayveSearchResult(
+      tracks: scripted[index],
+      cursor: _cursorAfter(index, scripted.length),
+      partial: partial,
+    );
   }
 }
 

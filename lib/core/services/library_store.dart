@@ -461,19 +461,36 @@ class LibraryStore extends ChangeNotifier {
     final matched =
         _tracks.where((t) => matches('${t.title} ${t.artist} ${t.album}'));
 
-    // Songs and video uploads are counted separately rather than sharing one
-    // ceiling. A single popular song can have thirty uploads of it — covers,
-    // lyric videos, sped-up edits — and a shared limit would let them crowd
-    // every release off the end of the list. Two ceilings mean the second
-    // section can be as noisy as the service is without costing the first
-    // anything.
-    final tracks = matched.where((t) => !t.isVideo).take(60).toList();
-    final videos = matched.where((t) => t.isVideo).take(40).toList();
+    // Uncapped, and the caps that were here are worth saying goodbye to
+    // properly. Songs stopped at sixty, uploads at forty and each of the other
+    // two at twenty-four, on the reasoning that a phone screen cannot show more
+    // than that before somebody stops reading.
+    //
+    // That reasoning describes a *page* and was applied as a *limit*, which are
+    // not the same thing and fail in opposite directions. The results below are
+    // drawn by `SliverList.builder`, which builds only the rows on screen — so
+    // the ceiling never saved any of the work it was defending against. What it
+    // did do was decide, on the reader's behalf, that the answer was over. And
+    // the search that most needs this app is the one hunting for something the
+    // catalogue does not have, where the wanted result is very often not in the
+    // first sixty.
+    //
+    // What is left is a cheap walk of the table and a list of references to
+    // rows that already exist. The expensive half — how much a plugin was
+    // willing to say — is paged rather than truncated now; see
+    // `PluginCatalog.searchMore`.
+    //
+    // Songs and uploads are still separated, which is the half of the old
+    // arrangement that was doing real work: one popular song can carry thirty
+    // covers of itself, and mixing them into the releases buries the record
+    // under them.
+    final tracks = matched.where((t) => !t.isVideo).toList();
+    final videos = matched.where((t) => t.isVideo).toList();
     // A record is its name and who made it, joined for the same reason a song's
     // three fields are: "kanye graduation" is one of them and one of the other.
     final albums =
-        _albums.where((a) => matches('${a.name} ${a.artist}')).take(24).toList();
-    final artists = _artists.where((a) => matches(a.name)).take(24).toList();
+        _albums.where((a) => matches('${a.name} ${a.artist}')).toList();
+    final artists = _artists.where((a) => matches(a.name)).toList();
 
     return SearchResults(
       tracks: tracks,

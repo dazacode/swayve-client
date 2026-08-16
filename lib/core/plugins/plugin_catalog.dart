@@ -262,32 +262,107 @@ class PluginCatalog extends ChangeNotifier {
   /// or the query is blank, without touching the database or notifying —
   /// Explore calls this on every settled keystroke and the overwhelmingly
   /// common case is an app with no plugins at all.
-  Future<PluginSearchOutcome> search(String text) async {
+  Future<PluginSearchOutcome> search(String text) {
     final query = text.trim();
+    // A new question, so nothing about the last one's position survives it.
+    _searchedFor = query;
+    _searchCursors.clear();
+    return _searchPage(query, more: false);
+  }
+
+  /// The query the cursors below belong to. Empty when nothing is being
+  /// searched.
+  String _searchedFor = '';
+
+  /// How far through its answer each plugin has read, by plugin id, with one
+  /// entry per search provider it registered and null where that provider has
+  /// run out.
+  ///
+  /// Per provider rather than one per plugin for the same reason the browse
+  /// cursors are: a continuation token belongs to the provider that issued it,
+  /// and handing one provider's bookmark to another is the one way to get an
+  /// answer that is wrong rather than absent.
+  final Map<String, List<String?>> _searchCursors = {};
+
+  bool _searchingMore = false;
+
+  /// Whether a further page is being fetched right now.
+  ///
+  /// Separate from [isSearching] because the two mean different things on
+  /// screen: one is "there are no results yet", the other is "there are
+  /// results and more are coming", and drawing the first over a list somebody
+  /// is reading would take it away from them.
+  bool get isSearchingMore => _searchingMore;
+
+  /// Whether any plugin has more of this answer to give.
+  bool get hasMoreResults => _searchCursors.values
+      .any((cursors) => cursors.any((cursor) => cursor != null));
+
+  /// Takes the next page of the search already run.
+  ///
+  /// ## Why the results are paged rather than capped
+  ///
+  /// They used to be capped, at twenty per plugin, and the number was defended
+  /// as "about what a phone screen can show before somebody stops reading".
+  /// That is a fair description of a *first* page and a bad one of a limit,
+  /// because it assumes the reader has found what they came for by then. The
+  /// search that most needs this app is the one that goes looking for something
+  /// the catalogue does not have — a beat, a remix, a demo — and that search is
+  /// precisely the one where the wanted result is not in the first twenty. A
+  /// ceiling there is not a kindness, it is the app deciding the answer is over.
+  ///
+  /// So there is no ceiling. The plugin already paged its own answer — it packs
+  /// a cursor per shelf into the one opaque string the SDK has a slot for, and
+  /// refuses to restart a shelf that has ended — and none of that was ever
+  /// asked for. This asks.
+  ///
+  /// A no-op when there is nothing more to have, when nothing has been searched
+  /// yet, or when a page is already in flight, so a scroll position that keeps
+  /// firing while the network answers costs one request rather than ten.
+  Future<PluginSearchOutcome> searchMore() {
+    if (_searchedFor.isEmpty ||
+        _searching ||
+        _searchingMore ||
+        !hasMoreResults) {
+      return Future.value(PluginSearchOutcome.empty);
+    }
+    return _searchPage(_searchedFor, more: true);
+  }
+
+  Future<PluginSearchOutcome> _searchPage(
+    String query, {
+    required bool more,
+  }) async {
     final sources = _plugins.active
         .where((e) => e.context.registeredSearchProviders.isNotEmpty)
         .toList();
     if (query.isEmpty || sources.isEmpty) return PluginSearchOutcome.empty;
 
-    final generation = ++_searchGeneration;
-    _searching = true;
+    // A further page belongs to the search that is already running, so it must
+    // not claim a generation of its own — doing so would make the page that
+    // asked for it look stale to itself. It still checks the generation
+    // afterwards, which is what makes a page that lands after somebody has
+    // typed something new get dropped.
+    final generation = more ? _searchGeneration : ++_searchGeneration;
+    if (more) {
+      _searchingMore = true;
+    } else {
+      _searching = true;
+    }
     notifyListeners();
 
-    final request = SwayveSearchQuery(
-      text: query,
-      // Tracks only. The SDK asks a provider to honour `kinds` and says
-      // plainly that returning what was not asked for wastes the user's
-      // bandwidth — and albums and artists are not wanted here, because this
-      // app derives both from the songs it holds. A plugin album becomes an
-      // album the moment its tracks are in the table.
-      kinds: const {SwayveSearchKind.track},
-      limit: _searchLimit,
-    );
-
     final answers = await Future.wait([
-      for (final entry in sources) _searchOne(entry, request),
+      for (final entry in sources)
+        _searchOne(
+          entry,
+          query,
+          more ? _searchCursors[entry.plugin.id] : null,
+        ),
     ]);
-    if (generation != _searchGeneration) return PluginSearchOutcome.empty;
+    if (generation != _searchGeneration) {
+      if (more) _searchingMore = false;
+      return PluginSearchOutcome.empty;
+    }
 
     final failures = <PluginFailure>[];
     final found = <({SwayveTrack track, String pluginId})>[];
@@ -299,6 +374,10 @@ class PluginCatalog extends ChangeNotifier {
         continue;
       }
       partial = partial || answer.partial;
+      // Recorded only on success, so a page that failed leaves the bookmark
+      // where it was and the retry asks for the same page rather than skipping
+      // it.
+      _searchCursors[answer.pluginId] = answer.cursors;
       for (final track in answer.tracks) {
         found.add((track: track, pluginId: answer.pluginId));
       }
@@ -306,6 +385,7 @@ class PluginCatalog extends ChangeNotifier {
 
     final ids = _file(found);
     _searching = false;
+    _searchingMore = false;
     notifyListeners();
 
     // Artwork is fetched after the rows are visible rather than before, so a
@@ -321,20 +401,46 @@ class PluginCatalog extends ChangeNotifier {
   }
 
   /// One plugin's answer, with every way it can go wrong already handled.
+  ///
+  /// [resume] is where each of this plugin's providers had got to, or null for
+  /// a first page. A provider whose entry is null has already reached the end
+  /// of its answer and is not asked again — asking would restart it from the
+  /// top and hand back the first twenty results a second time, as though they
+  /// were new.
   Future<_PluginAnswer> _searchOne(
     ({InstalledPlugin plugin, PluginHostContext context}) entry,
-    SwayveSearchQuery query,
+    String text,
+    List<String?>? resume,
   ) async {
+    final providers = entry.context.registeredSearchProviders;
     final cancel = _Deadline();
     try {
       final results = await Future.wait([
-        for (final provider in entry.context.registeredSearchProviders)
-          provider.search(query, cancel: cancel),
+        for (var i = 0; i < providers.length; i++)
+          if (resume != null && (i >= resume.length || resume[i] == null))
+            Future.value(SwayveSearchResult.empty)
+          else
+            providers[i].search(
+              SwayveSearchQuery(
+                text: text,
+                // Tracks only. The SDK asks a provider to honour `kinds` and
+                // says plainly that returning what was not asked for wastes the
+                // user's bandwidth — and albums and artists are not wanted
+                // here, because this app derives both from the songs it holds.
+                // A plugin album becomes an album the moment its tracks are in
+                // the table.
+                kinds: const {SwayveSearchKind.track},
+                limit: _searchLimit,
+                cursor: resume?[i],
+              ),
+              cancel: cancel,
+            ),
       ]).timeout(SwayveTimeouts.operation);
 
       return _PluginAnswer(
         pluginId: entry.plugin.id,
         tracks: [for (final result in results) ...result.tracks],
+        cursors: [for (final result in results) result.cursor],
         partial: results.any((r) => r.partial),
       );
     } catch (error) {
@@ -1034,15 +1140,22 @@ class _PluginAnswer {
   const _PluginAnswer({
     required this.pluginId,
     required this.tracks,
+    required this.cursors,
     required this.partial,
   }) : failure = null;
 
   const _PluginAnswer.failed({required this.pluginId, required this.failure})
     : tracks = const [],
+      cursors = const [],
       partial = true;
 
   final String pluginId;
   final List<SwayveTrack> tracks;
+
+  /// Where each of this plugin's providers got to, index-aligned with the
+  /// order it registered them, and null for one that has reached the end.
+  final List<String?> cursors;
+
   final bool partial;
   final PluginFailure? failure;
 }

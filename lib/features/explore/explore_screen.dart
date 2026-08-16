@@ -504,6 +504,17 @@ class _ExploreScreenState extends State<ExploreScreen> {
                           mobile,
                           libraries,
                         ),
+                        // Selected rather than watched: the catalogue notifies
+                        // for a dozen reasons and only these two are drawn.
+                        loadingMore: context.select<PluginCatalog, bool>(
+                          (catalog) => catalog.isSearchingMore,
+                        ),
+                        hasMore: context.select<PluginCatalog, bool>(
+                          (catalog) => catalog.hasMoreResults,
+                        ),
+                        onLoadMore: () => unawaited(
+                          context.read<PluginCatalog>().searchMore(),
+                        ),
                       ))
                 : showRecents
                     ? _RecentSearches(
@@ -1839,11 +1850,31 @@ class _Results extends StatelessWidget {
     required this.results,
     required this.filter,
     required this.groups,
+    required this.loadingMore,
+    required this.hasMore,
+    required this.onLoadMore,
   });
 
   final SearchResults results;
   final _Filter filter;
   final List<_SourceGroup> groups;
+
+  /// Whether a further page is on its way.
+  final bool loadingMore;
+
+  /// Whether any plugin has more of this answer to give.
+  final bool hasMore;
+
+  /// Asks for the next page. Cheap to call more than once — the catalogue
+  /// ignores it while a page is already in flight.
+  final VoidCallback onLoadMore;
+
+  /// How close to the end is close enough to ask for more.
+  ///
+  /// Two screens rather than the last pixel, so the next page is usually
+  /// already there by the time the reader arrives. A trigger at the very bottom
+  /// is a trigger that always stops the scroll.
+  static const _reachAhead = 1200.0;
 
   bool _shows(_Filter section) => filter == _Filter.all || filter == section;
 
@@ -1866,9 +1897,16 @@ class _Results extends StatelessWidget {
     final headerPadding = EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.xs);
     final rowPadding = EdgeInsets.symmetric(horizontal: gutter - AppSpace.xs);
 
-    return CustomScrollView(
-      slivers: [
-        if (showArtists) ...[
+    return _WatchingScroll(
+      // Reading the scroll rather than putting a sentinel at the bottom of the
+      // list. A sentinel only fires once it has been *built*, which means it
+      // has to be reached — and the point of asking early is that it should not
+      // have to be.
+      reachAhead: _reachAhead,
+      onReachedEnd: onLoadMore,
+      child: CustomScrollView(
+        slivers: [
+          if (showArtists) ...[
           SliverPadding(
             padding: headerPadding,
             sliver: SliverToBoxAdapter(
@@ -1990,10 +2028,75 @@ class _Results extends StatelessWidget {
           ),
           const SliverToBoxAdapter(child: SizedBox(height: AppSpace.lg)),
         ],
-        SliverToBoxAdapter(
-          child: SizedBox(height: listBottomPadding(context).bottom),
-        ),
-      ],
+          // The foot of the answer: a spinner while a page is on its way, and
+          // a button when there is more to be had and nothing has asked for it.
+          //
+          // The button is not a fallback for a scroll that failed to fire — it
+          // is the answer to the case the scroll cannot cover. A first page
+          // that fits the screen produces no scroll at all, so nothing would
+          // ever reach the end of it, and the reader would be looking at five
+          // results with no way to learn there are forty more.
+          //
+          // Nothing is drawn once the answer is exhausted. The end of the list
+          // is the end of the list, and a line saying so is a line under every
+          // search somebody scrolls to the bottom of.
+          if (hasMore || loadingMore)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(gutter, AppSpace.md, gutter, 0),
+                child: Center(
+                  child: loadingMore
+                      ? const AdaptiveSpinner(size: 18)
+                      : AppButton(
+                          label: 'Load more',
+                          variant: AppButtonVariant.secondary,
+                          onPressed: onLoadMore,
+                        ),
+                ),
+              ),
+            ),
+          SliverToBoxAdapter(
+            child: SizedBox(height: listBottomPadding(context).bottom),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Calls [onReachedEnd] whenever a scroll comes within [reachAhead] of the
+/// bottom of its [child].
+///
+/// Its own widget rather than a `NotificationListener` written inline, because
+/// the alternative — a sentinel sliver at the end of the list — has a flaw that
+/// is easy to miss: a sentinel fires when it is *built*, so it has to be
+/// scrolled to, and the whole point of asking early is that it should not have
+/// to be.
+class _WatchingScroll extends StatelessWidget {
+  const _WatchingScroll({
+    required this.reachAhead,
+    required this.onReachedEnd,
+    required this.child,
+  });
+
+  final double reachAhead;
+  final VoidCallback onReachedEnd;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return NotificationListener<ScrollNotification>(
+      onNotification: (notification) {
+        if (notification.metrics.axis == Axis.vertical &&
+            notification.metrics.extentAfter < reachAhead) {
+          onReachedEnd();
+        }
+        // False: this is being watched, not consumed. Returning true would stop
+        // the notification here and take the scrollbar and the overscroll glow
+        // with it.
+        return false;
+      },
+      child: child,
     );
   }
 }

@@ -153,4 +153,35 @@ void main() {
       expect(library.search('unreleased').videos.single.id, 'v1');
     });
   });
+
+  test('a result set is not cut short', () {
+    // Past every ceiling this used to have: sixty songs, forty uploads,
+    // twenty-four albums.
+    db.upsertTracks(<Track>[
+      for (var i = 0; i < 90; i++)
+        song('m$i', title: 'Marathon $i', album: 'Marathon Record $i'),
+      for (var i = 0; i < 70; i++)
+        song('mv$i', title: 'Marathon upload $i', isVideo: true),
+    ]);
+    library.reload();
+
+    final results = library.search('marathon');
+
+    expect(
+      results.tracks,
+      hasLength(90),
+      reason: 'The ceiling was defended as the number a phone screen can show '
+          'before somebody stops reading, which describes a page and was '
+          'applied as a limit. The rows are built lazily by the sliver, so it '
+          'never saved the work it was defending against — all it did was '
+          'decide on the reader\'s behalf that the answer was over.',
+    );
+    expect(results.videos, hasLength(70));
+    expect(
+      results.albums.length,
+      greaterThan(24),
+      reason: 'The album ceiling went with the others, and for the same '
+          'reason.',
+    );
+  });
 }
