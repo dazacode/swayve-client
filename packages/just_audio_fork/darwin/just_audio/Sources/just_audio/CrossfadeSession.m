@@ -15,10 +15,22 @@ static const NSTimeInterval kTickInterval = 1.0 / 60.0;
     BOOL _rampDone;
     BOOL _observingIncomingItem;
     BOOL _readinessChecked;
+    BOOL _incomingEverReady;
+    CMTime _lastIncomingPosition;
+    CFAbsoluteTime _lastIncomingProgressTime;
 }
 @end
 
 static void *kCrossfadeIncomingStatusContext = &kCrossfadeIncomingStatusContext;
+
+// How long the incoming item is allowed to sit at the same playback position
+// once it has reached AVPlayerItemStatusReadyToPlay before this gives up on
+// it. Reaching "ready" only proves the asset's moov atom and an opening
+// chunk arrived — a duplicate connection to a single-use, signed address
+// (YouTube's googlevideo URLs, notably) can pass that and then have every
+// request after it throttled or refused, which looks like a player that
+// never advances rather than one that errors.
+static const NSTimeInterval kIncomingStallTimeout = 0.6;
 
 /// Ramped on an NSTimer tick rather than a sample-accurate audio callback —
 /// nothing in the public AVFoundation API hands this plugin a per-buffer hook
@@ -147,6 +159,27 @@ static void *kCrossfadeIncomingStatusContext = &kCrossfadeIncomingStatusContext;
     if (!_readinessChecked && t >= 0.5) {
         _readinessChecked = YES;
         if (_incomingItem.status != AVPlayerItemStatusReadyToPlay) {
+            [self abort];
+            return;
+        }
+    }
+
+    // Reaching AVPlayerItemStatusReadyToPlay only proves the opening chunk
+    // arrived — a throttled duplicate connection can pass that check and
+    // then never deliver another byte, which the status alone can't see.
+    // Watched every tick, not once, because the stall can start at any point
+    // in the fade, not just before the midpoint check above.
+    if (_incomingItem.status == AVPlayerItemStatusReadyToPlay) {
+        const CMTime position = _incoming.currentTime;
+        const CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+        if (!_incomingEverReady) {
+            _incomingEverReady = YES;
+            _lastIncomingPosition = position;
+            _lastIncomingProgressTime = now;
+        } else if (CMTimeCompare(position, _lastIncomingPosition) != 0) {
+            _lastIncomingPosition = position;
+            _lastIncomingProgressTime = now;
+        } else if (now - _lastIncomingProgressTime > kIncomingStallTimeout) {
             [self abort];
             return;
         }

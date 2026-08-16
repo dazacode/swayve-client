@@ -64,6 +64,21 @@ final class CrossfadeSession {
     private boolean finished;
     /** Whether [onTick] has already made its one readiness check. */
     private boolean readinessChecked;
+    /** Whether the incoming player has reached {@link Player#STATE_READY} at least once. */
+    private boolean incomingEverReady;
+    private long lastIncomingPositionMs;
+    private long lastIncomingProgressElapsedMs;
+
+    /**
+     * How long the incoming player is allowed to sit at the same playback
+     * position once it has reached {@link Player#STATE_READY} before this
+     * gives up on it. Reaching STATE_READY only proves the opening chunk
+     * arrived — a duplicate connection to a single-use, signed address
+     * (YouTube's googlevideo URLs, notably) can pass that and then have
+     * every request after it throttled or refused, which looks like a
+     * player that never advances rather than one that errors.
+     */
+    private static final long STALL_TIMEOUT_MS = 600;
 
     CrossfadeSession(
         Context context,
@@ -163,6 +178,27 @@ final class CrossfadeSession {
         if (!readinessChecked && t >= 0.5f) {
             readinessChecked = true;
             if (incoming.getPlaybackState() != Player.STATE_READY) {
+                abort();
+                return;
+            }
+        }
+
+        // Reaching STATE_READY only proves the opening chunk arrived — a
+        // throttled duplicate connection can pass that check and then never
+        // deliver another byte, which the state alone can't see. Watched
+        // every tick, not once, because the stall can start at any point in
+        // the fade, not just before the midpoint check above.
+        if (incoming.getPlaybackState() == Player.STATE_READY) {
+            final long positionMs = incoming.getCurrentPosition();
+            final long nowElapsedMs = SystemClock.elapsedRealtime();
+            if (!incomingEverReady) {
+                incomingEverReady = true;
+                lastIncomingPositionMs = positionMs;
+                lastIncomingProgressElapsedMs = nowElapsedMs;
+            } else if (positionMs != lastIncomingPositionMs) {
+                lastIncomingPositionMs = positionMs;
+                lastIncomingProgressElapsedMs = nowElapsedMs;
+            } else if (nowElapsedMs - lastIncomingProgressElapsedMs > STALL_TIMEOUT_MS) {
                 abort();
                 return;
             }
