@@ -24,8 +24,10 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
@@ -379,7 +381,23 @@ class PluginCatalog extends ChangeNotifier {
   /// would have twelve songs of an unknown album overwrite each other's cover
   /// in turn.
   Future<String?> _cacheOne(String mediaIdUri, Uri image) async {
-    final path = _paths.artworkFile('plugin-${pluginArtworkKey(mediaIdUri)}');
+    // The address is in the name, not only the song.
+    //
+    // A cache key has to cover everything that decides the contents, and this
+    // one did not: the file was named after the song alone, so a plugin that
+    // started publishing a better picture for a song already cached would
+    // never be believed. Every phone that had ever drawn that row would keep
+    // the old image for as long as the file survived — which is exactly what
+    // happened when YouTube Music stopped serving a stretched video frame and
+    // started serving the record's own sleeve.
+    //
+    // The previous file is left where it is rather than hunted down. It is a
+    // few kilobytes, it is no longer referenced by any row, and it goes with
+    // the rest when the plugin is switched off — see [_forget], which deletes
+    // whatever `artworkPath` currently points at.
+    final path = _paths.artworkFile(
+      'plugin-${pluginArtworkKey(mediaIdUri)}-${_fingerprint(image)}',
+    );
     final file = File(path);
     if (file.existsSync() && file.lengthSync() > 0) return path;
 
@@ -834,6 +852,14 @@ class PluginCatalog extends ChangeNotifier {
 /// slashes, colons and anything else a provider felt like, none of which
 /// belong in a path. The hash is hex and is already this song's identity
 /// everywhere else in the app.
+/// A short, filename-safe digest of an image address.
+///
+/// Short on purpose: it is a cache-busting suffix rather than an identity, so
+/// it only has to change when the URL does. Eight hex characters is four
+/// billion values against the handful of addresses one song will ever have.
+String _fingerprint(Uri image) =>
+    sha256.convert(utf8.encode(image.toString())).toString().substring(0, 8);
+
 String pluginArtworkKey(String mediaIdUri) {
   final id = SwayveMediaId.tryParse(mediaIdUri);
   return id == null ? mediaIdUri.hashCode.toRadixString(16) : pluginTrackHash(id);
