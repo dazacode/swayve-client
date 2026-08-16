@@ -294,7 +294,10 @@ class PluginCatalog extends ChangeNotifier {
   /// One upsert and one reload for the whole batch. Both are passes over the
   /// track table, and doing them per result would make a twenty-song answer
   /// twenty rebuilds of every list in the app.
-  List<String> _file(List<({SwayveTrack track, String pluginId})> found) {
+  List<String> _file(
+    List<({SwayveTrack track, String pluginId})> found, {
+    String? albumArtist,
+  }) {
     if (found.isEmpty) return const [];
 
     final seenAt = DateTime.now();
@@ -314,6 +317,7 @@ class PluginCatalog extends ChangeNotifier {
           pluginId: entry.pluginId,
           seenAt: seenAt,
           existing: _db.trackById(id),
+          albumArtist: albumArtist,
         ),
       );
     }
@@ -515,6 +519,103 @@ class PluginCatalog extends ChangeNotifier {
     if (found.isNotEmpty) unawaited(_fillArtwork(found));
   }
 
+  // ---------------------------------------------------------------- albums
+
+  /// Which releases have been looked up, so one is fetched once per session.
+  final Map<String, _Browse> _albums = {};
+
+  /// Whether [albumId]'s listing is being fetched right now.
+  bool isOpeningAlbum(String albumId) => _albums[albumId]?.loading ?? false;
+
+  /// Why [albumId]'s listing could not be read, when it could not be.
+  PluginFailure? albumFailure(String albumId) => _albums[albumId]?.failure;
+
+  /// Fetches a release's real track listing from the plugin that published it.
+  ///
+  /// [albumId] is the album's own media id, as `Track.albumId` carries it.
+  ///
+  /// ## Why an album page cannot be assembled from what is already here
+  ///
+  /// Swayve derives albums from the tracks it holds, which is exactly right for
+  /// a music folder — the files *are* the library. It is wrong for a service,
+  /// where the library is out on the internet and this phone holds whatever a
+  /// search happened to drag back. An album page built that way shows the three
+  /// songs somebody searched for and silently omits the other nine, and there
+  /// is nothing on screen to say that is what happened.
+  ///
+  /// So the release is asked for. What comes back also carries the two things
+  /// no per-song answer can: the album's own id, which is what stops one record
+  /// from grouping as three when a guest is credited on two songs, and its own
+  /// artist, which is what a record is filed under rather than what each song
+  /// is credited to.
+  ///
+  /// Fetched once per session, and a failure clears that mark so reopening the
+  /// page tries again — the same contract [browse] works to, for the same
+  /// reason.
+  Future<void> openAlbum(String albumId) async {
+    final id = SwayveMediaId.tryParse(albumId);
+    if (id == null) return;
+    final entry = _entryFor(id.pluginId);
+    if (entry == null) return;
+
+    final providers = entry.context.registeredCatalogProviders;
+    final state = _albums.putIfAbsent(albumId, _Browse.new);
+    if (state.loading || state.asked) return;
+    if (providers.isEmpty) {
+      state.asked = true;
+      return;
+    }
+
+    state
+      ..loading = true
+      ..asked = true
+      ..failure = null;
+    notifyListeners();
+
+    final cancel = _Deadline();
+    SwayveAlbum? release;
+    PluginFailure? failure;
+
+    try {
+      // The first provider that knows this release wins. A plugin registering
+      // several catalogues is unusual, but the SDK permits it, and `album`
+      // answers null rather than throwing for an id it did not mint — which is
+      // precisely the signal to ask the next one.
+      for (final provider in providers) {
+        release = await provider
+            .album(id, cancel: cancel)
+            .timeout(SwayveTimeouts.operation);
+        if (release != null) break;
+      }
+    } catch (error) {
+      cancel.cancel();
+      failure = PluginFailure(
+        pluginName: entry.plugin.name,
+        message: _describe(error, entry.plugin.name),
+      );
+    }
+
+    final tracks = release?.tracks ?? const <SwayveTrack>[];
+    state
+      ..loading = false
+      ..failure = failure
+      ..asked = failure == null;
+
+    if (tracks.isNotEmpty) {
+      final found = [
+        for (final track in tracks)
+          (track: track, pluginId: entry.plugin.id),
+      ];
+      // The release's own credit, handed to every row it holds. Empty stays
+      // null so the mapper keeps its per-song fallback rather than filing the
+      // whole record under a blank name.
+      final credit = release!.artistsLabel.trim();
+      _file(found, albumArtist: credit.isEmpty ? null : credit);
+      unawaited(_fillArtwork(found));
+    }
+    notifyListeners();
+  }
+
   /// The running plugin with this id, or null when it is not one.
   ({InstalledPlugin plugin, PluginHostContext context})? _entryFor(String id) {
     for (final entry in _plugins.active) {
@@ -644,6 +745,9 @@ class PluginCatalog extends ChangeNotifier {
     // has to fetch its catalogue again — the rows it left behind are the
     // downloaded ones, and they are not the shelf.
     _browses.remove(pluginId);
+    _albums.removeWhere(
+      (albumId, _) => SwayveMediaId.tryParse(albumId)?.pluginId == pluginId,
+    );
 
     final origin = Track.originForPlugin(pluginId);
     final rows = _db.tracksFromOrigin(origin);

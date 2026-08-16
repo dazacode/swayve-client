@@ -63,14 +63,23 @@ Track pluginTrackToTrack(
   required String pluginId,
   required DateTime seenAt,
   Track? existing,
+  String? albumArtist,
 }) {
   final id = source.id.uri;
   final artists = source.artists.isEmpty ? null : source.artistsLabel;
+  // The release, when the provider identified one rather than only naming it.
+  // A search result usually carries the title alone; a lookup carries both,
+  // which is why opening an album is what makes its songs group properly.
+  final release = source.album?.id?.uri;
 
   return Track(
     id: id,
     hash: pluginTrackHash(source.id),
     mediaId: id,
+    albumId: release ?? existing?.albumId,
+    // Restated by the provider every time it describes the song, so the newest
+    // answer is taken rather than merged with what was already known.
+    explicit: source.explicit,
     title: source.title,
     // "Unknown artist" rather than an empty string, matching what the wire
     // format already does for a computer that sent nothing — the grouping keys
@@ -83,12 +92,20 @@ Track pluginTrackToTrack(
     // artist precisely so that a library with neither still groups, and
     // leaving this empty would file every plugin song under nobody.
     //
-    // The cost is a various-artists compilation from a plugin grouping as
-    // several one-track albums rather than one. That is visible and it is
-    // honest — the plugin did not say they were one record — and inventing a
-    // shared album artist to make the grid tidier would be filing music under
-    // a claim nothing made.
-    albumArtist: artists ?? 'Unknown artist',
+    // [albumArtist] is the release's own credit, and it is passed in only when
+    // something actually asked the provider for the release — opening an album
+    // is what does that. It is preferred because it is the answer to the
+    // question being asked: the artist of a record is not the artist of each
+    // song on it, and a record with a guest on two tracks credits the guest on
+    // those two and the album to neither.
+    //
+    // Falling back to the song's own credit is what a search result gets, and
+    // it is honest for one: nothing has said what the release is credited to,
+    // and inventing a shared album artist to make the grid tidier would be
+    // filing music under a claim nothing made. Grouping no longer depends on
+    // getting this right — [Track.albumKey] prefers the release id — so the
+    // cost of the fallback is now a label rather than a split library.
+    albumArtist: albumArtist ?? artists ?? 'Unknown artist',
     album: source.album?.title ?? 'Unknown album',
     trackNumber: source.trackNumber,
     discNumber: source.discNumber,

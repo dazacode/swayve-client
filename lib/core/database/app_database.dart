@@ -24,7 +24,7 @@ class AppDatabase {
 
   final Database _db;
 
-  static const _schemaVersion = 13;
+  static const _schemaVersion = 14;
 
   static AppDatabase open(String path) {
     final db = sqlite3.open(path);
@@ -93,7 +93,9 @@ class AppDatabase {
         local_channels    INTEGER,
         local_profile     TEXT,
         local_size        INTEGER,
-        media_id          TEXT
+        media_id          TEXT,
+        album_id          TEXT,
+        explicit          INTEGER NOT NULL DEFAULT 0
       )
     ''');
     _db
@@ -332,6 +334,31 @@ class AppDatabase {
       // to a database that has the column and still claims to be at version 12.
       if (!_hasColumn('tracks', 'media_id')) {
         _db.execute('ALTER TABLE tracks ADD COLUMN media_id TEXT');
+      }
+    }
+
+    if (from < 14) {
+      // Which release a song belongs to, as its source names it, and whether
+      // that source marks it explicit.
+      //
+      // Both default to "nothing claimed", and both read correctly that way on
+      // every row already here. A null `album_id` means the release is worked
+      // out from the artist and title exactly as it always was — see
+      // `Track.albumKey` — so a library that predates this groups after the
+      // upgrade precisely as it did before it. `explicit` defaults to 0, which
+      // is the absence of a claim rather than an assertion that a song is
+      // clean: nothing in a file's tags says this reliably, and no scanned
+      // track has ever been asked.
+      //
+      // Guarded one at a time, for the reason spelled out at version 8.
+      for (final column in const [
+        'album_id TEXT',
+        'explicit INTEGER NOT NULL DEFAULT 0',
+      ]) {
+        final name = column.split(' ').first;
+        if (!_hasColumn('tracks', name)) {
+          _db.execute('ALTER TABLE tracks ADD COLUMN $column');
+        }
       }
     }
   }
@@ -693,8 +720,8 @@ class AppDatabase {
         codec, sample_rate, bit_depth, bitrate, channels,
         local_codec, local_sample_rate, local_bit_depth, local_bitrate,
         local_channels, local_profile, local_size,
-        media_id
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        media_id, album_id, explicit
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET
         hash = excluded.hash,
         title = excluded.title,
@@ -734,7 +761,19 @@ class AppDatabase {
         -- sharply: a plugin row re-upserted by anything that rebuilt a `Track`
         -- without carrying this field would lose the only handle the plugin can
         -- be asked about it with, and the song would go quietly unplayable.
-        media_id = COALESCE(excluded.media_id, tracks.media_id)
+        media_id = COALESCE(excluded.media_id, tracks.media_id),
+        -- Coalesced for the same reason `media_id` is. A release is learned
+        -- once, when somebody opens it and the source is asked properly; every
+        -- later write of that row — a search result, a download landing, a play
+        -- being registered — is rebuilt from a `Track` that may never have been
+        -- told, and taking its null would scatter the album back into the
+        -- per-song guesses this column exists to replace.
+        album_id = COALESCE(excluded.album_id, tracks.album_id),
+        -- Not coalesced, and deliberately unlike the two above. This is a plain
+        -- fact the source restates every time it describes the song, so the
+        -- newest answer is the best one — and false has to be able to overwrite
+        -- true, or a row mislabelled once could never be corrected.
+        explicit = excluded.explicit
     ''');
     try {
       _db.execute('BEGIN');
@@ -778,6 +817,8 @@ class AppDatabase {
           track.localProfile,
           track.localSize,
           track.mediaId,
+          track.albumId,
+          track.explicit ? 1 : 0,
         ]);
       }
       _db.execute('COMMIT');
@@ -1777,6 +1818,12 @@ class AppDatabase {
         // before it existed should read as "not from a plugin", which is what
         // every row in an upgrading database is.
         mediaId: _override(row, 'media_id') as String?,
+        // Both guarded like `media_id` above, and for the same reason one step
+        // later: they arrived at schema 14, so a query written before they
+        // existed reads as "no release named, nothing claimed" — which is what
+        // every row in an upgrading database is.
+        albumId: _override(row, 'album_id') as String?,
+        explicit: (_override(row, 'explicit') as int? ?? 0) != 0,
       );
 
   PairedDevice _rowToDevice(Row row) => PairedDevice(

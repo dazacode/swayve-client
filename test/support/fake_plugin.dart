@@ -118,10 +118,20 @@ final class FakeSearchProvider implements SwayveSearchProvider {
 /// one after it takes the next. A page carries a cursor whenever another entry
 /// follows it, which is the SDK's own definition of "there is more".
 final class FakeCatalogProvider implements SwayveCatalogProvider {
-  FakeCatalogProvider({this.pages = const <List<SwayveTrack>>[], this.failure});
+  FakeCatalogProvider({
+    this.pages = const <List<SwayveTrack>>[],
+    this.failure,
+    this.release,
+  });
 
   /// What each successive browse comes back with.
   List<List<SwayveTrack>> pages;
+
+  /// What a lookup comes back with, or null for "no such release here".
+  SwayveAlbum? release;
+
+  /// Every album id this provider has been asked to look up.
+  final List<SwayveMediaId> lookups = <SwayveMediaId>[];
 
   /// Thrown instead of answering, when set.
   Object? failure;
@@ -165,7 +175,17 @@ final class FakeCatalogProvider implements SwayveCatalogProvider {
   Future<SwayveAlbum?> album(
     SwayveMediaId id, {
     SwayveCancellationToken? cancel,
-  }) async => null;
+  }) async {
+    lookups.add(id);
+    final Object? thrown = failure;
+    if (thrown != null) throw thrown;
+    final SwayveAlbum? found = release;
+    // Null rather than an exception for an id this provider did not publish,
+    // which is what the SDK asks of a lookup: "not found" and "could not look"
+    // are different facts.
+    if (found == null || found.id != id) return null;
+    return found;
+  }
 
   @override
   Future<SwayveArtist?> artist(
@@ -261,6 +281,21 @@ final class FakePlugin implements SwayvePlugin {
   Future<void> dispose() async {}
 }
 
+/// One album, as a plugin would describe it, carrying its own listing.
+SwayveAlbum fakePluginAlbum({
+  required String pluginId,
+  required String value,
+  String title = 'A Record',
+  String artist = 'An Artist',
+  List<SwayveTrack> tracks = const <SwayveTrack>[],
+}) => SwayveAlbum(
+  id: SwayveMediaId(pluginId, value),
+  title: title,
+  artists: <SwayveArtistRef>[SwayveArtistRef(name: artist)],
+  tracks: tracks,
+  availability: SwayveAvailability.streamOnly,
+);
+
 /// One track, as a plugin would describe it.
 SwayveTrack fakePluginTrack({
   required String pluginId,
@@ -270,11 +305,19 @@ SwayveTrack fakePluginTrack({
   String? album = 'A Record',
   Duration duration = const Duration(minutes: 3),
   Uri? artwork,
+  String? albumId,
+  bool explicit = false,
 }) => SwayveTrack(
   id: SwayveMediaId(pluginId, value),
   title: title,
   artists: <SwayveArtistRef>[SwayveArtistRef(name: artist)],
-  album: album == null ? null : SwayveAlbumRef(title: album),
+  album: album == null
+      ? null
+      : SwayveAlbumRef(
+          title: album,
+          id: albumId == null ? null : SwayveMediaId(pluginId, albumId),
+        ),
+  explicit: explicit,
   duration: duration,
   artwork: artwork == null ? null : SwayveImageRef(uri: artwork),
   availability: SwayveAvailability.streamOnly,

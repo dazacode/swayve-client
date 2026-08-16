@@ -289,8 +289,10 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
       // given none of what the grey type gives everybody else (§50).
       label: widget.dimmed
           ? '${track.title}, ${track.artist}, '
+              '${track.explicit ? 'Explicit, ' : ''}'
               '${widget.dimmedLabel ?? Availability.offline}'
-          : '${track.title}, ${track.artist}',
+          : '${track.title}, ${track.artist}'
+              '${track.explicit ? ', Explicit' : ''}',
       onTap: widget.onTap,
       // Spoken, because on a phone the ellipsis is no longer drawn and a
       // swipe is not a thing a screen reader can perform. Without this the
@@ -334,11 +336,28 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  track.title,
-                  style: AppType.title.copyWith(color: titleColor),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        track.title,
+                        style: AppType.title.copyWith(color: titleColor),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    // Beside the title rather than on the second line, because
+                    // it is the one thing that distinguishes two rows a service
+                    // publishes with identical text. A clean and an explicit
+                    // cut of the same song are two recordings with two ids, and
+                    // both are listed — without this they are a duplicate the
+                    // app appears to have drawn twice.
+                    if (track.explicit) ...[
+                      const SizedBox(width: AppSpace.xs),
+                      _ExplicitMark(color: faint),
+                    ],
+                  ],
                 ),
                 _RowHotspot(
                   // Whether the second line leads somewhere is the caller's
@@ -860,4 +879,44 @@ class _SwipeAction extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The mark that says a recording is the explicit one.
+///
+/// A letter in a box, which is the convention every music service already uses
+/// and therefore the one thing here nobody has to learn. It is drawn in the
+/// row's own faint ink rather than in a colour of its own: this is a label on
+/// a recording, not a warning about it, and a red badge would be the interface
+/// having an opinion about somebody's music.
+///
+/// Deliberately not a filter and deliberately not hidden behind a setting. Both
+/// cuts of a song are real and both are listed; this only says which is which.
+class _ExplicitMark extends StatelessWidget {
+  const _ExplicitMark({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: 14,
+        height: 14,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.18),
+          borderRadius: BorderRadius.circular(3),
+        ),
+        child: Text(
+          'E',
+          // Sized here rather than taken from a token. Every scale in [AppType]
+          // is meant to be read as language; this is a glyph in a 14-pixel box
+          // and the box is what it has to fit.
+          style: TextStyle(
+            color: color,
+            fontSize: 9,
+            height: 1,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0,
+          ),
+        ),
+      );
 }

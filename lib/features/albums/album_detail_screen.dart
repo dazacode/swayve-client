@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
 import '../../core/models/collections.dart';
+import '../../core/models/track.dart';
+import '../../core/plugins/plugin_catalog.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
@@ -28,13 +32,44 @@ import '../player/play_actions.dart';
 /// nothing here chooses a colour: every value comes from
 /// [PosterSurface.inkOf], because a yellow sleeve makes a yellow screen and the
 /// app's own text tokens vanish on one.
-class AlbumDetailScreen extends StatelessWidget {
+class AlbumDetailScreen extends StatefulWidget {
   const AlbumDetailScreen({required this.albumKey, super.key});
 
   final String albumKey;
 
   @override
+  State<AlbumDetailScreen> createState() => _AlbumDetailScreenState();
+}
+
+/// Stateful for one reason: a release published by a source rather than found
+/// on a disk has to be asked for. See [initState].
+class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // A release this app worked out from files it holds is complete by
+    // definition — the files are the library. A release a *service* published
+    // is not: this phone holds whatever a search happened to drag back, so the
+    // page would show three songs of twelve and say nothing about the other
+    // nine.
+    //
+    // The key carries the answer. A plugin release groups under its own id
+    // (`Track.albumKeyForId`), so the page can ask for the real listing before
+    // it has a single one of its songs — which is exactly the case that used
+    // to draw an empty album.
+    final key = widget.albumKey;
+    if (key.startsWith(Track.albumKeyIdPrefix)) {
+      unawaited(
+        context.read<PluginCatalog>().openAlbum(
+              key.substring(Track.albumKeyIdPrefix.length),
+            ),
+      );
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final albumKey = widget.albumKey;
     // Selected rather than watched: the album object is rebuilt only when the
     // library reloads, so playing one of its songs no longer rebuilds the page
     // that started it.

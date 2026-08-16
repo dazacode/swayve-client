@@ -60,6 +60,8 @@ class Track {
     this.localSize,
     this.likedAt,
     this.mediaId,
+    this.albumId,
+    this.explicit = false,
   });
 
   /// Stable identifier. Survives file renames because the scanner re-uses the
@@ -190,6 +192,40 @@ class Track {
   /// desktop cannot open.
   final String? mediaId;
 
+  /// The release this song belongs to, as the source that published it names
+  /// it.
+  ///
+  /// The fix for a problem [albumKey] cannot solve on its own. That key is the
+  /// album artist and the title run together, which is the best a scanner can
+  /// do for files on a disk — but a service names its releases, and a name is
+  /// strictly better than a guess in both directions: two different records
+  /// called *Greatest Hits* stop being one, and a record with a guest on two
+  /// songs stops becoming three, because the songs no longer disagree about
+  /// who the album artist is.
+  ///
+  /// Null for everything off a disk or a paired computer, which is nearly all
+  /// of them, and null for a plugin song seen in a search — a search result
+  /// names the album it came from but not always identifiably. It is filled in
+  /// when somebody opens the release and the plugin is asked for it properly.
+  ///
+  /// Deliberately absent from [toWireJson], for the same reason [mediaId] is.
+  final String? albumId;
+
+  /// Whether the source marks this recording as explicit.
+  ///
+  /// A fact about the recording, not a judgement about it and not a filter.
+  /// Services publish clean and explicit versions of the same song as two
+  /// separate items with two different ids, and they are genuinely two
+  /// recordings — so both are listed, and this is what lets a row say which is
+  /// which. Without it they are two rows with identical text and nothing to
+  /// choose between them, which reads as a bug in the app rather than as a
+  /// choice offered by the service.
+  ///
+  /// False for everything off a disk: nothing in a file's tags says this
+  /// reliably, and defaulting to false claims nothing rather than claiming the
+  /// music is clean.
+  final bool explicit;
+
   /// Whether somebody has said they like this song. What a heart draws itself
   /// from.
   bool get liked => likedAt != null;
@@ -247,10 +283,37 @@ class Track {
 
   /// Key used to group tracks into albums. Album names alone collide, so the
   /// album artist is part of the key.
-  String get albumKey => albumKeyFor(albumArtist, album);
+  /// The release this song groups under.
+  ///
+  /// [albumId] when the source named one, and the artist-and-title key
+  /// otherwise. Both spellings live in the same value space on purpose: every
+  /// screen that groups, looks up or likes an album holds one of these strings
+  /// and must not have to know which kind it is holding.
+  ///
+  /// The identified form wins because it is the only one that can be right.
+  /// Deriving a release from its songs' credits is the best a scanner can do
+  /// for a folder of files, and it is strictly worse than being told: it merges
+  /// two different records that share a name, and it splits one record whose
+  /// songs credit different guests. A service knows the answer, so when it says
+  /// so, that is what is used.
+  String get albumKey {
+    final id = albumId;
+    return id == null ? albumKeyFor(albumArtist, album) : albumKeyForId(id);
+  }
 
   static String albumKeyFor(String albumArtist, String album) =>
       '${albumArtist.trim().toLowerCase()} ${album.trim().toLowerCase()}';
+
+  /// The grouping key for a release the source identified by [albumId].
+  ///
+  /// Prefixed so it can never collide with an artist-and-title key. A release
+  /// id is opaque and a title is arbitrary, so without one a service whose
+  /// album ids happen to look like `"artist title"` would silently merge two
+  /// unrelated records.
+  static String albumKeyForId(String albumId) => '$albumKeyIdPrefix$albumId';
+
+  /// What an [albumKey] built from an [albumId] starts with.
+  static const albumKeyIdPrefix = 'album:';
 
   /// Key used to group tracks into artists: [albumArtist], falling back to
   /// [artist] for the tracks that don't carry one. Matches [groupIntoArtists],
@@ -294,6 +357,8 @@ class Track {
     int? localSize,
     DateTime? likedAt,
     String? mediaId,
+    String? albumId,
+    bool? explicit,
     bool clearLocalPath = false,
     bool clearArtworkPath = false,
     bool clearLocalSpec = false,
@@ -326,6 +391,8 @@ class Track {
       localSpec: clearLocalSpec ? null : (localSpec ?? this.localSpec),
       localProfile: clearLocalSpec ? null : (localProfile ?? this.localProfile),
       localSize: clearLocalSpec ? null : (localSize ?? this.localSize),
+      albumId: albumId ?? this.albumId,
+      explicit: explicit ?? this.explicit,
       // Unliking has to be expressible, and a null argument here already means
       // "leave it alone" — the same problem [TrackEdit.copyWith] solves the
       // same way.

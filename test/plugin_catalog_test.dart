@@ -479,6 +479,202 @@ void main() {
     });
   });
 
+  group('opening a release asks the source for it', () {
+    /// A record whose songs credit different artists — the shape that used to
+    /// come apart — with the release itself credited to neither.
+    FakeCatalogProvider recordWithAGuest() {
+      final tracks = <SwayveTrack>[
+        fakePluginTrack(
+          pluginId: alpha,
+          value: 'one',
+          title: 'Opener',
+          artist: 'Aster Vale',
+          album: 'Long Way Home',
+          albumId: 'MPREb_1',
+        ),
+        fakePluginTrack(
+          pluginId: alpha,
+          value: 'two',
+          title: 'The Duet',
+          artist: 'Aster Vale, Someone Else',
+          album: 'Long Way Home',
+          albumId: 'MPREb_1',
+          explicit: true,
+        ),
+      ];
+      return FakeCatalogProvider(
+        release: fakePluginAlbum(
+          pluginId: alpha,
+          value: 'MPREb_1',
+          title: 'Long Way Home',
+          artist: 'Aster Vale',
+          tracks: tracks,
+        ),
+      );
+    }
+
+    test('its whole listing arrives, not just what was searched', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(catalog: recordWithAGuest()),
+      });
+
+      await catalog.openAlbum('swayve://$alpha/MPREb_1');
+
+      expect(
+        library.allTracks.map((Track t) => t.title),
+        containsAll(<String>['Opener', 'The Duet']),
+        reason: 'A release published by a service is not derivable from the '
+            'songs this phone happens to hold — it has to be asked for.',
+      );
+    });
+
+    test('the whole record groups as one album', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(catalog: recordWithAGuest()),
+      });
+
+      await catalog.openAlbum('swayve://$alpha/MPREb_1');
+
+      expect(
+        library.allTracks.map((Track t) => t.albumKey).toSet(),
+        hasLength(1),
+        reason: 'Grouping by the credited artist splits a record with a guest '
+            'on it into several. The release id is what stops that.',
+      );
+      expect(library.albums, hasLength(1));
+      expect(library.albums.single.tracks, hasLength(2));
+    });
+
+    test('the album is filed under the release\'s own artist', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(catalog: recordWithAGuest()),
+      });
+
+      await catalog.openAlbum('swayve://$alpha/MPREb_1');
+
+      expect(
+        library.allTracks.map((Track t) => t.albumArtist).toSet(),
+        <String>{'Aster Vale'},
+        reason: 'The artist of a record is not the artist of each song on it. '
+            'The duet credits its guest; the album does not.',
+      );
+      expect(
+        library.allTracks.firstWhere((Track t) => t.title == 'The Duet').artist,
+        'Aster Vale, Someone Else',
+        reason: 'The song keeps its own credit. Only the album-level one is '
+            'taken from the release.',
+      );
+    });
+
+    test('an explicit cut is marked as one', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(catalog: recordWithAGuest()),
+      });
+
+      await catalog.openAlbum('swayve://$alpha/MPREb_1');
+
+      final byTitle = <String, Track>{
+        for (final Track t in library.allTracks) t.title: t,
+      };
+      expect(byTitle['The Duet']!.explicit, isTrue);
+      expect(
+        byTitle['Opener']!.explicit,
+        isFalse,
+        reason: 'Two cuts of a song are two recordings with two ids, and both '
+            'are listed. Without this they are a duplicate the app appears to '
+            'have drawn twice.',
+      );
+    });
+
+    test('a second visit does not ask again', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final browse = recordWithAGuest();
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(catalog: browse),
+      });
+
+      await catalog.openAlbum('swayve://$alpha/MPREb_1');
+      await catalog.openAlbum('swayve://$alpha/MPREb_1');
+
+      expect(browse.lookups, hasLength(1));
+    });
+
+    test('a failure can be retried', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final browse = recordWithAGuest()
+        ..failure = const SwayvePluginUnavailableException('Alpha is down.');
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(catalog: browse),
+      });
+
+      await catalog.openAlbum('swayve://$alpha/MPREb_1');
+      expect(catalog.albumFailure('swayve://$alpha/MPREb_1')!.message,
+          'Alpha is down.');
+
+      browse.failure = null;
+      await catalog.openAlbum('swayve://$alpha/MPREb_1');
+
+      expect(catalog.albumFailure('swayve://$alpha/MPREb_1'), isNull);
+      expect(library.allTracks, hasLength(2));
+    });
+
+    test('an id no plugin minted asks nobody', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final browse = recordWithAGuest();
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(catalog: browse),
+      });
+
+      await catalog.openAlbum('not a media id');
+      await catalog.openAlbum('swayve://dev.someone.else/MPREb_1');
+
+      expect(browse.lookups, isEmpty);
+      expect(library.allTracks, isEmpty);
+    });
+
+    test('a release a search already touched is completed, not duplicated',
+        () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final browse = recordWithAGuest();
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(
+          catalog: browse,
+          search: FakeSearchProvider(
+            tracks: <SwayveTrack>[
+              fakePluginTrack(
+                pluginId: alpha,
+                value: 'one',
+                title: 'Opener',
+                artist: 'Aster Vale',
+                album: 'Long Way Home',
+              ),
+            ],
+          ),
+        ),
+      });
+
+      // The row a search files carries no release id — the result named the
+      // album without identifying it — so it groups the old way until the
+      // release is opened.
+      await catalog.search('opener');
+      expect(library.allTracks, hasLength(1));
+
+      await catalog.openAlbum('swayve://$alpha/MPREb_1');
+
+      expect(
+        library.allTracks,
+        hasLength(2),
+        reason: 'The same song keyed by the same media id is one row, and the '
+            'lookup fills in what the search could not say.',
+      );
+      expect(library.albums, hasLength(1));
+    });
+  });
+
   group('switching a plugin off takes its music with it', () {
     test('its rows go', () async {
       installFakePlugin(db, id: alpha, name: 'Alpha');
