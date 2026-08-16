@@ -14,6 +14,7 @@ static const NSTimeInterval kTickInterval = 1.0 / 60.0;
     BOOL _finished;
     BOOL _rampDone;
     BOOL _observingIncomingItem;
+    BOOL _readinessChecked;
 }
 @end
 
@@ -112,6 +113,23 @@ static void *kCrossfadeIncomingStatusContext = &kCrossfadeIncomingStatusContext;
     if (_finished) return;
     const NSTimeInterval elapsed = CFAbsoluteTimeGetCurrent() - _startTime;
     const double t = _durationSeconds > 0 ? MIN(1.0, elapsed / _durationSeconds) : 1.0;
+
+    // A stream that can't tolerate the crossfade's duplicate connection
+    // doesn't necessarily *fail* — the KVO above only fires for a hard
+    // refusal. Just as often the second connection is simply throttled: it
+    // never fails, it just never buffers, and ramping volume toward it
+    // regardless is how a fade goes silent rather than failing loudly. If it
+    // isn't even ready by the fade's own midpoint, it isn't going to make it
+    // — better to abort now, while the primary is still audible, than ride
+    // the ramp all the way to a stream that was never going to arrive.
+    if (!_readinessChecked && t >= 0.5) {
+        _readinessChecked = YES;
+        if (_incomingItem.status != AVPlayerItemStatusReadyToPlay) {
+            [self abort];
+            return;
+        }
+    }
+
     // Equal-power rather than linear: a straight-line crossfade dips in
     // perceived loudness at the midpoint, because two signals at 0.5 gain
     // each don't sum to one signal at full gain.

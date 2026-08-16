@@ -62,6 +62,8 @@ final class CrossfadeSession {
         }
     };
     private boolean finished;
+    /** Whether [onTick] has already made its one readiness check. */
+    private boolean readinessChecked;
 
     CrossfadeSession(
         Context context,
@@ -127,6 +129,24 @@ final class CrossfadeSession {
         final float t = durationMs > 0
             ? Math.min(1f, (float) elapsed / (float) durationMs)
             : 1f;
+
+        // A stream that can't tolerate the crossfade's duplicate connection
+        // doesn't necessarily *error* — onPlayerError above only fires for a
+        // hard refusal. Just as often the second connection is simply
+        // throttled: it never errors, it just never buffers, and ramping
+        // volume toward it regardless is how a fade goes silent rather than
+        // failing loudly. If it isn't even ready by the fade's own midpoint,
+        // it isn't going to make it — better to abort now, while the primary
+        // is still audible, than ride the ramp all the way to a stream that
+        // was never going to arrive.
+        if (!readinessChecked && t >= 0.5f) {
+            readinessChecked = true;
+            if (incoming.getPlaybackState() != Player.STATE_READY) {
+                abort();
+                return;
+            }
+        }
+
         // Equal-power rather than linear: a straight-line crossfade dips in
         // perceived loudness at the midpoint, because two signals at 0.5
         // gain each don't sum to one signal at full gain.
