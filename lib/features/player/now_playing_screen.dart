@@ -453,10 +453,7 @@ class _Poster extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: AppSpace.md),
-        Padding(
-          padding: EdgeInsets.only(left: gutter),
-          child: _Record(player: player, track: track, size: disc),
-        ),
+        _RecordCarousel(player: player, size: disc, gutter: gutter),
         const Spacer(flex: 4),
         Padding(
           // No right gutter: the title is allowed to reach the edge of the
@@ -565,7 +562,17 @@ class _WidePoster extends StatelessWidget {
                 // overflow into.
                 SizedBox(
                   width: disc,
-                  child: _Record(player: player, track: track, size: disc),
+                  // No carousel here. Pushing a record along is a thumb's
+                  // gesture, and this composition is the one that only ever has
+                  // a pointer in front of it — where the transport's own
+                  // buttons are the shorter route and a page view would mostly
+                  // be something to catch a trackpad by accident.
+                  child: _Record(
+                    track: track,
+                    size: disc,
+                    spinning: player.isPlaying,
+                    hero: true,
+                  ),
                 ),
                 const SizedBox(width: _discSpan),
                 Expanded(
@@ -705,53 +712,188 @@ class _Masthead extends StatelessWidget {
 /// circular crop is applied by an ancestor of the hero, which means the flight
 /// itself is still cover-to-cover.
 ///
-/// A horizontal flick is the gesture people use one-handed, and it is the
-/// reason this is a gesture target at all rather than a picture.
+/// One record, drawn.
 class _Record extends StatelessWidget {
   const _Record({
-    required this.player,
     required this.track,
     required this.size,
+    required this.spinning,
+    required this.hero,
   });
 
-  final PlayerController player;
   final Track track;
   final double size;
+  final bool spinning;
+
+  /// Whether this is the copy the mini player flies to and from. Only the song
+  /// actually playing may claim it: two widgets sharing one hero tag is an
+  /// error, and the pages either side of the current one are the same kind of
+  /// object drawn for a different song.
+  final bool hero;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onHorizontalDragEnd: (details) {
-        final velocity = details.primaryVelocity ?? 0;
-        if (velocity.abs() < 200) return;
-        if (velocity < 0) {
-          if (!player.hasNext) return;
+    return SizedBox(
+      height: size,
+      // The disc is wider than the column it sits in on a phone, so it is laid
+      // out at its own size and anchored left; the page edge crops the rest.
+      child: OverflowBox(
+        alignment: Alignment.centerLeft,
+        maxWidth: double.infinity,
+        child: VinylDisc(
+          size: size,
+          label: track.album,
+          artworkPath: track.artworkPath,
+          spinning: spinning,
+          heroTag: hero ? 'now-playing-artwork' : null,
+        ),
+      ),
+    );
+  }
+}
+
+/// The queue, as records you can push along with a thumb.
+///
+/// ## Why this replaced a flick
+///
+/// There was a gesture here before and it was the right idea drawn the wrong
+/// way: a horizontal fling, measured at the moment it ended, that cut straight
+/// to the next song. Nothing moved under the finger, so there was no way to
+/// tell whether the app had noticed until it was over, no way to change your
+/// mind halfway, and no relationship between how far you pushed and what
+/// happened. A gesture with no feedback is a shortcut somebody has to be told
+/// about rather than a control they can find.
+///
+/// A record now follows the thumb, and letting go is what decides. Pull it a
+/// little and it settles back; pull it past halfway, or throw it, and the next
+/// one arrives. That also answers "which direction is which" without anybody
+/// having to be told: you get the record you dragged towards, because you can
+/// see it coming.
+///
+/// The same movement is what the queue advancing on its own uses, so a song
+/// ending slides to the next rather than replacing it — one behaviour, whether
+/// a thumb or the end of a song caused it.
+class _RecordCarousel extends StatefulWidget {
+  const _RecordCarousel({
+    required this.player,
+    required this.size,
+    required this.gutter,
+  });
+
+  final PlayerController player;
+  final double size;
+
+  /// Left inset for the record itself. Held here rather than applied by the
+  /// caller so the gesture keeps the full width: a page indented by a padding
+  /// is a page whose first sixteen points do not answer a thumb.
+  final double gutter;
+
+  @override
+  State<_RecordCarousel> createState() => _RecordCarouselState();
+}
+
+class _RecordCarouselState extends State<_RecordCarousel> {
+  PageController? _pages;
+
+  /// The queue these pages were built for, so a new one rebuilds the controller
+  /// rather than leaving it pointing at a position in a list that is gone.
+  List<Track>? _pagesFor;
+
+  /// True while this is the thing that moved the queue, so the correction below
+  /// does not fight the animation it just asked for.
+  bool _drivingPlayer = false;
+
+  @override
+  void dispose() {
+    _pages?.dispose();
+    super.dispose();
+  }
+
+  /// Brings the pages back to whatever the player is playing.
+  ///
+  /// Called from `build`, which is what makes an advance the queue made on its
+  /// own — a song ending, the mini player's next button, a phone's lock screen
+  /// — arrive as the same slide a thumb would have produced.
+  void _followPlayer(int index) {
+    final pages = _pages;
+    if (pages == null || !pages.hasClients) return;
+    if (_drivingPlayer) return;
+    final showing = (pages.page ?? pages.initialPage.toDouble()).round();
+    if (showing == index) return;
+
+    // Only ever animated one step. A jump from the queue sheet to the fortieth
+    // song is not a movement anybody's eye can follow, and racing forty pages
+    // past somebody is worse than arriving.
+    if ((showing - index).abs() > 1) {
+      pages.jumpToPage(index);
+      return;
+    }
+    unawaited(
+      pages.animateToPage(
+        index,
+        duration: AppMotion.of(context, AppMotion.standard),
+        curve: AppMotion.curve,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Watched rather than read: this widget is *about* which song is playing,
+    // so the two facts it draws are the two it subscribes to.
+    final queue = context.select<PlayerController, List<Track>>(
+      (p) => p.queue,
+    );
+    final index = context.select<PlayerController, int>((p) => p.index);
+    final playing = context.select<PlayerController, bool>((p) => p.isPlaying);
+
+    if (queue.isEmpty) return SizedBox(height: widget.size);
+
+    if (!identical(_pagesFor, queue)) {
+      _pagesFor = queue;
+      _pages?.dispose();
+      _pages = PageController(initialPage: index.clamp(0, queue.length - 1));
+    } else {
+      // After this frame, not during it: `animateToPage` drives the controller,
+      // and a controller cannot be driven from inside the build it is being
+      // laid out by.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _followPlayer(index.clamp(0, queue.length - 1));
+      });
+    }
+
+    return SizedBox(
+      height: widget.size,
+      child: PageView.builder(
+        controller: _pages,
+        itemCount: queue.length,
+        // Clipped, which is the default and is deliberate. The record runs off
+        // the right of the column it sits in, and the scroll view this used to
+        // live in cropped it at exactly that boundary — the page view's own
+        // viewport is the same box, so keeping the clip keeps the composition
+        // identical at rest. Turning it off would let the *previous* page's
+        // overflow reach back into view from the left, which is a record
+        // hanging in the margin of the one being played.
+        onPageChanged: (page) async {
+          if (page == widget.player.index) return;
           Haptics.tap();
-          player.next();
-        } else {
-          if (!player.hasPrevious) return;
-          Haptics.tap();
-          player.previous();
-        }
-      },
-      child: SizedBox(
-        height: size,
-        // The disc is wider than the column it sits in on a phone, so it is
-        // laid out at its own size and anchored left; the page edge crops the
-        // rest.
-        child: OverflowBox(
-          alignment: Alignment.centerLeft,
-          maxWidth: double.infinity,
-          child: VinylDisc(
-            size: size,
-            label: track.album,
-            artworkPath: track.artworkPath,
-            // Turns while sound is coming out and stops dead on pause. Read
-            // here rather than passed down from the screen's own build, so the
-            // disc is the only thing that rebuilds when playback is toggled.
-            spinning: player.isPlaying,
-            heroTag: 'now-playing-artwork',
+          _drivingPlayer = true;
+          try {
+            await widget.player.jumpTo(page);
+          } finally {
+            _drivingPlayer = false;
+          }
+        },
+        itemBuilder: (context, page) => Padding(
+          padding: EdgeInsets.only(left: widget.gutter),
+          child: _Record(
+            track: queue[page],
+            size: widget.size,
+            // Only the record actually making sound turns. The two either side
+            // are built by the page view before they are reached, and a stack
+            // of spinning discs off screen is three tickers for one song.
+            spinning: playing && page == index,
+            hero: page == index,
           ),
         ),
       ),
@@ -891,11 +1033,21 @@ class _SeekLineState extends State<_SeekLine> {
   }
 
   void _nudge(Duration by, Duration position, Duration duration) {
-    var target = position + by;
-    if (target < Duration.zero) target = Duration.zero;
-    if (target > duration) target = duration;
-    widget.player.seek(target);
+    widget.player.seek(_nudged(by, position, duration));
   }
+
+  /// Where a ten-second step from [position] would land, clamped to the song.
+  Duration _nudged(Duration by, Duration position, Duration duration) {
+    final target = position + by;
+    if (target < Duration.zero) return Duration.zero;
+    if (target > duration) return duration;
+    return target;
+  }
+
+  /// The same, spoken the way the current position is.
+  String _nudgedLabel(Duration by, Duration position, Duration duration) =>
+      '${formatDuration(_nudged(by, position, duration))} '
+      'of ${formatDuration(duration)}';
 
   @override
   Widget build(BuildContext context) {
@@ -941,6 +1093,19 @@ class _SeekLineState extends State<_SeekLine> {
               slider: true,
               label: 'Playback position',
               value: '$elapsed of ${formatDuration(duration)}',
+              // Where the two actions below would land, which the framework
+              // requires of anything offering them: a node that can be
+              // increased and states a value has to state the value it would
+              // increase *to*, or neither. Without these it asserts the moment
+              // semantics are built — under a screen reader, or in any test
+              // that pumps this screen — which is exactly the audience the
+              // node exists for.
+              increasedValue: totalMs <= 0
+                  ? null
+                  : _nudgedLabel(const Duration(seconds: 10), position, duration),
+              decreasedValue: totalMs <= 0
+                  ? null
+                  : _nudgedLabel(const Duration(seconds: -10), position, duration),
               excludeSemantics: true,
               onIncrease: totalMs <= 0
                   ? null

@@ -127,6 +127,79 @@ void main() {
       expect(asked, <String>['a', 'b']);
     });
 
+    test('does not wait on the whole queue before the first note', () async {
+      final asked = <String>[];
+      player.playabilityCheck = (_) => true;
+      player.remoteResolver = (Track track) async {
+        asked.add(track.id);
+        return ResolvedSource(uri: Uri.parse('https://x/${track.id}'));
+      };
+
+      await player.playAll(<Track>[
+        for (var i = 0; i < 20; i++) song('t$i'),
+      ]);
+
+      expect(
+        asked.length,
+        lessThan(20),
+        reason: 'Resolving the entire queue put a wait proportional to its '
+            'size in front of the first note — twelve round trips to start an '
+            'album, hundreds to shuffle a library, all fired at once at a '
+            'service that throttles a burst like that. Pressing play sat there '
+            'for five to twenty seconds doing work for songs nobody had '
+            'reached.',
+      );
+      expect(
+        asked,
+        contains('t0'),
+        reason: 'The song being started is the one thing that has to exist '
+            'before the engine can be handed anything.',
+      );
+    });
+
+    test('the songs just behind it are found too', () async {
+      final asked = <String>[];
+      player.playabilityCheck = (_) => true;
+      player.remoteResolver = (Track track) async {
+        asked.add(track.id);
+        return ResolvedSource(uri: Uri.parse('https://x/${track.id}'));
+      };
+
+      await player.playAll(<Track>[
+        for (var i = 0; i < 20; i++) song('t$i'),
+      ]);
+
+      expect(
+        asked,
+        containsAll(<String>['t1', 't2']),
+        reason: 'Look-ahead is what keeps an ordinary advance from waiting: '
+            'the next song is resolved before the current one ends.',
+      );
+    });
+
+    test('starting in the middle looks up from there', () async {
+      final asked = <String>[];
+      player.playabilityCheck = (_) => true;
+      player.remoteResolver = (Track track) async {
+        asked.add(track.id);
+        return ResolvedSource(uri: Uri.parse('https://x/${track.id}'));
+      };
+
+      await player.playAll(
+        <Track>[for (var i = 0; i < 20; i++) song('t$i')],
+        startIndex: 10,
+      );
+
+      expect(asked, contains('t10'));
+      expect(
+        asked,
+        isNot(contains('t0')),
+        reason: 'The window follows the song being played, not the top of the '
+            'list. Tapping the eleventh track of an album must not resolve the '
+            'ten above it.',
+      );
+    });
+
     test('is not repeated when the queue is only rearranged', () async {
       var resolutions = 0;
       player.playabilityCheck = (_) => true;

@@ -118,6 +118,10 @@ class PlayerController extends ChangeNotifier {
       if (_index == index) return;
       _index = index;
       _registerPlay();
+      // The queue moved on, so the look-ahead moves with it. Unawaited on
+      // purpose: this is work for a song two ahead of the one that just
+      // started, and nothing on screen is waiting for it.
+      unawaited(_resolveAhead());
       notifyListeners();
     });
 
@@ -575,16 +579,33 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      // Before the sources are built, not while they are being built. A
-      // plugin's address has to be asked for over the network, and
-      // `AudioSource.uri` wants a URI in hand — so the whole queue's
-      // addresses are found first, in parallel, and the engine is handed a
-      // list it can open immediately.
+      // The song being started, and a couple behind it. Not the whole queue.
+      //
+      // ## Why this is a window rather than everything
+      //
+      // A plugin's address has to be asked for over the network and
+      // `AudioSource.uri` wants a URI in hand, so something has to be resolved
+      // before the engine can be handed anything. This used to resolve the
+      // *entire* queue first, in parallel, on the reasoning that the engine
+      // could then open a complete list immediately.
+      //
+      // What that actually bought was a wait proportional to the size of the
+      // queue in front of the first note. Starting an album is twelve round
+      // trips; starting a library on shuffle is hundreds, fired at once — and
+      // a service answering a burst like that throttles it, so the slowest of
+      // them decides when the music starts. Pressing play sat there for five to
+      // twenty seconds, doing work for songs nobody had got to yet and might
+      // never reach.
+      //
+      // Only the song being started has to exist before playback begins. The
+      // two behind it are look-ahead, so an ordinary advance never waits, and
+      // the rest are resolved as the queue moves — see [_resolveAhead]. A song
+      // three minutes away has three minutes to be looked up in.
       //
       // The generation guard below already covers this await: a second tap
-      // while twenty addresses are being looked up bumps the counter, and this
-      // load publishes nothing.
-      await _resolveAll(running);
+      // while an address is being looked up bumps the counter, and this load
+      // publishes nothing.
+      await _resolveNear(running, resolvedIndex);
       if (generation != _loadGeneration) return;
 
       final loading = _player.setAudioSources(
@@ -829,9 +850,38 @@ class PlayerController extends ChangeNotifier {
   Future<void> jumpTo(int index) async {
     if (index < 0 || index >= _queue.length || index == _index) return;
     _clearSeek();
+
+    // Looked up before the jump rather than after it fails. Landing on a song
+    // the window never reached is what happens when somebody scrolls the queue
+    // and taps something twenty rows down, and the recovery path would get
+    // there eventually — by starting it, failing, asking again and rebuilding
+    // the queue, which is a stutter where a short wait would do.
+    final target = _queue[index];
+    if (!target.isPlayableOffline) {
+      final held = _resolved[target.id];
+      if (held == null || held.isStale) {
+        final generation = _loadGeneration;
+        await _resolveAll([target]);
+        if (generation != _loadGeneration) return;
+        if (index >= _queue.length) return;
+        // The engine is still holding whatever stood in for this song, so it
+        // has to be given the real one before being sent there.
+        if (_resolved[target.id] != null) {
+          try {
+            await _player.insertAudioSource(index, _sourceFor(target));
+            await _player.removeAudioSourceAt(index + 1);
+          } catch (_) {
+            // The playlist moved; the seek below still lands somewhere sane
+            // and the error path can take it from there.
+          }
+        }
+      }
+    }
+
     await _player.seek(Duration.zero, index: index);
     _index = index;
     _registerPlay();
+    unawaited(_resolveAhead());
     notifyListeners();
   }
 
@@ -972,6 +1022,62 @@ class PlayerController extends ChangeNotifier {
     _recordStatedDuration(pending);
   }
 
+  /// How many songs past the one being started are looked up with it.
+  ///
+  /// Two is enough that an ordinary advance never waits — the next song is
+  /// already resolved before the current one ends, and the one after it is
+  /// found while that plays — and small enough that pressing play costs one
+  /// round trip's wait rather than a queue's worth.
+  static const _lookAhead = 2;
+
+  /// Resolves the song at [index] and the [_lookAhead] behind it.
+  Future<void> _resolveNear(List<Track> queue, int index) => _resolveAll([
+    for (var i = index; i < queue.length && i <= index + _lookAhead; i++)
+      queue[i],
+  ]);
+
+  /// Looks up the songs coming next, and hands them to the engine in place.
+  ///
+  /// Called as the queue advances rather than when it is built. Everything it
+  /// resolves is *ahead* of what is playing, which is what makes replacing
+  /// those entries safe: the item under the needle is never one of them, so
+  /// nothing being edited is being decoded.
+  ///
+  /// The swap is an insert followed by a remove rather than the other way
+  /// round. Removing first would leave the list a song short for as long as the
+  /// two calls take, and a queue that briefly loses an entry is a queue that
+  /// can briefly advance to the wrong one.
+  Future<void> _resolveAhead() async {
+    if (remoteResolver == null) return;
+    final generation = _loadGeneration;
+    final queue = _queue;
+    final from = _index + 1;
+
+    for (var i = from; i < queue.length && i <= _index + _lookAhead; i++) {
+      final track = queue[i];
+      if (track.isPlayableOffline) continue;
+      final held = _resolved[track.id];
+      if (held != null && !held.isStale) continue;
+
+      await _resolveAll([track]);
+      // Everything below reads state that the await above gave other things a
+      // chance to replace.
+      if (generation != _loadGeneration || !identical(queue, _queue)) return;
+      if (_resolved[track.id] == null) continue;
+      if (i == _player.currentIndex) continue;
+
+      try {
+        await _player.insertAudioSource(i, _sourceFor(track));
+        await _player.removeAudioSourceAt(i + 1);
+      } catch (_) {
+        // The playlist moved underneath this — a reorder, a removal, a new
+        // queue. The address is still cached either way, so whatever rebuilds
+        // the sources next will use it; there is nothing here worth reporting.
+        return;
+      }
+    }
+  }
+
   /// Asks again for the current song's address, once.
   ///
   /// Returns true when a retry was started, which is the caller's signal to
@@ -984,9 +1090,15 @@ class PlayerController extends ChangeNotifier {
     final track = current;
     if (track == null) return false;
     if (track.isPlayableOffline) return false;
-    if (_resolved[track.id] == null) return false;
     if (!_retried.add(track.id)) return false;
 
+    // Held rather than required. This used to refuse unless an address was
+    // already cached, on the reasoning that a source can only *expire* if it
+    // once existed. That stopped being the only way to arrive here: a queue is
+    // resolved a window at a time now, so somebody who skips far past the
+    // look-ahead lands on a song that was never looked up at all — and of the
+    // two, that one is the more recoverable, because the answer is one request
+    // away rather than a repeat of one that just failed.
     _resolved.remove(track.id);
     onSourceFailed?.call(track);
 

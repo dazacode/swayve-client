@@ -1,0 +1,312 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:music_sync/core/database/app_database.dart';
+import 'package:music_sync/core/models/track.dart';
+import 'package:music_sync/core/services/app_paths.dart';
+import 'package:music_sync/core/services/app_role.dart';
+import 'package:music_sync/core/services/device_identity.dart';
+import 'package:music_sync/core/services/library_store.dart';
+import 'package:music_sync/core/services/player_controller.dart';
+import 'package:music_sync/design/design.dart';
+import 'package:music_sync/features/player/now_playing_screen.dart';
+import 'package:music_sync/mobile/mobile_controller.dart';
+import 'package:path/path.dart' as p;
+import 'package:provider/provider.dart';
+import 'dart:io';
+
+/// Pushing the queue along with a thumb.
+///
+/// The gesture that used to be here was a fling measured at the moment it
+/// ended: nothing moved under the finger, so there was no way to tell whether
+/// the app had noticed until it was over and no way to change your mind
+/// halfway. A record follows the thumb now and letting go decides.
+///
+/// Two things about that can only go wrong at runtime, which is what these are
+/// for. Two records sharing one hero tag throws; and the pages and the queue
+/// can drive each other in a loop, because moving a page moves the player and
+/// the player moving is what moves the page.
+void main() {
+  late Directory sandbox;
+  late AppDatabase db;
+  late LibraryStore library;
+  late PlayerController player;
+  late MobileController mobile;
+
+  Track song(String id, {required String title}) => Track(
+    id: id,
+    hash: 'hash-$id',
+    title: title,
+    artist: 'Aster Vale',
+    albumArtist: 'Aster Vale',
+    album: 'Long Way Home',
+    duration: const Duration(minutes: 3),
+    format: 'm4a',
+    fileSize: 1024,
+    localPath: '/audio/$id.m4a',
+    syncState: SyncState.downloaded,
+    dateAdded: DateTime(2026),
+    lastModified: DateTime(2026),
+  );
+
+  final tracks = <Track>[
+    song('a', title: 'Nightdrive'),
+    song('b', title: 'Harbour Lights'),
+    song('c', title: 'Long Way Home'),
+  ];
+
+  setUp(() async {
+    sandbox = Directory.systemTemp.createTempSync('musicsync_carousel_');
+    final paths = await AppPaths.forRoot(Directory(p.join(sandbox.path, 'ph')));
+    db = AppDatabase.open(paths.databaseFile);
+    db.upsertTracks(tracks);
+    library = LibraryStore(db)..reload();
+    player = PlayerController(
+      library: library,
+      player: _SilentPlayer(),
+      database: db,
+    );
+    mobile = MobileController(
+      database: db,
+      library: library,
+      paths: paths,
+      identity: const DeviceIdentity(id: 'phone', name: 'Test Phone'),
+    );
+    await mobile.loadDevices();
+  });
+
+  tearDown(() {
+    player.dispose();
+    db.dispose();
+    try {
+      sandbox.deleteSync(recursive: true);
+    } catch (_) {
+      // Windows can hold the WAL briefly; the temp dir is disposable.
+    }
+  });
+
+  Widget host() => MultiProvider(
+    providers: [
+      Provider<AppRole>.value(value: AppRole.mobile),
+      Provider<AppDatabase>.value(value: db),
+      ChangeNotifierProvider<LibraryStore>.value(value: library),
+      ChangeNotifierProvider<PlayerController>.value(value: player),
+      ChangeNotifierProvider<MobileController>.value(value: mobile),
+    ],
+    child: MediaQuery(
+      data: const MediaQueryData(size: Size(420, 900)),
+      child: MaterialApp(
+        theme: AppTheme.dark(),
+        home: const NowPlayingScreen(),
+      ),
+    ),
+  );
+
+  testWidgets('only the song playing claims the hero', (tester) async {
+    await player.playAll(tracks);
+    await tester.pumpWidget(host());
+    await tester.pumpAndSettle();
+
+    final discs = tester.widgetList<VinylDisc>(find.byType(VinylDisc));
+    expect(
+      discs.where((VinylDisc d) => d.heroTag != null),
+      hasLength(1),
+      reason: 'A page view builds the records either side of the one on '
+          'screen. Two widgets sharing one hero tag is an error the framework '
+          'throws on, and it would throw on the flight into this screen — '
+          'which is the one moment the tag exists for.',
+    );
+  });
+
+  testWidgets('only the record playing turns', (tester) async {
+    await player.playAll(tracks);
+    await tester.pumpWidget(host());
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widgetList<VinylDisc>(find.byType(VinylDisc))
+          .where((VinylDisc d) => d.spinning),
+      hasLength(lessThanOrEqualTo(1)),
+      reason: 'The records either side are built before they are reached. A '
+          'stack of them turning off screen is three tickers running for one '
+          'song, which is the kind of thing that shows up as heat rather than '
+          'as anything on screen.',
+    );
+  });
+
+  testWidgets('dragging the record to the left moves the queue on',
+      (tester) async {
+    await player.playAll(tracks);
+    await tester.pumpWidget(host());
+    await tester.pumpAndSettle();
+
+    expect(player.current!.id, 'a');
+
+    // Held, moved, and let go — the whole gesture rather than a fling, because
+    // the point of it is that the decision is made on release.
+    await tester.drag(find.byType(PageView), const Offset(-300, 0));
+    await tester.pumpAndSettle();
+
+    expect(
+      player.current!.id,
+      'b',
+      reason: 'You get the record you dragged towards, which is what makes the '
+          'direction something you can see rather than something you have to '
+          'be told.',
+    );
+  });
+
+  testWidgets('a small pull settles back rather than skipping',
+      (tester) async {
+    await player.playAll(tracks);
+    await tester.pumpWidget(host());
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.byType(PageView), const Offset(-24, 0));
+    await tester.pumpAndSettle();
+
+    expect(
+      player.current!.id,
+      'a',
+      reason: 'Changing your mind halfway has to be possible, which is the '
+          'whole difference between this and the fling it replaced.',
+    );
+  });
+
+  testWidgets('the queue moving on its own slides the record', (tester) async {
+    await player.playAll(tracks);
+    await tester.pumpWidget(host());
+    await tester.pumpAndSettle();
+
+    // What the end of a song does. Two pumps: the first lets the controller
+    // hear the engine's new index and rebuild, the second runs the post-frame
+    // callback that starts the movement.
+    await player.next();
+    await tester.pump();
+    await tester.pump();
+
+    final pages = tester.widget<PageView>(find.byType(PageView));
+    expect(
+      pages.controller!.page!,
+      lessThan(1.0),
+      reason: 'Still on its way rather than already arrived. Asserting the '
+          'half-way point of an animation by frame is flaky; asserting that it '
+          'has not finished on the frame it began is not, and it is the same '
+          'claim — a cut would be there instantly.',
+    );
+
+    await tester.pumpAndSettle();
+    expect(pages.controller!.page, 1.0);
+    expect(player.current!.id, 'b');
+  });
+}
+
+/// Just enough of an [AudioPlayer] to hold a queue and stay quiet.
+class _SilentPlayer implements AudioPlayer {
+  final _position = StreamController<Duration>.broadcast();
+  final _state = StreamController<PlayerState>.broadcast();
+  final _index = StreamController<int?>.broadcast();
+  final _errors = StreamController<PlayerException>.broadcast();
+  final _duration = StreamController<Duration?>.broadcast();
+
+  int _current = 0;
+
+  @override
+  Stream<Duration> get positionStream => _position.stream;
+
+  @override
+  Stream<Duration?> get durationStream => _duration.stream;
+
+  @override
+  Stream<PlayerState> get playerStateStream => _state.stream;
+
+  @override
+  Stream<int?> get currentIndexStream => _index.stream;
+
+  @override
+  Stream<PlayerException> get errorStream => _errors.stream;
+
+  @override
+  Future<Duration?> setAudioSources(
+    List<AudioSource> sources, {
+    bool useLazyPreparation = true,
+    dynamic shuffleOrder,
+    int? initialIndex,
+    Duration? initialPosition,
+    bool preload = true,
+  }) async {
+    _current = initialIndex ?? 0;
+    return null;
+  }
+
+  @override
+  Future<void> seek(Duration? position, {int? index}) async {
+    if (index != null) {
+      _current = index;
+      _index.add(index);
+    }
+  }
+
+  @override
+  Future<void> play() async {}
+
+  @override
+  Future<void> pause() async {}
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<void> seekToNext() async {
+    _current++;
+    _index.add(_current);
+  }
+
+  @override
+  Future<void> seekToPrevious() async {
+    _current--;
+    _index.add(_current);
+  }
+
+  @override
+  Future<void> setShuffleModeEnabled(bool enabled) async {}
+
+  @override
+  Future<void> setLoopMode(LoopMode mode) async {}
+
+  @override
+  bool get playing => false;
+
+  @override
+  ProcessingState get processingState => ProcessingState.ready;
+
+  @override
+  Duration get position => Duration.zero;
+
+  @override
+  Duration get bufferedPosition => Duration.zero;
+
+  @override
+  Stream<Duration> get bufferedPositionStream => const Stream<Duration>.empty();
+
+  @override
+  Duration? get duration => null;
+
+  @override
+  int? get currentIndex => _current;
+
+  @override
+  Future<void> dispose() async {
+    await _position.close();
+    await _state.close();
+    await _index.close();
+    await _errors.close();
+    await _duration.close();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
