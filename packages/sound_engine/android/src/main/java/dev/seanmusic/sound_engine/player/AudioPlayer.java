@@ -130,6 +130,20 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
     private Integer errorCode;
     private String errorMessage;
     private Integer currentIndex;
+
+    /**
+     * A flat URI list mirroring the queue, index-for-index — the same shape
+     * Windows keeps, for the same reason: a crossfade target arrives as an
+     * index into the queue Dart already owns, not a fresh AudioSource
+     * description, and there is no cheap way to read a URI back out of an
+     * already-built {@link MediaSource}. Kept in step with every mutation
+     * {@code player}'s own playlist receives — see the "load"/
+     * "concatenating*" branches in {@link #onMethodCall}.
+     */
+    private final List<String> queueUris = new ArrayList<String>();
+
+    /** The one crossfade in flight, or null between them. */
+    private CrossfadeSession crossfadeSession;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable bufferWatcher = new Runnable() {
         @Override
@@ -353,6 +367,12 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
         // currentIndex is sometimes null.
         if (!newIndex.equals(currentIndex)) {
             currentIndex = newIndex;
+            // Whatever moved the primary here — its own gapless advance, or
+            // a manual seek that happened to land on the fade's target —
+            // a crossfade waiting on this exact index is done.
+            if (crossfadeSession != null && crossfadeSession.notifyPrimaryIndex(newIndex)) {
+                crossfadeSession = null;
+            }
             return true;
         }
         return false;
@@ -462,6 +482,14 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                 Long initialPosition = getLong(call.argument("initialPosition"));
                 Integer initialIndex = call.argument("initialIndex");
                 Map<?, ?> audioSourceMap = call.argument("audioSource");
+                // A fresh load has no use for a fade that was headed toward
+                // whatever the queue used to contain.
+                if (crossfadeSession != null) {
+                    crossfadeSession.cancel();
+                    crossfadeSession = null;
+                }
+                queueUris.clear();
+                collectUris(audioSourceMap, queueUris);
                 MediaSource[] children = getAudioSourcesArray(audioSourceMap.get("children"));
                 ShuffleOrder shuffleOrder = decodeShuffleOrder(mapGet(audioSourceMap, "shuffleOrder"));
                 load(Arrays.asList(children), shuffleOrder,
@@ -513,14 +541,45 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                 result.success(new HashMap<String, Object>());
                 break;
             case "seek":
+                // A manual reposition has no clean meaning for a track that
+                // hasn't been promoted yet — cancel rather than guess which
+                // of the two players it was meant for.
+                if (crossfadeSession != null) {
+                    crossfadeSession.cancel();
+                    crossfadeSession = null;
+                }
                 Long position = getLong(call.argument("position"));
                 Integer index = call.argument("index");
                 seek(position == null ? C.TIME_UNSET : position / 1000, index, result);
                 break;
+            case "crossfadeTo": {
+                Integer targetIndex = call.argument("index");
+                Long durationMs = getLong(call.argument("durationMs"));
+                Long positionUs = getLong(call.argument("position"));
+                if (crossfadeSession != null) {
+                    crossfadeSession.cancel();
+                    crossfadeSession = null;
+                }
+                if (targetIndex != null && targetIndex >= 0 && targetIndex < queueUris.size()
+                        && durationMs != null && durationMs > 0) {
+                    long positionMs = positionUs != null ? positionUs / 1000 : 0;
+                    crossfadeSession = new CrossfadeSession(
+                        context, player, queueUris.get(targetIndex), positionMs,
+                        targetIndex, durationMs, handler);
+                }
+                result.success(new HashMap<String, Object>());
+                break;
+            }
             case "concatenatingInsertAll":
                 if (((String)call.argument("id")).length() == 0) {
-                    player.addMediaSources(call.argument("index"), getAudioSources(call.argument("children"))); 
+                    player.addMediaSources(call.argument("index"), getAudioSources(call.argument("children")));
                     player.setShuffleOrder(decodeShuffleOrder(call.argument("shuffleOrder")));
+                    List<String> insertedUris = new ArrayList<String>();
+                    for (Object child : (List<?>)call.argument("children")) {
+                        collectUris(child, insertedUris);
+                    }
+                    int insertAt = Math.min((Integer)call.argument("index"), queueUris.size());
+                    queueUris.addAll(insertAt, insertedUris);
                     result.success(new HashMap<String, Object>());
                 } else {
                     concatenating(call.argument("id"))
@@ -533,6 +592,11 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                 if (((String)call.argument("id")).length() == 0) {
                     player.removeMediaItems(call.argument("startIndex"), call.argument("endIndex"));
                     player.setShuffleOrder(decodeShuffleOrder(call.argument("shuffleOrder")));
+                    int removeFrom = Math.min((Integer)call.argument("startIndex"), queueUris.size());
+                    int removeTo = Math.min((Integer)call.argument("endIndex"), queueUris.size());
+                    if (removeTo > removeFrom) {
+                        queueUris.subList(removeFrom, removeTo).clear();
+                    }
                     result.success(new HashMap<String, Object>());
                 } else {
                     concatenating(call.argument("id"))
@@ -545,6 +609,11 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                 if (((String)call.argument("id")).length() == 0) {
                     player.moveMediaItem(call.argument("currentIndex"), call.argument("newIndex"));
                     player.setShuffleOrder(decodeShuffleOrder(call.argument("shuffleOrder")));
+                    int moveFrom = (Integer)call.argument("currentIndex");
+                    int moveTo = (Integer)call.argument("newIndex");
+                    if (moveFrom >= 0 && moveFrom < queueUris.size() && moveTo >= 0 && moveTo < queueUris.size()) {
+                        queueUris.add(moveTo, queueUris.remove(moveFrom));
+                    }
                     result.success(new HashMap<String, Object>());
                 } else {
                     concatenating(call.argument("id"))
@@ -630,6 +699,29 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
             mediaSources.put(id, mediaSource);
         }
         return mediaSource;
+    }
+
+    /**
+     * Collects the URIs out of a just_audio source description, in order —
+     * feeds {@link #queueUris}. Mirrors {@code CollectUris} in Windows'
+     * {@code audio_graph_player.cpp}: only what this app actually sends is
+     * understood, so an unsupported source is skipped rather than guessed at.
+     */
+    private static void collectUris(final Object json, final List<String> out) {
+        if (!(json instanceof Map)) return;
+        final Map<?, ?> map = (Map<?, ?>)json;
+        final Object type = map.get("type");
+        if ("concatenating".equals(type)) {
+            final Object children = map.get("children");
+            if (children instanceof List) {
+                for (Object child : (List<?>)children) collectUris(child, out);
+            }
+        } else if ("clipping".equals(type)) {
+            collectUris(map.get("child"), out);
+        } else {
+            final Object uri = map.get("uri");
+            if (uri instanceof String) out.add((String)uri);
+        }
     }
 
     private DefaultExtractorsFactory buildExtractorsFactory(Map<?, ?> options) {
@@ -1074,6 +1166,10 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
     }
 
     public void dispose() {
+        if (crossfadeSession != null) {
+            crossfadeSession.cancel();
+            crossfadeSession = null;
+        }
         if (processingState == ProcessingState.loading) {
             abortExistingConnection(true);
         }

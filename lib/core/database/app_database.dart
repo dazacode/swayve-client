@@ -2032,6 +2032,16 @@ abstract final class SettingKeys {
       'library_version_$deviceId';
   static const shuffle = 'player_shuffle';
   static const repeatMode = 'player_repeat';
+
+  /// Off by default: a crossfade is a deliberate taste, not a correction, and
+  /// must never be the thing standing between a fixed duration bug and a
+  /// silent listener concluding the fix didn't take.
+  static const crossfadeEnabled = 'player_crossfade_enabled';
+
+  /// Milliseconds. Stored as an int because [AppDatabase] has no setting type
+  /// for a [Duration] — every other timed setting in here does the same.
+  static const crossfadeDurationMs = 'player_crossfade_duration_ms';
+
   static const recentSearches = 'recent_searches';
   static const checkForUpdates = 'check_for_updates';
 

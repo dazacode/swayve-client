@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 
 // The interop interface that hands out the bytes behind an AudioFrame.
@@ -185,6 +186,10 @@ void AudioGraphPlayer::Dispose() {
   if (source_ != nullptr && completed_token_.value != 0) {
     source_.MediaSourceCompleted(completed_token_);
   }
+  if (incoming_source_ != nullptr) {
+    incoming_source_.Stop();
+    incoming_source_ = nullptr;
+  }
   source_ = nullptr;
   frame_input_ = nullptr;
   frame_output_ = nullptr;
@@ -286,6 +291,30 @@ void AudioGraphPlayer::ProcessQuantum() {
     if (frame_output_ == nullptr || frame_input_ == nullptr) return;
     output = frame_output_;
     input = frame_input_;
+
+    // The ramp itself: two property sets, timed off a clock this thread
+    // already has to hand. Nothing here waits, so it belongs in the same
+    // try_to_lock section as everything else this method may not block on.
+    if (crossfade_active_) {
+      const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+          std::chrono::steady_clock::now() - crossfade_start_);
+      double t = crossfade_duration_.count() > 0
+                     ? static_cast<double>(elapsed.count()) /
+                           static_cast<double>(crossfade_duration_.count())
+                     : 1.0;
+      t = std::clamp(t, 0.0, 1.0);
+      // Equal-power rather than linear: a straight-line crossfade dips in
+      // perceived loudness at the midpoint, because two signals at 0.5 gain
+      // each don't sum to one signal at full gain.
+      constexpr double kHalfPi = 1.5707963267948966;
+      if (source_ != nullptr) source_.OutgoingGain(std::cos(t * kHalfPi));
+      if (incoming_source_ != nullptr) {
+        incoming_source_.OutgoingGain(std::sin(t * kHalfPi));
+      }
+      if (t >= 1.0) {
+        crossfade_finished_.store(true, std::memory_order_release);
+      }
+    }
   }
 
   const int channels = std::max(channel_count_.load(), 1);
@@ -402,10 +431,116 @@ winrt::fire_and_forget AudioGraphPlayer::OpenAsync(
   }
 }
 
+winrt::fire_and_forget AudioGraphPlayer::CrossfadeAsync(
+    std::shared_ptr<AudioGraphPlayer> self, size_t index, int64_t position_us,
+    int duration_ms, uint64_t generation) {
+  co_await winrt::resume_background();
+
+  std::string uri;
+  {
+    std::lock_guard<std::mutex> guard(self->mutex_);
+    if (self->disposed_.load() || generation != self->generation_) co_return;
+    // Nothing to fade from before the graph exists — unlike OpenAsync, this
+    // never builds one from scratch.
+    if (!self->graph_ready_ || self->source_ == nullptr) co_return;
+    if (index >= self->queue_.size()) co_return;
+    uri = EncodeSpaces(self->queue_[index]);
+  }
+
+  MediaSourceAudioInputNode node{nullptr};
+  try {
+    const auto media = MediaSource::CreateFromUri(Uri(ToWide(uri)));
+    const auto result =
+        co_await self->graph_.CreateMediaSourceAudioInputNodeAsync(media);
+    if (result.Status() != MediaSourceAudioInputNodeCreationStatus::Success) {
+      co_return;
+    }
+    node = result.Node();
+  } catch (const winrt::hresult_error&) {
+    co_return;
+  }
+
+  std::lock_guard<std::mutex> guard(self->mutex_);
+  // Overtaken while decoding: a load, a seek or a newer crossfade request
+  // arrived first, and this one must not connect itself on top of it.
+  if (self->disposed_.load() || generation != self->generation_) {
+    node.Stop();
+    co_return;
+  }
+
+  // Joins the same frame_output_ the outgoing source is already connected
+  // to — AudioGraph mixes every node feeding one destination, which is the
+  // entire crossfade; nothing downstream of this needs to know two sources
+  // exist.
+  node.AddOutgoingConnection(self->frame_output_);
+  node.OutgoingGain(0.0);
+  node.PlaybackSpeedFactor(self->speed_);
+  if (position_us > 0) node.Seek(FromMicroseconds(position_us));
+
+  self->incoming_source_ = node;
+  self->crossfade_target_index_ = index;
+  self->crossfade_start_ = std::chrono::steady_clock::now();
+  self->crossfade_duration_ = std::chrono::milliseconds(duration_ms);
+  self->crossfade_active_ = true;
+  self->crossfade_finished_.store(false, std::memory_order_release);
+
+  if (self->playing_) node.Start();
+}
+
+void AudioGraphPlayer::CancelCrossfadeLocked() {
+  if (incoming_source_ != nullptr) {
+    incoming_source_.Stop();
+    incoming_source_ = nullptr;
+  }
+  crossfade_active_ = false;
+  crossfade_finished_.store(false, std::memory_order_release);
+}
+
+void AudioGraphPlayer::PromoteCrossfadeLocked() {
+  if (source_ != nullptr) {
+    if (completed_token_.value != 0) {
+      source_.MediaSourceCompleted(completed_token_);
+      completed_token_ = {};
+    }
+    source_.Stop();
+  }
+
+  source_ = incoming_source_;
+  incoming_source_ = nullptr;
+  current_index_ = crossfade_target_index_;
+  crossfade_active_ = false;
+  crossfade_finished_.store(false, std::memory_order_release);
+  track_ended_ = false;
+  reached_end_ = false;
+
+  if (source_ != nullptr) {
+    // The ramp should already have this at 1.0; setting it again is cheap
+    // insurance against float error leaving an audible residue of the fade.
+    source_.OutgoingGain(1.0);
+
+    std::weak_ptr<AudioGraphPlayer> weak = weak_from_this();
+    completed_token_ = source_.MediaSourceCompleted(
+        [weak](const MediaSourceAudioInputNode&, const IInspectable&) {
+          if (auto locked = weak.lock()) {
+            std::lock_guard<std::mutex> inner(locked->mutex_);
+            locked->track_ended_ = true;
+          }
+        });
+  }
+
+  // Deliberately not chain_->Reset(), unlike OpenAsync and SeekTo: those
+  // introduce a discontinuity the filter memory shouldn't carry across.
+  // Promotion introduces none — the audio has been continuous throughout the
+  // fade — and resetting here would itself put a click into it.
+}
+
 void AudioGraphPlayer::Play() {
   playing_ = true;
   if (!graph_ready_ || source_ == nullptr) return;
   source_.Start();
+  if (crossfade_active_ && incoming_source_ != nullptr) {
+    incoming_source_.Start();
+  }
   graph_.Start();
 }
 
@@ -484,7 +619,18 @@ void AudioGraphPlayer::Tick() {
 
   {
     std::lock_guard<std::mutex> guard(mutex_);
-    if (track_ended_) {
+
+    // A crossfade finishing — whether the ramp completed on its own or the
+    // outgoing track ended first, because a Dart-side timing estimate landed
+    // slightly early — is handled before the ordinary track_ended_ branch
+    // below, which must not also fire and advance the queue a second time.
+    const bool crossfade_done =
+        crossfade_active_ &&
+        (crossfade_finished_.load(std::memory_order_acquire) || track_ended_);
+    if (crossfade_done) {
+      track_ended_ = false;
+      PromoteCrossfadeLocked();
+    } else if (track_ended_) {
       track_ended_ = false;
 
       if (loop_mode_ == 1 && source_ != nullptr) {
@@ -541,6 +687,12 @@ void AudioGraphPlayer::HandleMethodCall(
   int64_t open_position = 0;
   uint64_t open_generation = 0;
 
+  std::shared_ptr<AudioGraphPlayer> crossfade_request;
+  size_t crossfade_index = 0;
+  int64_t crossfade_position = 0;
+  int crossfade_ms = 0;
+  uint64_t crossfade_generation = 0;
+
   {
     std::lock_guard<std::mutex> guard(mutex_);
 
@@ -551,6 +703,10 @@ void AudioGraphPlayer::HandleMethodCall(
         result->Error("load_error", "audioSource missing");
         return;
       }
+
+      // A fresh load has no use for a fade that was headed toward whatever
+      // the queue used to contain.
+      CancelCrossfadeLocked();
 
       queue_.clear();
       CollectUris(*source, &queue_);
@@ -583,6 +739,40 @@ void AudioGraphPlayer::HandleMethodCall(
       if (const auto* value = std::get_if<double>(ValueOrNull(*args, "speed"))) {
         speed_ = *value;
         if (source_ != nullptr) source_.PlaybackSpeedFactor(speed_);
+        // Kept in step so the two overlapping tracks don't drift apart in
+        // speed mid-fade.
+        if (incoming_source_ != nullptr) {
+          incoming_source_.PlaybackSpeedFactor(speed_);
+        }
+      }
+    } else if (method == "crossfadeTo" && args != nullptr) {
+      // Not part of just_audio's own protocol — Dart calls this directly,
+      // separately from load/seek, once it decides a transition should
+      // overlap rather than cut. No stacking: the newest request always
+      // wins over whatever was already arming or connected.
+      CancelCrossfadeLocked();
+
+      int64_t target_index = -1;
+      int64_t duration_ms = 0;
+      int64_t position = 0;
+      if (const auto* value = ValueOrNull(*args, "index")) {
+        if (!value->IsNull()) target_index = value->LongValue();
+      }
+      if (const auto* value = ValueOrNull(*args, "durationMs")) {
+        if (!value->IsNull()) duration_ms = value->LongValue();
+      }
+      if (const auto* value = ValueOrNull(*args, "position")) {
+        if (!value->IsNull()) position = value->LongValue();
+      }
+
+      if (target_index >= 0 &&
+          static_cast<size_t>(target_index) < queue_.size() &&
+          duration_ms > 0 && graph_ready_ && source_ != nullptr) {
+        crossfade_generation = ++generation_;
+        crossfade_request = shared_from_this();
+        crossfade_index = static_cast<size_t>(target_index);
+        crossfade_position = position;
+        crossfade_ms = static_cast<int>(duration_ms);
       }
     } else if (method == "setLoopMode" && args != nullptr) {
       if (const auto* value =
@@ -597,6 +787,11 @@ void AudioGraphPlayer::HandleMethodCall(
         shuffle_mode_ = *value;
       }
     } else if (method == "seek" && args != nullptr) {
+      // A manual reposition has no clean meaning for a track that hasn't
+      // been promoted yet — cancel rather than guess which of the two
+      // sources it was meant for.
+      CancelCrossfadeLocked();
+
       int64_t position = 0;
       if (const auto* at = ValueOrNull(*args, "position")) {
         if (!at->IsNull()) position = at->LongValue();
@@ -664,6 +859,10 @@ void AudioGraphPlayer::HandleMethodCall(
 
   if (open_request) {
     OpenAsync(open_request, open_index, open_position, open_generation);
+  }
+  if (crossfade_request) {
+    CrossfadeAsync(crossfade_request, crossfade_index, crossfade_position,
+                    crossfade_ms, crossfade_generation);
   }
 
   // Everything not handled above — pitch, skip-silence, the live-streaming

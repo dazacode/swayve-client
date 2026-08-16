@@ -81,8 +81,32 @@ Future<void> main() async {
     // call captures whatever `JustAudioPlatform.instance` is at the moment it
     // runs and installs a wrapper delegating to it. Installing ours afterwards
     // would discard that wrapper and take the lock-screen controls with it.
+    // Kept rather than discarded once installed: SoundEnginePlatform already
+    // knows the id of the one player it builds, which is exactly what its
+    // own crossfadeTo needs and nothing else has to solve for Android — see
+    // sound_engine's own doc comment on why that differs from Windows/iOS.
+    SoundEnginePlatform? soundEngine;
     if (Platform.isAndroid) {
-      JustAudioPlatform.instance = SoundEnginePlatform();
+      soundEngine = SoundEnginePlatform();
+      JustAudioPlatform.instance = soundEngine;
+    }
+
+    // Windows and iOS crossfade both need the id just_audio assigns its one
+    // player, and never exposes: see JustAudioChannelCrossfade's own doc
+    // comment. Capturing it is the only thing this wrapper does — playback
+    // itself still reaches the real engine exactly as the comment above
+    // describes, untouched by anything here. Before `JustAudioBackground.init`
+    // on iOS, and the order is load-bearing there for the same reason as the
+    // Android line above: that call captures whatever `JustAudioPlatform.instance`
+    // is at the moment it runs and installs a wrapper delegating to it.
+    // Installing ours afterwards would discard that wrapper and take the
+    // lock-screen controls with it. Windows never calls it at all, so the
+    // ordering is moot there, but installing at the same point keeps this
+    // block from needing to reason about two different places in the file.
+    JustAudioChannelCrossfade? channelCrossfade;
+    if (Platform.isWindows || Platform.isIOS) {
+      channelCrossfade = JustAudioChannelCrossfade(JustAudioPlatform.instance);
+      JustAudioPlatform.instance = channelCrossfade;
     }
 
     // Lock-screen and background playback. Only the mobile platforms have an
@@ -102,7 +126,11 @@ Future<void> main() async {
     final identity = await DeviceIdentity.load(database);
 
     final library = LibraryStore(database)..reload();
-    final player = PlayerController(library: library, database: database);
+    final player = PlayerController(
+      library: library,
+      database: database,
+      nativeCrossfade: channelCrossfade?.crossfadeTo ?? soundEngine?.crossfadeTo,
+    );
 
     // The plugins, built here rather than inside the widget tree because
     // `MobileController` takes the catalogue as a constructor argument — a

@@ -284,3 +284,12 @@ flutter:
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
 
+# iOS crossfade needs a capability just_audio's own protocol has no method
+# for, and iOS has no custom native layer of its own to add one to the way
+# sound_engine gives Android and Windows — see packages/just_audio_fork's own
+# VENDORING.md for the full reasoning and, importantly, what has and hasn't
+# been verified about it.
+dependency_overrides:
+  just_audio:
+    path: packages/just_audio_fork
+

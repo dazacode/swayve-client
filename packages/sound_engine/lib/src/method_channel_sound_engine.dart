@@ -17,7 +17,11 @@
 //     repository's lints ask for and upstream's do not.
 // Every other line is upstream's, deliberately: this is a wire client for a
 // protocol somebody else owns, and every gratuitous improvement to it is a way
-// for the next version to be harder to merge.
+// for the next version to be harder to merge. The one addition — crossfadeTo,
+// on both classes below — is called out at its own definition rather than
+// here, because it isn't a change to upstream's protocol at all: it's a
+// method outside it, the Android side of the same `crossfadeTo` this app's
+// Windows engine already answers. See sound_engine.dart's own doc comment.
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -28,10 +32,37 @@ import 'package:just_audio_platform_interface/just_audio_platform_interface.dart
 class SoundEnginePlatform extends JustAudioPlatform {
   static const _mainChannel = MethodChannel('dev.seanmusic.sound_engine/player.methods');
 
+  /// The player [init] most recently built, so [crossfadeTo] has an id to
+  /// call without the app needing to hold or thread one through itself — it
+  /// already has to reach `JustAudioPlatform.instance` to install this class
+  /// at all, which is exactly what a Windows/iOS caller would otherwise be
+  /// doing the equivalent of via `JustAudioChannelCrossfade`.
+  SoundEnginePlayer? _lastPlayer;
+
   @override
   Future<AudioPlayerPlatform> init(InitRequest request) async {
     await _mainChannel.invokeMethod<void>('init', request.toMap());
-    return SoundEnginePlayer(request.id);
+    return _lastPlayer = SoundEnginePlayer(request.id);
+  }
+
+  /// Begins mixing [queueIndex] in under whatever is already playing, ramping
+  /// one out and the other in over [fadeDuration]. A no-op before a player
+  /// exists — nothing has started yet for a track to fade from.
+  ///
+  /// See [SoundEnginePlayer.crossfadeTo] for what actually happens: unlike
+  /// Windows, the incoming track plays outside sound_engine's own DSP chain
+  /// for the length of the fade, because two players summing through one
+  /// chain is the exact race [DspChain]'s class comment warns against.
+  Future<void> crossfadeTo({
+    required int queueIndex,
+    required Duration fadeDuration,
+    Duration position = Duration.zero,
+  }) async {
+    await _lastPlayer?.crossfadeTo(
+      queueIndex: queueIndex,
+      fadeDuration: fadeDuration,
+      position: position,
+    );
   }
 
   @override
@@ -77,6 +108,23 @@ class SoundEnginePlayer extends AudioPlayerPlatform {
   Future<LoadResponse> load(LoadRequest request) async {
     return LoadResponse.fromMap((await _channel
         .invokeMethod<Map<dynamic, dynamic>>('load', request.toMap()))!);
+  }
+
+  /// Outside just_audio's own protocol — see this file's header comment —
+  /// so there is no upstream method for this to override. Fire-and-forget,
+  /// matching the native side: the outcome shows up on the ordinary event
+  /// streams once the fade finishes and the queue position flips, not as
+  /// this call's return value.
+  Future<void> crossfadeTo({
+    required int queueIndex,
+    required Duration fadeDuration,
+    Duration position = Duration.zero,
+  }) async {
+    await _channel.invokeMethod<void>('crossfadeTo', {
+      'index': queueIndex,
+      'durationMs': fadeDuration.inMilliseconds,
+      'position': position.inMicroseconds,
+    });
   }
 
   @override

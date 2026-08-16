@@ -12,6 +12,7 @@
 #include <winrt/Windows.Media.Core.h>
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -88,6 +89,27 @@ class AudioGraphPlayer : public std::enable_shared_from_this<AudioGraphPlayer> {
       std::shared_ptr<AudioGraphPlayer> self, size_t index,
       int64_t position_us, uint64_t generation);
 
+  // Connects queue position [index] alongside whatever is already playing and
+  // begins ramping one out and the other in over [duration_ms]. Runs on a
+  // background thread like OpenAsync, for the same reason: creating the node
+  // is awaited WinRT work. [generation] lets a superseded request — a load, a
+  // seek, or a newer crossfade — discard its own result.
+  static winrt::fire_and_forget CrossfadeAsync(
+      std::shared_ptr<AudioGraphPlayer> self, size_t index,
+      int64_t position_us, int duration_ms, uint64_t generation);
+
+  // Drops an in-flight or connected crossfade without promoting it. There is
+  // no clean meaning for "resume the fade" after a seek or a fresh load, so
+  // this is the only way out once one has been armed. Called with mutex_
+  // already held.
+  void CancelCrossfadeLocked();
+
+  // Retires the outgoing source and makes the incoming one current, exactly
+  // as OpenAsync would once a track finishes on its own — the queue, index
+  // and completion token all end up in the same shape either way. Called with
+  // mutex_ already held, from the platform thread inside Tick().
+  void PromoteCrossfadeLocked();
+
   bool EnsureGraphLocked();
 
   void Play();
@@ -120,6 +142,22 @@ class AudioGraphPlayer : public std::enable_shared_from_this<AudioGraphPlayer> {
   winrt::Windows::Media::Audio::MediaSourceAudioInputNode source_{nullptr};
   winrt::event_token quantum_token_{};
   winrt::event_token completed_token_{};
+
+  // The next track, connected to the same frame_output_ as [source_] so
+  // AudioGraph mixes the two — the actual crossfade — before either one
+  // reaches the filter. No completion token of its own: it isn't "current"
+  // until PromoteCrossfadeLocked says so.
+  winrt::Windows::Media::Audio::MediaSourceAudioInputNode incoming_source_{
+      nullptr};
+  bool crossfade_active_ = false;
+  size_t crossfade_target_index_ = 0;
+  std::chrono::steady_clock::time_point crossfade_start_{};
+  std::chrono::milliseconds crossfade_duration_{0};
+  // Set by the audio thread once the ramp reaches its end, read by Tick() on
+  // the platform thread — promotion itself touches channels and a completion
+  // token, which the audio thread must never do. Atomic because that read
+  // crosses threads outside mutex_'s protection, matching disposed_ below.
+  std::atomic<bool> crossfade_finished_{false};
 
   mutable std::mutex mutex_;
 

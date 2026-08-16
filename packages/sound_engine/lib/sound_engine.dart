@@ -87,6 +87,36 @@
 /// reasoning at that call site, which is where the ordering against
 /// `JustAudioBackground` also has to be got right.
 ///
+/// ## Crossfade
+///
+/// Each platform that owns playback answers a `crossfadeTo` method outside
+/// just_audio's own protocol, but reaches it a different way, because each
+/// arrived at "own playback" a different way.
+///
+/// On Windows, `AudioGraph`'s own mixing does the hard part: a second
+/// decoded source, connected to the same frame output node as the first, is
+/// summed in before either one reaches the filter — no second signal path to
+/// keep in step, no second `DspChain`. That lives natively in
+/// `AudioGraphPlayer::HandleMethodCall`'s `crossfadeTo` branch, on the same
+/// per-player channel just_audio's own client already uses. Reaching it from
+/// Dart needs the id that channel is named after, which just_audio generates
+/// internally and never hands back — [JustAudioChannelCrossfade] is where
+/// that gets solved: it wraps whatever [JustAudioPlatform.instance] already
+/// is, purely to see the id [InitRequest] carries past on its way through,
+/// then calls the native method directly. The same class answers iOS, once
+/// forked, for the same reason: a forked plugin is still upstream's plugin,
+/// still on upstream's channel name.
+///
+/// Android has no such single shared graph to mix into — two `ExoPlayer`s
+/// summing through one `DspChain` is exactly the race [DspChain]'s own
+/// class comment warns against — so its crossfade trades a little fidelity
+/// for a lot of safety: the incoming track plays on a second, plain
+/// `ExoPlayer` that never touches the chain, mixed by Android's own audio
+/// mixer the way two apps' sounds already mix, muted until the outgoing
+/// track's own chain-routed player has handed off. That id is already in
+/// hand — `SoundEnginePlatform` built the player it names — so
+/// [SoundEnginePlatform.crossfadeTo] needs no wrapper at all.
+///
 /// ## Adding a platform
 ///
 /// Implement those five methods, declare the platform in `pubspec.yaml`, and
@@ -113,3 +143,4 @@ export 'package:just_audio_platform_interface/just_audio_platform_interface.dart
     show JustAudioPlatform;
 
 export 'src/method_channel_sound_engine.dart';
+export 'src/just_audio_channel_crossfade.dart';

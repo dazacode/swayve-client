@@ -76,6 +76,21 @@ typedef RemoteAudioResolver = Future<ResolvedSource?> Function(Track track);
 /// cannot drift apart.
 typedef PlayabilityCheck = bool Function(Track track);
 
+/// Starts a native crossfade toward [queueIndex], where one exists.
+///
+/// A plain function type rather than a shared base class, because the
+/// platforms that can answer it have nothing else in common: Windows and iOS
+/// reach it through `JustAudioChannelCrossfade` (a wrapper this object never
+/// sees directly, only the one method it hands over), Android through
+/// `SoundEnginePlatform` — an id-capturing wrapper on the first two, a player
+/// already in hand on the third. This object only needs the one call, so
+/// that is the entire contract.
+typedef NativeCrossfadeCall = Future<void> Function({
+  required int queueIndex,
+  required Duration fadeDuration,
+  Duration position,
+});
+
 /// What happens when the queue runs out.
 enum PlayerRepeat {
   /// Playback stops at the end of the queue.
@@ -104,8 +119,10 @@ class PlayerController extends ChangeNotifier {
     required LibraryStore library,
     AudioPlayer? player,
     AppDatabase? database,
+    NativeCrossfadeCall? nativeCrossfade,
   })  : _library = library,
         _db = database,
+        _nativeCrossfade = nativeCrossfade,
         _player = player ?? AudioPlayer() {
     _restorePreferences();
 
@@ -117,6 +134,9 @@ class PlayerController extends ChangeNotifier {
       if (index == null || index < 0 || index >= _queue.length) return;
       if (_index == index) return;
       _index = index;
+      // A new song is on, crossfaded in or not — whichever it was, the fade
+      // toward it is done, and the next one has its own boundary to arm.
+      _crossfadeArmedFor = null;
       _registerPlay();
       // The queue moved on, so the look-ahead moves with it. Unawaited on
       // purpose: this is work for a song two ahead of the one that just
@@ -152,6 +172,11 @@ class PlayerController extends ChangeNotifier {
     // metadata claimed, and for a plugin track that claim is scraped off a line
     // of display text.
     _durationSubscription = _player.durationStream.listen(_recordDuration);
+
+    // Its own subscription rather than folded into the seek-settling one
+    // above, for the same reason that one gives: one subscription, one
+    // decision. This one watches for the moment a crossfade should start.
+    _crossfadeSubscription = _player.positionStream.listen(_maybeArmCrossfade);
   }
 
   /// just_audio's front end, which is not the same thing as just_audio's
@@ -166,11 +191,18 @@ class PlayerController extends ChangeNotifier {
   /// Optional, so tests can build a controller without a database.
   final AppDatabase? _db;
 
+  /// Reaches whichever native crossfade this platform supports, if any. Null
+  /// where none does yet, which is what makes [crossfadeSupported] a plain
+  /// field read rather than a platform check this object would otherwise
+  /// have to make itself. See [NativeCrossfadeCall].
+  final NativeCrossfadeCall? _nativeCrossfade;
+
   StreamSubscription<int?>? _indexSubscription;
   StreamSubscription<PlayerState>? _stateSubscription;
   StreamSubscription<Object>? _errorSubscription;
   StreamSubscription<Duration>? _positionSubscription;
   StreamSubscription<Duration?>? _durationSubscription;
+  StreamSubscription<Duration>? _crossfadeSubscription;
 
   /// The running order — exactly what the player will play, in order.
   List<Track> _queue = const [];
@@ -185,6 +217,17 @@ class PlayerController extends ChangeNotifier {
 
   bool _shuffle = false;
   PlayerRepeat _repeat = PlayerRepeat.off;
+
+  bool _crossfadeEnabled = false;
+  Duration _crossfadeDuration = const Duration(seconds: 4);
+
+  /// The id of the track a crossfade has already been started for, so a
+  /// position stream ticking several times a second doesn't call
+  /// [WindowsCrossfade.crossfadeTo] again on every tick inside the fade
+  /// window. Cleared the moment the queue actually advances — see
+  /// [_indexSubscription] — so the next boundary arms cleanly rather than
+  /// staying "already armed" for a track that isn't playing anymore.
+  String? _crossfadeArmedFor;
 
   final _random = math.Random();
 
@@ -240,6 +283,16 @@ class PlayerController extends ChangeNotifier {
 
   bool get shuffle => _shuffle;
   PlayerRepeat get repeat => _repeat;
+
+  /// Whether this build can actually run a crossfade, on this device, right
+  /// now — not whether the person wants one. [setCrossfadeEnabled] means
+  /// nothing where this is false, which is why Settings gates the whole
+  /// control on it rather than showing a switch that would silently do
+  /// nothing on two of three platforms.
+  bool get crossfadeSupported => _nativeCrossfade != null;
+
+  bool get crossfadeEnabled => _crossfadeEnabled;
+  Duration get crossfadeDuration => _crossfadeDuration;
 
   /// When playback will stop by itself, or null when no timer is set.
   DateTime? get sleepAt => _sleepAt;
@@ -751,6 +804,82 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  // ----------------------------------------------------------------- crossfade
+
+  /// The shortest fade worth calling a crossfade rather than a fumble, and
+  /// the longest one Settings offers — past a dozen seconds a "crossfade" is
+  /// really just two songs playing at once.
+  static const crossfadeMinDuration = Duration(seconds: 1);
+  static const crossfadeMaxDuration = Duration(seconds: 12);
+
+  Future<void> setCrossfadeEnabled(bool enabled) async {
+    if (_crossfadeEnabled == enabled) return;
+    _crossfadeEnabled = enabled;
+    _persist(SettingKeys.crossfadeEnabled, '$enabled');
+    notifyListeners();
+  }
+
+  Future<void> setCrossfadeDuration(Duration duration) async {
+    final clamped = Duration(
+      milliseconds: duration.inMilliseconds.clamp(
+        crossfadeMinDuration.inMilliseconds,
+        crossfadeMaxDuration.inMilliseconds,
+      ),
+    );
+    if (_crossfadeDuration == clamped) return;
+    _crossfadeDuration = clamped;
+    _persist(SettingKeys.crossfadeDurationMs, '${clamped.inMilliseconds}');
+    notifyListeners();
+  }
+
+  /// Starts the native crossfade once the current track has [_crossfadeDuration]
+  /// or less left to run.
+  ///
+  /// Watches [positionStream] rather than a timer armed once up front, because
+  /// [duration] itself can still change underneath a playing song — a plugin's
+  /// stated length can arrive after playback has already started, per
+  /// [_recordStatedDuration] — so the one figure worth trusting is whatever the
+  /// engine is reporting right now, read the same way [sleepAtEndOfTrack]
+  /// already does.
+  void _maybeArmCrossfade(Duration position) {
+    if (!crossfadeSupported || !_crossfadeEnabled) return;
+    // Fading a track into itself is a different feature — repeat-one exists
+    // to hear the same recording again, not a self-overlapping remix of it.
+    if (!hasNext || _repeat == PlayerRepeat.one) return;
+
+    final track = current;
+    if (track == null || _crossfadeArmedFor == track.id) return;
+
+    final remaining = duration - position;
+    if (remaining <= Duration.zero || remaining > _crossfadeDuration) return;
+
+    // Repeat-all can point "next" back at the top of the queue rather than
+    // the following index — the same wraparound the engine's own advance
+    // already resolves in [_applyModes]'s absence, just decided here because
+    // this object is what owns the running order.
+    final nextIndex = _index + 1 < _queue.length
+        ? _index + 1
+        : (_repeat == PlayerRepeat.all ? 0 : -1);
+    if (nextIndex < 0) return;
+
+    final nextTrack = _queue[nextIndex];
+    // Racing ahead of resolution would hand the native side an address it
+    // cannot yet reach. The look-ahead in [_resolveAhead] almost always wins
+    // this race; when it doesn't, the ordinary gapless advance is still
+    // there to fall back on for this one transition.
+    if (!nextTrack.isPlayableOffline && _resolved[nextTrack.id] == null) {
+      return;
+    }
+
+    _crossfadeArmedFor = track.id;
+    unawaited(
+      _nativeCrossfade!(
+        queueIndex: nextIndex,
+        fadeDuration: _crossfadeDuration,
+      ),
+    );
+  }
+
   // ------------------------------------------------------------ sleep timer
 
   /// Stops playback after [duration]. Passing null cancels a pending timer.
@@ -968,6 +1097,17 @@ class PlayerController extends ChangeNotifier {
       (mode) => mode.name == stored,
       orElse: () => PlayerRepeat.off,
     );
+    _crossfadeEnabled = db.getBoolSetting(SettingKeys.crossfadeEnabled);
+    final storedDurationMs = db.getIntSetting(
+      SettingKeys.crossfadeDurationMs,
+      fallback: _crossfadeDuration.inMilliseconds,
+    );
+    _crossfadeDuration = Duration(
+      milliseconds: storedDurationMs.clamp(
+        crossfadeMinDuration.inMilliseconds,
+        crossfadeMaxDuration.inMilliseconds,
+      ),
+    );
   }
 
   void _persist(String key, String value) => _db?.setSetting(key, value);
@@ -1130,13 +1270,35 @@ class PlayerController extends ChangeNotifier {
   /// Local file first, always. Streaming exists only so a song can be heard
   /// before it finishes syncing, or because the library it belongs to is one
   /// nothing can be kept from.
+  ///
+  /// The tag carries whichever duration this object currently trusts most —
+  /// see [duration] — rather than [Track.duration] on its own. That figure is
+  /// a database column, and a queue is often built the instant a stream
+  /// resolves, before [_recordStatedDuration] has had a chance to write the
+  /// resolver's answer back to it. Reading [_resolved] directly here closes
+  /// that gap: the address and its stated length arrive together, in the same
+  /// [ResolvedSource], so nothing about waiting for one to catch up to the
+  /// other.
+  ///
+  /// This is also the only figure that reaches iOS's lock screen and Control
+  /// Center. `just_audio_background` publishes whatever the *engine* reports
+  /// as a track's duration, correcting its own notification the moment the
+  /// two disagree — a good instinct aimed at the wrong number for a plugin
+  /// track, where the engine's reading is the one this app already learned
+  /// not to trust. Nothing this object writes to the database afterwards is
+  /// in time to stop that first, wrong publish.
   AudioSource _sourceFor(Track track) {
+    final stated = _resolved[track.id]?.duration;
+    final trusted = (stated != null && stated > Duration.zero)
+        ? stated
+        : (track.duration > Duration.zero ? track.duration : null);
+
     final tag = MediaItem(
       id: track.id,
       title: track.title,
       artist: track.artist,
       album: track.album,
-      duration: track.duration > Duration.zero ? track.duration : null,
+      duration: trusted,
       artUri: track.artworkPath == null ? null : Uri.file(track.artworkPath!),
     );
 
@@ -1147,14 +1309,42 @@ class PlayerController extends ChangeNotifier {
 
     final remote = _resolved[track.id];
     if (remote != null) {
-      return AudioSource.uri(
-        remote.uri,
-        // Empty is the common case and costs nothing; a plugin's service that
-        // requires a user agent or a referer is the case this exists for, and
-        // the SDK promises these are sufficient on their own.
-        headers: remote.headers.isEmpty ? null : remote.headers,
-        tag: tag,
-      );
+      // Empty is the common case and costs nothing; a plugin's service that
+      // requires a user agent or a referer is the case this exists for, and
+      // the SDK promises these are sufficient on their own.
+      final headers = remote.headers.isEmpty ? null : remote.headers;
+
+      // When the resolver stated exactly how long this stream runs, that is
+      // enforced as a hard stop rather than left as a number this app prints
+      // over whatever the engine decides to do.
+      //
+      // A rendition whose container and codec disagree about a sample rate
+      // can have the engine's own reading of it out by a factor of two — see
+      // [_recordDuration] — and that used to cost more than a wrong figure on
+      // screen. Auto-advance in just_audio fires off the engine actually
+      // reaching the end of the stream, so a track whose real audio stopped
+      // at three minutes but whose container claims six sat there for the
+      // three minutes' difference before the queue moved on: not frozen,
+      // just waiting on bytes that were never coming.
+      //
+      // Clipping to the stated length turns that claim into where playback
+      // *actually* ends. The engine reaches it, reports it as the track's own
+      // duration from then on, and stops precisely there rather than
+      // eventually — so the two things this was ever about follow from the
+      // one change: nothing left to wait out, and nothing left for
+      // just_audio_background to "correct" back to the wrong number.
+      //
+      // The tag belongs on the clip itself, not the source inside it — a
+      // wrapped source is what `just_audio_background` actually reads when
+      // walking the queue.
+      if (stated != null && stated > Duration.zero) {
+        return ClippingAudioSource(
+          child: AudioSource.uri(remote.uri, headers: headers),
+          end: stated,
+          tag: tag,
+        );
+      }
+      return AudioSource.uri(remote.uri, headers: headers, tag: tag);
     }
 
     // Should be unreachable — playAll filters these out — but a missing file
@@ -1188,6 +1378,7 @@ class PlayerController extends ChangeNotifier {
     unawaited(_errorSubscription?.cancel());
     unawaited(_positionSubscription?.cancel());
     unawaited(_durationSubscription?.cancel());
+    unawaited(_crossfadeSubscription?.cancel());
     unawaited(_player.dispose());
     super.dispose();
   }

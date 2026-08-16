@@ -1,0 +1,137 @@
+package dev.seanmusic.sound_engine.player;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.SystemClock;
+import androidx.media3.common.MediaItem;
+import androidx.media3.exoplayer.ExoPlayer;
+
+/**
+ * One crossfade in flight: a second, plain {@link ExoPlayer} playing the
+ * incoming track, ramped in against the primary player being ramped out.
+ *
+ * Deliberately outside sound_engine's {@code DspChain} — two players summing
+ * through one chain is exactly the race {@code DspChain}'s own class comment
+ * warns against, and this sidesteps it by never routing the incoming track
+ * through the chain at all. See {@code sound_engine.dart}'s own doc comment
+ * for the fidelity that trades away: the incoming track plays flat for the
+ * length of the fade, until it's the primary's turn to play it, chain and
+ * all. Mixing itself needs nothing from this class beyond that: Android's own
+ * audio mixer already sums whatever {@code AudioTrack}s are live, the same
+ * way a notification sound plays over music from another app.
+ *
+ * Ramped on a {@link Handler} tick rather than a sample-accurate audio
+ * callback — unlike WinRT's {@code AudioGraph}, nothing in the public
+ * ExoPlayer/AudioTrack API hands this app a per-buffer hook to ramp gain
+ * from. A tick every twentieth of a second is well under what a listener can
+ * hear as a step, and everything here already has to run on the same main
+ * thread {@link AudioPlayer} itself is driven from, so a periodic
+ * {@code postDelayed} is the natural fit rather than a new thread.
+ */
+final class CrossfadeSession {
+    private static final long TICK_MS = 50;
+    private static final double HALF_PI = Math.PI / 2;
+
+    private final ExoPlayer incoming;
+    private final ExoPlayer primary;
+    private final Handler handler;
+    private final int targetIndex;
+    private final long durationMs;
+    private final float baseVolume;
+    private final long startElapsedMs;
+    private final Runnable tick = this::onTick;
+    private boolean finished;
+
+    CrossfadeSession(
+        Context context,
+        ExoPlayer primary,
+        String uri,
+        long positionMs,
+        int targetIndex,
+        long durationMs,
+        Handler handler
+    ) {
+        this.primary = primary;
+        this.targetIndex = targetIndex;
+        this.durationMs = durationMs;
+        this.handler = handler;
+        // Read once, up front: chasing a live change to the user's volume
+        // slider mid-fade would need its own coordination, and a crossfade is
+        // short enough that the setting cannot plausibly move under it.
+        this.baseVolume = primary.getVolume();
+        this.startElapsedMs = SystemClock.elapsedRealtime();
+
+        incoming = new ExoPlayer.Builder(context).build();
+        if (positionMs > 0) {
+            incoming.setMediaItem(MediaItem.fromUri(uri), positionMs);
+        } else {
+            incoming.setMediaItem(MediaItem.fromUri(uri));
+        }
+        incoming.setVolume(0f);
+        incoming.prepare();
+        incoming.setPlayWhenReady(true);
+
+        handler.postDelayed(tick, TICK_MS);
+    }
+
+    /**
+     * Tells this session the primary's own reported index just changed,
+     * however it changed — a natural gapless advance or a manual seek that
+     * happened to land on the same place. Returns true once this was the
+     * fade's own target and the session has finished itself; the caller
+     * should drop its reference either way once true comes back.
+     */
+    boolean notifyPrimaryIndex(int index) {
+        if (finished || index != targetIndex) return false;
+        finish();
+        return true;
+    }
+
+    private void onTick() {
+        if (finished) return;
+        final long elapsed = SystemClock.elapsedRealtime() - startElapsedMs;
+        final float t = durationMs > 0
+            ? Math.min(1f, (float) elapsed / (float) durationMs)
+            : 1f;
+        // Equal-power rather than linear: a straight-line crossfade dips in
+        // perceived loudness at the midpoint, because two signals at 0.5
+        // gain each don't sum to one signal at full gain.
+        final float outGain = (float) Math.cos(t * HALF_PI);
+        final float inGain = (float) Math.sin(t * HALF_PI);
+        primary.setVolume(baseVolume * outGain);
+        incoming.setVolume(inGain);
+
+        if (t >= 1f) {
+            // The ramp finished before the primary's own gapless advance
+            // caught up to it — force the handoff rather than leave the
+            // primary sitting near-silent, still on the outgoing track,
+            // waiting for an advance that may be seconds away yet.
+            forceHandoff();
+            return;
+        }
+        handler.postDelayed(tick, TICK_MS);
+    }
+
+    /** Hands off directly rather than waiting on the primary's own advance. */
+    private void forceHandoff() {
+        if (finished) return;
+        final long incomingPosition = incoming.getCurrentPosition();
+        primary.seekTo(targetIndex, incomingPosition);
+        finish();
+    }
+
+    private void finish() {
+        if (finished) return;
+        finished = true;
+        handler.removeCallbacks(tick);
+        primary.setVolume(baseVolume);
+        incoming.stop();
+        incoming.release();
+    }
+
+    /** Drops this fade without promoting it — a fresh load or a manual seek
+     * has no clean meaning for a track that hasn't taken over yet. */
+    void cancel() {
+        finish();
+    }
+}

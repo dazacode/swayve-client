@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_background/just_audio_background.dart' show MediaItem;
 import 'package:music_sync/core/database/app_database.dart';
 import 'package:music_sync/core/models/track.dart';
 import 'package:music_sync/core/services/library_store.dart';
@@ -451,6 +452,62 @@ void main() {
         const Duration(minutes: 3, seconds: 7),
         reason: 'A plugin that does not state a length must not cost the host '
             'the only other answer it has.',
+      );
+    });
+
+    test('is enforced as the real end of the stream, not just a label',
+        () async {
+      await resolveWith(const Duration(minutes: 3, seconds: 7));
+
+      final built = engine.loaded.single.single;
+      expect(
+        built,
+        isA<ClippingAudioSource>(),
+        reason: 'A rendition whose container and codec disagree about a '
+            'sample rate can have the engine\'s own reading of it out by a '
+            'factor of two, and just_audio only stops decoding — and only '
+            'auto-advances — once it reaches whatever end it was told '
+            'about. Clipping to the length the resolver stated makes that '
+            'the real playback boundary, not just a number printed over '
+            'whatever the engine decides to do.',
+      );
+      expect(
+        (built as ClippingAudioSource).end,
+        const Duration(minutes: 3, seconds: 7),
+      );
+    });
+
+    test(
+      'reaches the Now Playing tag before the database row is corrected',
+      () async {
+        await resolveWith(const Duration(minutes: 3, seconds: 7));
+
+        final built = engine.loaded.single.single as ClippingAudioSource;
+        expect(
+          (built.tag as MediaItem).duration,
+          const Duration(minutes: 3, seconds: 7),
+          reason: 'This tag is what just_audio_background publishes to '
+              'iOS\'s lock screen and Control Center — and it corrects its '
+              'own publish the moment the *engine\'s* reading disagrees '
+              'with it, which is the reading this app already knows not to '
+              'trust for a plugin track. Reading the stated length off the '
+              'resolved source directly, rather than off the database row, '
+              'is what keeps that first publish from ever being wrong: the '
+              'row is corrected by a write that lands after the source is '
+              'already built.',
+        );
+      },
+    );
+
+    test('does not clip a track nothing stated a length for', () async {
+      await resolveWith(null);
+
+      expect(
+        engine.loaded.single.single,
+        isNot(isA<ClippingAudioSource>()),
+        reason: 'Clipping to an unstated length would be a guess, and a '
+            'wrong guess truncates a song early rather than merely '
+            'mislabels it.',
       );
     });
   });
