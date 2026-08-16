@@ -119,8 +119,29 @@ final class CrossfadeSession {
      */
     boolean notifyPrimaryIndex(int index) {
         if (finished || index != targetIndex) return false;
+        syncPrimaryToIncomingPosition();
         finish();
         return true;
+    }
+
+    /**
+     * Lands the primary's own copy of the target track at wherever the
+     * incoming player actually reached, rather than at its own beginning.
+     *
+     * The primary's copy was never played — only preloaded — so left alone
+     * it starts a handoff from position zero regardless of how much of the
+     * track the audience already heard blended in during the fade. That
+     * isn't a glitch, it's a second, audible take of the same intro. Called
+     * from both ways this session can end successfully: {@link #forceHandoff}
+     * and this natural-advance path both hand the primary a track it hasn't
+     * actually started, and both need the same correction.
+     */
+    private void syncPrimaryToIncomingPosition() {
+        // Always seeks, even when incomingPosition is 0 — forceHandoff relies
+        // on this call to *switch* the primary to targetIndex at all when the
+        // primary hasn't advanced there on its own yet; skipping the call for
+        // a zero position would skip that switch too.
+        primary.seekTo(targetIndex, incoming.getCurrentPosition());
     }
 
     private void onTick() {
@@ -169,8 +190,7 @@ final class CrossfadeSession {
     /** Hands off directly rather than waiting on the primary's own advance. */
     private void forceHandoff() {
         if (finished) return;
-        final long incomingPosition = incoming.getCurrentPosition();
-        primary.seekTo(targetIndex, incomingPosition);
+        syncPrimaryToIncomingPosition();
         finish();
     }
 

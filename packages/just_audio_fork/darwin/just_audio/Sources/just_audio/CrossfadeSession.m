@@ -105,8 +105,30 @@ static void *kCrossfadeIncomingStatusContext = &kCrossfadeIncomingStatusContext;
 
 - (BOOL)notifyPrimaryIndex:(int)index {
     if (_finished || index != _targetIndex) return NO;
+    [self syncPrimaryToIncomingPosition];
     [self finish];
     return YES;
+}
+
+/// Lands the primary's own copy of the target track at wherever the
+/// incoming player actually reached, rather than at its own beginning.
+///
+/// The primary's copy was never played — only preloaded — so left alone it
+/// starts a handoff from position zero regardless of how much of the track
+/// the audience already heard blended in during the fade. That isn't a
+/// glitch, it's a second, audible take of the same intro. Called from both
+/// ways this session can end successfully: the primary's own natural
+/// advance winning the race against the ramp (above), and onTick forcing
+/// the handoff itself — both hand the primary a track it hasn't actually
+/// started.
+- (void)syncPrimaryToIncomingPosition {
+    CMTime position = _incoming.currentTime;
+    if (!CMTIME_IS_VALID(position) || CMTimeCompare(position, kCMTimeZero) <= 0) return;
+    if (_primary.currentItem == nil) return;
+    [_primary.currentItem seekToTime:position
+                     toleranceBefore:kCMTimeZero
+                      toleranceAfter:kCMTimeZero
+                   completionHandler:nil];
 }
 
 - (void)onTick {
@@ -142,6 +164,7 @@ static void *kCrossfadeIncomingStatusContext = &kCrossfadeIncomingStatusContext;
         _rampDone = YES;
         if (_primary.currentItem != nil) {
             [_primary advanceToNextItem];
+            [self syncPrimaryToIncomingPosition];
         }
         [self finish];
     }
