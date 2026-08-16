@@ -22,3 +22,9 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
+    # Vendored verbatim from upstream just_audio 0.10.6 — see
+    # packages/just_audio_fork/VENDORING.md. Written before Dart's
+    # super-parameters existed, and a lint package bump surfacing that as
+    # style advice is not a reason to restyle someone else's code we're
+    # deliberately keeping diffable against upstream.
+    - packages/just_audio_fork/**
