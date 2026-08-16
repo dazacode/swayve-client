@@ -58,11 +58,37 @@ class ExploreScreen extends StatefulWidget {
   State<ExploreScreen> createState() => _ExploreScreenState();
 }
 
-/// Which kind of result the reader wants to see. The same four the desktop
-/// offers, because narrowing a search is not a per-platform idea.
+/// Which kind of result the reader wants to see.
+///
+/// The desktop's own search has a filter of the same name and shape, minus
+/// [videos] — it does not draw the uploads section at all, so a chip for it
+/// there would select an empty screen. That is a real gap and it is not this
+/// change's to close: a plugin's uploads are as invisible on the computer now
+/// as they were before, which is a separate piece of work with its own layout
+/// questions.
 enum _Filter {
   all('All'),
   songs('Songs'),
+
+  /// Uploads, on their own.
+  ///
+  /// **This reverses an earlier decision, and the earlier one was wrong about
+  /// what people search for.** Videos used to appear under the songs filter,
+  /// on the reasoning that a video result *is* a song somebody is looking for —
+  /// only the provenance differs — and that a chip of its own would make
+  /// finding a remix something you had to know to ask for.
+  ///
+  /// What that missed is the direction people actually come at it from. The
+  /// reason to search a service rather than the music already on the phone is
+  /// very often the thing the catalogue does not have: the type beat, the
+  /// unreleased track, the demo, the live rip. Every one of those is an upload,
+  /// and folding them in under "Songs" meant the only way to see them was to
+  /// scroll past every licensed release that matched first — with no way to say
+  /// "not those, the other ones", which is the whole of what somebody means
+  /// when they go looking for a beat.
+  ///
+  /// It stays in "All" as well, so nothing has to be asked for to be found.
+  videos('Videos'),
   albums('Albums'),
   artists('Artists');
 
@@ -1826,11 +1852,8 @@ class _Results extends StatelessWidget {
     final showArtists = _shows(_Filter.artists) && results.artists.isNotEmpty;
     final showAlbums = _shows(_Filter.albums) && results.albums.isNotEmpty;
     final showTracks = _shows(_Filter.songs) && groups.isNotEmpty;
-    // Under the songs filter rather than one of their own. A video result is a
-    // song somebody is looking for — it is only the provenance that differs —
-    // and a filter chip for it would make finding a remix a thing you have to
-    // know to ask for.
-    final showVideos = _shows(_Filter.songs) && results.videos.isNotEmpty;
+    // Their own filter now — see [_Filter.videos] for why that changed.
+    final showVideos = _shows(_Filter.videos) && results.videos.isNotEmpty;
 
     if (!showArtists && !showAlbums && !showTracks && !showVideos) {
       return const EmptyState(

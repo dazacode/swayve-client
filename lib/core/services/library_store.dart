@@ -408,15 +408,58 @@ class LibraryStore extends ChangeNotifier {
     return null;
   }
 
-  /// Local, offline substring search across titles, artists and albums.
+  /// Local, offline search across titles, artists and albums.
+  ///
+  /// ## Every word, anywhere, rather than the whole phrase in one field
+  ///
+  /// This used to ask whether the title, the artist or the album *contained the
+  /// query as one unbroken string*, and both halves of that were too strict.
+  ///
+  /// The phrase half quietly threw away most of what a plugin had just been
+  /// asked for. Search "nine vicious type beat" and YouTube Music answers with
+  /// twenty uploads it considers matches; three of them happen to carry those
+  /// four words with nothing in between, and the rest are "nine vicious
+  /// **sample** type beat", "nine vicious **+ patrick +** emotions type beat"
+  /// and so on. Every one of those was filed in the table and then dropped on
+  /// the way to the screen — so the service ranked twenty results and the app
+  /// re-judged them with a stricter rule and showed three. The section did not
+  /// look filtered, it looked empty, and the natural conclusion was that the
+  /// service had nothing.
+  ///
+  /// The per-field half fails a different way: "kanye graduation" is a
+  /// perfectly ordinary thing to type and no single field ever contains it,
+  /// because the artist is in one and the record is in another.
+  ///
+  /// So a query is split into words, and a song matches when *all* of them
+  /// appear somewhere across its title, artist and album. That is what
+  /// somebody typing several words means — narrow it with each one — and it is
+  /// only ever more permissive than what it replaces: a one-word query behaves
+  /// exactly as before, and a phrase that did match still does.
+  ///
+  /// Ranking is still the library's own order, which for a search that just ran
+  /// puts the newly filed rows where the service put them.
   SearchResults search(String query) {
-    final needle = query.trim().toLowerCase();
-    if (needle.isEmpty) return const SearchResults.empty();
+    final terms = query
+        .toLowerCase()
+        .split(RegExp(r'\s+'))
+        .where((term) => term.isNotEmpty)
+        .toList();
+    if (terms.isEmpty) return const SearchResults.empty();
 
-    bool matches(String value) => value.toLowerCase().contains(needle);
+    // One lowercased haystack per candidate rather than one per field, so a
+    // query can spread its words across the three of them. The spaces between
+    // are what stop a word from matching across a join — "…Nine" and "Vicious…"
+    // must not add up to "ninevicious".
+    bool matches(String haystack) {
+      final lower = haystack.toLowerCase();
+      for (final term in terms) {
+        if (!lower.contains(term)) return false;
+      }
+      return true;
+    }
 
-    final matched = _tracks
-        .where((t) => matches(t.title) || matches(t.artist) || matches(t.album));
+    final matched =
+        _tracks.where((t) => matches('${t.title} ${t.artist} ${t.album}'));
 
     // Songs and video uploads are counted separately rather than sharing one
     // ceiling. A single popular song can have thirty uploads of it — covers,
@@ -426,8 +469,10 @@ class LibraryStore extends ChangeNotifier {
     // anything.
     final tracks = matched.where((t) => !t.isVideo).take(60).toList();
     final videos = matched.where((t) => t.isVideo).take(40).toList();
+    // A record is its name and who made it, joined for the same reason a song's
+    // three fields are: "kanye graduation" is one of them and one of the other.
     final albums =
-        _albums.where((a) => matches(a.name) || matches(a.artist)).take(24).toList();
+        _albums.where((a) => matches('${a.name} ${a.artist}')).take(24).toList();
     final artists = _artists.where((a) => matches(a.name)).take(24).toList();
 
     return SearchResults(

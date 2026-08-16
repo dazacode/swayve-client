@@ -93,4 +93,64 @@ void main() {
           'does not exist.',
     );
   });
+
+  group('several words narrow rather than exclude', () {
+    setUp(() {
+      // What a real service answers with. Search "nine vicious type beat" and
+      // the uploads that come back mostly carry those words with other words
+      // between them — which is what an upload title looks like.
+      db.upsertTracks([
+        song('u1', title: '[free] nine vicious type beat - rick n morty',
+            isVideo: true),
+        song('u2', title: '(free) nine vicious sample type beat - "only u"',
+            isVideo: true),
+        song('u3', title: '[free] nine vicious + patrick + emotions type beat',
+            isVideo: true),
+      ]);
+      library.reload();
+    });
+
+    test('words may be spread through the title', () {
+      final results = library.search('nine vicious type beat');
+
+      expect(
+        results.videos.map((Track t) => t.id),
+        containsAll(<String>['u1', 'u2', 'u3']),
+        reason: 'Asking for the four words as one unbroken string matched only '
+            'the one upload that happens to carry them that way. The service '
+            'had already judged all three to be answers to this query, and the '
+            'app re-judged them with a stricter rule and threw two away — so '
+            'the section looked empty rather than filtered.',
+      );
+    });
+
+    test('a word that is nowhere still excludes', () {
+      final results = library.search('nine vicious harpsichord');
+
+      expect(
+        results.videos,
+        isEmpty,
+        reason: 'Every word has to appear somewhere. Matching on any one of '
+            'them would make each extra word widen the search, which is the '
+            'opposite of what typing another word means.',
+      );
+    });
+
+    test('the words may be spread across different fields', () {
+      final results = library.search('nightdrive aster');
+
+      expect(
+        results.tracks.map((Track t) => t.id),
+        ['s1'],
+        reason: 'One word is the title and the other is the artist, and no '
+            'single field has ever contained both. "Kanye graduation" is the '
+            'same shape and is a perfectly ordinary thing to type.',
+      );
+    });
+
+    test('one word behaves exactly as it always did', () {
+      expect(library.search('nightdrive').tracks.map((Track t) => t.id), ['s1']);
+      expect(library.search('unreleased').videos.single.id, 'v1');
+    });
+  });
 }
