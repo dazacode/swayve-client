@@ -567,7 +567,8 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                     crossfadeSession = new CrossfadeSession(
                         context, player, queueUris.get(targetIndex), positionMs,
                         targetIndex, durationMs,
-                        fadeElapsedMs != null ? fadeElapsedMs : 0L, handler);
+                        fadeElapsedMs != null ? fadeElapsedMs : 0L, handler,
+                        () -> crossfadeSession = null);
                 }
                 result.success(new HashMap<String, Object>());
                 break;

@@ -4,6 +4,8 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.SystemClock;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
 
 /**
@@ -40,6 +42,25 @@ final class CrossfadeSession {
     private final float baseVolume;
     private final long startElapsedMs;
     private final Runnable tick = this::onTick;
+    /** Told once, if the incoming stream fails before this session promotes it. */
+    private final Runnable onFailed;
+    private final Player.Listener incomingListener = new Player.Listener() {
+        @Override
+        public void onPlayerError(PlaybackException error) {
+            // The incoming stream is a *second* connection to whatever URI the
+            // primary's own playlist is already holding — for a plugin whose
+            // address is single-use or session-bound (YouTube's signed
+            // googlevideo URLs, notably) that duplicate connection is exactly
+            // the kind of thing the service can refuse. Left unhandled, the
+            // tick loop below has no idea this happened: it ramps toward a
+            // player producing nothing (silence) and, at forceHandoff, seeks
+            // the primary onto a position that was never actually reached.
+            // Aborting here instead means the ordinary gapless advance — the
+            // path that already works for this exact track outside a fade —
+            // is what the queue falls back on.
+            abort();
+        }
+    };
     private boolean finished;
 
     CrossfadeSession(
@@ -50,12 +71,14 @@ final class CrossfadeSession {
         int targetIndex,
         long durationMs,
         long fadeElapsedMs,
-        Handler handler
+        Handler handler,
+        Runnable onFailed
     ) {
         this.primary = primary;
         this.targetIndex = targetIndex;
         this.durationMs = durationMs;
         this.handler = handler;
+        this.onFailed = onFailed;
         // Read once, up front: chasing a live change to the user's volume
         // slider mid-fade would need its own coordination, and a crossfade is
         // short enough that the setting cannot plausibly move under it.
@@ -63,6 +86,7 @@ final class CrossfadeSession {
         this.startElapsedMs = SystemClock.elapsedRealtime() - Math.max(0L, fadeElapsedMs);
 
         incoming = new ExoPlayer.Builder(context).build();
+        incoming.addListener(incomingListener);
         if (positionMs > 0) {
             incoming.setMediaItem(MediaItem.fromUri(uri), positionMs);
         } else {
@@ -73,6 +97,15 @@ final class CrossfadeSession {
         incoming.setPlayWhenReady(true);
 
         handler.postDelayed(tick, TICK_MS);
+    }
+
+    /** Drops the fade because the incoming stream itself failed, restoring
+     * the primary to full volume rather than leaving it ramped down toward a
+     * track that isn't actually going to play. */
+    private void abort() {
+        if (finished) return;
+        finish();
+        onFailed.run();
     }
 
     /**
@@ -126,6 +159,7 @@ final class CrossfadeSession {
         finished = true;
         handler.removeCallbacks(tick);
         primary.setVolume(baseVolume);
+        incoming.removeListener(incomingListener);
         incoming.stop();
         incoming.release();
     }

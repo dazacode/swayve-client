@@ -1160,6 +1160,12 @@
                                                           durationMs:durationMs
                                                           fadeElapsedMs:fadeElapsedMs
                                                           baseVolume:_volume];
+    __weak __typeof__(self) weakSelf = self;
+    _crossfadeSession.onFailed = ^{
+        __typeof__(self) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf->_crossfadeSession = nil;
+    };
 }
 
 - (void)setSpeed:(float)speed {

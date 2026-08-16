@@ -5,6 +5,7 @@ static const NSTimeInterval kTickInterval = 1.0 / 60.0;
 @interface CrossfadeSession () {
     AVQueuePlayer *_primary;
     AVPlayer *_incoming;
+    AVPlayerItem *_incomingItem;
     NSTimer *_timer;
     int _targetIndex;
     NSTimeInterval _durationSeconds;
@@ -12,8 +13,11 @@ static const NSTimeInterval kTickInterval = 1.0 / 60.0;
     CFAbsoluteTime _startTime;
     BOOL _finished;
     BOOL _rampDone;
+    BOOL _observingIncomingItem;
 }
 @end
+
+static void *kCrossfadeIncomingStatusContext = &kCrossfadeIncomingStatusContext;
 
 /// Ramped on an NSTimer tick rather than a sample-accurate audio callback —
 /// nothing in the public AVFoundation API hands this plugin a per-buffer hook
@@ -54,6 +58,13 @@ static const NSTimeInterval kTickInterval = 1.0 / 60.0;
     _finished = NO;
     _rampDone = NO;
 
+    _incomingItem = item;
+    [_incomingItem addObserver:self
+                     forKeyPath:@"status"
+                        options:NSKeyValueObservingOptionNew
+                        context:kCrossfadeIncomingStatusContext];
+    _observingIncomingItem = YES;
+
     _incoming = [AVPlayer playerWithPlayerItem:item];
     _incoming.volume = 0.0f;
     [_incoming play];
@@ -65,6 +76,30 @@ static const NSTimeInterval kTickInterval = 1.0 / 60.0;
         [weakSelf onTick];
     }];
     return self;
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath
+                       ofObject:(id)object
+                         change:(NSDictionary<NSString *, id> *)change
+                        context:(void *)context {
+    if (context != kCrossfadeIncomingStatusContext) return;
+    if (((AVPlayerItem *)object).status != AVPlayerItemStatusFailed) return;
+    // The incoming item is a *second* connection to whatever address the
+    // primary's own queue already holds — for an address that is single-use
+    // or session-bound (YouTube's signed googlevideo URLs, notably) that
+    // duplicate connection is exactly what a service can refuse. Left
+    // unhandled, onTick has no idea this happened: it ramps toward a player
+    // producing nothing (silence), and forceHandoff would advance the primary
+    // regardless. Aborting here instead means the ordinary gapless advance —
+    // the path that already works for this exact track outside a fade — is
+    // what the queue falls back on.
+    [self abort];
+}
+
+- (void)abort {
+    if (_finished) return;
+    [self finish];
+    if (self.onFailed) self.onFailed();
 }
 
 - (BOOL)notifyPrimaryIndex:(int)index {
@@ -99,6 +134,11 @@ static const NSTimeInterval kTickInterval = 1.0 / 60.0;
     _finished = YES;
     [_timer invalidate];
     _timer = nil;
+    if (_observingIncomingItem) {
+        [_incomingItem removeObserver:self forKeyPath:@"status" context:kCrossfadeIncomingStatusContext];
+        _observingIncomingItem = NO;
+    }
+    _incomingItem = nil;
     _primary.volume = _baseVolume;
     [_incoming pause];
     _incoming = nil;

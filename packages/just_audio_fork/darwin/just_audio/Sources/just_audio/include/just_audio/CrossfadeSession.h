@@ -21,6 +21,16 @@ NS_ASSUME_NONNULL_BEGIN
                   fadeElapsedMs:(long long)fadeElapsedMs
                       baseVolume:(float)baseVolume;
 
+/// Told once, if [item] fails before this session promotes it — never for any
+/// other reason a session ends. The incoming item is a *second* connection to
+/// whatever address the primary's own queue already holds, and for an address
+/// that is single-use or session-bound that duplicate connection is exactly
+/// what a service can refuse. AudioPlayer is the one that knows what recovery
+/// means here — dropping its reference to this session and letting the
+/// primary's own, separately-buffered copy carry on via the ordinary gapless
+/// path — so this only reports the failure rather than acting on it.
+@property(nonatomic, copy, nullable) void (^onFailed)(void);
+
 /// Tells this session the primary's own reported index just changed,
 /// however it changed — a natural gapless advance or a manual seek that
 /// happened to land on the same place. Returns YES once this was the fade's
