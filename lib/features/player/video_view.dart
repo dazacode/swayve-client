@@ -396,31 +396,138 @@ class _PluginVideoViewState extends State<PluginVideoView> {
   Widget build(BuildContext context) => WebViewWidget(controller: _web);
 }
 
-/// The page would not load.
+/// There is no video to watch, and why.
 ///
-/// Named as a fact about the video rather than about the app, and it says
-/// which service failed — the one actionable thing here is knowing whether to
-/// wait, or whether this particular song simply is not watchable. The audio is
-/// unaffected and the way back to it is the same toggle that got here, which
-/// is why nothing in this state offers a button of its own.
+/// ## Why this grew buttons
+///
+/// It used to be a translucent panel with one sentence in it, drawn over a web
+/// view that was still on screen. That was two mistakes at once. The panel was
+/// translucent because it was meant to sit over a picture, and what it actually
+/// sat over was the service's own refusal notice — so the two messages read
+/// through each other, in a grey band across the middle of a black screen. And
+/// the reasoning behind having no buttons — that the way back is the toggle
+/// that got here — was true of the toggle and false of everything else: the
+/// service's notice carries a "watch on YouTube" button, that button is inside
+/// a frame whose navigation this app blocks, and pressing it did nothing.
+///
+/// So the frame comes down and this stands on its own ground, which is why it
+/// is opaque now. The two things somebody can actually do are the two things
+/// offered. [onOpen] is the honest answer to the commonest failure by far —
+/// a rights holder who allows a video on YouTube and nowhere else, which is
+/// not a fault to be worked around but a fact about where the video lives.
 class VideoUnavailable extends StatelessWidget {
-  const VideoUnavailable({required this.message, super.key});
+  const VideoUnavailable({
+    required this.message,
+    this.onOpen,
+    this.onBack,
+    super.key,
+  });
 
+  /// Why there is nothing to watch, already a sentence.
   final String message;
+
+  /// Opens the video where it is allowed to be watched. Null where there is
+  /// nowhere to send anybody.
+  final VoidCallback? onOpen;
+
+  /// Returns to the record, which is where the audio still is.
+  final VoidCallback? onBack;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      alignment: Alignment.center,
-      padding: const EdgeInsets.all(AppSpace.lg),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(AppRadii.medium),
+    return ConstrainedBox(
+      // Measured rather than filling the screen. A sentence set the full width
+      // of a phone in landscape is a line nobody's eye can track back from.
+      constraints: const BoxConstraints(maxWidth: 340),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpace.lg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.videocam_off_rounded,
+              size: 32,
+              color: Colors.white.withValues(alpha: 0.45),
+            ),
+            const SizedBox(height: AppSpace.md),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: AppType.metadata.copyWith(color: Colors.white),
+            ),
+            const SizedBox(height: AppSpace.xs),
+            // Said out loud, because it is the thing somebody is most likely to
+            // be worried about at this exact moment and the least likely to
+            // guess: nothing stopped, and going back is not starting over.
+            Text(
+              'The song is still in the queue.',
+              textAlign: TextAlign.center,
+              style: AppType.caption.copyWith(
+                color: Colors.white.withValues(alpha: 0.55),
+              ),
+            ),
+            const SizedBox(height: AppSpace.lg),
+            if (onOpen != null)
+              _StageAction(
+                label: 'Watch on the web',
+                filled: true,
+                onPressed: onOpen!,
+              ),
+            if (onOpen != null && onBack != null)
+              const SizedBox(height: AppSpace.xs),
+            if (onBack != null)
+              _StageAction(
+                label: 'Back to the record',
+                filled: false,
+                onPressed: onBack!,
+              ),
+          ],
+        ),
       ),
-      child: Text(
-        message,
-        textAlign: TextAlign.center,
-        style: AppType.metadata.copyWith(color: Colors.white),
+    );
+  }
+}
+
+/// A button sized for a black screen with nothing else on it.
+class _StageAction extends StatelessWidget {
+  const _StageAction({
+    required this.label,
+    required this.filled,
+    required this.onPressed,
+  });
+
+  final String label;
+
+  /// Whether this is the answer being recommended. Exactly one of a pair is.
+  final bool filled;
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        onTap: onPressed,
+        child: Container(
+          width: double.infinity,
+          height: 46,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: filled ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(AppRadii.medium),
+            border: filled
+                ? null
+                : Border.all(color: Colors.white.withValues(alpha: 0.3)),
+          ),
+          child: Text(
+            label,
+            style: AppType.metadata.copyWith(
+              color: filled ? Colors.black : Colors.white,
+            ),
+          ),
+        ),
       ),
     );
   }

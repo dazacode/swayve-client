@@ -363,6 +363,22 @@ class PlayerController extends ChangeNotifier {
     final track = current;
     final db = _db;
     if (track == null || db == null) return;
+
+    // Only when the engine and this object agree about which song is playing.
+    //
+    // A duration arrives when a *source* loads, and during a queue swap the two
+    // move independently: `_replaceQueue` sets `_index` before the engine has
+    // been handed the new list, and index events are deliberately ignored while
+    // that is in flight — so a report can land describing the song that is on
+    // its way out while `current` already names the one coming in. Writing it
+    // then stamps one song's length onto another, in the database, permanently.
+    // The seek bar for that song is wrong from then on and re-playing it does
+    // not help, because the wrong figure is now what the row says.
+    //
+    // Skipping the report costs nothing: the engine restates the duration once
+    // the load settles.
+    if (_loading || _player.currentIndex != _index) return;
+
     if ((track.duration - reported).abs() <= _durationDrift) return;
     // Marked only once there is something to write, so a track whose duration
     // arrives late still gets corrected on the report that carries it.

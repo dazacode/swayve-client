@@ -677,21 +677,42 @@ class _EqualizerGlyphState extends State<EqualizerGlyph>
   /// Phase offsets, so the three bars don't move as one block.
   static const _phases = <double>[0.0, 0.35, 0.7];
 
+  /// Whether the controller should be running at all.
+  ///
+  /// Reduce-motion is asked here and not only at paint time, which is the same
+  /// correction [VinylDisc] already carries and for the same reason. Declining
+  /// to *use* a running controller is not the same as not running one: the
+  /// ticker still fires every frame, and a ticker that fires every frame holds
+  /// the engine in continuous-frame mode. On a device with animations turned
+  /// off this glyph was driving nothing, sixty times a second, for as long as
+  /// any list with a playing song in it was on screen.
+  bool _wants(BuildContext context) {
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    return widget.animating && !reduceMotion;
+  }
+
+  void _sync() {
+    if (!mounted) return;
+    final wants = _wants(context);
+    if (wants == _controller.isAnimating) return;
+    if (wants) {
+      _controller.repeat();
+    } else {
+      _controller.stop();
+    }
+  }
+
   @override
-  void initState() {
-    super.initState();
-    if (widget.animating) _controller.repeat();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Covers the first frame and any later change to the accessibility setting.
+    _sync();
   }
 
   @override
   void didUpdateWidget(EqualizerGlyph oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.animating == oldWidget.animating) return;
-    if (widget.animating) {
-      _controller.repeat();
-    } else {
-      _controller.stop();
-    }
+    if (widget.animating != oldWidget.animating) _sync();
   }
 
   @override
@@ -709,28 +730,38 @@ class _EqualizerGlyphState extends State<EqualizerGlyph>
     final reduceMotion =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
-    return SizedBox(
-      width: 14,
-      height: 14,
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, _) {
-          return Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              for (final phase in _phases)
-                Container(
-                  width: 3,
-                  height: _barHeight(phase, reduceMotion),
-                  decoration: BoxDecoration(
-                    color: color,
-                    borderRadius: BorderRadius.circular(1),
+    return RepaintBoundary(
+      // The one thing in a song row that moves, given a layer of its own.
+      //
+      // Without this the bars' repaint escapes upwards to the nearest boundary,
+      // and inside a scrolling list that is the list — so three fourteen-pixel
+      // rectangles changing height were re-rasterising a screenful of artwork
+      // and type, every frame, for the entire time something was playing. It is
+      // the cheapest possible boundary to add and the largest area it can
+      // possibly save.
+      child: SizedBox(
+        width: 14,
+        height: 14,
+        child: AnimatedBuilder(
+          animation: _controller,
+          builder: (context, _) {
+            return Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (final phase in _phases)
+                  Container(
+                    width: 3,
+                    height: _barHeight(phase, reduceMotion),
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.circular(1),
+                    ),
                   ),
-                ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     );
   }

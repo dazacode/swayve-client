@@ -78,6 +78,24 @@ class TrackStanding {
   bool get isStreamable => availability == TrackAvailability.streamable;
   bool get isUnavailable => availability == TrackAvailability.unavailable;
 
+  /// Compared by what it says rather than by which call produced it.
+  ///
+  /// This is composed fresh on every ask — `MobileController.standingFor` reads
+  /// the registry and builds one — so under reference equality two identical
+  /// answers to the same question compare unequal. That is what makes the
+  /// difference between a song row that redraws when its availability changes
+  /// and one that redraws every time anything anywhere notifies: a `select`
+  /// returning this can only filter out the notifications that changed nothing
+  /// if it can tell that nothing changed.
+  @override
+  bool operator ==(Object other) =>
+      other is TrackStanding &&
+      other.availability == availability &&
+      other.deviceName == deviceName;
+
+  @override
+  int get hashCode => Object.hash(availability, deviceName);
+
   /// The short label a row wears, in the product's own vocabulary.
   ///
   /// None of the three words describes a failure, and that is deliberate

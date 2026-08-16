@@ -826,10 +826,22 @@ class _Headline extends StatelessWidget {
   /// The library's own name when this phone knows it, and the state word
   /// otherwise — which covers the computer, where there is no registry to ask,
   /// and a song whose library has since been forgotten.
+  /// Selected on the name rather than watched for the controller, and the
+  /// difference is the whole poster. A `watch` here subscribed everything this
+  /// label is drawn inside to every notification the controller makes — a sync
+  /// makes several a second — to re-derive one string that is the same string
+  /// each time. Worse than the rebuild is what produced it: `libraryFor`
+  /// composes a whole `MusicLibrary`, and for a library that has not yet said
+  /// how big it is that composition counts the entire track table.
+  ///
+  /// Selecting the string keeps the one cheap fact and drops the rest: the
+  /// composition still runs when the controller notifies, and nothing above it
+  /// redraws unless the name it produced actually changed.
   String _sourceLabel(BuildContext context, Track track) {
     if (!context.read<AppRole>().isMobile) return Availability.streaming;
-    final from = context.watch<MobileController>().libraryFor(track);
-    return from?.name ?? Availability.streaming;
+    return context.select<MobileController, String>(
+      (mobile) => mobile.libraryFor(track)?.name ?? Availability.streaming,
+    );
   }
 }
 

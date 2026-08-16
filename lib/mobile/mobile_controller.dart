@@ -61,6 +61,15 @@ class MobileController extends ChangeNotifier {
     // two it is running under.
     library.likeSink = _publishLike;
 
+    // A plugin is a library, and this is the object that composes the list of
+    // them — so a plugin that finishes starting up, or one whose catalogue has
+    // just arrived, changes `libraries` and has no way to say so. Without this
+    // it told nobody: the library it publishes did not appear on screen until
+    // something unrelated forced a rebuild, which in practice meant connecting
+    // a computer or typing a search. Both worked for reasons that had nothing
+    // to do with plugins, which is exactly why it looked like a rendering bug.
+    _plugins?.addListener(_onPluginsChanged);
+
     // Set before the first frame rather than in [init], which is asynchronous.
     // The rule is the same either way — nothing is connected yet, so only what
     // this phone is holding is listed — but installing it here means the
@@ -2100,4 +2109,46 @@ class MobileController extends ChangeNotifier {
 
   /// The port the phone should assume when a user types only an IP address.
   static int get defaultPort => kDefaultServerPort;
+
+  /// What the plugins looked like the last time this passed the news on.
+  String? _pluginsWere;
+
+  /// Passes a plugin change on, but only when it is one this object's readers
+  /// can see.
+  ///
+  /// ## Why this is filtered rather than forwarded
+  ///
+  /// Because forwarding it was measurably expensive. `PluginCatalog` notifies
+  /// far more often than its libraries change: once when a search starts and
+  /// again when it ends, once per page of a browse, and — the loud one — once
+  /// per batch of six covers as artwork fills in behind a list somebody is
+  /// already scrolling. Every one of those reached every `context.watch` on
+  /// this controller, and the busiest of those is the track list, which rebuilds
+  /// each visible row and re-derives each row's standing when it does.
+  ///
+  /// So a plugin fetching artwork for a page of results was rebuilding every
+  /// song row on screen, several times a second, to redraw rows whose every
+  /// visible fact was unchanged. That is the stutter, and it got worse exactly
+  /// when a library was at its most interesting.
+  ///
+  /// The signature is the answer to the only question this object asks the
+  /// catalogue — which plugins are running and how much each is holding — so
+  /// comparing it forwards precisely the changes that alter what [libraries]
+  /// would return, and drops the rest. A screen that genuinely wants the finer
+  /// grain listens to `PluginCatalog` directly, as the library page does.
+  void _onPluginsChanged() {
+    final now = _plugins?.librariesSignature;
+    if (now == _pluginsWere) return;
+    _pluginsWere = now;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    // Detached before this stops being able to notify. A listener left on the
+    // catalogue would call `notifyListeners` on a disposed notifier the next
+    // time a plugin did anything, which throws.
+    _plugins?.removeListener(_onPluginsChanged);
+    super.dispose();
+  }
 }

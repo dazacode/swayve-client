@@ -68,9 +68,35 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
   List<Artist>? _artistsFrom;
   String? _contentsFor;
 
-  List<Track> _tracks = const [];
+  /// The library's music, split by what kind of thing each row is.
+  ///
+  /// Held apart rather than filtered at draw time because both halves are
+  /// needed on every build: one of them is the list, and whether the *other* is
+  /// empty is what decides whether there is a choice to offer at all.
+  List<Track> _songs = const [];
+  List<Track> _videos = const [];
   List<Album> _albums = const [];
   List<Artist> _artists = const [];
+
+  /// Which half is being shown.
+  ///
+  /// ## Why this is a split rather than one list
+  ///
+  /// A plugin's library is two catalogues wearing one name. The songs are the
+  /// licensed releases — an album behind each, a square sleeve, a credited
+  /// artist. The videos are uploads: a 16:9 frame, a title somebody typed by
+  /// hand, no release and frequently the same recording as a song three rows
+  /// up, posted by somebody else. Sorted together by title they interleave, and
+  /// the result reads as a library with duplicates and broken artwork in it
+  /// rather than as two different things that were both asked for.
+  ///
+  /// A pill rather than a settings toggle because it is a way of looking, not a
+  /// preference: it costs one tap each way, it is remembered for exactly as
+  /// long as the page is open, and nothing about the library changed.
+  bool _showingVideos = false;
+
+  /// The rows on screen.
+  List<Track> get _tracks => _showingVideos ? _videos : _songs;
 
   @override
   void initState() {
@@ -259,6 +285,30 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
               ),
               const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xl)),
             ],
+            // Offered only where there is genuinely a second catalogue. A
+            // paired computer holds a music folder and nothing else, and a
+            // control with one real answer in it is a control that teaches
+            // somebody to stop reading controls.
+            if (_videos.isNotEmpty)
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  gutter,
+                  0,
+                  gutter,
+                  AppSpace.md,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: AdaptiveSegmentedControl(
+                    labels: <String>[
+                      'Songs (${_songs.length})',
+                      'Videos (${_videos.length})',
+                    ],
+                    index: _showingVideos ? 1 : 0,
+                    onChanged: (next) =>
+                        setState(() => _showingVideos = next == 1),
+                  ),
+                ),
+              ),
             if (tracks.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
@@ -285,7 +335,11 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
                 padding: headerPadding,
                 sliver: SliverToBoxAdapter(
                   child: SectionHeader(
-                    title: 'Songs',
+                    // Named after what is being shown. With the pill above it
+                    // the two would otherwise disagree — a header saying
+                    // "Songs" over a list of videos — and of the two the header
+                    // is the one nobody would think to doubt.
+                    title: _showingVideos ? 'Videos' : 'Songs',
                     count: tracks.length,
                     expressive: false,
                   ),
@@ -458,7 +512,14 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
         ? track.isPlayableOffline
         : track.originDeviceId == live.id;
 
-    _tracks = all.where(belongs).toList()..sort(compareTracksByTitle);
+    final mine = all.where(belongs).toList()..sort(compareTracksByTitle);
+    _songs = mine.where((track) => !track.isVideo).toList();
+    _videos = mine.where((track) => track.isVideo).toList();
+    // A page that was showing videos when the last of them went — a plugin
+    // switched off, a filter that now matches nothing — must not be left
+    // looking at an empty list with a pill selected beside a full one.
+    if (_videos.isEmpty) _showingVideos = false;
+
     _albums = listedAlbums.where((a) => a.tracks.any(belongs)).toList();
     _artists = listedArtists.where((a) => a.tracks.any(belongs)).toList();
 

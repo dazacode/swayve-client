@@ -336,6 +336,20 @@ class _ExploreScreenState extends State<ExploreScreen> {
               '${device.hidden}',
       ].join('|'),
     );
+    // The plugins, watched separately from the computers.
+    //
+    // They are libraries in the same list — `MobileController.libraries`
+    // appends them — but nothing about them appears in the signature above, so
+    // a notification saying a plugin had started was compared against a string
+    // that could not have changed and was discarded. The library it publishes
+    // then did not appear until a computer connected or somebody typed a
+    // search, both of which move a signature that *is* watched. That is why it
+    // looked like a rendering problem: the data was right and nothing asked to
+    // see it.
+    context.select<PluginCatalog, String>(
+      (catalog) => catalog.librariesSignature,
+    );
+
     // Read, not watched: the subscription above is what decides when this
     // rebuilds, and everything below is derived from the same controller in
     // the same frame.

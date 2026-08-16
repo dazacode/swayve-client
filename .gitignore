@@ -63,3 +63,10 @@ packages/sound_engine/windows/test/*.obj
 # point at a local plugin. It must never be committed into this one — neither as
 # files nor as a submodule. Swayve Core builds and runs with this folder absent.
 /swayve-plugins/
+
+# A local path override, used while this app and swayve-plugins are being
+# edited together: `pubspec.yaml` pins a commit, and until that commit exists
+# the plugin half is only reachable through one of these. It is per-machine and
+# never committed — a lockfile resolved against it points at a directory that
+# exists on nobody else's disk, CI runners included.
+pubspec_overrides.yaml

@@ -115,6 +115,19 @@ class PluginCatalog extends ChangeNotifier {
     // the settings screen: switching a plugin off has to have the same
     // consequence however it was switched off.
     _plugins.onDeactivated = _forget;
+
+    // A plugin being installed, enabled or disabled changes which libraries
+    // exist, and the manager is the only object that knows it happened. Without
+    // this, switching YouTube Music on published nothing: the manager notified
+    // its own listeners — the settings screen, which is why that page always
+    // looked right — and everything reading libraries through this object was
+    // never told, so the new library did not appear until something unrelated
+    // forced a rebuild.
+    //
+    // [_forget] covers a disabled plugin's *rows*, and is not a substitute for
+    // this: it returns early when the plugin had nothing filed, and it is never
+    // called at all when one is switched on.
+    _plugins.addListener(_librariesChanged);
   }
 
   final PluginManager _plugins;
@@ -184,6 +197,45 @@ class PluginCatalog extends ChangeNotifier {
         addedAt: entry.plugin.installedAt,
       ),
   ];
+
+  /// Bumped whenever the answer [libraries] would give has changed.
+  ///
+  /// Counted rather than measured, and that is the point. The obvious way to
+  /// describe these libraries is to state them — which plugins are running and
+  /// how many songs each is holding — and the count half of that is a
+  /// `SELECT COUNT(*)` per plugin, on the platform thread, every time anybody
+  /// asks. What asks is a `select`, and a `select` runs its selector on *every*
+  /// notification: a plugin filling artwork six covers at a time was therefore
+  /// putting a pair of queries through the database per batch, to produce a
+  /// number that had not changed since the last batch.
+  ///
+  /// A revision is the same information for no work. Nothing outside this class
+  /// can change what [libraries] returns — the rows come from [_file] and go
+  /// from [_forget], and the set of plugins comes from the manager — so
+  /// bumping it at those three points is exhaustive by construction.
+  int _librariesRevision = 0;
+
+  /// A cheap description of the libraries this publishes, for a screen that
+  /// needs to know when they change.
+  ///
+  /// [libraries] itself cannot be watched: it composes a fresh list on every
+  /// call, so it compares unequal to its own previous answer and a selector
+  /// returning it would rebuild on every notification anything makes. This is
+  /// a string that changes exactly when one of those libraries does, so a
+  /// selector can compare it and rebuild only when one of them actually moved.
+  ///
+  /// The ids are in it as well as the revision because they are free — the
+  /// manager holds them in memory — and because they make the value legible in
+  /// a debugger, where a bare integer says nothing about what it describes.
+  String get librariesSignature =>
+      '$_librariesRevision:'
+      '${[for (final entry in _plugins.active) entry.plugin.id].join(',')}';
+
+  /// Records that the libraries changed, and says so.
+  void _librariesChanged() {
+    _librariesRevision++;
+    notifyListeners();
+  }
 
   /// The plugin behind [track], when it is running.
   ///
@@ -344,6 +396,11 @@ class PluginCatalog extends ChangeNotifier {
 
     _db.upsertTracks(rows);
     _library.reload();
+    // Rows were written under a `plugin:<id>` origin, so a plugin library is a
+    // different size than it was. Recorded rather than notified: every caller
+    // of this notifies for its own reasons a line or two later, and a second
+    // notification here would double every one of them.
+    _librariesRevision++;
     return ids;
   }
 
@@ -921,7 +978,7 @@ class PluginCatalog extends ChangeNotifier {
 
     if (dropped.isNotEmpty) _db.deleteTracks(dropped);
     _library.reload();
-    notifyListeners();
+    _librariesChanged();
   }
 
   void _deleteQuietly(String? path) {
@@ -945,7 +1002,9 @@ class PluginCatalog extends ChangeNotifier {
 
   @override
   void dispose() {
-    _plugins.onDeactivated = null;
+    _plugins
+      ..onDeactivated = null
+      ..removeListener(_librariesChanged);
     _http.close();
     _covers.close();
     super.dispose();

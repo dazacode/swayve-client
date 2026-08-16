@@ -28,6 +28,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/track.dart';
+import '../../core/utils/external_url.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/utils/haptics.dart';
 import '../../core/widgets/adaptive.dart';
@@ -149,12 +150,22 @@ class _WatchStageState extends State<WatchStage> {
           // essentially every music video is; letterboxing it into a square to
           // match the record would be showing less of the thing somebody just
           // asked to see.
-          Center(
-            child: AspectRatio(
-              aspectRatio: 16 / 9,
-              child: PluginVideoView(controller: widget.controller),
+          //
+          // Taken down entirely once the page has failed, rather than left
+          // underneath the message. A refused embed does not go blank — it
+          // draws the service's own apology, at the service's own size, with
+          // the service's own button on it — so leaving it up put two error
+          // messages on one screen, one of them in a band of grey across the
+          // middle of the other, offering an escape this app had already
+          // blocked in its navigation delegate. Only one of the two is this
+          // app's to show, and it is not that one.
+          if (failure == null)
+            Center(
+              child: AspectRatio(
+                aspectRatio: 16 / 9,
+                child: PluginVideoView(controller: widget.controller),
+              ),
             ),
-          ),
 
           // The whole picture is the tap target, under everything else.
           Positioned.fill(
@@ -166,9 +177,17 @@ class _WatchStageState extends State<WatchStage> {
 
           if (failure != null)
             Center(
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpace.lg),
-                child: VideoUnavailable(message: failure),
+              child: VideoUnavailable(
+                message: failure,
+                // The way out that the blocked button inside the frame was
+                // offering, offered properly. A video the owner allows only on
+                // YouTube is not a bug to report, it is a video that is one tap
+                // away somewhere else — and this app has no business pretending
+                // otherwise once it has been told exactly that.
+                onOpen: () => unawaited(
+                  openExternalUrl(widget.controller.embed.uri, context: context),
+                ),
+                onBack: widget.onBackToRecord,
               ),
             )
           else if (widget.resolving || !playback.ready)

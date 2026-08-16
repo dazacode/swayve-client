@@ -925,8 +925,8 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/swayve_plugin_registry"
-      ref: "714aaad6687e6d1e837988b515e488d59d245a09"
-      resolved-ref: "714aaad6687e6d1e837988b515e488d59d245a09"
+      ref: f5b10538652fb5a5f1c4d6aa83c018159e07678b
+      resolved-ref: f5b10538652fb5a5f1c4d6aa83c018159e07678b
       url: "https://github.com/dazacode/swayve-plugins.git"
     source: git
     version: "0.1.0"
@@ -934,8 +934,8 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/swayve_plugin_sdk"
-      ref: "714aaad6687e6d1e837988b515e488d59d245a09"
-      resolved-ref: "714aaad6687e6d1e837988b515e488d59d245a09"
+      ref: f5b10538652fb5a5f1c4d6aa83c018159e07678b
+      resolved-ref: f5b10538652fb5a5f1c4d6aa83c018159e07678b
       url: "https://github.com/dazacode/swayve-plugins.git"
     source: git
     version: "0.1.0"
@@ -1127,8 +1127,8 @@ packages:
     dependency: transitive
     description:
       path: "plugins/youtube_music"
-      ref: "714aaad6687e6d1e837988b515e488d59d245a09"
-      resolved-ref: "714aaad6687e6d1e837988b515e488d59d245a09"
+      ref: f5b10538652fb5a5f1c4d6aa83c018159e07678b
+      resolved-ref: f5b10538652fb5a5f1c4d6aa83c018159e07678b
       url: "https://github.com/dazacode/swayve-plugins.git"
     source: git
     version: "0.1.0"

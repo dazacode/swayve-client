@@ -76,11 +76,34 @@ class TrackListSliver extends StatelessWidget {
         context.select<PlayerController, String?>((p) => p.current?.id);
     final isPlaying = context.select<PlayerController, bool>((p) => p.isPlaying);
 
-    // Sync state lives on the track, and the track only changes when the
-    // controller says so — so the phone watches, and the computer, which has
-    // nothing to sync, does not.
-    final mobile = context.read<AppRole>().isMobile
-        ? context.watch<MobileController>()
+    // Whether there is a phone's worth of state to ask about at all. A read
+    // rather than a watch: the role a build is running under does not change.
+    //
+    // ## Why this stopped watching the controller
+    //
+    // It used to be `context.watch<MobileController>()`, on the reasoning that
+    // sync state changes and the rows have to follow it. Both halves are true
+    // and the conclusion was still wrong, because of where the watch sat: at
+    // the top of the *list*. One notification therefore rebuilt the builder,
+    // and the builder rebuilt every row on screen — fifteen rows of artwork,
+    // two lines of type and a trailing affordance each — and the controller
+    // notifies several times a second for the length of a sync.
+    //
+    // Almost none of those rebuilds changed a pixel. A sync moves one song at a
+    // time; the other fourteen rows are redrawn identically. So the watch moved
+    // down into the row, where it can be a `select` on the two facts a row
+    // actually draws, and where a value that did not change costs nothing.
+    // Sixty rebuilds a second across a list became one rebuild for the one row
+    // whose state moved.
+    final isMobile = context.read<AppRole>().isMobile;
+
+    // The phone's own name for itself, when a row is going to say it. Read once
+    // for the list rather than once per row: it is the same string for every
+    // row, and it changes when somebody renames their phone.
+    final thisDevice = isMobile && showSource
+        ? context.select<MobileController, String>(
+            (m) => m.thisDeviceLibrary.name,
+          )
         : null;
 
     return SliverList.builder(
@@ -100,7 +123,8 @@ class TrackListSliver extends StatelessWidget {
           numbered: numbered,
           queueTitle: queueTitle,
           showSource: showSource,
-          mobile: mobile,
+          isMobile: isMobile,
+          thisDevice: thisDevice,
         );
       },
     );
@@ -135,7 +159,8 @@ class _Row extends StatelessWidget {
     required this.numbered,
     required this.queueTitle,
     required this.showSource,
-    required this.mobile,
+    required this.isMobile,
+    required this.thisDevice,
     super.key,
   });
 
@@ -151,7 +176,14 @@ class _Row extends StatelessWidget {
   final bool numbered;
   final String? queueTitle;
   final bool showSource;
-  final MobileController? mobile;
+
+  /// Whether there is a phone's sync state to ask about. False on the computer,
+  /// which owns every file it lists.
+  final bool isMobile;
+
+  /// What this phone calls itself, when a row is going to name it. Null on the
+  /// computer and on any list that has turned its source line off.
+  final String? thisDevice;
 
   @override
   Widget build(BuildContext context) {
@@ -160,7 +192,15 @@ class _Row extends StatelessWidget {
 
     // Where the audio is, and whether this device can reach it. Everything on
     // the computer is here by definition, so it asks nothing.
-    final standing = mobile?.standingFor(track) ?? TrackStanding.here;
+    //
+    // Selected on the value rather than watched for the notification: this is
+    // the fact the row draws, `TrackStanding` compares by what it says, and a
+    // sync moving some other song leaves this identical and rebuilds nothing.
+    final standing = isMobile
+        ? context.select<MobileController, TrackStanding>(
+            (m) => m.standingFor(track),
+          )
+        : TrackStanding.here;
 
     return MusicTrackRow(
       track: track,
@@ -180,7 +220,7 @@ class _Row extends StatelessWidget {
       index: numbered ? (track.trackNumber ?? index + 1) : null,
       trailing: _TrackTrailing(
         track: track,
-        mobile: mobile,
+        isMobile: isMobile,
         standing: standing,
       ),
       liked: liked,
@@ -266,17 +306,19 @@ class _Row extends StatelessWidget {
   /// agree by construction — a song held here belongs to this phone, and every
   /// other song belongs to the device [TrackStanding] has already named.
   String? _subtitle(TrackStanding standing) {
-    final mobile = this.mobile;
-    if (mobile == null) return null;
+    if (!isMobile) return null;
 
     // The phone names itself with a preposition ("On Sean's iPhone") and every
     // other library is named plainly ("Alex's Library"). That asymmetry is the
     // point: one of them is a place the music *is* and the rest are places it
     // lives.
+    //
+    // [thisDevice] is null exactly when [showSource] is off, which is why the
+    // first branch does not have to test it again.
     final where = !showSource
         ? null
         : track.isPlayableOffline
-            ? 'On ${mobile.thisDeviceLibrary.name}'
+            ? 'On $thisDevice'
             : standing.deviceName;
 
     if (where == null && !standing.isUnavailable) return null;
@@ -347,14 +389,14 @@ class TrackListView extends StatelessWidget {
 class _TrackTrailing extends StatelessWidget {
   const _TrackTrailing({
     required this.track,
-    required this.mobile,
+    required this.isMobile,
     required this.standing,
   });
 
   final Track track;
 
-  /// Null on the computer, which owns the files and has nothing to sync.
-  final MobileController? mobile;
+  /// False on the computer, which owns the files and has nothing to sync.
+  final bool isMobile;
 
   /// Where the audio is. Always [TrackStanding.here] on the computer.
   final TrackStanding standing;
@@ -364,12 +406,8 @@ class _TrackTrailing extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (mobile != null) ...[
-          _SyncAffordance(
-            track: track,
-            mobile: mobile!,
-            standing: standing,
-          ),
+        if (isMobile) ...[
+          _SyncAffordance(track: track, standing: standing),
           const SizedBox(width: AppSpace.xxs),
         ],
         // Drawn, not spoken. Now that this slot is outside the row's
@@ -412,11 +450,7 @@ class _TrackTrailing extends StatelessWidget {
 /// reader: the glyph is a shape and a colour, but neither is ever the only
 /// thing saying what the state is (§50).
 class _SyncAffordance extends StatelessWidget {
-  const _SyncAffordance({
-    required this.track,
-    required this.mobile,
-    required this.standing,
-  });
+  const _SyncAffordance({required this.track, required this.standing});
 
   /// The square every state occupies.
   ///
@@ -435,7 +469,6 @@ class _SyncAffordance extends StatelessWidget {
   static double get _target => AppTouch.isPhone ? AppTouch.minTarget : 34;
 
   final Track track;
-  final MobileController mobile;
   final TrackStanding standing;
 
   @override
@@ -472,7 +505,13 @@ class _SyncAffordance extends StatelessWidget {
     // refuse to hand over files. Drawing a download arrow on one of its songs
     // would be a button whose only possible outcome is a failure, so the arrow
     // appears only where the answer is yes (§C).
-    final mayDownload = mobile.canDownload(track);
+    // Selected rather than read off a watched controller, for the same reason
+    // the standing above is: it is one boolean, it changes when a library's
+    // grant or reachability does, and it is identical across every notification
+    // a sync makes while moving some other song.
+    final mayDownload = context.select<MobileController, bool>(
+      (m) => m.canDownload(track),
+    );
 
     // Held in a library that *is* answering. Not a download button and not a
     // tick: the song plays right now, over the network, and it is not on this
@@ -610,7 +649,10 @@ class _SyncAffordance extends StatelessWidget {
           // Nothing visible happens for a moment — the request goes to the
           // computer before the row can change — so the phone answers first.
           Haptics.tap();
-          mobile.downloadTracks([track]);
+          // Read at the moment of the tap. Nothing here draws the controller,
+          // so subscribing to it would be this button rebuilding for every
+          // notification in order to be pressed the same way each time.
+          context.read<MobileController>().downloadTracks([track]);
           showAppMessage(context, 'Downloading "${track.title}"…');
         },
         child: SizedBox(

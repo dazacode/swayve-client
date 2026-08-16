@@ -449,11 +449,28 @@ PageRouteBuilder<T> _slideUpRoute<T>(WidgetBuilder builder) {
     // artwork has to be readable as the same object throughout.
     transitionDuration: AppMotion.expressive,
     reverseTransitionDuration: AppMotion.standard,
-    opaque: false,
+    // Opaque, so the shell underneath stops being painted once the player has
+    // arrived. It used to be false, which kept a whole tab — its list, its
+    // artwork, its mini player — rendering behind a screen that covers every
+    // pixel of it, for as long as the player was open. Nothing is lost by the
+    // change: both routes are drawn throughout the transition either way, and
+    // what this page settles into is a `Scaffold` with a ground colour on it.
+    opaque: true,
     pageBuilder: (context, animation, _) => builder(context),
     transitionsBuilder: (context, animation, _, child) {
-      final curved =
-          CurvedAnimation(parent: animation, curve: AppMotion.entrance);
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: AppMotion.entrance,
+        // Leaving is its own curve, which is the whole of what
+        // [AppMotion.exit] exists for and this was the one motion in the
+        // product not using it. Decelerating on the way out — which is what a
+        // single `curve:` gives you, run backwards — holds the screen almost
+        // still for the first third of the dismissal and then drops it, so a
+        // flick down reads as a hesitation before it reads as a dismissal.
+        // Accelerating out leaves immediately and is off screen sooner at the
+        // same duration.
+        reverseCurve: AppMotion.exit,
+      );
       return SlideTransition(
         position: Tween(
           begin: const Offset(0, 1),
