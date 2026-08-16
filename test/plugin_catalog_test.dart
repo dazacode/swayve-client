@@ -385,6 +385,80 @@ void main() {
       );
     });
 
+    test('it asks for what is popular, not for a personalised feed', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final browse = FakeCatalogProvider(
+        pages: <List<SwayveTrack>>[
+          <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'one')],
+        ],
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(catalog: browse),
+      });
+
+      await catalog.browse(alpha);
+
+      expect(
+        browse.requests.single.sort,
+        SwayveSortOrder.popular,
+        reason: 'A chart is a fact about a lot of other people rather than a '
+            'profile of this one — it needs no history, no identity and no '
+            'account, which is what makes it the right front page here.',
+      );
+    });
+
+    test('a source with no chart still fills its page', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      // Empty for the popular ask, then the catalogue for the plain one. The
+      // shape of a service that lists music and ranks none of it.
+      final browse = _SortedCatalogProvider(
+        bySort: <SwayveSortOrder?, List<SwayveTrack>>{
+          SwayveSortOrder.popular: const <SwayveTrack>[],
+          null: <SwayveTrack>[
+            fakePluginTrack(pluginId: alpha, value: 'one', title: 'Anything'),
+          ],
+        },
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(catalog: browse),
+      });
+
+      await catalog.browse(alpha);
+
+      expect(browse.sorts, <SwayveSortOrder?>[SwayveSortOrder.popular, null]);
+      expect(
+        library.allTracks.single.title,
+        'Anything',
+        reason: '"We asked the wrong question" is not something to make '
+            'somebody read an empty screen over.',
+      );
+    });
+
+    test('later pages continue the listing the first one came from', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final browse = _SortedCatalogProvider(
+        bySort: <SwayveSortOrder?, List<SwayveTrack>>{
+          SwayveSortOrder.popular: const <SwayveTrack>[],
+          null: <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'one')],
+        },
+        pagesAvailable: 2,
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(catalog: browse),
+      });
+
+      await catalog.browse(alpha);
+      await catalog.browseMore(alpha);
+
+      expect(
+        browse.sorts.last,
+        isNull,
+        reason: 'A cursor belongs to the listing that produced it. Continuing '
+            'the default order with a request for the chart is asking one feed '
+            'to carry on from another feed\'s bookmark.',
+      );
+    });
+
     test('a plugin with nothing to browse is asked nothing', () async {
       installFakePlugin(db, id: alpha, name: 'Alpha');
       await start(<String, FakePlugin Function()>{
@@ -877,4 +951,59 @@ void main() {
           'supplied no results, and played nothing.',
     );
   });
+}
+
+/// A catalogue whose answer depends on the ordering it was asked for.
+///
+/// [FakeCatalogProvider] answers the same pages whatever the sort, which is
+/// the right default for tests about paging and about failure. These tests are
+/// about the ordering itself, so this one keys its answer on it.
+final class _SortedCatalogProvider implements SwayveCatalogProvider {
+  _SortedCatalogProvider({required this.bySort, this.pagesAvailable = 1});
+
+  /// What to answer for each ordering. A sort with no entry answers nothing.
+  final Map<SwayveSortOrder?, List<SwayveTrack>> bySort;
+
+  /// How many pages the listing runs to, so paging can be exercised.
+  final int pagesAvailable;
+
+  /// The ordering of every request, in order.
+  final List<SwayveSortOrder?> sorts = <SwayveSortOrder?>[];
+
+  @override
+  Future<SwayvePage<SwayveTrack>> tracks(
+    SwayveBrowseRequest request, {
+    SwayveCancellationToken? cancel,
+  }) async {
+    sorts.add(request.sort);
+    final int index = int.tryParse(request.cursor ?? '0') ?? 0;
+    return SwayvePage<SwayveTrack>(
+      items: bySort[request.sort] ?? const <SwayveTrack>[],
+      cursor: index + 1 < pagesAvailable ? '${index + 1}' : null,
+    );
+  }
+
+  @override
+  Future<SwayvePage<SwayveAlbum>> albums(
+    SwayveBrowseRequest request, {
+    SwayveCancellationToken? cancel,
+  }) async => const SwayvePage<SwayveAlbum>();
+
+  @override
+  Future<SwayvePage<SwayveArtist>> artists(
+    SwayveBrowseRequest request, {
+    SwayveCancellationToken? cancel,
+  }) async => const SwayvePage<SwayveArtist>();
+
+  @override
+  Future<SwayveAlbum?> album(
+    SwayveMediaId id, {
+    SwayveCancellationToken? cancel,
+  }) async => null;
+
+  @override
+  Future<SwayveArtist?> artist(
+    SwayveMediaId id, {
+    SwayveCancellationToken? cancel,
+  }) async => null;
 }

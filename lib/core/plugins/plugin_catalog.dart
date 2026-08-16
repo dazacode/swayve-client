@@ -474,20 +474,53 @@ class PluginCatalog extends ChangeNotifier {
     var next = cursors;
     PluginFailure? failure;
 
+    /// One round of asking every provider that still has somewhere to go.
+    Future<List<SwayvePage<SwayveTrack>>> ask(SwayveSortOrder? sort) =>
+        Future.wait([
+          for (var i = 0; i < providers.length; i++)
+            // A provider that has already reached its end is not asked again,
+            // and answers this round with an empty page so the cursor list
+            // stays index-aligned with the providers it describes.
+            if (more && cursors[i] == null)
+              Future.value(const SwayvePage<SwayveTrack>())
+            else
+              providers[i].tracks(
+                SwayveBrowseRequest(
+                  limit: _browseLimit,
+                  cursor: cursors[i],
+                  sort: sort,
+                ),
+                cancel: cancel,
+              ),
+        ]).timeout(SwayveTimeouts.operation);
+
     try {
-      final pages = await Future.wait([
-        for (var i = 0; i < providers.length; i++)
-          // A provider that has already reached its end is not asked again,
-          // and answers this round with an empty page so the cursor list stays
-          // index-aligned with the providers it describes.
-          if (more && cursors[i] == null)
-            Future.value(const SwayvePage<SwayveTrack>())
-          else
-            providers[i].tracks(
-              SwayveBrowseRequest(limit: _browseLimit, cursor: cursors[i]),
-              cancel: cancel,
-            ),
-      ]).timeout(SwayveTimeouts.operation);
+      // What is popular, asked for by name. A library page opening onto what a
+      // service is playing most is the closest thing to a front page that can
+      // be built without watching anybody: a chart is a fact about a lot of
+      // other people, not a profile of this one, and it needs no history, no
+      // identity and no account to answer.
+      //
+      // It is a hint, not an instruction — the SDK is explicit that a provider
+      // which cannot order this way returns its natural order rather than
+      // failing — so the fallback below is for the provider that answers the
+      // question with nothing rather than for the one that refuses it.
+      var sort = more ? state.sort : SwayveSortOrder.popular;
+      var pages = await ask(sort);
+
+      if (!more && pages.every((page) => page.isEmpty)) {
+        // Nothing popular to show. Rather than leave the page empty, take
+        // whatever this source lists by default: a service with no chart still
+        // has a catalogue, and "we asked the wrong question" is not something
+        // to make somebody read an empty screen over.
+        sort = null;
+        pages = await ask(sort);
+      }
+      // Held so that every later page is taken from the same ordering the
+      // first one was. A cursor belongs to the listing that produced it, and
+      // continuing a chart with a request for the default order is asking one
+      // feed to carry on from another feed's bookmark.
+      state.sort = sort;
 
       next = [for (final page in pages) page.cursor];
       for (final page in pages) {
@@ -839,6 +872,11 @@ class _Browse {
   /// provider's own and handing one provider's cursor to another is the one
   /// thing the SDK says the host must never do with an opaque string.
   List<String?> cursors = const [];
+
+  /// The ordering the first page was taken with, reused for every page after
+  /// it. See the fallback in `_browse` for why this is not always what was
+  /// asked for.
+  SwayveSortOrder? sort;
 
   /// Why the last page could not be read, when it could not be. Cleared at the
   /// start of every attempt.

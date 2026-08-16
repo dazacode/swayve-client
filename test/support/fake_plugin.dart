@@ -235,7 +235,11 @@ final class FakePlugin implements SwayvePlugin {
   /// Registered when non-null.
   final FakeSearchProvider? search;
   final FakeStreamProvider? stream;
-  final FakeCatalogProvider? catalog;
+
+  /// Typed as the interface rather than as [FakeCatalogProvider], so a test
+  /// about one particular behaviour can supply a catalogue shaped for it
+  /// without every other test losing the convenient default.
+  final SwayveCatalogProvider? catalog;
 
   /// The most recently built instance for each plugin id.
   ///
