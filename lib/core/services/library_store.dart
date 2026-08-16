@@ -415,15 +415,27 @@ class LibraryStore extends ChangeNotifier {
 
     bool matches(String value) => value.toLowerCase().contains(needle);
 
-    final tracks = _tracks
-        .where((t) => matches(t.title) || matches(t.artist) || matches(t.album))
-        .take(60)
-        .toList();
+    final matched = _tracks
+        .where((t) => matches(t.title) || matches(t.artist) || matches(t.album));
+
+    // Songs and video uploads are counted separately rather than sharing one
+    // ceiling. A single popular song can have thirty uploads of it — covers,
+    // lyric videos, sped-up edits — and a shared limit would let them crowd
+    // every release off the end of the list. Two ceilings mean the second
+    // section can be as noisy as the service is without costing the first
+    // anything.
+    final tracks = matched.where((t) => !t.isVideo).take(60).toList();
+    final videos = matched.where((t) => t.isVideo).take(40).toList();
     final albums =
         _albums.where((a) => matches(a.name) || matches(a.artist)).take(24).toList();
     final artists = _artists.where((a) => matches(a.name)).take(24).toList();
 
-    return SearchResults(tracks: tracks, albums: albums, artists: artists);
+    return SearchResults(
+      tracks: tracks,
+      videos: videos,
+      albums: albums,
+      artists: artists,
+    );
   }
 
   /// Likes or unlikes a song, and starts telling the computer about it.
@@ -604,17 +616,30 @@ class SearchResults {
     required this.tracks,
     required this.albums,
     required this.artists,
+    this.videos = const [],
   });
 
   const SearchResults.empty()
       : tracks = const [],
+        videos = const [],
         albums = const [],
         artists = const [];
 
   final List<Track> tracks;
+
+  /// Matches a source published as video uploads rather than as catalogue
+  /// releases. See [Track.isVideo].
+  ///
+  /// A separate list rather than a flag to filter on, because the screen draws
+  /// them as a separate section and every caller that does not care can simply
+  /// ignore this one — which is what every caller predating it does.
+  final List<Track> videos;
+
   final List<Album> albums;
   final List<Artist> artists;
 
-  bool get isEmpty => tracks.isEmpty && albums.isEmpty && artists.isEmpty;
-  int get total => tracks.length + albums.length + artists.length;
+  bool get isEmpty =>
+      tracks.isEmpty && videos.isEmpty && albums.isEmpty && artists.isEmpty;
+  int get total =>
+      tracks.length + videos.length + albums.length + artists.length;
 }

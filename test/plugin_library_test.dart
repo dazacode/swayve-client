@@ -7,6 +7,7 @@ import 'package:music_sync/core/models/music_library.dart';
 import 'package:music_sync/core/models/track.dart';
 import 'package:music_sync/core/models/track_availability.dart';
 import 'package:music_sync/core/plugins/plugin_catalog.dart';
+import 'package:music_sync/core/plugins/plugin_cover_art.dart';
 import 'package:music_sync/core/plugins/plugin_manager.dart';
 import 'package:music_sync/core/services/app_paths.dart';
 import 'package:music_sync/core/services/device_identity.dart';
@@ -61,6 +62,11 @@ void main() {
       database: db,
       library: library,
       paths: paths,
+      // Never the real one. These are about what a plugin publishes, and a
+      // suite that sent a request per release to a donated public service
+      // every time it ran would be slow, rude, and green or red depending on
+      // the network.
+      coverArt: PluginCoverArt.disabled(),
     );
     await manager.restore();
     mobile = MobileController(

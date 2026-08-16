@@ -62,6 +62,7 @@ class Track {
     this.mediaId,
     this.albumId,
     this.explicit = false,
+    this.isVideo = false,
   });
 
   /// Stable identifier. Survives file renames because the scanner re-uses the
@@ -226,6 +227,24 @@ class Track {
   /// music is clean.
   final bool explicit;
 
+  /// Whether the source published this as a video upload rather than as a
+  /// recording from its music catalogue.
+  ///
+  /// The distinction is the service's own, not this app's, and it is worth
+  /// keeping because it is worth *showing*. A service's catalogue holds
+  /// licensed releases, with an album and a sleeve behind every row; its
+  /// uploads hold the remix, the demo, the live rip and the unreleased track,
+  /// very often as the only copy anywhere. Mixed into one list the second
+  /// buries the first under nine covers of it; dropped altogether it tells
+  /// somebody a song they can hear right now does not exist. So both are kept
+  /// and this is what lets a screen draw them apart.
+  ///
+  /// False for everything off a disk or a paired computer, and false for any
+  /// source that does not draw the distinction. It is the absence of a claim
+  /// rather than an assertion that a file is not a video — nothing has ever
+  /// asked a song in a music folder.
+  final bool isVideo;
+
   /// Whether somebody has said they like this song. What a heart draws itself
   /// from.
   bool get liked => likedAt != null;
@@ -359,6 +378,7 @@ class Track {
     String? mediaId,
     String? albumId,
     bool? explicit,
+    bool? isVideo,
     bool clearLocalPath = false,
     bool clearArtworkPath = false,
     bool clearLocalSpec = false,
@@ -393,6 +413,7 @@ class Track {
       localSize: clearLocalSpec ? null : (localSize ?? this.localSize),
       albumId: albumId ?? this.albumId,
       explicit: explicit ?? this.explicit,
+      isVideo: isVideo ?? this.isVideo,
       // Unliking has to be expressible, and a null argument here already means
       // "leave it alone" — the same problem [TrackEdit.copyWith] solves the
       // same way.

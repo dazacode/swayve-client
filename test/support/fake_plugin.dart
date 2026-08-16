@@ -311,6 +311,7 @@ SwayveTrack fakePluginTrack({
   Uri? artwork,
   String? albumId,
   bool explicit = false,
+  SwayveTrackKind kind = SwayveTrackKind.song,
 }) => SwayveTrack(
   id: SwayveMediaId(pluginId, value),
   title: title,
@@ -322,6 +323,7 @@ SwayveTrack fakePluginTrack({
           id: albumId == null ? null : SwayveMediaId(pluginId, albumId),
         ),
   explicit: explicit,
+  kind: kind,
   duration: duration,
   artwork: artwork == null ? null : SwayveImageRef(uri: artwork),
   availability: SwayveAvailability.streamOnly,

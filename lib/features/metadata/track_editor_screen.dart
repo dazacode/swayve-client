@@ -11,7 +11,7 @@ import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
 import '../../design/design.dart';
 import '../../desktop/metadata/metadata_service.dart';
-import '../../desktop/metadata/musicbrainz.dart';
+import '../../core/metadata/musicbrainz.dart';
 
 /// Fixing one song's details, on the computer that owns the library.
 ///

@@ -1,0 +1,96 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:music_sync/core/database/app_database.dart';
+import 'package:music_sync/core/models/track.dart';
+import 'package:music_sync/core/services/library_store.dart';
+
+/// A search that reaches a service's uploads, and keeps them apart from its
+/// catalogue.
+///
+/// The whole point of the separation is that neither half costs the other
+/// anything. A search must be able to find a remix that exists nowhere but
+/// YouTube; it must also not bury a record under thirty covers of its single.
+/// One list cannot do both, so there are two, and these prove the row survives
+/// the round trip through the database that the two are built from.
+void main() {
+  Track song(
+    String id, {
+    required String title,
+    String album = 'A Record',
+    bool isVideo = false,
+  }) => Track(
+    id: id,
+    hash: 'hash-$id',
+    title: title,
+    artist: 'Aster Vale',
+    albumArtist: 'Aster Vale',
+    album: album,
+    duration: const Duration(minutes: 3),
+    format: 'm4a',
+    fileSize: 0,
+    dateAdded: DateTime(2026),
+    lastModified: DateTime(2026),
+    isVideo: isVideo,
+  );
+
+  late AppDatabase db;
+  late LibraryStore library;
+
+  setUp(() {
+    db = AppDatabase.openInMemory();
+    db.upsertTracks([
+      song('s1', title: 'Nightdrive'),
+      song('v1', title: 'Nightdrive (unreleased demo)', isVideo: true),
+      song('v2', title: 'Nightdrive — live at the Barrowland', isVideo: true),
+    ]);
+    library = LibraryStore(db)..reload();
+  });
+
+  tearDown(() => db.dispose());
+
+  test('the flag survives the database', () {
+    // It is a column rather than something worked out at read time, so a phone
+    // that was closed and reopened still knows which of its rows are uploads.
+    final rows = db.tracksByIds(['s1', 'v1']);
+
+    expect(rows['s1']!.isVideo, isFalse);
+    expect(rows['v1']!.isVideo, isTrue);
+  });
+
+  test('a song off a disk is not an upload', () {
+    // The absence of a claim, not an assertion. Nothing has ever asked a file
+    // in a music folder what it is, and the column defaults accordingly — which
+    // is what makes the migration a no-op for every library that predates it.
+    final scanned = song('local', title: 'Something Ripped From A CD');
+    db.upsertTracks([scanned]);
+
+    expect(db.tracksByIds(['local'])['local']!.isVideo, isFalse);
+  });
+
+  test('a search returns the two halves separately', () {
+    final results = library.search('nightdrive');
+
+    expect(results.tracks.map((Track t) => t.id), ['s1']);
+    expect(results.videos.map((Track t) => t.id), ['v1', 'v2']);
+    expect(
+      results.total,
+      greaterThanOrEqualTo(3),
+      reason: 'Both halves count. A result set that reported only its songs '
+          'would draw "NO MATCHES" over a screen with two matches on it.',
+    );
+  });
+
+  test('an upload-only match is still a match', () {
+    final results = library.search('unreleased');
+
+    expect(results.tracks, isEmpty);
+    expect(results.videos.single.id, 'v1');
+    expect(
+      results.isEmpty,
+      isFalse,
+      reason: 'This is the case the whole feature exists for: a song that is '
+          'on the service and not in its catalogue. Reporting it as nothing '
+          'found would be the app saying a song somebody can hear right now '
+          'does not exist.',
+    );
+  });
+}

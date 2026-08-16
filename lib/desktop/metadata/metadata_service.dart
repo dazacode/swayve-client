@@ -18,7 +18,7 @@ import '../../core/models/track_edit.dart';
 import '../../core/services/app_paths.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/file_hash.dart';
-import 'musicbrainz.dart';
+import '../../core/metadata/musicbrainz.dart';
 import 'track_alignment.dart';
 
 /// The fields an edit can set, as a plain bundle the UI fills in.

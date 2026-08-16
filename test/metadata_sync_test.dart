@@ -14,7 +14,7 @@ import 'package:music_sync/core/services/app_paths.dart';
 import 'package:music_sync/core/services/library_store.dart';
 import 'package:music_sync/core/utils/file_hash.dart';
 import 'package:music_sync/desktop/metadata/metadata_service.dart';
-import 'package:music_sync/desktop/metadata/musicbrainz.dart';
+import 'package:music_sync/core/metadata/musicbrainz.dart';
 import 'package:music_sync/desktop/server/library_server.dart';
 import 'package:music_sync/desktop/server/pairing_manager.dart';
 import 'package:music_sync/mobile/connection/library_client.dart';

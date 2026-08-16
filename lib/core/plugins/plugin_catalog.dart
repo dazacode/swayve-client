@@ -38,6 +38,7 @@ import '../models/music_library.dart';
 import '../models/track.dart';
 import '../services/app_paths.dart';
 import '../services/library_store.dart';
+import 'plugin_cover_art.dart';
 import 'plugin_host_context.dart';
 import 'plugin_manager.dart';
 import 'plugin_track_mapper.dart';
@@ -102,11 +103,13 @@ class PluginCatalog extends ChangeNotifier {
     required LibraryStore library,
     required AppPaths paths,
     http.Client? httpClient,
+    PluginCoverArt? coverArt,
   }) : _plugins = plugins,
        _db = database,
        _library = library,
        _paths = paths,
-       _http = httpClient ?? http.Client() {
+       _http = httpClient ?? http.Client(),
+       _covers = coverArt ?? PluginCoverArt(paths: paths) {
     // Rows belonging to a plugin that is no longer running are rows nothing
     // can play, so they go when it does. Claimed here rather than called from
     // the settings screen: switching a plugin off has to have the same
@@ -119,6 +122,7 @@ class PluginCatalog extends ChangeNotifier {
   final LibraryStore _library;
   final AppPaths _paths;
   final http.Client _http;
+  final PluginCoverArt _covers;
 
   /// How many results to ask each plugin for.
   ///
@@ -362,6 +366,19 @@ class PluginCatalog extends ChangeNotifier {
     List<({SwayveTrack track, String pluginId})> found, {
     int? generation,
   }) async {
+    // The sleeve hunt, started here and never waited on.
+    //
+    // It runs alongside the downloads below rather than after them because the
+    // two do not contend: this one spends almost all of its time waiting out
+    // somebody else's rate limit, and the service's own covers are what the
+    // screen draws in the meantime.
+    unawaited(
+      _upgradeCovers(
+        [for (final entry in found) entry.track.id.uri],
+        generation: generation,
+      ),
+    );
+
     final wanted = <String, Uri>{};
     for (final entry in found) {
       final uri = pluginArtworkUri(entry.track);
@@ -407,6 +424,58 @@ class PluginCatalog extends ChangeNotifier {
     if (generation != null && generation != _searchGeneration) return;
     _db.upsertTracks(updated);
     _library.reload();
+  }
+
+  /// Replaces a release's cover with the sleeve, where the archive has one.
+  ///
+  /// ## Why this runs after everything else
+  ///
+  /// It is the slowest thing in this file by two orders of magnitude, and it is
+  /// the least important. MusicBrainz asks for one request a second, so eight
+  /// releases is eight seconds — but nothing is waiting on it: the rows are
+  /// already filed, the service's own artwork is already downloaded and drawn,
+  /// and this only ever swaps a good picture for a better one. Somebody who
+  /// never looks at the album page never notices it happened, which is the
+  /// correct amount of attention for it to demand.
+  ///
+  /// ## Why the whole release is rewritten at once
+  ///
+  /// A sleeve belongs to the record, not to the song, so the cover that arrives
+  /// for one track is the cover for all twelve. Writing it to only the row that
+  /// prompted the lookup would leave an album page where one song is drawn from
+  /// the archive and the other eleven from the service — visibly two different
+  /// pictures of the same record.
+  ///
+  /// [generation] is the search this belongs to, and null for a browse or an
+  /// album, exactly as in [_fillArtwork].
+  Future<void> _upgradeCovers(
+    Iterable<String> trackIds, {
+    int? generation,
+  }) async {
+    bool superseded() =>
+        generation != null && generation != _searchGeneration;
+    if (superseded()) return;
+
+    final rows = _db.tracksByIds(trackIds).values;
+    final requests = coverRequestsFor(rows);
+    if (requests.isEmpty) return;
+
+    await _covers.fetch(
+      requests,
+      isCancelled: superseded,
+      onFound: (albumId, path) {
+        // Read fresh rather than from the batch above: a lookup takes seconds,
+        // and in that time the same release may have gained rows from another
+        // search or had a download land on one of them.
+        final ofRelease = <Track>[
+          for (final row in _db.tracksFromAlbum(albumId))
+            if (row.artworkPath != path) row.copyWith(artworkPath: path),
+        ];
+        if (ofRelease.isEmpty) return;
+        _db.upsertTracks(ofRelease);
+        _library.reload();
+      },
+    );
   }
 
   /// One cover on disk, or null when it could not be had.
@@ -878,6 +947,7 @@ class PluginCatalog extends ChangeNotifier {
   void dispose() {
     _plugins.onDeactivated = null;
     _http.close();
+    _covers.close();
     super.dispose();
   }
 }

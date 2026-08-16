@@ -135,6 +135,12 @@ class PlayerController extends ChangeNotifier {
     // with a side effect in it would run the settle once per listener. One
     // subscription owned by the controller keeps the decision in one place.
     _positionSubscription = _player.positionStream.listen(_settleSeek);
+
+    // The engine is the only thing that knows how long the audio actually is.
+    // Everything else in the app is repeating what a file's tags or a service's
+    // metadata claimed, and for a plugin track that claim is scraped off a line
+    // of display text.
+    _durationSubscription = _player.durationStream.listen(_recordDuration);
   }
 
   /// just_audio's front end, which is not the same thing as just_audio's
@@ -153,6 +159,7 @@ class PlayerController extends ChangeNotifier {
   StreamSubscription<PlayerState>? _stateSubscription;
   StreamSubscription<Object>? _errorSubscription;
   StreamSubscription<Duration>? _positionSubscription;
+  StreamSubscription<Duration?>? _durationSubscription;
 
   /// The running order — exactly what the player will play, in order.
   List<Track> _queue = const [];
@@ -293,8 +300,24 @@ class PlayerController extends ChangeNotifier {
   static const _seekGivesUp = Duration(seconds: 3);
 
   /// What the interface should draw: the seek's destination while one is in
-  /// flight, and the engine's own answer the rest of the time.
-  Duration _displayed(Duration raw) => _seekTarget ?? raw;
+  /// flight, and the engine's own answer the rest of the time — never past the
+  /// end of the audio.
+  ///
+  /// The clamp is not cosmetic. [duration] falls back to the tagged length when
+  /// the engine has not reported one, and a tagged length is only ever as good
+  /// as whoever wrote it: a plugin reads it off a line of display text, and a
+  /// service that says 3:32 for a recording that runs 3:11 is not a rare event.
+  /// Left unclamped, the bar carried on past the last note — still moving,
+  /// still counting down, apparently mid-song — for as long as the difference
+  /// lasted. The audio was over; only the drawing disagreed.
+  ///
+  /// The clamp keeps the drawing honest; [_recordDuration] is what stops the
+  /// tagged length from being wrong again next time.
+  Duration _displayed(Duration raw) {
+    final total = duration;
+    if (total <= Duration.zero || raw <= total) return _seekTarget ?? raw;
+    return _seekTarget ?? total;
+  }
 
   /// Releases the target once the engine agrees, or once it has had long
   /// enough not to.
@@ -307,6 +330,54 @@ class PlayerController extends ChangeNotifier {
     if (!arrived && !waited) return;
     _seekTarget = null;
     _seekAt = null;
+  }
+
+  /// The songs whose stored length has already been corrected this session.
+  ///
+  /// Once per song is enough: the engine reports a duration when a source loads
+  /// and does not change its mind about it, and a row rewritten on every report
+  /// would reload the library under whoever is reading it.
+  final Set<String> _timed = {};
+
+  /// How far the stored length may be out before it is worth rewriting.
+  ///
+  /// A second covers rounding — a service that states whole seconds against a
+  /// container that knows milliseconds — and nothing that anybody would see.
+  static const _durationDrift = Duration(seconds: 1);
+
+  /// Replaces a song's tagged length with the one the audio actually has.
+  ///
+  /// The tagged length is a claim, and for anything that arrived over a network
+  /// it is somebody else's claim: a plugin reads it off a subtitle such as
+  /// `Artist • Album • 3:32`, which is rounded at best and describes a
+  /// different upload of the same song at worst. That claim is what the seek
+  /// bar falls back to before the engine has loaded the source — see
+  /// [duration] — so a wrong one is a bar scaled to a song that is not playing.
+  ///
+  /// Writing the real figure back fixes it everywhere at once and permanently:
+  /// the row is what the track list, the album page and the next session all
+  /// read, so the second play of a song is drawn against its own length rather
+  /// than against what a search result said about it.
+  void _recordDuration(Duration? reported) {
+    if (reported == null || reported <= Duration.zero) return;
+    final track = current;
+    final db = _db;
+    if (track == null || db == null) return;
+    if ((track.duration - reported).abs() <= _durationDrift) return;
+    // Marked only once there is something to write, so a track whose duration
+    // arrives late still gets corrected on the report that carries it.
+    if (!_timed.add(track.id)) return;
+
+    final corrected = track.copyWith(duration: reported);
+    db.upsertTracks([corrected]);
+    // The queue holds its own copies, and the one being played is the one the
+    // mini player and Now Playing are reading. Left stale it would keep drawing
+    // the wrong figure until the queue was rebuilt for some other reason.
+    _queue = [
+      for (final entry in _queue) entry.id == track.id ? corrected : entry,
+    ];
+    _library.reload();
+    notifyListeners();
   }
 
   /// Forgets any seek in flight. Called wherever the position becomes
@@ -913,6 +984,7 @@ class PlayerController extends ChangeNotifier {
     unawaited(_stateSubscription?.cancel());
     unawaited(_errorSubscription?.cancel());
     unawaited(_positionSubscription?.cancel());
+    unawaited(_durationSubscription?.cancel());
     unawaited(_player.dispose());
     super.dispose();
   }

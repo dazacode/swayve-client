@@ -42,7 +42,7 @@ import 'dart:math' as math;
 
 import '../../core/models/track.dart';
 import 'library_health.dart';
-import 'musicbrainz.dart';
+import '../../core/metadata/musicbrainz.dart';
 
 /// How much the evidence supports the pairing as a whole.
 enum AlignmentConfidence {

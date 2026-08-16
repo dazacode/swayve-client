@@ -33,8 +33,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import '../../core/app_info.dart';
-import '../../core/utils/formatting.dart';
+import '../app_info.dart';
+import '../utils/formatting.dart';
 
 /// One release as MusicBrainz describes it.
 class ReleaseMatch {

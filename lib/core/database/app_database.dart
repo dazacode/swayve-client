@@ -24,7 +24,7 @@ class AppDatabase {
 
   final Database _db;
 
-  static const _schemaVersion = 14;
+  static const _schemaVersion = 15;
 
   static AppDatabase open(String path) {
     final db = sqlite3.open(path);
@@ -95,7 +95,8 @@ class AppDatabase {
         local_size        INTEGER,
         media_id          TEXT,
         album_id          TEXT,
-        explicit          INTEGER NOT NULL DEFAULT 0
+        explicit          INTEGER NOT NULL DEFAULT 0,
+        is_video          INTEGER NOT NULL DEFAULT 0
       )
     ''');
     _db
@@ -359,6 +360,23 @@ class AppDatabase {
         if (!_hasColumn('tracks', name)) {
           _db.execute('ALTER TABLE tracks ADD COLUMN $column');
         }
+      }
+    }
+
+    if (from < 15) {
+      // Whether a song came out of a service's music catalogue or out of its
+      // uploads.
+      //
+      // Defaults to 0 — a recording, nothing further claimed — which is the
+      // right reading for every row already here. A file in a music folder is
+      // not "not a video"; nothing ever asked it, and the column is only ever
+      // set by a source that draws the distinction itself.
+      //
+      // Guarded for the reason spelled out at version 8.
+      if (!_hasColumn('tracks', 'is_video')) {
+        _db.execute(
+          'ALTER TABLE tracks ADD COLUMN is_video INTEGER NOT NULL DEFAULT 0',
+        );
       }
     }
   }
@@ -760,8 +778,8 @@ class AppDatabase {
         codec, sample_rate, bit_depth, bitrate, channels,
         local_codec, local_sample_rate, local_bit_depth, local_bitrate,
         local_channels, local_profile, local_size,
-        media_id, album_id, explicit
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        media_id, album_id, explicit, is_video
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET
         hash = excluded.hash,
         title = excluded.title,
@@ -813,7 +831,8 @@ class AppDatabase {
         -- fact the source restates every time it describes the song, so the
         -- newest answer is the best one — and false has to be able to overwrite
         -- true, or a row mislabelled once could never be corrected.
-        explicit = excluded.explicit
+        explicit = excluded.explicit,
+        is_video = excluded.is_video
     ''');
     try {
       _db.execute('BEGIN');
@@ -859,6 +878,7 @@ class AppDatabase {
           track.mediaId,
           track.albumId,
           track.explicit ? 1 : 0,
+          track.isVideo ? 1 : 0,
         ]);
       }
       _db.execute('COMMIT');
@@ -897,6 +917,18 @@ class AppDatabase {
   /// itself for a row in Explore.
   List<Track> tracksFromOrigin(String originDeviceId) => _db
       .select('$_selectTracks WHERE t.origin_device_id = ?', [originDeviceId])
+      .map(_rowToTrack)
+      .toList();
+
+  /// Every song filed under one release, as its source identified it.
+  ///
+  /// By `album_id` rather than by title and artist, which is the difference
+  /// between the songs of one record and the songs of every record that happens
+  /// to share its name. Only a source that named a release fills that column in,
+  /// so this returns nothing for anything scanned off a disk — which is correct:
+  /// a release worked out from tags is a grouping, not an identity.
+  List<Track> tracksFromAlbum(String albumId) => _db
+      .select('$_selectTracks WHERE t.album_id = ?', [albumId])
       .map(_rowToTrack)
       .toList();
 
@@ -1864,6 +1896,7 @@ class AppDatabase {
         // every row in an upgrading database is.
         albumId: _override(row, 'album_id') as String?,
         explicit: (_override(row, 'explicit') as int? ?? 0) != 0,
+        isVideo: (_override(row, 'is_video') as int? ?? 0) != 0,
       );
 
   PairedDevice _rowToDevice(Row row) => PairedDevice(

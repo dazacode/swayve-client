@@ -36,7 +36,7 @@ import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
 import 'library_health.dart';
 import 'metadata_service.dart';
-import 'musicbrainz.dart';
+import '../../core/metadata/musicbrainz.dart';
 import 'track_alignment.dart';
 
 /// The gap every request waits behind.

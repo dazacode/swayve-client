@@ -10,7 +10,7 @@ import 'package:music_sync/core/services/app_paths.dart';
 import 'package:music_sync/core/services/library_store.dart';
 import 'package:music_sync/desktop/metadata/library_health.dart';
 import 'package:music_sync/desktop/metadata/metadata_service.dart';
-import 'package:music_sync/desktop/metadata/musicbrainz.dart';
+import 'package:music_sync/core/metadata/musicbrainz.dart';
 import 'package:music_sync/desktop/metadata/tagging_run.dart';
 import 'package:path/path.dart' as p;
 

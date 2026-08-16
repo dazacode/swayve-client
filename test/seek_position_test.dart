@@ -130,6 +130,7 @@ class _FakePlayer implements AudioPlayer {
   final _state = StreamController<PlayerState>.broadcast();
   final _index = StreamController<int?>.broadcast();
   final _errors = StreamController<PlayerException>.broadcast();
+  final _duration = StreamController<Duration?>.broadcast();
 
   /// What the engine was last asked to do.
   Duration? seekedTo;
@@ -138,6 +139,11 @@ class _FakePlayer implements AudioPlayer {
 
   @override
   Stream<Duration> get positionStream => _position.stream;
+
+  /// What the engine says the audio actually runs to. The controller listens so
+  /// that a song's tagged length can be corrected to the truth.
+  @override
+  Stream<Duration?> get durationStream => _duration.stream;
 
   @override
   Stream<PlayerState> get playerStateStream => _state.stream;

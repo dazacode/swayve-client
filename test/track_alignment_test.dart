@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:music_sync/core/models/track.dart';
-import 'package:music_sync/desktop/metadata/musicbrainz.dart';
+import 'package:music_sync/core/metadata/musicbrainz.dart';
 import 'package:music_sync/desktop/metadata/track_alignment.dart';
 
 /// Which file is which song.

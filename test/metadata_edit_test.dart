@@ -9,7 +9,7 @@ import 'package:music_sync/core/models/track_edit.dart';
 import 'package:music_sync/core/services/app_paths.dart';
 import 'package:music_sync/core/services/library_store.dart';
 import 'package:music_sync/desktop/metadata/metadata_service.dart';
-import 'package:music_sync/desktop/metadata/musicbrainz.dart';
+import 'package:music_sync/core/metadata/musicbrainz.dart';
 import 'package:path/path.dart' as p;
 
 /// Correcting what the library says, without touching what the files say.

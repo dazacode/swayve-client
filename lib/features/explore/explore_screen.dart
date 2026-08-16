@@ -1812,8 +1812,13 @@ class _Results extends StatelessWidget {
     final showArtists = _shows(_Filter.artists) && results.artists.isNotEmpty;
     final showAlbums = _shows(_Filter.albums) && results.albums.isNotEmpty;
     final showTracks = _shows(_Filter.songs) && groups.isNotEmpty;
+    // Under the songs filter rather than one of their own. A video result is a
+    // song somebody is looking for — it is only the provenance that differs —
+    // and a filter chip for it would make finding a remix a thing you have to
+    // know to ask for.
+    final showVideos = _shows(_Filter.songs) && results.videos.isNotEmpty;
 
-    if (!showArtists && !showAlbums && !showTracks) {
+    if (!showArtists && !showAlbums && !showTracks && !showVideos) {
       return const EmptyState(
         headline: 'NOT IN\nTHIS FILTER.',
         message: 'There are matches, but not in this category. Try "All".',
@@ -1917,6 +1922,37 @@ class _Results extends StatelessWidget {
             ),
             const SliverToBoxAdapter(child: SizedBox(height: AppSpace.lg)),
           ],
+        // Last, and headed rather than folded in among the releases.
+        //
+        // These are what the service's users uploaded rather than what its
+        // catalogue licensed: the remix, the demo, the live take, the song that
+        // was never released anywhere else. Worth having — often it is the only
+        // copy in existence — and worth saying so about, because one popular
+        // song can carry thirty covers of itself and mixing them into the run
+        // above would bury the record under them.
+        if (showVideos) ...[
+          SliverPadding(
+            padding: headerPadding,
+            sliver: SliverToBoxAdapter(
+              child: SectionHeader(
+                title: 'Videos',
+                count: results.videos.length,
+                expressive: false,
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: rowPadding,
+            sliver: TrackListSliver(
+              tracks: results.videos,
+              queueTitle: 'Search results',
+              // The heading above says where the whole run came from, once,
+              // for the same reason the source labels do.
+              showSource: false,
+            ),
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: AppSpace.lg)),
+        ],
         SliverToBoxAdapter(
           child: SizedBox(height: listBottomPadding(context).bottom),
         ),

@@ -80,6 +80,12 @@ Track pluginTrackToTrack(
     // Restated by the provider every time it describes the song, so the newest
     // answer is taken rather than merged with what was already known.
     explicit: source.explicit,
+    // The same, and from the same reasoning: a provider that describes an item
+    // twice is not remembering less about it the second time. `SwayveTrackKind`
+    // defaults to `song`, which claims nothing — so a provider that draws no
+    // such distinction files everything it has as ordinary music, which is what
+    // a source with one catalogue actually has.
+    isVideo: source.kind == SwayveTrackKind.video,
     title: source.title,
     // "Unknown artist" rather than an empty string, matching what the wire
     // format already does for a computer that sent nothing — the grouping keys
