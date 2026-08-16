@@ -120,13 +120,75 @@ void main() {
       );
     });
 
-    test('an error is kept in the page\'s own words', () {
+    test('the first error swaps the adapter for the service\'s own page', () {
       final controller = PluginVideoController(embed: _embed())
         ..receive('{"type":"ready"}')
         ..receive('{"type":"error","message":"Blocked in your country."}');
 
+      expect(
+        controller.showingPlainPage,
+        isTrue,
+        reason: 'The adapter page claims the service\'s address without having '
+            'been served from it, and a web view loading a string that way '
+            'sends no referer — so the commonest reason a service refuses here '
+            'is the frame rather than the video. Navigating to the address '
+            'instead has none of that problem, because the view genuinely is '
+            'at it.',
+      );
+      expect(
+        controller.playback.error,
+        isNull,
+        reason: 'What is about to be on screen is a different page. Carrying '
+            'the old one\'s complaint onto it would put an error over a video '
+            'that is about to play.',
+      );
+      expect(
+        controller.canDrive,
+        isFalse,
+        reason: 'The bridge is not on that page, so every call this app could '
+            'make would land on nothing. The transport has to stand down with '
+            'it.',
+      );
+    });
+
+    test('the second error is the answer that stands', () {
+      final controller = PluginVideoController(embed: _embed())
+        ..receive('{"type":"ready"}')
+        ..receive('{"type":"error","message":"Blocked in your country."}')
+        ..receive('{"type":"error","message":"Blocked in your country."}');
+
       expect(controller.playback.error, 'Blocked in your country.');
       expect(controller.playback.playing, isFalse);
+    });
+
+    test('a page with no adapter to give up has nothing to retry', () {
+      final controller = PluginVideoController(embed: _embed(document: null))
+        ..receive('{"type":"error","message":"Blocked in your country."}');
+
+      expect(controller.showingPlainPage, isFalse);
+      expect(
+        controller.playback.error,
+        'Blocked in your country.',
+        reason: 'It was already the plain page. Swallowing this error would '
+            'leave a black rectangle and no explanation.',
+      );
+    });
+
+    test('the next song gets the adapter again', () {
+      final controller = PluginVideoController(embed: _embed())
+        ..receive('{"type":"error","message":"Blocked in your country."}');
+      expect(controller.showingPlainPage, isTrue);
+
+      controller.retarget(_embed(uri: 'https://example.test/embed/two'));
+
+      expect(
+        controller.showingPlainPage,
+        isFalse,
+        reason: 'The refusal is per page. Giving up the host transport for the '
+            'rest of the session over a song that has since changed would be '
+            'paying for one failure forever.',
+      );
+      expect(controller.canDrive, isTrue);
     });
 
     test('a malformed message is dropped, not thrown over', () {

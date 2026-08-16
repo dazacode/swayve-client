@@ -190,7 +190,14 @@ class _WatchStageState extends State<WatchStage> {
                 onBack: widget.onBackToRecord,
               ),
             )
-          else if (widget.resolving || !playback.ready)
+          // Waiting only where there is something that will say when it has
+          // stopped. `ready` is the adapter page's own word for "the player
+          // exists and will take calls", and a page with no adapter on it never
+          // says it — so gating the spinner on that alone left a permanent one
+          // spinning over a video that was already playing, for every embed
+          // this app cannot drive.
+          else if (widget.resolving ||
+              (widget.controller.canDrive && !playback.ready))
             const Center(child: AdaptiveSpinner(size: 28, color: Colors.white)),
 
           // Everything drawn over the picture, together, so one fade covers the
@@ -466,24 +473,29 @@ class _Transport extends StatelessWidget {
                   onPrevious();
                 },
               ),
-              const SizedBox(width: AppSpace.lg),
-              _PlayPause(
-                playing: playback.playing,
-                // Disabled rather than hidden while the page is still coming
-                // up. A button that appears late moves the two beside it; one
-                // that is there and quiet does not.
-                onPressed: playback.ready
-                    ? () {
-                        Haptics.toggle();
-                        onTouched();
-                        if (playback.playing) {
-                          controller.pause();
-                        } else {
-                          controller.play();
+              // Skipping stays either way, and that is not an inconsistency:
+              // previous and next move *this app's queue*, which is this app's
+              // to move whatever is drawing the picture.
+              if (controller.canDrive) ...[
+                const SizedBox(width: AppSpace.lg),
+                _PlayPause(
+                  playing: playback.playing,
+                  // Disabled rather than hidden while the page is still coming
+                  // up. A button that appears late moves the two beside it; one
+                  // that is there and quiet does not.
+                  onPressed: playback.ready
+                      ? () {
+                          Haptics.toggle();
+                          onTouched();
+                          if (playback.playing) {
+                            controller.pause();
+                          } else {
+                            controller.play();
+                          }
                         }
-                      }
-                    : null,
-              ),
+                      : null,
+                ),
+              ],
               const SizedBox(width: AppSpace.lg),
               _GlassButton(
                 icon: Icons.skip_next_rounded,

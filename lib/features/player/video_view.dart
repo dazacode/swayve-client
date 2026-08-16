@@ -112,13 +112,45 @@ class PluginVideoController extends ChangeNotifier {
   EmbedPlayback _playback = const EmbedPlayback();
   EmbedPlayback get playback => _playback;
 
+  /// Whether the adapter page was given up on and the service's own page is
+  /// being shown in its place.
+  ///
+  /// ## Why this exists
+  ///
+  /// The adapter page is loaded as a *string*, under the embed's own address as
+  /// its base — which is what the SDK asks for, and what lets a player API
+  /// script run at all. The cost of that is subtle and it is what broke this:
+  /// the page then claims to be at `www.youtube.com` without having been served
+  /// from there. On iOS a web view loaded that way sends no referer, so the
+  /// service is offered an origin that says one thing and a request that
+  /// confirms nothing — and it does the safe thing and refuses to play,
+  /// rendering its own "video unavailable" notice inside the frame.
+  ///
+  /// Nothing is wrong with the video. Both of the ones this was reported
+  /// against report `playableInEmbed` true when asked directly; it is the page
+  /// around them that is not trusted.
+  ///
+  /// Navigating to the embed address instead has none of that problem, because
+  /// the web view genuinely *is* at that address — which is exactly the shape
+  /// this feature had before the bridge existed, and it played. So a page that
+  /// fails is retried that way rather than reported: the transport goes back to
+  /// the service's own chrome, which is a real loss and a much smaller one than
+  /// a video that will not play.
+  bool _showingPlainPage = false;
+
+  /// Whether the service's own page is up rather than the adapter.
+  bool get showingPlainPage => _showingPlainPage;
+
   /// Whether this app may draw its own transport for this embed.
   ///
   /// Both halves are required: a document with no declared controls promises
   /// nothing, and declared controls with no document is a promise with no way
   /// to keep it. When false the page keeps its own controls and the interface
   /// says so rather than drawing buttons that would do nothing.
-  bool get canDrive => _embed.isDrivable;
+  ///
+  /// False once [_showingPlainPage] is set, for the same reason: the bridge is
+  /// not on that page, so every call this app could make would land on nothing.
+  bool get canDrive => !_showingPlainPage && _embed.isDrivable;
 
   bool get canSeek =>
       canDrive && _embed.controls.contains(SwayveEmbedControl.seek);
@@ -135,7 +167,28 @@ class PluginVideoController extends ChangeNotifier {
     if (embed.uri == _embed.uri) return;
     _embed = embed;
     _playback = const EmbedPlayback();
+    // A new song gets the adapter page again. The refusal is per page rather
+    // than per service — and even if it were not, one wasted load is cheaper
+    // than giving up the host's transport for the rest of the session over a
+    // song that has since changed.
+    _showingPlainPage = false;
     notifyListeners();
+  }
+
+  /// Gives up on the adapter page and shows the service's own.
+  ///
+  /// Returns false when there is nothing left to fall back to — no document was
+  /// in play, or this has already happened — which is what makes the failure
+  /// real rather than another retry.
+  bool _fallBackToPlainPage() {
+    if (_showingPlainPage || _embed.document == null) return false;
+    _showingPlainPage = true;
+    // Cleared rather than kept. What is on screen a moment from now is a
+    // different page, and carrying the old page's complaint onto it would put
+    // an error over a video that is about to play.
+    _playback = const EmbedPlayback();
+    notifyListeners();
+    return true;
   }
 
   void play() => _call(SwayveEmbedBridge.play);
@@ -211,12 +264,22 @@ class PluginVideoController extends ChangeNotifier {
     if (decoded is! Map<String, Object?>) return;
 
     final event = SwayveEmbedEvent.fromJson(decoded);
+    // A page that says it cannot play this is a page worth replacing before it
+    // is believed. See [_fallBackToPlainPage]: the commonest reason a service
+    // refuses here is the frame it has been put in rather than the video, and
+    // the plain page is the frame it does not object to.
+    if (event.type == SwayveEmbedEventType.error && _fallBackToPlainPage()) {
+      return;
+    }
     _emit(
       switch (event.type) {
         SwayveEmbedEventType.ready => _playback.copyWith(
             ready: true,
             clearError: true,
           ),
+        // Handled before the switch runs — see the guard above — so by the
+        // time this is reached the adapter page has already had its second
+        // chance and this is the answer that stands.
         SwayveEmbedEventType.error => _playback.copyWith(
             playing: false,
             error: event.message ?? 'The video could not be played.',
@@ -241,6 +304,10 @@ class PluginVideoController extends ChangeNotifier {
   }
 
   void _fail(String message) {
+    // The same second chance the error event gets, and for the same reason: a
+    // main-frame load that failed is most often the adapter page rather than
+    // the video behind it.
+    if (_fallBackToPlainPage()) return;
     _emit(_playback.copyWith(playing: false, error: message));
   }
 }
@@ -268,7 +335,10 @@ class _PluginVideoViewState extends State<PluginVideoView> {
     widget.controller
       .._attach(_web)
       ..addListener(_onControllerChanged);
-    _load(widget.controller.embed);
+    _load(
+      widget.controller.embed,
+      plain: widget.controller.showingPlainPage,
+    );
   }
 
   @override
@@ -279,18 +349,28 @@ class _PluginVideoViewState extends State<PluginVideoView> {
 
   Uri _loaded = Uri();
 
+  /// Whether what is currently loaded is the service's own page rather than the
+  /// adapter, so that giving up on the adapter is noticed as a change even
+  /// though the address either way is the same.
+  bool _loadedPlain = false;
+
   void _onControllerChanged() {
-    // A different song while the view is open. The page is replaced rather than
-    // the whole widget rebuilt, so the platform view is not torn down and stood
-    // back up between two videos.
+    // A different song while the view is open, or the adapter page having been
+    // given up on. The page is replaced rather than the whole widget rebuilt,
+    // so the platform view is not torn down and stood back up between two
+    // videos.
     final embed = widget.controller.embed;
-    if (embed.uri != _loaded) _load(embed);
+    final plain = widget.controller.showingPlainPage;
+    if (embed.uri != _loaded || plain != _loadedPlain) {
+      _load(embed, plain: plain);
+    }
   }
 
-  void _load(SwayveWebEmbed embed) {
+  void _load(SwayveWebEmbed embed, {required bool plain}) {
     _loaded = embed.uri;
+    _loadedPlain = plain;
     final document = embed.document;
-    if (document == null) {
+    if (plain || document == null) {
       unawaited(_web.loadRequest(embed.uri));
       return;
     }
