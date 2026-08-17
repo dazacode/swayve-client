@@ -824,10 +824,17 @@ class PlayerController extends ChangeNotifier {
   // ----------------------------------------------------------------- crossfade
 
   /// The shortest fade worth calling a crossfade rather than a fumble, and
-  /// the longest one Settings offers — past a dozen seconds a "crossfade" is
-  /// really just two songs playing at once.
+  /// the longest one Settings offers.
+  ///
+  /// 8 seconds rather than a dozen: every second longer is a second more
+  /// that a streamed source's own incoming connection has to hold up before
+  /// the fade's health check gives up and falls back — see
+  /// `CrossfadeSession`'s health-gating on Android and iOS. A shorter ceiling
+  /// costs nothing on a local file, where the second connection is just
+  /// another disk read, and buys real margin on a plugin's stream, which is
+  /// exactly the case this number is a defence for.
   static const crossfadeMinDuration = Duration(seconds: 1);
-  static const crossfadeMaxDuration = Duration(seconds: 12);
+  static const crossfadeMaxDuration = Duration(seconds: 8);
 
   Future<void> setCrossfadeEnabled(bool enabled) async {
     if (_crossfadeEnabled == enabled) return;
