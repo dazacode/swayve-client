@@ -339,9 +339,15 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
 
 /// The portrait, the name, and what can be done with the artist.
 ///
-/// The circle is pushed to the right of the column and the name is anchored to
-/// the left of it, so the two cross rather than stack — the offset is what
-/// stops a photograph above a title from reading as a profile header.
+/// On a phone the circle sits on the page's centre line and the name stays
+/// anchored left beneath it. The circle used to be pushed to the right of the
+/// column so that the two crossed rather than stacked, which is a composition
+/// that works on paper and reads as a misalignment on a phone — a circle is
+/// the shape an off-centre position is least forgiving of, since there is no
+/// edge anywhere on it to line the page up against.
+///
+/// Wide layouts keep the portrait beside the details rather than above them,
+/// and are untouched.
 class _ArtistPoster extends StatelessWidget {
   const _ArtistPoster({required this.artist});
 
@@ -389,7 +395,11 @@ class _ArtistPoster extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Align(alignment: Alignment.centerRight, child: art),
+            // The same structural centring the album cover gets: a box as wide
+            // as the column, with the circle centred inside it, so the
+            // portrait's centre is the page's centre at every screen width and
+            // in either orientation rather than at one particular one.
+            SizedBox(width: double.infinity, child: Center(child: art)),
             const SizedBox(height: AppSpace.lg),
             details,
           ],

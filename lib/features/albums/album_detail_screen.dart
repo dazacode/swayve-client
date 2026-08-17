@@ -151,9 +151,16 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
 
 /// The cover, the title and the controls.
 ///
-/// The cover is deliberately not centred and not full-width: it stops short of
-/// the right gutter, which leaves the column of white space that makes the
-/// block read as a printed page rather than a header image.
+/// On a phone the cover is centred on the page and the text below it is not:
+/// the sleeve is the one object on the screen that has to sit on the screen's
+/// own axis, because a square that is a little off-centre reads as a mistake
+/// in a way that a left-aligned paragraph under it does not. It is still not
+/// full-width — the air either side of it is what keeps it a record sleeve
+/// rather than a header image.
+///
+/// Wide layouts are untouched: there the cover is one half of a row and the
+/// text is the other, and centring it in its own half would only open a gap
+/// down the middle of the composition.
 class _AlbumPoster extends StatelessWidget {
   const _AlbumPoster({required this.album});
 
@@ -206,7 +213,14 @@ class _AlbumPoster extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            art,
+            // Centred structurally rather than nudged: the box takes the whole
+            // width the column has and the cover is centred inside it, so the
+            // sleeve's own centre lands on the page's centre line at every
+            // screen width, in either orientation, whatever the safe area
+            // takes. A [Column] whose cross-axis alignment is `start` would
+            // otherwise shrink-wrap this child to the cover's width and hang
+            // it off the left gutter.
+            SizedBox(width: double.infinity, child: Center(child: art)),
             const SizedBox(height: AppSpace.lg),
             info,
           ],
