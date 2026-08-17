@@ -95,14 +95,37 @@ void main() {
       expect(result.isSuccess, isTrue); // sanity: the fixture itself is fine.
     });
 
-    test('a manifest naming an unsupported schema version is rejected', () {
+    test('a manifest declaring a newer schema version than this build '
+        'understands is rejected', () {
+      final result = readPluginBundleBytes(
+        buildTestPluginBundle(
+          manifest: {...testManifest(), 'schemaVersion': 999},
+        ),
+      );
+
+      expect(result.isSuccess, isFalse);
+    });
+
+    test('a manifest declaring schemaVersion 2 verifies', () {
+      // The format only ever widens - see `plugin_bundle.dart`'s
+      // `_parseManifest`. A manifest naming this build's own schema version
+      // must not be rejected as "too new".
       final result = readPluginBundleBytes(
         buildTestPluginBundle(
           manifest: {...testManifest(), 'schemaVersion': 2},
         ),
       );
 
-      expect(result.isSuccess, isFalse);
+      expect(result.isSuccess, isTrue, reason: result.error);
+    });
+
+    test('a manifest with no schemaVersion at all reads as version 1', () {
+      final manifest = {...testManifest()}..remove('schemaVersion');
+      final result = readPluginBundleBytes(
+        buildTestPluginBundle(manifest: manifest),
+      );
+
+      expect(result.isSuccess, isTrue, reason: result.error);
     });
 
     test('a manifest requiring a newer plugin API is rejected', () {

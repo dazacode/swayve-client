@@ -355,7 +355,16 @@ class _ManifestParseResult {
 }
 
 _ManifestParseResult _parseManifest(Map<String, Object?> json) {
-  if (json['schemaVersion'] != 1) {
+  // Only a *newer* schemaVersion is rejected, the same shape as the
+  // `swayvePluginApi` check below — see `swayve-plugins`' own
+  // `ManifestRules.checkCompatibility` for the reasoning this mirrors: the
+  // format only ever widens (a new optional capability, a new optional
+  // field), so a build that understands version 2 reads a version 1
+  // manifest exactly as a v1 build would. A manifest with no schemaVersion
+  // at all predates the field and reads as version 1.
+  final schemaVersion = json['schemaVersion'];
+  final schemaLevel = schemaVersion is int ? schemaVersion : 1;
+  if (schemaLevel > kSwayveManifestSchemaVersion) {
     return const _ManifestParseResult.failure(
       'This plugin was built for a version of the manifest format this '
       'app does not understand.',
