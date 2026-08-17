@@ -817,9 +817,33 @@ class AppDatabase {
       ON CONFLICT(id) DO UPDATE SET
         hash = excluded.hash,
         title = excluded.title,
-        artist = excluded.artist,
-        album_artist = excluded.album_artist,
-        album = excluded.album,
+        -- Kept rather than overwritten when what arrives says nothing.
+        --
+        -- These three are learned in different amounts by different callers.
+        -- Opening an album asks a source for the release and gets its credit,
+        -- its title and its songs; a search result for one of those same songs
+        -- is a thinner description of the same row — often a title, a duration
+        -- and nothing else — and it is written over the row afterwards. Taking
+        -- its empty string would erase what the fuller answer had already
+        -- established, so the album a person opened yesterday goes blank the
+        -- next time its songs come back from a search.
+        --
+        -- Same reasoning as `album_id` below, and the same shape: a caller
+        -- that was never told is not a caller saying "nobody". A caller that
+        -- *was* told something else still overwrites — a corrected credit
+        -- lands normally, because only the empty string is treated as silence.
+        artist = CASE
+          WHEN TRIM(excluded.artist) = '' THEN tracks.artist
+          ELSE excluded.artist
+        END,
+        album_artist = CASE
+          WHEN TRIM(excluded.album_artist) = '' THEN tracks.album_artist
+          ELSE excluded.album_artist
+        END,
+        album = CASE
+          WHEN TRIM(excluded.album) = '' THEN tracks.album
+          ELSE excluded.album
+        END,
         track_number = excluded.track_number,
         disc_number = excluded.disc_number,
         year = excluded.year,

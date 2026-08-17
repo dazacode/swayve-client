@@ -164,6 +164,27 @@ void main() {
     );
   });
 
+  test('an upsert that credits nobody keeps the credit already stored', () {
+    db.upsertTrack(_track(artist: 'Aster Vale', album: 'Longshore'));
+
+    // What a search result for the same song looks like once the mapper stopped
+    // inventing "Unknown artist": a title and nothing else said about the
+    // release. It must not scrub what opening the album had already learned.
+    db.upsertTrack(_track(artist: '', album: ''));
+
+    final loaded = db.trackById('t1')!;
+    expect(loaded.artist, 'Aster Vale');
+    expect(loaded.albumArtist, 'Aster Vale');
+    expect(loaded.album, 'Longshore');
+  });
+
+  test('an upsert that names a different artist still overwrites', () {
+    db.upsertTrack(_track(artist: 'Aster Vale'));
+    db.upsertTrack(_track(artist: 'Aster Vale & Wren'));
+
+    expect(db.trackById('t1')!.artist, 'Aster Vale & Wren');
+  });
+
   test('upsert updates an existing row instead of duplicating it', () {
     db.upsertTrack(_track());
     db.upsertTrack(_track(title: 'Renamed Song'));

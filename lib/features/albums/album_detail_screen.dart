@@ -239,13 +239,22 @@ class _AlbumInfo extends StatelessWidget {
           maxLines: 3,
           overflow: TextOverflow.ellipsis,
         ),
-        const SizedBox(height: AppSpace.xs),
-        Text(
-          album.artist,
-          style: AppType.section.copyWith(color: inkSoft),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+        // Drawn only when there is a credit to draw. An uncredited release —
+        // a plugin that named nobody, a folder of untagged files — used to
+        // render an empty line here, which is a gap in the layout that reads
+        // as the app having lost the name rather than as a catalogue that
+        // never carried one. This is the same reading `joinParts` gives every
+        // other artist label in the app; the difference is only that a
+        // headline has no separator to drop.
+        if (album.artist.trim().isNotEmpty) ...[
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            album.artist,
+            style: AppType.section.copyWith(color: inkSoft),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
         // Only when this release's songs actually come from more than one
         // place — a plugin release fetched whole by `openAlbum` has exactly
         // one, and gets no clutter here.
