@@ -221,6 +221,17 @@ List<Artist> groupIntoArtists(
     final name = track.albumArtist.trim().isEmpty
         ? track.artist
         : track.albumArtist;
+    // A song nothing credited belongs to no artist, and that is a different
+    // statement from belonging to one whose name happens to be blank. Bucketed,
+    // every uncredited song in the library lands in a single artist with an
+    // empty name — a row with nothing written on it, a page whose headline is
+    // blank, and a heading that sorts above the As because the empty string
+    // does. There is no name worth guessing at here and, unlike an album, no
+    // lead track to borrow one from: an album is a group of songs and can be
+    // named after the first of them, but an artist is a person and the songs
+    // are not evidence of who. So the song stays in the library, in its album,
+    // in search, and simply has no artist page to open.
+    if (name.trim().isEmpty) continue;
     final key = name.trim().toLowerCase();
     names[key] = name;
     buckets.putIfAbsent(key, () => []).add(track);

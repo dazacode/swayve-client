@@ -6,6 +6,7 @@ import '../../core/models/collections.dart';
 import '../../core/models/track.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
+import '../../core/utils/formatting.dart';
 import '../../design/design.dart';
 import '../library/like_actions.dart';
 import 'play_actions.dart';
@@ -283,7 +284,7 @@ class _ArtistLinkState extends State<_ArtistLink> {
 
     return Semantics(
       button: true,
-      label: 'Go to artist, ${widget.track.artist}',
+      label: joinParts(['Go to artist', widget.track.artist], separator: ', '),
       // The node carries the tap itself — see [_Cover]. Excluding the child
       // text keeps the artist from being read once as a label and once as a
       // line of prose, and it also drops the gesture detector's action, so the

@@ -185,19 +185,21 @@ void main() {
       expect(track.albumArtist, 'First, Second');
     });
 
-    test('a track with no artist and no album still groups', () {
+    test('a track the source credited to nobody says so, and invents nothing',
+        () {
       final track = map(
         SwayveTrack(id: SwayveMediaId(pluginId, 'abc123'), title: 'Untitled'),
       );
 
-      expect(track.artist, 'Unknown artist');
-      expect(track.album, 'Unknown album');
       expect(
-        track.artistKey,
-        isNotEmpty,
-        reason: 'Every grouping in the app is written against a non-empty '
-            'name. An empty one files the song under nobody.',
+        track.artist,
+        isEmpty,
+        reason: '"Unknown artist" is an answer, and it is one the service '
+            'never gave. Stored, it stops being a gap and becomes what the '
+            'row is filed under and what every screen repeats back.',
       );
+      expect(track.albumArtist, isEmpty);
+      expect(track.album, isEmpty);
     });
 
     test('the provider\'s external link is carried onto the row', () {

@@ -1,6 +1,24 @@
 /// Display helpers. Anything the user reads as a number goes through here.
 library;
 
+/// Joins the parts that actually say something, and drops the ones that don't.
+///
+/// Every subtitle and spoken label in the app is a handful of facts run
+/// together with a separator, and some of those facts are genuinely absent: a
+/// service credits a track to nobody, a release names no artist. Interpolating
+/// an empty one leaves the punctuation behind and nothing to punctuate —
+/// `"Untitled, "`, `" · Offline"`, `Searches for "Demo" by .` — which reads as
+/// a bug in the app rather than as a gap in the catalogue, and a screen reader
+/// speaks the pause.
+///
+/// The alternative everybody reaches for first is a placeholder, and it is
+/// worse: "Unknown artist" is an answer, and it is one nobody gave. Saying
+/// less is the honest way to say nothing.
+String joinParts(Iterable<String?> parts, {String separator = ' · '}) => parts
+    .where((part) => part != null && part.trim().isNotEmpty)
+    .map((part) => part!.trim())
+    .join(separator);
+
 /// `3:42`, or `1:02:11` for anything over an hour.
 String formatDuration(Duration duration) {
   if (duration <= Duration.zero) return '0:00';

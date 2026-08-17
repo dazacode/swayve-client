@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/collections.dart';
+import '../../core/utils/formatting.dart';
 import '../theme/music_theme.dart';
 import '../tokens/app_motion.dart';
 import '../tokens/app_space.dart';
@@ -66,7 +67,7 @@ class _AlbumTileState extends State<AlbumTile> {
     // hearing both twice is worse than hearing them once.
     final tile = Semantics(
       button: true,
-      label: '${album.displayName}, ${album.artist}',
+      label: joinParts([album.displayName, album.artist], separator: ', '),
       onTap: widget.onTap,
       excludeSemantics: true,
       child: LayoutBuilder(
@@ -96,10 +97,11 @@ class _AlbumTileState extends State<AlbumTile> {
     );
 
     // Full albums just get the artist; a single or EP says so, since that is
-    // the one fact about it that "Unknown Album" used to be hiding.
-    final subtitle = album.releaseType == ReleaseType.album
-        ? album.artist
-        : '${album.artist} · ${album.releaseType.label}';
+    // the one fact about it the title alone does not carry.
+    final subtitle = joinParts([
+      album.artist,
+      if (album.releaseType != ReleaseType.album) album.releaseType.label,
+    ]);
     final caption = ExcludeSemantics(
       child: MediaTileLabel(title: album.displayName, subtitle: subtitle),
     );

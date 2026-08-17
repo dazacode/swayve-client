@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/track.dart';
+import '../../core/utils/formatting.dart';
 import '../../core/utils/haptics.dart';
 import '../../core/utils/touch.dart';
 import '../theme/music_theme.dart';
@@ -288,11 +289,17 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
       // Up, Kendrick Lamar" and then hears nothing when they press it has been
       // given none of what the grey type gives everybody else (§50).
       label: widget.dimmed
-          ? '${track.title}, ${track.artist}, '
-              '${track.explicit ? 'Explicit, ' : ''}'
-              '${widget.dimmedLabel ?? Availability.offline}'
-          : '${track.title}, ${track.artist}'
-              '${track.explicit ? ', Explicit' : ''}',
+          ? joinParts([
+              track.title,
+              track.artist,
+              if (track.explicit) 'Explicit',
+              widget.dimmedLabel ?? Availability.offline,
+            ], separator: ', ')
+          : joinParts([
+              track.title,
+              track.artist,
+              if (track.explicit) 'Explicit',
+            ], separator: ', '),
       onTap: widget.onTap,
       // Spoken, because on a phone the ellipsis is no longer drawn and a
       // swipe is not a thing a screen reader can perform. Without this the
@@ -374,7 +381,10 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
                   // is not an artist passes null instead, which is the same
                   // decision made where the answer is actually known.
                   onTap: widget.onArtistTap,
-                  semanticLabel: 'Go to artist, ${track.artist}',
+                  semanticLabel: joinParts(
+                    ['Go to artist', track.artist],
+                    separator: ', ',
+                  ),
                   child: Text(
                     widget.subtitle ?? track.artist,
                     style: AppType.metadata.copyWith(color: secondary),

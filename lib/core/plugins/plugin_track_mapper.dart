@@ -99,16 +99,20 @@ Track pluginTrackToTrack(
     // a source with one catalogue actually has.
     isVideo: source.kind == SwayveTrackKind.video,
     title: source.title,
-    // "Unknown artist" rather than an empty string, matching what the wire
-    // format already does for a computer that sent nothing — the grouping keys
-    // and every row in the app are written against a non-empty name.
-    artist: artists ?? 'Unknown artist',
+    // Empty when the source credited nobody, never a placeholder.
+    //
+    // "Unknown artist" is an answer, and it is one nothing said. Stored, it
+    // stops being a gap and starts being data: it is what the row is filed
+    // under, what its grouping key is built from, and what every screen then
+    // repeats back as though a service had claimed it. The gap is the honest
+    // record of what the catalogue holds, and it is the display's job to
+    // decide what to draw in place of one.
+    artist: artists ?? '',
     // The credited artists again, because a `SwayveAlbumRef` is only an id and
     // a title — the SDK does not carry an album artist separately, and there
-    // is nothing better to be had. It is also the reading the rest of this app
-    // is written against: `Track.artistKey` falls back from album artist to
-    // artist precisely so that a library with neither still groups, and
-    // leaving this empty would file every plugin song under nobody.
+    // is nothing better to be had. `Track.artistKey` falls back from album
+    // artist to song artist, so a release that names neither still groups by
+    // whatever the song itself was credited to.
     //
     // [albumArtist] is the release's own credit, and it is passed in only when
     // something actually asked the provider for the release — opening an album
@@ -123,8 +127,12 @@ Track pluginTrackToTrack(
     // filing music under a claim nothing made. Grouping no longer depends on
     // getting this right — [Track.albumKey] prefers the release id — so the
     // cost of the fallback is now a label rather than a split library.
-    albumArtist: albumArtist ?? artists ?? 'Unknown artist',
-    album: source.album?.title ?? 'Unknown album',
+    albumArtist: albumArtist ?? artists ?? '',
+    // Empty for a song the source filed under no release, for the same reason
+    // as [artist]. `Album.displayName` already reads an empty name as unnamed
+    // and puts the lead track's own title there instead, which is true rather
+    // than invented — a single is not a record called "Unknown album".
+    album: source.album?.title ?? '',
     trackNumber: source.trackNumber,
     discNumber: source.discNumber,
     year: source.year,

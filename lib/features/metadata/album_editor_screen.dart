@@ -709,7 +709,12 @@ class _LookupSection extends StatelessWidget {
             const SizedBox(width: AppSpace.md),
             Expanded(
               child: Text(
-                'Searches for "${album.name}" by ${album.artist}.',
+                // A release credited to nobody leaves the sentence without an
+                // object, and "by ." reads as a bug in the app rather than as a
+                // gap in the catalogue.
+                album.artist.trim().isEmpty
+                    ? 'Searches for "${album.name}".'
+                    : 'Searches for "${album.name}" by ${album.artist}.',
                 style: AppType.metadata.copyWith(color: music.textSecondary),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,

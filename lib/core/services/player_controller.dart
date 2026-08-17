@@ -1323,11 +1323,14 @@ class PlayerController extends ChangeNotifier {
         ? stated
         : (track.duration > Duration.zero ? track.duration : null);
 
+    // Absent rather than empty: these two are nullable on [MediaItem] and the
+    // lock screen and Control Center draw nothing for a null, where an empty
+    // string still reserves the line it would have filled.
     final tag = MediaItem(
       id: track.id,
       title: track.title,
-      artist: track.artist,
-      album: track.album,
+      artist: track.artist.trim().isEmpty ? null : track.artist,
+      album: track.album.trim().isEmpty ? null : track.album,
       duration: trusted,
       artUri: track.artworkPath == null ? null : Uri.file(track.artworkPath!),
     );

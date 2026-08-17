@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/models/collections.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/sound_controller.dart';
+import '../../core/utils/formatting.dart';
 import '../../design/design.dart';
 import '../router.dart';
 import '../theme/platform.dart';
@@ -702,7 +703,7 @@ class _RailItemState extends State<_RailItem> {
 
     return Semantics(
       button: true,
-      label: '${album.displayName}, ${album.artist}',
+      label: joinParts([album.displayName, album.artist], separator: ', '),
       // The node carries the tap itself, for the reason spelled out on
       // [_NavItem]: excluding the children is what makes the row read as one
       // album rather than as a cover, a title and a count, but it also drops

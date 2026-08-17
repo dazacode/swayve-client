@@ -88,4 +88,55 @@ void main() {
       expect(albums.single.releaseType, ReleaseType.single);
     });
   });
+
+  /// A plugin that credits nobody says so, and the app has to survive it.
+  ///
+  /// A service files plenty of things under no artist at all — a remix, a
+  /// live take, an upload somebody never filled the fields in for. Those
+  /// arrive with an empty name rather than an invented one, and the question
+  /// these answer is what the library does with them.
+  group('a song nothing credited', () {
+    test('gets no artist page rather than a blank one', () {
+      final artists = groupIntoArtists([
+        track('t1', title: 'Nightdrive', artist: '', albumArtist: ''),
+        track('t2', title: 'Harbour', artist: 'Halo Sun'),
+      ]);
+
+      expect(
+        artists.map((a) => a.name),
+        ['Halo Sun'],
+        reason: 'An empty name is not an artist whose name is blank. Bucketed, '
+            'every uncredited song in the library lands in one nameless '
+            'artist -- a row with nothing written on it, and a heading that '
+            'sorts above the As because the empty string does.',
+      );
+    });
+
+    test('still keeps its place in an album', () {
+      final albums = groupIntoAlbums([
+        track('t1', title: 'Nightdrive', artist: '', albumArtist: '',
+            album: 'Long Way Home', trackNumber: 1),
+        track('t2', title: 'Harbour', artist: '', albumArtist: '',
+            album: 'Long Way Home', trackNumber: 2),
+      ]);
+
+      expect(
+        albums.single.tracks,
+        hasLength(2),
+        reason: 'Having no artist page is not the same as being dropped from '
+            'the library.',
+      );
+      expect(albums.single.name, 'Long Way Home');
+    });
+
+    test('and an album it named borrows the lead track, not a placeholder', () {
+      final albums = groupIntoAlbums([
+        track('t1', title: 'Nightdrive', artist: '', albumArtist: '',
+            album: ''),
+      ]);
+
+      expect(albums.single.isUnnamed, isTrue);
+      expect(albums.single.displayName, 'Nightdrive');
+    });
+  });
 }

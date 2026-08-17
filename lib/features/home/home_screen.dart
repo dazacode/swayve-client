@@ -399,7 +399,7 @@ class _FeatureCard extends StatelessWidget {
 
     return Semantics(
       button: true,
-      label: '${track.title}, ${track.artist}',
+      label: joinParts([track.title, track.artist], separator: ', '),
       // The node carries the tap itself — see [_ShelfTitle] for why excluding
       // the children takes the action with it.
       //
@@ -620,7 +620,7 @@ class _CoverTileState extends State<_CoverTile> {
 
     return Semantics(
       button: true,
-      label: '${track.title}, ${track.artist}',
+      label: joinParts([track.title, track.artist], separator: ', '),
       // The node carries the tap itself — see [_ShelfTitle] for why excluding
       // the children takes the action with it.
       //
@@ -831,7 +831,7 @@ class _TableRowState extends State<_TableRow> {
     final song = Semantics(
       button: true,
       selected: widget.isCurrent,
-      label: '${track.title}, ${track.artist}',
+      label: joinParts([track.title, track.artist], separator: ', '),
       // The node carries the tap itself — see [_ShelfTitle] for why excluding
       // the children takes the action with it. Exclusion is what keeps the
       // table reading as forty songs instead of two hundred cells.
@@ -1494,7 +1494,7 @@ class _RecordCard extends StatelessWidget {
     return Semantics(
       button: true,
       selected: isCurrent,
-      label: '${track.title}, ${track.artist}',
+      label: joinParts([track.title, track.artist], separator: ', '),
       // The node carries the tap itself — see [_ShelfTitle] for why excluding
       // the children takes the action with it, and [_FeatureCard] for what
       // folding away the play control costs and why it is paid.
@@ -1822,7 +1822,7 @@ class _SongCardRow extends StatelessWidget {
             child: Semantics(
               button: true,
               selected: isCurrent,
-              label: '${track.title}, ${track.artist}',
+              label: joinParts([track.title, track.artist], separator: ', '),
               onTap: play,
               excludeSemantics: true,
               child: MouseRegion(

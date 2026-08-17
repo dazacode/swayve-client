@@ -126,7 +126,10 @@ class _TrackLabel extends StatelessWidget {
         Flexible(
           child: Semantics(
             button: true,
-            label: 'Now playing, ${track.title}, ${track.artist}',
+            label: joinParts(
+              ['Now playing', track.title, track.artist],
+              separator: ', ',
+            ),
             // The node carries the tap itself. Excluding the children is what
             // makes this read as one control — "Now playing, title, artist" —
             // rather than as an album cover, a line of title and a line of

@@ -323,14 +323,16 @@ class _Row extends StatelessWidget {
 
     if (where == null && !standing.isUnavailable) return null;
 
-    return [
+    final subtitle = joinParts([
       track.artist,
-      ?where,
+      where,
       // [TrackStanding.label] is the product's own word for this, and it is
       // "Offline" — never "not available", which reads as an accusation
       // against the app rather than as a fact about a machine that is asleep.
       if (standing.isUnavailable) standing.label,
-    ].join(' · ');
+    ]);
+
+    return subtitle.isEmpty ? null : subtitle;
   }
 }
 
