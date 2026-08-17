@@ -84,14 +84,17 @@ void main() {
   });
 
   group('settings', () {
-    test('start off, with a four-second default', () {
-      expect(player.crossfadeEnabled, isFalse);
-      expect(player.crossfadeDuration, const Duration(seconds: 4));
+    test('is on out of the box, at the one length there is', () {
+      expect(player.crossfadeEnabled, isTrue);
+      expect(PlayerController.crossfadeLength, const Duration(seconds: 2));
     });
 
-    test('persist across a restart', () async {
-      await player.setCrossfadeEnabled(true);
-      await player.setCrossfadeDuration(const Duration(seconds: 7));
+    test('a library that was never asked gets it, one that said no keeps no',
+        () async {
+      // The row is written only by the switch, so an install that predates the
+      // default has nothing stored and is owed the crossfade — while somebody
+      // who turned it off is owed their answer back, not the new default.
+      await player.setCrossfadeEnabled(false);
 
       final restarted = PlayerController(
         library: library,
@@ -99,45 +102,81 @@ void main() {
         database: db,
         nativeCrossfade: _RecordingCrossfade().crossfadeTo,
       );
-
-      expect(restarted.crossfadeEnabled, isTrue);
-      expect(restarted.crossfadeDuration, const Duration(seconds: 7));
+      expect(restarted.crossfadeEnabled, isFalse);
       restarted.dispose();
+
+      await player.setCrossfadeEnabled(true);
+      final again = PlayerController(
+        library: library,
+        player: _SilentPlayer(),
+        database: db,
+        nativeCrossfade: _RecordingCrossfade().crossfadeTo,
+      );
+      expect(again.crossfadeEnabled, isTrue);
+      again.dispose();
     });
 
-    test('duration is clamped to the offered range', () async {
-      await player.setCrossfadeDuration(const Duration(seconds: 30));
-      expect(player.crossfadeDuration, PlayerController.crossfadeMaxDuration);
+    test('a length left over from the slider is not read back', () async {
+      // What an install that used the old setting still holds. Seven seconds
+      // was inside the range Settings offered, and it is not a length this
+      // build fades for.
+      db.setSetting(SettingKeys.legacyCrossfadeDurationMs, '7000');
 
-      await player.setCrossfadeDuration(Duration.zero);
-      expect(player.crossfadeDuration, PlayerController.crossfadeMinDuration);
+      final restartedEngine = _SilentPlayer();
+      final restartedCrossfade = _RecordingCrossfade();
+      final restarted = PlayerController(
+        library: library,
+        player: restartedEngine,
+        database: db,
+        nativeCrossfade: restartedCrossfade.crossfadeTo,
+      );
+      restarted.playabilityCheck = (_) => true;
+      restarted.remoteResolver = player.remoteResolver;
+      await restarted.playAll(<Track>[song('a'), song('b')]);
+
+      restartedEngine.reportPosition(const Duration(seconds: 24));
+      await settle();
+      expect(
+        restartedCrossfade.calls,
+        isEmpty,
+        reason: 'six seconds left would have been inside a seven-second fade',
+      );
+
+      restartedEngine.reportPosition(const Duration(milliseconds: 28500));
+      await settle();
+      expect(restartedCrossfade.calls, hasLength(1));
+      expect(
+        restartedCrossfade.calls.single.fadeDuration,
+        PlayerController.crossfadeLength,
+      );
+      restarted.dispose();
     });
   });
 
   group('arming', () {
-    test('fires once the remaining time reaches the configured fade', () async {
-      await player.setCrossfadeEnabled(true);
-      await player.setCrossfadeDuration(const Duration(seconds: 5));
+    test('fires once the remaining time reaches the fade', () async {
       await player.playAll(<Track>[song('a'), song('b')]);
 
       engine.reportPosition(const Duration(seconds: 20));
       await settle();
       expect(crossfade.calls, isEmpty, reason: 'ten seconds still to go');
 
-      engine.reportPosition(const Duration(seconds: 26));
+      engine.reportPosition(const Duration(milliseconds: 28500));
       await settle();
       expect(crossfade.calls, hasLength(1));
       expect(crossfade.calls.single.queueIndex, 1);
-      expect(crossfade.calls.single.fadeDuration, const Duration(seconds: 5));
+      expect(
+        crossfade.calls.single.fadeDuration,
+        PlayerController.crossfadeLength,
+      );
     });
 
     test('is not asked twice for the same boundary', () async {
-      await player.setCrossfadeEnabled(true);
       await player.playAll(<Track>[song('a'), song('b')]);
 
-      engine.reportPosition(const Duration(seconds: 27));
-      await settle();
       engine.reportPosition(const Duration(seconds: 28));
+      await settle();
+      engine.reportPosition(const Duration(milliseconds: 28500));
       await settle();
       engine.reportPosition(const Duration(seconds: 29));
       await settle();
@@ -151,16 +190,15 @@ void main() {
     });
 
     test('re-arms once the queue actually moves on', () async {
-      await player.setCrossfadeEnabled(true);
       await player.playAll(<Track>[song('a'), song('b'), song('c')]);
 
-      engine.reportPosition(const Duration(seconds: 27));
+      engine.reportPosition(const Duration(milliseconds: 28500));
       await settle();
       expect(crossfade.calls, hasLength(1));
 
       engine.reportIndex(1);
       await settle();
-      engine.reportPosition(const Duration(seconds: 27));
+      engine.reportPosition(const Duration(milliseconds: 28500));
       await settle();
 
       expect(
@@ -173,6 +211,7 @@ void main() {
     });
 
     test('does nothing while the setting is off', () async {
+      await player.setCrossfadeEnabled(false);
       await player.playAll(<Track>[song('a'), song('b')]);
       engine.reportPosition(const Duration(seconds: 29));
       await settle();
@@ -187,7 +226,6 @@ void main() {
       );
       unsupported.playabilityCheck = (_) => true;
       unsupported.remoteResolver = player.remoteResolver;
-      await unsupported.setCrossfadeEnabled(true);
       await unsupported.playAll(<Track>[song('a'), song('b')]);
 
       // Nothing to assert on directly — crossfadeSupported is false, so
@@ -198,7 +236,6 @@ void main() {
     });
 
     test('does nothing on the last song of the queue', () async {
-      await player.setCrossfadeEnabled(true);
       await player.playAll(<Track>[song('a'), song('b')]);
 
       engine.reportIndex(1);
@@ -214,7 +251,6 @@ void main() {
     });
 
     test('wraps to the top of the queue under repeat-all', () async {
-      await player.setCrossfadeEnabled(true);
       await player.setRepeat(PlayerRepeat.all);
       await player.playAll(<Track>[song('a'), song('b')]);
 
@@ -228,7 +264,6 @@ void main() {
     });
 
     test('does nothing under repeat-one', () async {
-      await player.setCrossfadeEnabled(true);
       await player.setRepeat(PlayerRepeat.one);
       await player.playAll(<Track>[song('a'), song('b')]);
 
@@ -250,7 +285,6 @@ void main() {
               uri: Uri.parse('https://x/${track.id}'),
               duration: const Duration(seconds: 30),
             );
-      await player.setCrossfadeEnabled(true);
       await player.playAll(<Track>[song('a'), song('b')]);
 
       engine.reportPosition(const Duration(seconds: 29));

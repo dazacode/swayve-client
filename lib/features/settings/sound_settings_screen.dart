@@ -638,36 +638,24 @@ class _CrossfadeSection extends StatelessWidget {
     final player = context.watch<PlayerController>();
     if (!player.crossfadeSupported) return const SizedBox.shrink();
 
-    final seconds = player.crossfadeDuration.inSeconds;
+    final seconds = PlayerController.crossfadeLength.inSeconds;
 
     return SettingsSection(
       title: 'Crossfade',
       rows: [
+        // One switch, and no length beneath it. The seconds are named in the
+        // sentence rather than left to a slider: it is worth knowing how long
+        // the overlap is, and it is not worth choosing — the range that was
+        // offered went well past what a streamed source can actually carry,
+        // and the far end of it produced fades that gave up and cut. See
+        // [PlayerController.crossfadeLength].
         SettingsSwitchRow(
           title: 'Crossfade between songs',
-          subtitle: 'Overlaps the end of one song with the start of the '
-              'next, rather than cutting between them.',
+          subtitle: 'Overlaps the end of one song with the start of the next '
+              'by $seconds seconds, rather than cutting between them.',
           value: player.crossfadeEnabled,
           onChanged: (value) => player.setCrossfadeEnabled(value),
         ),
-        if (player.crossfadeEnabled)
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SettingsRow(label: 'Length', value: '${seconds}s', mono: true),
-              AppSlider(
-                value: seconds.toDouble(),
-                min: PlayerController.crossfadeMinDuration.inSeconds
-                    .toDouble(),
-                max: PlayerController.crossfadeMaxDuration.inSeconds
-                    .toDouble(),
-                onChanged: (value) => player.setCrossfadeDuration(
-                  Duration(seconds: value.round()),
-                ),
-                semanticLabel: 'Crossfade length',
-              ),
-            ],
-          ),
       ],
     );
   }

@@ -2113,14 +2113,26 @@ abstract final class SettingKeys {
   static const shuffle = 'player_shuffle';
   static const repeatMode = 'player_repeat';
 
-  /// Off by default: a crossfade is a deliberate taste, not a correction, and
-  /// must never be the thing standing between a fixed duration bug and a
-  /// silent listener concluding the fix didn't take.
+  /// On by default, and written only when somebody uses the switch — so an
+  /// absent row means "never asked" rather than "off", and the two are read
+  /// differently on purpose (see `PlayerController._restorePreferences`).
+  ///
+  /// It used to default off, on the reasoning that a crossfade is a taste
+  /// rather than a correction and should not be sitting between a duration bug
+  /// and a listener deciding the fix hadn't landed. The bug it was guarding
+  /// against is fixed; what is left is that two songs running into each other
+  /// is what an album already does and what most people expect from a player,
+  /// and the switch is still there for anybody who disagrees.
   static const crossfadeEnabled = 'player_crossfade_enabled';
 
-  /// Milliseconds. Stored as an int because [AppDatabase] has no setting type
-  /// for a [Duration] — every other timed setting in here does the same.
-  static const crossfadeDurationMs = 'player_crossfade_duration_ms';
+  /// The length a crossfade used to be set to, in milliseconds.
+  ///
+  /// No longer read or written: there is one length now
+  /// (`PlayerController.crossfadeLength`) and it is not a preference. The key
+  /// stays named here so nothing accidentally reuses the string for something
+  /// else, and so an install that still holds the row can be recognised for
+  /// what it is.
+  static const legacyCrossfadeDurationMs = 'player_crossfade_duration_ms';
 
   static const recentSearches = 'recent_searches';
   static const checkForUpdates = 'check_for_updates';

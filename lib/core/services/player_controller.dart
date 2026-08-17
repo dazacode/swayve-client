@@ -235,8 +235,8 @@ class PlayerController extends ChangeNotifier {
   bool _shuffle = false;
   PlayerRepeat _repeat = PlayerRepeat.off;
 
-  bool _crossfadeEnabled = false;
-  Duration _crossfadeDuration = const Duration(seconds: 4);
+  /// On unless somebody has turned it off. See [crossfadeLength].
+  bool _crossfadeEnabled = true;
 
   /// The id of the track a crossfade has already been started for, so a
   /// position stream ticking several times a second doesn't call
@@ -309,7 +309,6 @@ class PlayerController extends ChangeNotifier {
   bool get crossfadeSupported => _nativeCrossfade != null;
 
   bool get crossfadeEnabled => _crossfadeEnabled;
-  Duration get crossfadeDuration => _crossfadeDuration;
 
   /// When playback will stop by itself, or null when no timer is set.
   DateTime? get sleepAt => _sleepAt;
@@ -823,18 +822,26 @@ class PlayerController extends ChangeNotifier {
 
   // ----------------------------------------------------------------- crossfade
 
-  /// The shortest fade worth calling a crossfade rather than a fumble, and
-  /// the longest one Settings offers.
+  /// How long every crossfade runs. One length, not a setting.
   ///
-  /// 8 seconds rather than a dozen: every second longer is a second more
-  /// that a streamed source's own incoming connection has to hold up before
-  /// the fade's health check gives up and falls back — see
-  /// `CrossfadeSession`'s health-gating on Android and iOS. A shorter ceiling
-  /// costs nothing on a local file, where the second connection is just
-  /// another disk read, and buys real margin on a plugin's stream, which is
-  /// exactly the case this number is a defence for.
-  static const crossfadeMinDuration = Duration(seconds: 1);
-  static const crossfadeMaxDuration = Duration(seconds: 8);
+  /// Two seconds is the middle of the band that is safe on every source this
+  /// app plays. The floor is about a second — anything shorter is a fumble
+  /// rather than a fade, audible as a stumble between two songs instead of a
+  /// join. The ceiling is where the risk starts: the whole fade has to be
+  /// carried by a second decode running alongside the first, and on a plugin's
+  /// stream that means an incoming connection holding up for the entire
+  /// window before `CrossfadeSession`'s health check gives up and falls back to
+  /// a cut (see the Android and iOS engines). Four seconds asks twice as much
+  /// of that connection as two, for a difference nobody has ever asked to
+  /// hear.
+  ///
+  /// It was a slider from one to eight seconds, and the top half of that range
+  /// was the half that failed on the sources people actually stream. A number
+  /// somebody has to choose is also a number they can choose wrongly — and a
+  /// wrong one here is not a preference, it is a fade that gives up halfway
+  /// and cuts. So the length is the app's answer now, and the switch below is
+  /// all that is left: whether songs run into each other, or don't.
+  static const crossfadeLength = Duration(seconds: 2);
 
   Future<void> setCrossfadeEnabled(bool enabled) async {
     if (_crossfadeEnabled == enabled) return;
@@ -843,20 +850,7 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> setCrossfadeDuration(Duration duration) async {
-    final clamped = Duration(
-      milliseconds: duration.inMilliseconds.clamp(
-        crossfadeMinDuration.inMilliseconds,
-        crossfadeMaxDuration.inMilliseconds,
-      ),
-    );
-    if (_crossfadeDuration == clamped) return;
-    _crossfadeDuration = clamped;
-    _persist(SettingKeys.crossfadeDurationMs, '${clamped.inMilliseconds}');
-    notifyListeners();
-  }
-
-  /// Starts the native crossfade once the current track has [_crossfadeDuration]
+  /// Starts the native crossfade once the current track has [crossfadeLength]
   /// or less left to run.
   ///
   /// Watches [positionStream] rather than a timer armed once up front, because
@@ -880,7 +874,7 @@ class PlayerController extends ChangeNotifier {
     if (track == null || _crossfadeArmedFor == track.id) return;
 
     final remaining = duration - position;
-    if (remaining <= Duration.zero || remaining > _crossfadeDuration) return;
+    if (remaining <= Duration.zero || remaining > crossfadeLength) return;
 
     // Repeat-all can point "next" back at the top of the queue rather than
     // the following index — the same wraparound the engine's own advance
@@ -904,8 +898,8 @@ class PlayerController extends ChangeNotifier {
     unawaited(
       _nativeCrossfade!(
         queueIndex: nextIndex,
-        fadeDuration: _crossfadeDuration,
-        fadeElapsed: _crossfadeDuration - remaining,
+        fadeDuration: crossfadeLength,
+        fadeElapsed: crossfadeLength - remaining,
       ),
     );
   }
@@ -1127,16 +1121,19 @@ class PlayerController extends ChangeNotifier {
       (mode) => mode.name == stored,
       orElse: () => PlayerRepeat.off,
     );
-    _crossfadeEnabled = db.getBoolSetting(SettingKeys.crossfadeEnabled);
-    final storedDurationMs = db.getIntSetting(
-      SettingKeys.crossfadeDurationMs,
-      fallback: _crossfadeDuration.inMilliseconds,
-    );
-    _crossfadeDuration = Duration(
-      milliseconds: storedDurationMs.clamp(
-        crossfadeMinDuration.inMilliseconds,
-        crossfadeMaxDuration.inMilliseconds,
-      ),
+    // On unless this library holds somebody's decision to the contrary. The
+    // row is only ever written by the switch, so "absent" means nobody has
+    // been asked yet rather than "off" — an install that predates the default
+    // therefore gets the crossfade too, while one where it was deliberately
+    // turned off stays off through the change.
+    //
+    // Any length such an install had stored is not read back. There is one
+    // length now, and it is [crossfadeLength]; the old row is left where it is
+    // rather than migrated, since deleting settings a downgrade might still
+    // want is a worse trade than an ignored key.
+    _crossfadeEnabled = db.getBoolSetting(
+      SettingKeys.crossfadeEnabled,
+      fallback: true,
     );
   }
 
