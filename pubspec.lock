@@ -843,10 +843,10 @@ packages:
   soundcloud:
     dependency: transitive
     description:
-      path: "plugins/soundcloud"
-      ref: "57b2e052f667cc8e3e53661f82aace47492d16db"
-      resolved-ref: "57b2e052f667cc8e3e53661f82aace47492d16db"
-      url: "https://github.com/dazacode/swayve-plugins.git"
+      path: soundcloud
+      ref: ac33d8283d119d0708c72586178729aee5d0031e
+      resolved-ref: ac33d8283d119d0708c72586178729aee5d0031e
+      url: "https://github.com/dazacode/Daza-Swayve-plugins.git"
     source: git
     version: "0.1.0"
   source_span:
@@ -933,8 +933,8 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/swayve_plugin_registry"
-      ref: "57b2e052f667cc8e3e53661f82aace47492d16db"
-      resolved-ref: "57b2e052f667cc8e3e53661f82aace47492d16db"
+      ref: cc32f3dba79a6c440e62a288febba53558877b9e
+      resolved-ref: cc32f3dba79a6c440e62a288febba53558877b9e
       url: "https://github.com/dazacode/swayve-plugins.git"
     source: git
     version: "0.1.0"
@@ -942,8 +942,8 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/swayve_plugin_sdk"
-      ref: "57b2e052f667cc8e3e53661f82aace47492d16db"
-      resolved-ref: "57b2e052f667cc8e3e53661f82aace47492d16db"
+      ref: cc32f3dba79a6c440e62a288febba53558877b9e
+      resolved-ref: cc32f3dba79a6c440e62a288febba53558877b9e
       url: "https://github.com/dazacode/swayve-plugins.git"
     source: git
     version: "0.1.0"
@@ -1134,10 +1134,10 @@ packages:
   youtube_music:
     dependency: transitive
     description:
-      path: "plugins/youtube_music"
-      ref: "57b2e052f667cc8e3e53661f82aace47492d16db"
-      resolved-ref: "57b2e052f667cc8e3e53661f82aace47492d16db"
-      url: "https://github.com/dazacode/swayve-plugins.git"
+      path: youtube_music
+      ref: ac33d8283d119d0708c72586178729aee5d0031e
+      resolved-ref: ac33d8283d119d0708c72586178729aee5d0031e
+      url: "https://github.com/dazacode/Daza-Swayve-plugins.git"
     source: git
     version: "0.1.0"
 sdks:

@@ -79,7 +79,7 @@ dependencies:
     git:
       url: https://github.com/dazacode/swayve-plugins.git
       path: packages/swayve_plugin_sdk
-      ref: 57b2e052f667cc8e3e53661f82aace47492d16db
+      ref: cc32f3dba79a6c440e62a288febba53558877b9e
   # The first-party plugin catalogue, in one dependency. This app never
   # depends on an individual plugin package like `youtube_music` directly —
   # see lib/core/plugins/compiled_plugins.dart for why.
@@ -87,7 +87,7 @@ dependencies:
     git:
       url: https://github.com/dazacode/swayve-plugins.git
       path: packages/swayve_plugin_registry
-      ref: 57b2e052f667cc8e3e53661f82aace47492d16db
+      ref: cc32f3dba79a6c440e62a288febba53558877b9e
   just_audio: ^0.10.6
   just_audio_background: ^0.0.1-beta.17
   # Already pulled in by just_audio; named here because the sound settings use
@@ -292,4 +292,22 @@ flutter:
 dependency_overrides:
   just_audio:
     path: packages/just_audio_fork
+  # swayve_plugin_registry pulls youtube_music and soundcloud in from
+  # Daza-Swayve-plugins, and each of those pins its own swayve_plugin_sdk git
+  # dependency independently. A `path:` dependency reached through a
+  # git-fetched package (which is what swayve_plugin_registry's own SDK
+  # dependency becomes, once *this* app fetches it via git) resolves to
+  # whatever commit that package itself was fetched at — so the registry's
+  # implied SDK ref, this app's own direct SDK ref, and each plugin's
+  # independently-declared SDK ref would all need to name the exact same
+  # commit for pub to resolve at all, and updating any one of the three
+  # repos involved is itself a commit that moves the target. That's a fixed
+  # point that never settles on its own. Overriding here breaks the chase:
+  # every request for swayve_plugin_sdk, wherever it comes from in the
+  # graph, resolves to this one pin instead.
+  swayve_plugin_sdk:
+    git:
+      url: https://github.com/dazacode/swayve-plugins.git
+      path: packages/swayve_plugin_sdk
+      ref: cc32f3dba79a6c440e62a288febba53558877b9e
 
