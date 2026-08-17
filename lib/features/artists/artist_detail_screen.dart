@@ -1,15 +1,25 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
+    show SwayveCapability;
 
 import '../../app/router.dart';
 import '../../core/models/artist_profile.dart';
 import '../../core/models/collections.dart';
 import '../../core/models/track.dart';
+import '../../core/plugins/plugin_catalog.dart';
+import '../../core/plugins/plugin_manager.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
+import '../../core/services/source_grouping.dart';
 import '../../core/utils/external_url.dart';
+import '../../core/widgets/adaptive.dart';
+import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
 import '../../design/design.dart';
+import '../../mobile/mobile_controller.dart';
 import '../albums/album_detail_screen.dart'
     show PosterBackButton, PosterGlyphButton, PosterPlayDisc, PosterTextAction;
 import '../library/like_actions.dart';
@@ -55,6 +65,148 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
     _albums = grouped;
     _albumsFrom = artist.tracks;
     return grouped;
+  }
+
+  /// This artist's own media id on the plugin that credits them, and that
+  /// plugin's id — or null when nothing here came from a plugin, or the
+  /// plugin never named its uploader.
+  ///
+  /// Read straight off [Track.artistMediaId]: the first plugin track that
+  /// carries one settles it, since every plugin track crediting the same
+  /// artist should agree on their id. Resolved once in [initState] rather
+  /// than recomputed on every build — it can only change when the tracks
+  /// backing this artist do, and that already invalidates this whole screen.
+  ({String artistMediaId, String pluginId})? _resolvePluginArtist(
+    Artist artist,
+  ) {
+    for (final track in artist.tracks) {
+      final pluginId = track.pluginId;
+      final mediaId = track.artistMediaId;
+      if (pluginId != null && mediaId != null) {
+        return (artistMediaId: mediaId, pluginId: pluginId);
+      }
+    }
+    return null;
+  }
+
+  /// This artist's resolved plugin media id, once [initState] has looked it
+  /// up — null for every artist who isn't a plugin's own credited uploader,
+  /// which is nearly all of them.
+  String? _pluginArtistMediaId;
+
+  @override
+  void initState() {
+    super.initState();
+    // Read once, before the first frame — the same moment `AlbumDetailScreen`
+    // asks its plugin for a release's real listing, and for the same reason:
+    // nobody typed anything, this is a service's own public record, and it
+    // only ever needs to be asked for once per visit to this page.
+    final artist = context.read<LibraryStore>().artistByKey(widget.artistKey);
+    final resolved = artist == null ? null : _resolvePluginArtist(artist);
+    if (resolved == null) return;
+    // Likes and reposts are not something every plugin has — SoundCloud does,
+    // most don't — so this only fires for one that actually declared it.
+    if (!context.read<PluginManager>().declaresCapability(
+          resolved.pluginId,
+          SwayveCapability.artistActivity,
+        )) {
+      return;
+    }
+    _pluginArtistMediaId = resolved.artistMediaId;
+    unawaited(
+      context.read<PluginCatalog>().openArtistActivity(resolved.artistMediaId),
+    );
+  }
+
+  /// How many rows a Reposts or Likes shelf shows before "See all" is the
+  /// only way to see the rest — enough to prove the shelf is real without
+  /// pushing Songs off a phone screen.
+  static const _activityPreviewCount = 5;
+
+  /// The slivers for one of [artistMediaId]'s two activity feeds, or nothing
+  /// at all when it has not answered yet or genuinely has none.
+  ///
+  /// A method rather than a widget: what it draws is itself a run of slivers
+  /// — a heading and a preview list — and a `StatelessWidget` cannot return
+  /// more than one sliver from `build`. Reading [PluginCatalog] and
+  /// [LibraryStore] here, in the state that already owns this build, is the
+  /// same shape every other section of this page already uses.
+  List<Widget> _activitySection(
+    BuildContext context, {
+    required String title,
+    required String artistMediaId,
+    required bool reposts,
+    required String queueTitle,
+    required EdgeInsets headingPadding,
+    required double gutter,
+  }) {
+    final catalog = context.watch<PluginCatalog>();
+    final ids = reposts
+        ? catalog.repostedTrackIdsFor(artistMediaId)
+        : catalog.likedTrackIdsFor(artistMediaId);
+    if (ids.isEmpty) return const [];
+
+    final library = context.watch<LibraryStore>();
+    final tracks = [
+      for (final id in ids) ?library.trackById(id),
+    ];
+    if (tracks.isEmpty) return const [];
+
+    final hasMore =
+        catalog.hasMoreArtistActivity(artistMediaId, reposts: reposts);
+    final seeAll = hasMore || tracks.length > _activityPreviewCount
+        ? () => _openActivityList(
+              context,
+              title: title,
+              artistMediaId: artistMediaId,
+              reposts: reposts,
+              queueTitle: queueTitle,
+            )
+        : null;
+
+    return [
+      SliverPadding(
+        padding: headingPadding,
+        sliver: SliverToBoxAdapter(
+          child: _PosterHeading(
+            title: title,
+            count: tracks.length,
+            onSeeAll: seeAll,
+          ),
+        ),
+      ),
+      SliverPadding(
+        padding: EdgeInsets.fromLTRB(
+          gutter - AppSpace.xs,
+          AppSpace.md,
+          gutter - AppSpace.xs,
+          AppSpace.xxl,
+        ),
+        sliver: TrackListSliver(
+          tracks: tracks.take(_activityPreviewCount).toList(),
+          queueTitle: queueTitle,
+        ),
+      ),
+    ];
+  }
+
+  void _openActivityList(
+    BuildContext context, {
+    required String title,
+    required String artistMediaId,
+    required bool reposts,
+    required String queueTitle,
+  }) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _ArtistActivityListScreen(
+          title: title,
+          artistMediaId: artistMediaId,
+          reposts: reposts,
+          queueTitle: queueTitle,
+        ),
+      ),
+    );
   }
 
   @override
@@ -145,17 +297,40 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
               gutter - AppSpace.xs,
               AppSpace.md,
               gutter - AppSpace.xs,
-              // Nothing added for the mini player, for the reason written out
-              // on the album poster: this page is pushed inside the tab's
-              // navigator rather than over the shell, so the chrome is already
-              // taken out of the height it is laid out in.
-              listBottomPadding(context).bottom,
+              // Bottom padding moves to whichever sliver actually ends the
+              // page now that the activity sections can follow Songs — see
+              // the trailing `SliverToBoxAdapter` below.
+              _pluginArtistMediaId == null ? listBottomPadding(context).bottom : AppSpace.xxl,
             ),
             sliver: TrackListSliver(
               tracks: artist.tracks,
               queueTitle: artist.name,
             ),
           ),
+
+          if (_pluginArtistMediaId case final artistMediaId?) ...[
+            ..._activitySection(
+              context,
+              title: 'Reposts',
+              artistMediaId: artistMediaId,
+              reposts: true,
+              queueTitle: artist.name,
+              headingPadding: headingPadding,
+              gutter: gutter,
+            ),
+            ..._activitySection(
+              context,
+              title: 'Likes',
+              artistMediaId: artistMediaId,
+              reposts: false,
+              queueTitle: artist.name,
+              headingPadding: headingPadding,
+              gutter: gutter,
+            ),
+            SliverToBoxAdapter(
+              child: SizedBox(height: listBottomPadding(context).bottom),
+            ),
+          ],
         ],
       ),
     );
@@ -233,6 +408,8 @@ class _ArtistDetails extends StatelessWidget {
   Widget build(BuildContext context) {
     final ink = PosterSurface.inkOf(context);
     final isMobile = context.read<AppRole>().isMobile;
+    final mobile = context.watch<MobileController>();
+    final sources = groupTracksBySource(artist.tracks, mobile, mobile.libraries);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -241,6 +418,25 @@ class _ArtistDetails extends StatelessWidget {
         // Set to the composition rather than to the column: a long name runs
         // off the right edge instead of dropping two type sizes to fit.
         BleedHeadline(artist.name, maxLines: 1),
+        // Only when this artist's songs actually come from more than one
+        // place — the overwhelmingly common single-source case gets no
+        // clutter. What tells "Kanye West, on SoundCloud" apart from
+        // "Kanye West, in your library" is exactly this line.
+        if (sources.length > 1) ...[
+          const SizedBox(height: AppSpace.xs),
+          Wrap(
+            spacing: AppSpace.sm,
+            runSpacing: AppSpace.xxs,
+            children: [
+              for (final source in sources)
+                UtilityLabel(
+                  source.label,
+                  trailing: '${source.tracks.length}',
+                  color: ink,
+                ),
+            ],
+          ),
+        ],
         const SizedBox(height: AppSpace.md),
         Wrap(
           spacing: AppSpace.lg,
@@ -313,10 +509,20 @@ class _ArtistDetails extends StatelessWidget {
 /// a dark one. Either way it is answering the wrong question: the field here
 /// came out of a photograph, and only the poster's ink was chosen against it.
 class _PosterHeading extends StatelessWidget {
-  const _PosterHeading({required this.title, required this.count});
+  const _PosterHeading({
+    required this.title,
+    required this.count,
+    this.onSeeAll,
+  });
 
   final String title;
   final int count;
+
+  /// Offered when there is more of this run than fits here — the Reposts and
+  /// Likes shelves show a preview, and this is how somebody reaches the rest
+  /// of it. Null everywhere else, which is every section that already shows
+  /// everything it has.
+  final VoidCallback? onSeeAll;
 
   @override
   Widget build(BuildContext context) {
@@ -344,6 +550,10 @@ class _PosterHeading extends StatelessWidget {
             padding: const EdgeInsets.only(top: AppSpace.xxs),
             child: UtilityLabel('$count', color: ink),
           ),
+          if (onSeeAll != null) ...[
+            const Spacer(),
+            PosterTextAction(label: 'See all', onPressed: onSeeAll!),
+          ],
         ],
       ),
     );
@@ -674,6 +884,96 @@ class _Credit extends StatelessWidget {
           // inside the app rather than handing the reader to Chrome.
           onTap: () => openExternalUrl(target, context: context),
           child: Text(label, style: style),
+        ),
+      ),
+    );
+  }
+}
+
+/// The rest of a Reposts or Likes shelf, once "See all" is tapped.
+///
+/// An ordinary canvas page — [AppPage] over a scrolling list, the same pair
+/// [LikedSongsScreen] is — rather than a second poster. What the shelf up on
+/// the artist's own field already established (whose plugin, whose feed) has
+/// nothing more to say here; this is a list to read, not a portrait to stand
+/// in front of.
+class _ArtistActivityListScreen extends StatelessWidget {
+  const _ArtistActivityListScreen({
+    required this.title,
+    required this.artistMediaId,
+    required this.reposts,
+    required this.queueTitle,
+  });
+
+  final String title;
+  final String artistMediaId;
+  final bool reposts;
+  final String queueTitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final catalog = context.watch<PluginCatalog>();
+    final ids = reposts
+        ? catalog.repostedTrackIdsFor(artistMediaId)
+        : catalog.likedTrackIdsFor(artistMediaId);
+    final library = context.watch<LibraryStore>();
+    final tracks = [
+      for (final id in ids) ?library.trackById(id),
+    ];
+    final hasMore =
+        catalog.hasMoreArtistActivity(artistMediaId, reposts: reposts);
+    final loading = catalog.isOpeningArtistActivity(artistMediaId);
+    final gutter = Layout.gutter(Layout.of(context));
+    final rowGutter = gutter - AppSpace.xs;
+
+    return Scaffold(
+      backgroundColor: context.music.canvas,
+      body: AppPage(
+        title: title,
+        subtitle: tracks.isEmpty
+            ? null
+            : '${tracks.length} ${tracks.length == 1 ? 'song' : 'songs'}',
+        leading: AppIconButton(
+          icon: AppIcons.back,
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        padBody: false,
+        body: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                rowGutter,
+                AppSpace.xs,
+                rowGutter,
+                hasMore ? AppSpace.md : listBottomPadding(context).bottom,
+              ),
+              sliver: TrackListSliver(tracks: tracks, queueTitle: queueTitle),
+            ),
+            if (hasMore)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    gutter,
+                    0,
+                    gutter,
+                    listBottomPadding(context).bottom,
+                  ),
+                  child: Center(
+                    child: AppButton(
+                      label: 'Load more',
+                      variant: AppButtonVariant.ghost,
+                      busy: loading,
+                      onPressed: loading
+                          ? null
+                          : () => catalog.loadMoreArtistActivity(
+                                artistMediaId,
+                                reposts: reposts,
+                              ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );

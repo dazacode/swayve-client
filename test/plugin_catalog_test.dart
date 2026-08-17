@@ -755,6 +755,137 @@ void main() {
     });
   });
 
+  group('opening an artist\'s activity asks their own plugin for it', () {
+    String artistId(String pluginId) => SwayveMediaId(pluginId, 'artist-1').uri;
+
+    test('liked and reposted tracks both arrive and file as ordinary tracks',
+        () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final activity = FakeArtistActivityProvider(
+        likedPages: <List<SwayveTrack>>[
+          <SwayveTrack>[
+            fakePluginTrack(pluginId: alpha, value: 'liked-1', title: 'Liked One'),
+          ],
+        ],
+        repostedPages: <List<SwayveTrack>>[
+          <SwayveTrack>[
+            fakePluginTrack(
+              pluginId: alpha,
+              value: 'reposted-1',
+              title: 'Reposted One',
+            ),
+          ],
+        ],
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(artistActivity: activity),
+      });
+
+      await catalog.openArtistActivity(artistId(alpha));
+
+      expect(
+        library.allTracks.map((Track t) => t.title),
+        containsAll(<String>['Liked One', 'Reposted One']),
+      );
+      expect(catalog.likedTrackIdsFor(artistId(alpha)), hasLength(1));
+      expect(catalog.repostedTrackIdsFor(artistId(alpha)), hasLength(1));
+    });
+
+    test('a second visit does not ask again', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final activity = FakeArtistActivityProvider(
+        likedPages: <List<SwayveTrack>>[
+          <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'liked-1')],
+        ],
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(artistActivity: activity),
+      });
+
+      await catalog.openArtistActivity(artistId(alpha));
+      await catalog.openArtistActivity(artistId(alpha));
+
+      expect(activity.likedLookups, hasLength(1));
+    });
+
+    test('a failure can be retried', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final activity = FakeArtistActivityProvider()
+        ..failure = const SwayvePluginUnavailableException('Alpha is down.');
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(artistActivity: activity),
+      });
+
+      await catalog.openArtistActivity(artistId(alpha));
+      expect(
+        catalog.artistActivityFailure(artistId(alpha))!.message,
+        'Alpha is down.',
+      );
+
+      activity.failure = null;
+      activity.likedPages = <List<SwayveTrack>>[
+        <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'liked-1')],
+      ];
+      await catalog.openArtistActivity(artistId(alpha));
+
+      expect(catalog.artistActivityFailure(artistId(alpha)), isNull);
+      expect(catalog.likedTrackIdsFor(artistId(alpha)), hasLength(1));
+    });
+
+    test('an id no plugin minted asks nobody', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final activity = FakeArtistActivityProvider(
+        likedPages: <List<SwayveTrack>>[
+          <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'liked-1')],
+        ],
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(artistActivity: activity),
+      });
+
+      await catalog.openArtistActivity('not a media id');
+      await catalog.openArtistActivity(artistId('dev.someone.else'));
+
+      expect(activity.likedLookups, isEmpty);
+      expect(catalog.likedTrackIdsFor(artistId(alpha)), isEmpty);
+    });
+
+    test('loading more takes the next page of just the feed asked for',
+        () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final activity = FakeArtistActivityProvider(
+        likedPages: <List<SwayveTrack>>[
+          <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'liked-1')],
+          <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'liked-2')],
+        ],
+        repostedPages: <List<SwayveTrack>>[
+          <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'reposted-1')],
+        ],
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(artistActivity: activity),
+      });
+
+      await catalog.openArtistActivity(artistId(alpha));
+      expect(
+        catalog.hasMoreArtistActivity(artistId(alpha), reposts: false),
+        isTrue,
+      );
+      expect(
+        catalog.hasMoreArtistActivity(artistId(alpha), reposts: true),
+        isFalse,
+      );
+
+      await catalog.loadMoreArtistActivity(artistId(alpha), reposts: false);
+
+      expect(catalog.likedTrackIdsFor(artistId(alpha)), hasLength(2));
+      expect(catalog.repostedTrackIdsFor(artistId(alpha)), hasLength(1));
+      expect(activity.repostedLookups, hasLength(1),
+          reason: 'Asking to load more of the liked feed must not re-ask the '
+              'reposted one.');
+    });
+  });
+
   group('switching a plugin off takes its music with it', () {
     test('its rows go', () async {
       installFakePlugin(db, id: alpha, name: 'Alpha');

@@ -115,6 +115,16 @@ class PluginManager extends ChangeNotifier {
       _findInstalled(pluginId)?.capabilities.contains(capability.wireName) ??
       false;
 
+  /// The human name [pluginId] was installed under, or [pluginId] itself when
+  /// nothing installed answers to it.
+  ///
+  /// Reads [installed] rather than [PluginCatalog.libraries], because a
+  /// source label has to name a plugin whether or not it happens to be
+  /// enabled right now — a track sitting in an artist's or album's track list
+  /// does not stop having come from somewhere just because that somewhere was
+  /// since switched off.
+  String nameFor(String pluginId) => _findInstalled(pluginId)?.name ?? pluginId;
+
   /// Every plugin that is running right now, paired with its context.
   ///
   /// In [installed] order, so a fan-out over plugins produces results in the

@@ -77,6 +77,13 @@ Track pluginTrackToTrack(
     hash: pluginTrackHash(source.id),
     mediaId: id,
     albumId: release ?? existing?.albumId,
+    // The primary credit's own id, when the provider gave one. Null for a
+    // credit that is a name alone (`SwayveArtistRef.id == null`) and for a
+    // track with no credited artist at all — both read the same as "nothing
+    // to resolve this artist's own plugin activity with".
+    artistMediaId: source.artists.isEmpty
+        ? existing?.artistMediaId
+        : source.artists.first.id?.uri,
     // Restated by the provider every time it describes the song, so the newest
     // answer is taken rather than merged with what was already known.
     explicit: source.explicit,

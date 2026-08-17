@@ -61,6 +61,7 @@ class Track {
     this.likedAt,
     this.mediaId,
     this.albumId,
+    this.artistMediaId,
     this.explicit = false,
     this.isVideo = false,
   });
@@ -211,6 +212,21 @@ class Track {
   ///
   /// Deliberately absent from [toWireJson], for the same reason [mediaId] is.
   final String? albumId;
+
+  /// The primary credited artist's own id, as the source names it, in the
+  /// SDK's canonical `swayve://<pluginId>/<value>` form.
+  ///
+  /// Read off the first `SwayveArtistRef` a plugin track carries — see
+  /// `plugin_track_mapper.dart` — which is null exactly when the provider
+  /// gave a name with no id to browse (`SwayveArtistRef.id`), and always null
+  /// for everything off a disk or off a paired computer. It exists so a
+  /// screen showing an artist can ask that artist's own plugin for something
+  /// only the plugin knows — their public activity, for one — without this
+  /// app ever having to resolve a name back to an id itself: [Artist.key] is
+  /// a normalised *name*, and two different services' users can share one.
+  ///
+  /// Deliberately absent from [toWireJson], for the same reason [mediaId] is.
+  final String? artistMediaId;
 
   /// Whether the source marks this recording as explicit.
   ///
@@ -377,6 +393,7 @@ class Track {
     DateTime? likedAt,
     String? mediaId,
     String? albumId,
+    String? artistMediaId,
     bool? explicit,
     bool? isVideo,
     bool clearLocalPath = false,
@@ -412,6 +429,7 @@ class Track {
       localProfile: clearLocalSpec ? null : (localProfile ?? this.localProfile),
       localSize: clearLocalSpec ? null : (localSize ?? this.localSize),
       albumId: albumId ?? this.albumId,
+      artistMediaId: artistMediaId ?? this.artistMediaId,
       explicit: explicit ?? this.explicit,
       isVideo: isVideo ?? this.isVideo,
       // Unliking has to be expressible, and a null argument here already means

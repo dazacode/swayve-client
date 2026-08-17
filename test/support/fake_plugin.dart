@@ -265,9 +265,76 @@ final class FakeStreamProvider implements SwayveStreamProvider {
   }
 }
 
+/// An artist-activity provider that hands out scripted pages, or throws.
+///
+/// [likedPages]/[repostedPages] are read in order, one entry per call to
+/// [likedTracks]/[repostedTracks] — the same "first call takes the first
+/// entry" contract [FakeCatalogProvider.pages] uses, and for the same reason:
+/// a test asserting a second page arrived only when asked for it needs the
+/// two calls to be distinguishable.
+final class FakeArtistActivityProvider implements SwayveArtistActivityProvider {
+  FakeArtistActivityProvider({
+    this.likedPages = const <List<SwayveTrack>>[],
+    this.repostedPages = const <List<SwayveTrack>>[],
+    this.failure,
+  });
+
+  List<List<SwayveTrack>> likedPages;
+  List<List<SwayveTrack>> repostedPages;
+
+  /// Thrown instead of answering, when set.
+  Object? failure;
+
+  /// Every artist id this provider has been asked about, liked calls first.
+  final List<SwayveMediaId> likedLookups = <SwayveMediaId>[];
+  final List<SwayveMediaId> repostedLookups = <SwayveMediaId>[];
+
+  int _likedCalls = 0;
+  int _repostedCalls = 0;
+
+  @override
+  Future<SwayvePage<SwayveTrack>> likedTracks(
+    SwayveMediaId artistId,
+    SwayveBrowseRequest request, {
+    SwayveCancellationToken? cancel,
+  }) async {
+    likedLookups.add(artistId);
+    final Object? thrown = failure;
+    if (thrown != null) throw thrown;
+    if (_likedCalls >= likedPages.length) return const SwayvePage<SwayveTrack>();
+    final items = likedPages[_likedCalls];
+    _likedCalls++;
+    return SwayvePage<SwayveTrack>(
+      items: items,
+      cursor: _likedCalls < likedPages.length ? 'liked-$_likedCalls' : null,
+    );
+  }
+
+  @override
+  Future<SwayvePage<SwayveTrack>> repostedTracks(
+    SwayveMediaId artistId,
+    SwayveBrowseRequest request, {
+    SwayveCancellationToken? cancel,
+  }) async {
+    repostedLookups.add(artistId);
+    final Object? thrown = failure;
+    if (thrown != null) throw thrown;
+    if (_repostedCalls >= repostedPages.length) {
+      return const SwayvePage<SwayveTrack>();
+    }
+    final items = repostedPages[_repostedCalls];
+    _repostedCalls++;
+    return SwayvePage<SwayveTrack>(
+      items: items,
+      cursor:
+          _repostedCalls < repostedPages.length ? 'reposted-$_repostedCalls' : null,
+    );
+  }
+}
+
 /// A plugin that registers whatever providers a test hands it.
 final class FakePlugin implements SwayvePlugin {
-  FakePlugin({this.search, this.stream, this.catalog});
+  FakePlugin({this.search, this.stream, this.catalog, this.artistActivity});
 
   /// Registered when non-null.
   final FakeSearchProvider? search;
@@ -277,6 +344,8 @@ final class FakePlugin implements SwayvePlugin {
   /// about one particular behaviour can supply a catalogue shaped for it
   /// without every other test losing the convenient default.
   final SwayveCatalogProvider? catalog;
+
+  final SwayveArtistActivityProvider? artistActivity;
 
   /// The most recently built instance for each plugin id.
   ///
@@ -316,6 +385,9 @@ final class FakePlugin implements SwayvePlugin {
     if (search != null) context.registerSearchProvider(search!);
     if (stream != null) context.registerStreamProvider(stream!);
     if (catalog != null) context.registerCatalogProvider(catalog!);
+    if (artistActivity != null) {
+      context.registerArtistActivityProvider(artistActivity!);
+    }
   }
 
   @override

@@ -10,6 +10,7 @@ import '../../core/models/music_library.dart';
 import '../../core/models/track.dart';
 import '../../core/plugins/plugin_catalog.dart';
 import '../../core/services/library_store.dart';
+import '../../core/services/source_grouping.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/utils/haptics.dart';
 import '../../core/widgets/adaptive.dart';
@@ -570,7 +571,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                     : _Results(
                         results: results,
                         filter: _filter,
-                        groups: _groupBySource(
+                        groups: groupTracksBySource(
                           results.tracks,
                           mobile,
                           libraries,
@@ -652,67 +653,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
     );
   }
 
-  /// Sorts the song results into runs, one per library they came from.
-  ///
-  /// Resolved from [Track.originDeviceId] rather than by asking
-  /// `MobileController.libraryFor` per row, and the difference is not stylistic:
-  /// composing a [MusicLibrary] counts that library's songs out of the mirror,
-  /// so asking sixty times would walk the whole track table sixty times on
-  /// every keystroke.
-  ///
-  /// [libraries] is handed in rather than fetched, and that is the same
-  /// argument one level up: composing the list is itself the expensive thing,
-  /// and [build] has already done it for the rows. Taking it as a parameter
-  /// makes the promise literal — these headings name the sources in the order
-  /// the list above draws them, because it is that list.
-  List<_SourceGroup> _groupBySource(
-    List<Track> tracks,
-    MobileController mobile,
-    List<MusicLibrary> libraries,
-  ) {
-    if (tracks.isEmpty) return const [];
-
-    final names = {for (final library in libraries) library.id: library.name};
-    final order = {
-      for (var i = 0; i < libraries.length; i++) libraries[i].id: i,
-    };
-
-    final buckets = <String, List<Track>>{};
-    for (final track in tracks) {
-      // Held here wins over held anywhere else: a downloaded copy plays with
-      // every computer in the house switched off, and that is the one thing
-      // worth saying about where a song is.
-      final id = track.isPlayableOffline
-          ? MusicLibrary.thisDeviceId
-          : (mobile.deviceForTrack(track)?.id ?? _unknownSource);
-      buckets.putIfAbsent(id, () => <Track>[]).add(track);
-    }
-
-    final ids = buckets.keys.toList()
-      // In the order Explore lists the libraries themselves — this phone first
-      // — so the results read in the same order as the sources above them.
-      // Anything whose computer this phone has forgotten sorts last.
-      ..sort((a, b) {
-        final rankA = order[a] ?? libraries.length;
-        final rankB = order[b] ?? libraries.length;
-        return rankA.compareTo(rankB);
-      });
-
-    return [
-      for (final id in ids)
-        _SourceGroup(
-          // "Not connected" rather than a device id: the row is still worth
-          // showing — the song is in the library and it is liked or listed —
-          // and there is no name left to offer for it.
-          label: names[id] ?? 'Not connected',
-          tracks: buckets[id]!,
-        ),
-    ];
-  }
 }
-
-/// The bucket for songs whose computer this phone no longer knows.
-const _unknownSource = '';
 
 /// What the sources out on the internet are doing, while and after they are
 /// asked.
@@ -778,14 +719,6 @@ class _PluginSearchNote extends StatelessWidget {
       ),
     );
   }
-}
-
-/// One run of song results, and the library they came from.
-class _SourceGroup {
-  const _SourceGroup({required this.label, required this.tracks});
-
-  final String label;
-  final List<Track> tracks;
 }
 
 /// Narrows the result types, the way music apps narrow a search.
@@ -1338,7 +1271,7 @@ class _Results extends StatelessWidget {
 
   final SearchResults results;
   final _Filter filter;
-  final List<_SourceGroup> groups;
+  final List<SourceGroup> groups;
 
   /// Whether a further page is on its way.
   final bool loadingMore;

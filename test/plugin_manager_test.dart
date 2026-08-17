@@ -193,4 +193,40 @@ void main() {
       );
     });
   });
+
+  group('nameFor()', () {
+    test('the installed name for a plugin that is enabled', () {
+      installFakePlugin(
+        db,
+        id: 'dev.nobody.swayve.watchable',
+        name: 'Watchable',
+      );
+      manager = PluginManager(database: db, paths: paths);
+
+      expect(manager.nameFor('dev.nobody.swayve.watchable'), 'Watchable');
+    });
+
+    test('still resolves the name for a plugin that is disabled', () {
+      // The source label on an artist/album page has to name a plugin even
+      // when it is switched off — its tracks can still be sitting in that
+      // artist's or album's track list.
+      installFakePlugin(
+        db,
+        id: 'dev.nobody.swayve.disabled',
+        name: 'Disabled Source',
+        enabled: false,
+      );
+      manager = PluginManager(database: db, paths: paths);
+
+      expect(
+        manager.nameFor('dev.nobody.swayve.disabled'),
+        'Disabled Source',
+      );
+    });
+
+    test('falls back to the raw id for one nothing has installed', () {
+      expect(manager.nameFor('dev.nobody.swayve.ghost'),
+          'dev.nobody.swayve.ghost');
+    });
+  });
 }

@@ -935,6 +935,187 @@ class PluginCatalog extends ChangeNotifier {
     notifyListeners();
   }
 
+  // -------------------------------------------------------- artist activity
+
+  /// What an artist's own plugin has said about their public activity —
+  /// tracks they liked, tracks they reposted — keyed by the artist's media
+  /// id. Absent until [openArtistActivity] has been asked.
+  final Map<String, _ArtistActivity> _artistActivity = {};
+
+  /// Whether [artistMediaId]'s activity is being fetched right now.
+  bool isOpeningArtistActivity(String artistMediaId) =>
+      _artistActivity[artistMediaId]?.loading ?? false;
+
+  /// Why [artistMediaId]'s activity could not be read, when it could not be.
+  PluginFailure? artistActivityFailure(String artistMediaId) =>
+      _artistActivity[artistMediaId]?.failure;
+
+  /// The ids of the tracks [artistMediaId] has liked, best first, once
+  /// fetched. Empty before [openArtistActivity] has answered.
+  List<String> likedTrackIdsFor(String artistMediaId) =>
+      _artistActivity[artistMediaId]?.likedTrackIds ?? const [];
+
+  /// The ids of the tracks [artistMediaId] has reposted, best first, once
+  /// fetched. Empty before [openArtistActivity] has answered.
+  List<String> repostedTrackIdsFor(String artistMediaId) =>
+      _artistActivity[artistMediaId]?.repostedTrackIds ?? const [];
+
+  /// Whether either feed has another page to be had.
+  bool hasMoreArtistActivity(String artistMediaId, {required bool reposts}) {
+    final state = _artistActivity[artistMediaId];
+    if (state == null) return false;
+    return reposts ? state.repostedCursor != null : state.likedCursor != null;
+  }
+
+  /// Fills an artist's liked and reposted shelves with what their own
+  /// plugin publishes, if it has not already.
+  ///
+  /// Mirrors [openAlbum]'s reasoning entirely: nobody typed anything, this is
+  /// a service's own public record of what one of its users did, and it is
+  /// fetched once per session rather than re-asked every time the artist page
+  /// is reopened. A failure clears the mark so the page's retry tries again.
+  ///
+  /// [artistMediaId] is the artist's own plugin media id — see
+  /// `Track.artistMediaId` for where that comes from. Silently does nothing
+  /// for an id this app cannot parse, a plugin that is not running, or one
+  /// that registered no [SwayveArtistActivityProvider] — the same "nothing to
+  /// show" a page with no capability gets from never having called this at
+  /// all.
+  Future<void> openArtistActivity(String artistMediaId) async {
+    final id = SwayveMediaId.tryParse(artistMediaId);
+    if (id == null) return;
+    final entry = _entryFor(id.pluginId);
+    if (entry == null) return;
+
+    final providers = entry.context.registeredArtistActivityProviders;
+    final state =
+        _artistActivity.putIfAbsent(artistMediaId, _ArtistActivity.new);
+    if (state.loading || state.asked) return;
+    if (providers.isEmpty) {
+      state.asked = true;
+      return;
+    }
+
+    await _loadArtistActivity(artistMediaId, id, entry, providers, more: false);
+  }
+
+  /// Takes the next page of one of [artistMediaId]'s two feeds.
+  ///
+  /// Separate from [openArtistActivity] and asked per feed, because "See all"
+  /// on the Reposts shelf has no reason to also page the Likes shelf nobody
+  /// asked to see more of.
+  Future<void> loadMoreArtistActivity(
+    String artistMediaId, {
+    required bool reposts,
+  }) async {
+    final state = _artistActivity[artistMediaId];
+    if (state == null || state.loading) return;
+    if (reposts ? state.repostedCursor == null : state.likedCursor == null) {
+      return;
+    }
+    final id = SwayveMediaId.tryParse(artistMediaId);
+    if (id == null) return;
+    final entry = _entryFor(id.pluginId);
+    if (entry == null) return;
+    final providers = entry.context.registeredArtistActivityProviders;
+    if (providers.isEmpty) return;
+
+    await _loadArtistActivity(
+      artistMediaId,
+      id,
+      entry,
+      providers,
+      more: true,
+      onlyReposts: reposts,
+    );
+  }
+
+  Future<void> _loadArtistActivity(
+    String artistMediaId,
+    SwayveMediaId id,
+    ({InstalledPlugin plugin, PluginHostContext context}) entry,
+    List<SwayveArtistActivityProvider> providers, {
+    required bool more,
+    bool? onlyReposts,
+  }) async {
+    final state = _artistActivity[artistMediaId]!;
+    state
+      ..loading = true
+      ..asked = true
+      ..failure = null;
+    notifyListeners();
+
+    final cancel = _Deadline();
+    final likedFound = <({SwayveTrack track, String pluginId})>[];
+    final repostedFound = <({SwayveTrack track, String pluginId})>[];
+    PluginFailure? failure;
+
+    try {
+      // The first provider that answers wins, mirroring `openAlbum`'s "first
+      // provider that knows this release" — a plugin registering more than
+      // one activity source is unusual but permitted.
+      final provider = providers.first;
+      if (onlyReposts != true) {
+        final page = await provider
+            .likedTracks(
+              id,
+              SwayveBrowseRequest(
+                limit: _browseLimit,
+                cursor: more ? state.likedCursor : null,
+              ),
+              cancel: cancel,
+            )
+            .timeout(SwayveTimeouts.operation);
+        for (final track in page.items) {
+          likedFound.add((track: track, pluginId: entry.plugin.id));
+        }
+        state.likedCursor = page.cursor;
+      }
+      if (onlyReposts != false) {
+        final page = await provider
+            .repostedTracks(
+              id,
+              SwayveBrowseRequest(
+                limit: _browseLimit,
+                cursor: more ? state.repostedCursor : null,
+              ),
+              cancel: cancel,
+            )
+            .timeout(SwayveTimeouts.operation);
+        for (final track in page.items) {
+          repostedFound.add((track: track, pluginId: entry.plugin.id));
+        }
+        state.repostedCursor = page.cursor;
+      }
+    } catch (error) {
+      cancel.cancel();
+      failure = PluginFailure(
+        pluginName: entry.plugin.name,
+        message: _describe(error, entry.plugin.name),
+      );
+    }
+
+    state
+      ..loading = false
+      ..failure = failure
+      ..asked = failure == null;
+
+    if (likedFound.isNotEmpty) {
+      final ids = _file(likedFound);
+      state.likedTrackIds =
+          more ? [...state.likedTrackIds, ...ids] : ids;
+    }
+    if (repostedFound.isNotEmpty) {
+      final ids = _file(repostedFound);
+      state.repostedTrackIds =
+          more ? [...state.repostedTrackIds, ...ids] : ids;
+    }
+    notifyListeners();
+    if (likedFound.isNotEmpty || repostedFound.isNotEmpty) {
+      unawaited(_fillArtwork([...likedFound, ...repostedFound]));
+    }
+  }
+
   /// The running plugin with this id, or null when it is not one.
   ({InstalledPlugin plugin, PluginHostContext context})? _entryFor(String id) {
     for (final entry in _plugins.active) {
@@ -1187,6 +1368,32 @@ class _Browse {
   PluginFailure? failure;
 
   bool get hasMore => cursors.any((cursor) => cursor != null);
+}
+
+/// How far through one artist's public activity this session has read.
+class _ArtistActivity {
+  /// Whether a page is in flight.
+  bool loading = false;
+
+  /// Whether a first page has been asked for and not since failed.
+  bool asked = false;
+
+  /// The liked tracks fetched so far, best first.
+  List<String> likedTrackIds = [];
+
+  /// The reposted tracks fetched so far, best first.
+  List<String> repostedTrackIds = [];
+
+  /// The continuation token for the liked feed, and null once it has ended.
+  String? likedCursor;
+
+  /// The continuation token for the reposted feed, and null once it has
+  /// ended.
+  String? repostedCursor;
+
+  /// Why the last page could not be read, when it could not be. Cleared at
+  /// the start of every attempt.
+  PluginFailure? failure;
 }
 
 class _CachedSource {

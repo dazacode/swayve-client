@@ -24,7 +24,7 @@ class AppDatabase {
 
   final Database _db;
 
-  static const _schemaVersion = 15;
+  static const _schemaVersion = 16;
 
   static AppDatabase open(String path) {
     final db = sqlite3.open(path);
@@ -95,6 +95,7 @@ class AppDatabase {
         local_size        INTEGER,
         media_id          TEXT,
         album_id          TEXT,
+        artist_media_id   TEXT,
         explicit          INTEGER NOT NULL DEFAULT 0,
         is_video          INTEGER NOT NULL DEFAULT 0
       )
@@ -377,6 +378,23 @@ class AppDatabase {
         _db.execute(
           'ALTER TABLE tracks ADD COLUMN is_video INTEGER NOT NULL DEFAULT 0',
         );
+      }
+    }
+
+    if (from < 16) {
+      // The primary credited artist's own id, as the source names it — see
+      // `Track.artistMediaId`.
+      //
+      // Null on every row already here, which is the right reading for all
+      // of them: nothing has ever asked a scanned file for this, and a
+      // plugin row filed before this column existed genuinely never carried
+      // one. It fills in the next time that row is upserted from a fresh
+      // `SwayveTrack` — a search, a browse, an album opened — the same way
+      // `album_id` already does.
+      //
+      // Guarded for the reason spelled out at version 8.
+      if (!_hasColumn('tracks', 'artist_media_id')) {
+        _db.execute('ALTER TABLE tracks ADD COLUMN artist_media_id TEXT');
       }
     }
   }
@@ -778,8 +796,8 @@ class AppDatabase {
         codec, sample_rate, bit_depth, bitrate, channels,
         local_codec, local_sample_rate, local_bit_depth, local_bitrate,
         local_channels, local_profile, local_size,
-        media_id, album_id, explicit, is_video
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        media_id, album_id, artist_media_id, explicit, is_video
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET
         hash = excluded.hash,
         title = excluded.title,
@@ -827,7 +845,12 @@ class AppDatabase {
         -- told, and taking its null would scatter the album back into the
         -- per-song guesses this column exists to replace.
         album_id = COALESCE(excluded.album_id, tracks.album_id),
-        -- Not coalesced, and deliberately unlike the two above. This is a plain
+        -- Coalesced for the same reason `album_id` is: this is learned from a
+        -- track a provider actually described, not restated by every caller
+        -- that rebuilds a row, and taking a blind null would strand a source
+        -- label with nothing to resolve it against.
+        artist_media_id = COALESCE(excluded.artist_media_id, tracks.artist_media_id),
+        -- Not coalesced, and deliberately unlike the three above. This is a plain
         -- fact the source restates every time it describes the song, so the
         -- newest answer is the best one — and false has to be able to overwrite
         -- true, or a row mislabelled once could never be corrected.
@@ -877,6 +900,7 @@ class AppDatabase {
           track.localSize,
           track.mediaId,
           track.albumId,
+          track.artistMediaId,
           track.explicit ? 1 : 0,
           track.isVideo ? 1 : 0,
         ]);
@@ -1895,6 +1919,12 @@ class AppDatabase {
         // existed reads as "no release named, nothing claimed" — which is what
         // every row in an upgrading database is.
         albumId: _override(row, 'album_id') as String?,
+        // Guarded like `album_id` above, and for the same reason one step
+        // later: it arrived at schema 16, so a query written before it
+        // existed reads as "nothing to resolve this artist's own plugin
+        // activity with" — which is what every row in an upgrading database
+        // is.
+        artistMediaId: _override(row, 'artist_media_id') as String?,
         explicit: (_override(row, 'explicit') as int? ?? 0) != 0,
         isVideo: (_override(row, 'is_video') as int? ?? 0) != 0,
       );

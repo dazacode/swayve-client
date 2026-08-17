@@ -124,6 +124,8 @@ class PluginHostContext
   final List<SwayveScrobbleProvider> registeredScrobbleProviders = [];
   final List<SwayveArtworkProvider> registeredArtworkProviders = [];
   final List<SwayvePlaylistProvider> registeredPlaylistProviders = [];
+  final List<SwayveArtistActivityProvider> registeredArtistActivityProviders =
+      [];
   final List<SwayveAuthProvider> registeredAuthProviders = [];
 
   @override
@@ -157,6 +159,12 @@ class PluginHostContext
   @override
   void registerPlaylistProvider(SwayvePlaylistProvider provider) =>
       registeredPlaylistProviders.add(provider);
+
+  @override
+  void registerArtistActivityProvider(
+    SwayveArtistActivityProvider provider,
+  ) =>
+      registeredArtistActivityProviders.add(provider);
 
   @override
   void registerAuthProvider(SwayveAuthProvider provider) =>

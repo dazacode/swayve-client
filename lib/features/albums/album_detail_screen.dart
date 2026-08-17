@@ -9,6 +9,7 @@ import '../../core/models/track.dart';
 import '../../core/plugins/plugin_catalog.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
+import '../../core/services/source_grouping.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_page.dart';
@@ -225,6 +226,8 @@ class _AlbumInfo extends StatelessWidget {
     final width = MediaQuery.sizeOf(context).width;
     final ink = PosterSurface.inkOf(context);
     final inkSoft = PosterSurface.inkSoftOf(context);
+    final mobile = context.watch<MobileController>();
+    final sources = groupTracksBySource(album.tracks, mobile, mobile.libraries);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -243,6 +246,24 @@ class _AlbumInfo extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
+        // Only when this release's songs actually come from more than one
+        // place — a plugin release fetched whole by `openAlbum` has exactly
+        // one, and gets no clutter here.
+        if (sources.length > 1) ...[
+          const SizedBox(height: AppSpace.xs),
+          Wrap(
+            spacing: AppSpace.sm,
+            runSpacing: AppSpace.xxs,
+            children: [
+              for (final source in sources)
+                UtilityLabel(
+                  source.label,
+                  trailing: '${source.tracks.length}',
+                  color: ink,
+                ),
+            ],
+          ),
+        ],
         const SizedBox(height: AppSpace.md),
         Wrap(
           spacing: AppSpace.lg,
