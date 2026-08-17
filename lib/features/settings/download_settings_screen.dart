@@ -13,7 +13,7 @@ import '../../mobile/mobile_controller.dart';
 import '../../mobile/storage/storage_manager.dart';
 // For [confirmRemoveDownloads] — the app's one removal confirmation.
 import '../library/track_list_view.dart';
-import 'settings_screen.dart';
+import 'settings_kit.dart';
 
 /// How much of the library comes to this phone, and how much room it may take.
 ///
@@ -37,12 +37,70 @@ class DownloadSettingsScreen extends StatelessWidget {
         ),
         body: const SettingsList(
           children: [
+            _OverviewSection(),
             _QualitySection(),
             _StorageSection(),
             _RequoteSection(),
+            _RemoveDownloadsSection(),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The numbers that answer "how much of my library is actually here" before
+/// the sections below get into quality and limits.
+///
+/// Moved from the settings root, which used to show this on its own under a
+/// "Storage" heading — one more scroll away from the controls that change any
+/// of it. Folding it in here means it now also shows up wherever else the app
+/// already links to this screen (album and library detail, home, the sync
+/// status chip), which is a bonus rather than a design decision this screen
+/// made on its own.
+class _OverviewSection extends StatelessWidget {
+  const _OverviewSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final mobile = context.watch<MobileController>();
+    final library = context.watch<LibraryStore>();
+    final storage = mobile.storage;
+    final budget = storage.budget;
+
+    return SettingsSection(
+      title: 'Storage',
+      rows: [
+        SettingsRow(
+          label: 'Downloaded songs',
+          value: pluralize(library.downloadedCount, 'song'),
+        ),
+        SettingsRow(
+          label: 'Space used',
+          value: formatBytes(library.storageUsedBytes),
+          mono: true,
+        ),
+        if (budget != null)
+          SettingsRow(
+            label: 'Limit',
+            value: formatBytes(budget),
+            mono: true,
+            valueColor: storage.isOverBudget ? context.music.negative : null,
+          ),
+        SettingsRow(
+          label: 'In library',
+          value: pluralize(library.trackCount, 'song'),
+        ),
+      ],
+      footer: budget == null
+          ? null
+          : ProgressLine(
+              value: storage.fractionUsed,
+              height: AppSpace.xxs,
+              color: storage.isOverBudget
+                  ? context.music.negative
+                  : context.music.accent,
+            ),
     );
   }
 }
@@ -312,6 +370,59 @@ class _RequoteSection extends StatelessWidget {
           ]),
         ],
       ),
+    );
+  }
+}
+
+/// The one destructive thing on this screen: clearing every download.
+///
+/// Moved from the settings root's old "Remove" section, minus the
+/// "Disconnect a library" action that used to sit beside it — that one is
+/// about pairing, not storage, and now lives on the Library & Sync screen.
+class _RemoveDownloadsSection extends StatelessWidget {
+  const _RemoveDownloadsSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final library = context.watch<LibraryStore>();
+    final downloaded = library.downloadedCount;
+
+    return SettingsSection(
+      title: 'Remove',
+      footer: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SettingsNote(
+            'Nothing here touches your libraries. Anything removed can be '
+            'downloaded again.',
+          ),
+          const SizedBox(height: AppSpace.md),
+          SettingsActions([
+            SettingsAction(
+              label: 'Remove all downloads',
+              tone: SettingsActionTone.danger,
+              onPressed:
+                  downloaded == 0 ? null : () => _confirmRemoveAll(context),
+            ),
+          ]),
+        ],
+      ),
+    );
+  }
+
+  /// Clears every download, through the app's one removal confirmation. See
+  /// the identical reasoning that used to sit on the old `_RemoveSection`.
+  Future<void> _confirmRemoveAll(BuildContext context) async {
+    final mobile = context.read<MobileController>();
+    final library = context.read<LibraryStore>();
+
+    await confirmRemoveDownloads(
+      context,
+      mobile: mobile,
+      tracks: library.downloadedTracks,
+      title: 'Remove all downloads?',
+      confirmLabel: 'Remove all',
+      remove: mobile.removeAllDownloads,
     );
   }
 }

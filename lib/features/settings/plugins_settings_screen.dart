@@ -10,7 +10,7 @@ import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
 import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
 import '../../design/design.dart';
-import 'settings_screen.dart';
+import 'settings_kit.dart';
 
 /// Importing, listing, enabling, disabling and deleting plugins.
 ///
@@ -20,25 +20,30 @@ import 'settings_screen.dart';
 /// compiled provider (if this build has one) and keeps it running, but the
 /// only thing a person can currently observe from that is this list.
 class PluginsSettingsScreen extends StatelessWidget {
-  const PluginsSettingsScreen({super.key});
+  const PluginsSettingsScreen({super.key, this.embedded = false});
+
+  /// True when rendered inside the desktop settings pane.
+  final bool embedded;
 
   @override
   Widget build(BuildContext context) {
     final installed = context.watch<PluginManager>().installed;
 
-    return Scaffold(
-      backgroundColor: context.music.canvas,
-      body: AppPage(
-        title: 'Plugins',
-        leading: AppIconButton(
-          icon: AppIcons.back,
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-        body: installed.isEmpty
-            ? const _EmptyPlugins()
-            : SettingsList(children: const [_InstalledSection()]),
-      ),
+    final page = AppPage(
+      title: 'Plugins',
+      leading: embedded
+          ? null
+          : AppIconButton(
+              icon: AppIcons.back,
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
+      body: installed.isEmpty
+          ? const _EmptyPlugins()
+          : SettingsList(children: const [_InstalledSection()]),
     );
+
+    if (embedded) return page;
+    return Scaffold(backgroundColor: context.music.canvas, body: page);
   }
 }
 
@@ -52,7 +57,7 @@ class _EmptyPlugins extends StatelessWidget {
       headline: 'NO\nPLUGINS.',
       message: 'Import a .swayveplugin bundle to add a new source.',
       actionLabel: manager.isBusy ? null : 'Import plugin…',
-      onAction: manager.isBusy ? null : () => _importPlugin(context),
+      onAction: manager.isBusy ? null : () => importPlugin(context),
     );
   }
 }
@@ -75,7 +80,7 @@ class _InstalledSection extends StatelessWidget {
         SettingsAction(
           label: 'Import plugin…',
           busy: manager.isBusy,
-          onPressed: manager.isBusy ? null : () => _importPlugin(context),
+          onPressed: manager.isBusy ? null : () => importPlugin(context),
         ),
       ]),
     );
@@ -162,7 +167,14 @@ class _PluginRow extends StatelessWidget {
 /// and it is the only place permissions are shown before they take effect:
 /// there is no separate consent screen yet, so declared permissions are
 /// granted in full the moment someone confirms an import.
-Future<void> _importPlugin(BuildContext context) async {
+///
+/// Public, and imported by name (`show importPlugin`) rather than reached
+/// through a class, because it is now called from two features rather than
+/// one: this screen's own "Import plugin…" action, and Explore's "Find more
+/// music" row — see `lib/features/explore/libraries_screen.dart`. Everything
+/// else about it — the manifest inspection, the permission summary, the error
+/// handling — stays exactly what it was.
+Future<void> importPlugin(BuildContext context) async {
   final XFile? picked;
   try {
     picked = await openFile(

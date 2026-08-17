@@ -16,17 +16,22 @@ import '../features/albums/albums_screen.dart';
 import '../features/artists/artist_detail_screen.dart';
 import '../features/artists/artists_screen.dart';
 import '../features/explore/explore_screen.dart';
+import '../features/explore/libraries_screen.dart';
 import '../features/explore/library_detail_screen.dart';
 import '../features/library/liked_songs_screen.dart';
 import '../features/metadata/album_editor_screen.dart';
 import '../features/metadata/artist_editor_screen.dart';
 import '../features/metadata/track_editor_screen.dart';
 import '../features/pairing/pairing_screen.dart';
+import '../features/settings/about_settings_screen.dart';
+import '../features/settings/appearance_settings_screen.dart';
 import '../features/settings/download_settings_screen.dart';
+import '../features/settings/library_sync_settings_screen.dart';
 import '../features/player/now_playing_screen.dart';
 import '../features/settings/plugins_settings_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/settings/sound_settings_screen.dart';
+import '../features/settings/this_phone_settings_screen.dart';
 import '../features/sound/sound_tuner_screen.dart';
 import '../features/sync/library_card_screen.dart';
 import '../features/sync/mobile_sync_screen.dart';
@@ -105,6 +110,16 @@ abstract final class AppNavigator {
     );
   }
 
+  /// Every source this player can reach, and the way to add another one.
+  ///
+  /// Explore itself only keeps a one-line summary of this — see
+  /// `_LibrariesSummaryRow` in `explore_screen.dart` — because Explore's job
+  /// is finding music rather than accounting for where it comes from. This is
+  /// where that accounting actually lives.
+  static Future<void> openLibraries(BuildContext context) {
+    return _push(context, _slideRoute((_) => const LibrariesScreen()));
+  }
+
   /// The songs somebody has hearted, as a collection.
   ///
   /// Pushed inside the shell rather than presented over it, like an album and
@@ -133,6 +148,29 @@ abstract final class AppNavigator {
   /// The Plugins screen: importing bundles and managing what's installed.
   static Future<void> openPlugins(BuildContext context) {
     return _push(context, _slideRoute((_) => const PluginsSettingsScreen()));
+  }
+
+  static Future<void> openAppearance(BuildContext context) {
+    return _push(context, _slideRoute((_) => const AppearanceSettingsScreen()));
+  }
+
+  static Future<void> openAbout(BuildContext context) {
+    return _push(context, _slideRoute((_) => const AboutSettingsScreen()));
+  }
+
+  /// Renaming this phone. Mobile only — the desktop's equivalent sits in its
+  /// own settings pane rather than behind a push.
+  static Future<void> openThisPhone(BuildContext context) {
+    return _push(context, _slideRoute((_) => const ThisPhoneSettingsScreen()));
+  }
+
+  /// Library reach, sync and Lock Screen progress. Mobile only, for the same
+  /// reason.
+  static Future<void> openLibrarySync(BuildContext context) {
+    return _push(
+      context,
+      _slideRoute((_) => const LibrarySyncSettingsScreen()),
+    );
   }
 
   /// Raises the listening test over everything.

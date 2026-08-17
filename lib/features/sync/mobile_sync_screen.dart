@@ -21,6 +21,7 @@ import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
 import '../../mobile/sync/sync_run.dart';
 import '../explore/explore_screen.dart';
+import '../explore/libraries_screen.dart';
 import 'sync_setup_sheet.dart';
 
 /// The phone's sync details screen, reached from the status chip.

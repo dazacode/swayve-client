@@ -6,13 +6,14 @@ import '../../app/router.dart';
 import '../../core/audio/dsp_chain.dart';
 import '../../core/audio/equalizer.dart';
 import '../../core/audio/output_route.dart';
+import '../../core/services/player_controller.dart';
 import '../../core/services/sound_controller.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
 import '../../design/design.dart';
 import 'equalizer_panel.dart';
-import 'settings_screen.dart';
+import 'settings_kit.dart';
 
 /// Sound: what you're listening through, what the file really is, and the
 /// chain that sits between them.
@@ -32,7 +33,7 @@ class SoundSettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final page = AppPage(
-      title: 'Sound',
+      title: 'Sound & Playback',
       leading: embedded
           ? null
           : AppIconButton(
@@ -47,6 +48,7 @@ class SoundSettingsScreen extends StatelessWidget {
           _ChainSection(),
           _ListeningTestSection(),
           _SignalPathSection(),
+          _CrossfadeSection(),
         ],
       ),
     );
@@ -618,6 +620,54 @@ class _SignalPathSection extends StatelessWidget {
           value: sound.pauseOnUnplug,
           onChanged: sound.setPauseOnUnplug,
         ),
+      ],
+    );
+  }
+}
+
+/// Only appears where [PlayerController.crossfadeSupported] is true.
+///
+/// A switch that would move nothing on the other two platforms is worse than
+/// no switch at all — it reads as a bug report waiting to happen rather than
+/// as a feature that hasn't reached this device yet.
+class _CrossfadeSection extends StatelessWidget {
+  const _CrossfadeSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final player = context.watch<PlayerController>();
+    if (!player.crossfadeSupported) return const SizedBox.shrink();
+
+    final seconds = player.crossfadeDuration.inSeconds;
+
+    return SettingsSection(
+      title: 'Crossfade',
+      rows: [
+        SettingsSwitchRow(
+          title: 'Crossfade between songs',
+          subtitle: 'Overlaps the end of one song with the start of the '
+              'next, rather than cutting between them.',
+          value: player.crossfadeEnabled,
+          onChanged: (value) => player.setCrossfadeEnabled(value),
+        ),
+        if (player.crossfadeEnabled)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SettingsRow(label: 'Length', value: '${seconds}s', mono: true),
+              AppSlider(
+                value: seconds.toDouble(),
+                min: PlayerController.crossfadeMinDuration.inSeconds
+                    .toDouble(),
+                max: PlayerController.crossfadeMaxDuration.inSeconds
+                    .toDouble(),
+                onChanged: (value) => player.setCrossfadeDuration(
+                  Duration(seconds: value.round()),
+                ),
+                semanticLabel: 'Crossfade length',
+              ),
+            ],
+          ),
       ],
     );
   }

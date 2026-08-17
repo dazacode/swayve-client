@@ -19,7 +19,7 @@ import '../../mobile/mobile_controller.dart';
 import '../library/like_actions.dart';
 import '../library/track_list_view.dart';
 import '../player/play_actions.dart';
-import 'explore_screen.dart';
+import 'libraries_screen.dart';
 
 /// One source of music, on its own.
 ///
