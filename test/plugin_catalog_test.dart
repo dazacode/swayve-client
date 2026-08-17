@@ -1465,6 +1465,303 @@ void main() {
       );
     });
   });
+
+  /// Putting right what a MusicBrainz sweep did to these rows.
+  ///
+  /// For a while a plugin search also looked the release up in MusicBrainz and
+  /// wrote its answer over the rows — and because a single carries no album,
+  /// the query went out as the `Unknown album` placeholder and matched a real
+  /// release of that name at full confidence. Correctly credited songs ended up
+  /// under a stranger's name.
+  ///
+  /// The write went into the track table rather than the corrections overlay,
+  /// so there is nothing to revert and no marker saying which rows were hit.
+  /// Re-asking the plugin is the repair: the service is the authority for its
+  /// own catalogue, so its answer is not a guess at the original values, it is
+  /// them.
+  group('repairing what a lookup wrote over a plugin', () {
+    const releaseId = 'MPREb_repair';
+    final String releaseUri = 'swayve://$alpha/$releaseId';
+
+    FakeCatalogProvider theRecord() {
+      final tracks = <SwayveTrack>[
+        fakePluginTrack(
+          pluginId: alpha,
+          value: 'one',
+          title: 'Opener',
+          artist: 'Aster Vale',
+          album: 'Long Way Home',
+          albumId: releaseId,
+        ),
+        fakePluginTrack(
+          pluginId: alpha,
+          value: 'two',
+          title: 'The Closer',
+          artist: 'Aster Vale',
+          album: 'Long Way Home',
+          albumId: releaseId,
+        ),
+      ];
+      return FakeCatalogProvider(
+        release: fakePluginAlbum(
+          pluginId: alpha,
+          value: releaseId,
+          title: 'Long Way Home',
+          artist: 'Aster Vale',
+          tracks: tracks,
+        ),
+      );
+    }
+
+    /// Files the record honestly, then does to it exactly what the lookup did:
+    /// one wrong release's title and credit over every row, and a title from
+    /// its listing over the songs it thought it had placed.
+    Future<FakeCatalogProvider> damaged() async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final provider = theRecord();
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(catalog: provider),
+      });
+      await catalog.openAlbum(releaseUri);
+
+      db.upsertTracks(<Track>[
+        for (final Track row in db.tracksFromAlbum(releaseUri))
+          row.copyWith(
+            artist: 'Hat Melter',
+            albumArtist: 'Hat Melter',
+            album: 'Unknown Album',
+            title: 'Some Other Song',
+            year: 1997,
+          ),
+      ]);
+      library.reload();
+      return provider;
+    }
+
+    test('the service\'s own words come back', () async {
+      await damaged();
+      expect(
+        library.allTracks.map((Track t) => t.artist).toSet(),
+        <String>{'Hat Melter'},
+        reason: 'The damage this repairs, reproduced.',
+      );
+
+      final MetadataRepairOutcome outcome =
+          await catalog.repairPluginMetadata();
+
+      expect(
+        library.allTracks.map((Track t) => t.artist).toSet(),
+        <String>{'Aster Vale'},
+      );
+      expect(
+        library.allTracks.map((Track t) => t.albumArtist).toSet(),
+        <String>{'Aster Vale'},
+      );
+      expect(
+        library.allTracks.map((Track t) => t.album).toSet(),
+        <String>{'Long Way Home'},
+      );
+      expect(
+        library.allTracks.map((Track t) => t.title),
+        containsAll(<String>['Opener', 'The Closer']),
+      );
+      expect(outcome.tracksRepaired, 2);
+      expect(outcome.releasesAnswered, 1);
+      expect(outcome.isComplete, isTrue);
+    });
+
+    test('nothing a person would notice losing is lost', () async {
+      await damaged();
+
+      // The things a repair must not cost: a downloaded file, the plays it has
+      // had, the heart on it, and the day it arrived. Each is written through
+      // the path that actually owns it — `upsertTracks` has no column for a
+      // like and deliberately does not update `play_count`, so setting either
+      // through a `Track` would prove nothing about the repair.
+      final Track before = library.allTracks.first;
+      final DateTime added = before.dateAdded;
+      db.upsertTracks(<Track>[
+        before.copyWith(
+          localPath: '/downloads/opener.m4a',
+          syncState: SyncState.downloaded,
+        ),
+      ]);
+      db.markPlayed(before.id, DateTime(2026, 3, 4));
+      db.setLiked(before.hash, true);
+      library.reload();
+
+      await catalog.repairPluginMetadata();
+
+      final Track after = library.trackById(before.id)!;
+      expect(after.title, 'Opener', reason: 'The repair did happen.');
+      expect(after.localPath, '/downloads/opener.m4a');
+      expect(after.syncState, SyncState.downloaded);
+      expect(after.playCount, 1);
+      expect(after.liked, isTrue);
+      expect(
+        after.dateAdded,
+        added,
+        reason:
+            '"Recently added" sorts by it, so a repair that restamped every '
+            'row would reshuffle a library it was supposed to be fixing.',
+      );
+    });
+
+    test('a library that was never damaged is left entirely alone', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(catalog: theRecord()),
+      });
+      await catalog.openAlbum(releaseUri);
+
+      final MetadataRepairOutcome outcome =
+          await catalog.repairPluginMetadata();
+
+      expect(
+        outcome.tracksRepaired,
+        0,
+        reason:
+            'The plugin re-describes the record identically, so there is '
+            'nothing to report. A repair that counted every row it wrote '
+            'would claim to have fixed a library that was already right.',
+      );
+      expect(outcome.releasesAnswered, 1);
+      expect(outcome.isComplete, isTrue);
+    });
+
+    test('a release the service no longer holds is not guessed at', () async {
+      final FakeCatalogProvider provider = await damaged();
+      // Taken down between the damage and the repair.
+      provider.release = null;
+
+      final MetadataRepairOutcome outcome =
+          await catalog.repairPluginMetadata();
+
+      expect(outcome.releasesAnswered, 0);
+      expect(outcome.releasesUnanswered, 1);
+      expect(outcome.isComplete, isFalse);
+      expect(
+        library.allTracks.map((Track t) => t.artist).toSet(),
+        <String>{'Hat Melter'},
+        reason:
+            'Still wrong, and deliberately so: an empty answer is not a '
+            'correction, and blanking the rows would be worse than leaving '
+            'them for a run that can reach the record.',
+      );
+    });
+
+    test('rows whose plugin is not running are reported, not repaired',
+        () async {
+      await damaged();
+
+      // Switching a plugin off drops its rows — except the downloaded ones,
+      // which survive because the audio is on this device and still plays.
+      // Those are exactly the rows a repair cannot reach and must not pretend
+      // to have fixed: their only authority is a plugin that is not running.
+      final Track kept = library.allTracks.first;
+      db.upsertTracks(<Track>[
+        kept.copyWith(
+          localPath: '/downloads/opener.m4a',
+          syncState: SyncState.downloaded,
+        ),
+      ]);
+      library.reload();
+      await manager.setEnabled(alpha, false);
+
+      expect(
+        library.allTracks.map((Track t) => t.id),
+        <String>[kept.id],
+        reason: 'The downloaded row outlived the plugin, as it should.',
+      );
+
+      final MetadataRepairOutcome outcome =
+          await catalog.repairPluginMetadata();
+
+      expect(outcome.releasesAsked, 0);
+      expect(outcome.tracksRepaired, 0);
+      expect(outcome.unreachableRows, 1);
+      expect(outcome.unreachablePlugins, <String>['Alpha']);
+      expect(
+        outcome.isComplete,
+        isFalse,
+        reason:
+            'There is a next step — switch the plugin on and run it again — '
+            'and a repair that reported itself complete would hide it.',
+      );
+      expect(
+        library.trackById(kept.id)!.artist,
+        'Hat Melter',
+        reason: 'Still wrong, and honestly reported as such.',
+      );
+    });
+
+    test('a wrongly matched sleeve is dropped, a plugin cover is not',
+        () async {
+      await damaged();
+
+      final List<Track> rows = library.allTracks.toList();
+      final String sleeve = paths.artworkFile('${sleevePrefix}deadbeef');
+      final String own = paths.artworkFile('plugin-abc-123');
+      db.upsertTracks(<Track>[
+        rows[0].copyWith(artworkPath: sleeve),
+        rows[1].copyWith(artworkPath: own),
+      ]);
+      library.reload();
+
+      final MetadataRepairOutcome outcome =
+          await catalog.repairPluginMetadata();
+
+      expect(outcome.sleevesDropped, 1);
+      expect(
+        library.trackById(rows[0].id)!.artworkPath,
+        isNull,
+        reason:
+            'A sleeve found for a release matched off a placeholder is a '
+            'picture of the wrong record, and nothing would ever replace it.',
+      );
+      expect(
+        library.trackById(rows[1].id)!.artworkPath,
+        own,
+        reason: "The plugin's own artwork was never in question.",
+      );
+    });
+
+    test('a plan states its cost before anything is spent', () async {
+      await damaged();
+
+      final MetadataRepairPlan plan = catalog.planRepair();
+      expect(plan.releases, hasLength(1));
+      expect(plan.trackCount, 2);
+      expect(plan.unreachableRows, 0);
+      expect(plan.isEmpty, isFalse);
+    });
+
+    test('a song filed under no release is not in the plan', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(
+          search: FakeSearchProvider(
+            pages: <List<SwayveTrack>>[
+              <SwayveTrack>[
+                // A single: the service named no release, so nothing ever
+                // wrote a lookup's answer to it and no lookup can put it back.
+                fakePluginTrack(
+                  pluginId: alpha,
+                  value: 'loose',
+                  title: 'A Single',
+                  album: null,
+                ),
+              ],
+            ],
+          ),
+        ),
+      });
+      await catalog.search('single');
+
+      expect(library.allTracks, isNotEmpty);
+      expect(catalog.planRepair().isEmpty, isTrue);
+    });
+  });
 }
 
 /// A catalogue whose answer depends on the ordering it was asked for.

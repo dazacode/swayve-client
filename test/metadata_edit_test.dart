@@ -426,4 +426,152 @@ void main() {
       expect(db.getIntSetting(SettingKeys.libraryVersion), greaterThan(before));
     });
   });
+
+  /// A [ReleaseMatch] field is empty exactly when MusicBrainz named nothing for
+  /// it, and an empty answer must never be written as though it were an answer.
+  ///
+  /// This is the bug these tests exist for: the client used to substitute the
+  /// words "Unknown artist" for a release with no credit, [applyRelease] wrote
+  /// that to every track filed under the record, and a shelf of correctly
+  /// credited songs was renamed to a placeholder. The lookup goes over the top
+  /// of what somebody already has, so "no opinion" and "the opinion that you
+  /// have nobody" cannot be the same value.
+  group('a lookup that knows nothing writes nothing', () {
+    /// A release carrying its own listing, so [MetadataService.applyRelease]
+    /// needs no network: it only fetches when `tracks` is empty.
+    ReleaseMatch release({
+      String title = 'The Real Album',
+      String artist = 'The Real Artist',
+      int? year = 1979,
+    }) =>
+        ReleaseMatch(
+          id: 'mbid-1',
+          title: title,
+          artist: artist,
+          score: 100,
+          year: year,
+          tracks: const [
+            ReleaseTrack(
+              position: 1,
+              title: 'The Real Title',
+              artist: 'The Real Artist',
+              lengthMs: 4 * 60 * 1000,
+            ),
+          ],
+        );
+
+    Album oneSong() {
+      db.upsertTrack(scanned(
+        't1',
+        hash: 'h1',
+        title: 'trakc 01',
+        artist: 'Teh Band',
+        albumArtist: 'Teh Band',
+        album: 'Demoz',
+        trackNumber: 1,
+      ));
+      library.reload();
+      return Album(
+        key: 'demoz',
+        name: 'Demoz',
+        artist: 'Teh Band',
+        tracks: [library.trackById('t1')!],
+      );
+    }
+
+    test('an uncredited release leaves the artist somebody already had',
+        () async {
+      final album = oneSong();
+
+      await metadata.applyRelease(
+        album: album,
+        release: release(artist: ''),
+        includeArtwork: false,
+      );
+      library.reload();
+
+      final after = library.trackById('t1')!;
+      // The one that matters: not renamed to a placeholder, and not blanked.
+      expect(after.albumArtist, 'Teh Band');
+      // Everything the release *did* say still lands, so a missing credit
+      // costs the credit rather than the whole correction.
+      expect(after.album, 'The Real Album');
+      expect(after.title, 'The Real Title');
+      expect(after.year, 1979);
+    });
+
+    test('an untitled release leaves the album somebody already had', () async {
+      final album = oneSong();
+
+      await metadata.applyRelease(
+        album: album,
+        release: release(title: ''),
+        includeArtwork: false,
+      );
+      library.reload();
+
+      final after = library.trackById('t1')!;
+      expect(after.album, 'Demoz');
+      expect(after.albumArtist, 'The Real Artist');
+    });
+
+    test('a release that knows nothing at all is a no-op on the names',
+        () async {
+      final album = oneSong();
+
+      await metadata.applyRelease(
+        album: album,
+        release: release(title: '', artist: '', year: null),
+        includeArtwork: false,
+      );
+      library.reload();
+
+      final after = library.trackById('t1')!;
+      expect(after.album, 'Demoz');
+      expect(after.albumArtist, 'Teh Band');
+      expect(after.year, isNull);
+    });
+
+    test('an uncredited recording leaves the song its own artist', () {
+      db.upsertTrack(scanned(
+        't1',
+        hash: 'h1',
+        title: 'trakc 03',
+        artist: 'Teh Band',
+        album: 'Demoz',
+      ));
+      library.reload();
+
+      metadata.applyRecording(
+        track: library.trackById('t1')!,
+        match: const RecordingMatch(
+          id: 'mbid-1',
+          title: 'The Real Title',
+          artist: '',
+          album: 'The Real Album',
+        ),
+      );
+      library.reload();
+
+      final after = library.trackById('t1')!;
+      expect(after.artist, 'Teh Band');
+      expect(after.title, 'The Real Title');
+    });
+
+    test('the placeholder is a caption, not a stored value', () {
+      // Kept apart deliberately: a person choosing between eight pressings
+      // needs to see *something* on the row, and that is the only place the
+      // words belong.
+      const nameless = ReleaseMatch(id: 'x', title: '', artist: '', score: 0);
+      expect(nameless.artist, isEmpty);
+      expect(nameless.title, isEmpty);
+      expect(nameless.displayArtist, 'No credited artist');
+      expect(nameless.displayTitle, 'Untitled release');
+
+      const credited =
+          ReleaseMatch(id: 'y', title: 'Abbey Road', artist: 'The Beatles', score: 0);
+      expect(credited.displayArtist, 'The Beatles');
+      expect(credited.displayTitle, 'Abbey Road');
+    });
+  });
 }

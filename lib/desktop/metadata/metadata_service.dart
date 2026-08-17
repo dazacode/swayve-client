@@ -385,8 +385,14 @@ class MetadataService extends ChangeNotifier {
         edits.add(existing.copyWith(
           // Album-level facts apply to every track, including any this
           // release does not account for — they are still on this album.
-          album: full.title,
-          albumArtist: full.artist,
+          //
+          // Blanks are dropped rather than written. A [ReleaseMatch] field is
+          // empty exactly when MusicBrainz named nothing for it, and a null
+          // here means "leave this alone" — so a release the database knows
+          // only by id cannot rename a shelf of correctly credited songs to
+          // nothing, which is what writing its empty credit over them did.
+          album: full.title.isEmpty ? null : full.title,
+          albumArtist: full.artist.isEmpty ? null : full.artist,
           year: full.year,
           artworkPath: artworkPath,
           // Track-level facts only where there is a song we can name.

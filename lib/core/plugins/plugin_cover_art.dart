@@ -1,5 +1,4 @@
-/// Better covers and cleaner metadata for plugin releases, from the open
-/// music encyclopaedia.
+/// Better covers for plugin releases, from the open music encyclopaedia.
 ///
 /// ## What this is for
 ///
@@ -16,15 +15,36 @@
 /// people who scanned it rather than to whoever is currently licensing the
 /// song.
 ///
-/// The same lookup that finds the sleeve also finds the release's own account
-/// of itself — its title, its credited artist, its year, and the position and
-/// name of every track on it. A service's search index is tuned to be found,
-/// not to be read: it will spell an artist's name in caps to sort next to a
-/// hundred others, or hand every track the album's title with a number
-/// appended. MusicBrainz's copy is what the community that documents pressings
-/// actually agreed the record is called, which is [applyReleaseMetadata]'s
-/// whole reason to exist — see it for the rule that keeps this a strict
-/// upgrade, never a rewrite.
+/// ## The picture only — never the words
+///
+/// This once also rewrote the text: the same lookup returns the release's own
+/// title, credited artist, year and track listing, and for a while all of it
+/// was written over what the plugin had supplied. That was a mistake, and it
+/// is worth naming so it is not made twice.
+///
+/// **A plugin's catalogue is not this app's library.** A scanned folder of
+/// files has no authority behind it — the tags are whatever a ripper wrote
+/// years ago, which is exactly why the desktop offers to look them up. A
+/// plugin row is different in kind: the service *is* the authority for its own
+/// catalogue. Its id, its credits and its track numbering are the identity the
+/// rest of the plugin uses to fetch audio, resolve an artist and open an
+/// album. MusicBrainz's account of a record it matched by name is a second,
+/// unrelated opinion, and writing it over the first does not merge them — it
+/// desynchronises the row from the service that has to keep answering for it.
+///
+/// The failure was not subtle. A search result carries no album for a single,
+/// so the query went out as the placeholder `Unknown album`; MusicBrainz has
+/// real releases by that name, matched one at full confidence, and its credits
+/// went over every row filed under that release id. Songs the service had
+/// named correctly ended up credited to a stranger, or to the placeholder that
+/// went out in the query in the first place.
+///
+/// A sleeve carries none of that risk, which is why it is all that is left
+/// here. It is one image, keyed by release, and it replaces a thumbnail with a
+/// scan of the same record — nothing downstream joins on it, and getting it
+/// wrong costs a picture rather than an identity. Correcting a plugin row's
+/// text belongs to the plugin, or to a person editing it on purpose; it does
+/// not belong to a background sweep.
 ///
 /// ## Why only official releases
 ///
@@ -59,10 +79,28 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
 
 import '../metadata/musicbrainz.dart';
 import '../models/track.dart';
 import '../services/app_paths.dart';
+
+/// What a cached sleeve's filename begins with.
+///
+/// The prefix exists so that a sleeve can be told from artwork the plugin
+/// itself published, which `PluginCatalog._cacheOne` files as `plugin-…`. See
+/// [isCachedSleeve] for who needs to tell them apart, and why.
+const String sleevePrefix = 'release-';
+
+/// True when [artworkPath] points at a sleeve fetched here, rather than at the
+/// artwork the plugin published for the song.
+///
+/// A repair needs the distinction. A sleeve found for a release that was
+/// matched off a placeholder is a picture of somebody else's record, and it
+/// outlives the text it arrived with: dropping it is what lets the plugin's own
+/// artwork be fetched again in its place.
+bool isCachedSleeve(String artworkPath) =>
+    p.basename(artworkPath).startsWith(sleevePrefix);
 
 /// One release worth looking a cover up for.
 @immutable
@@ -88,28 +126,6 @@ class CoverRequest {
 
   @override
   int get hashCode => albumId.hashCode;
-}
-
-/// One release's answer from MusicBrainz: the sleeve, and the release's own
-/// account of itself.
-///
-/// The two halves come from the same lookup but are used independently by
-/// whoever receives one — a release the archive has no picture for can still
-/// have a year worth correcting, and one MusicBrainz has never heard the full
-/// listing for can still have a better cover.
-@immutable
-class ReleaseUpgrade {
-  const ReleaseUpgrade({this.coverPath, this.release});
-
-  /// The sleeve on disk, or null when the archive has none, or it could not
-  /// be fetched.
-  final String? coverPath;
-
-  /// The release's own title, artist, year and track listing, as
-  /// [MusicBrainzClient.release] returns it — or null when that lookup did
-  /// not come back. Never applied directly: see [applyReleaseMetadata] for
-  /// the rule that keeps a missing answer from overwriting a good one.
-  final ReleaseMatch? release;
 }
 
 /// Finds sleeves for plugin releases and caches them on disk.
@@ -162,8 +178,7 @@ class PluginCoverArt {
   /// keeps the order the same as the order somebody is scrolling in.
   static const int _atATime = 1;
 
-  /// Looks up covers and metadata for [requests] and reports each release
-  /// that turned up anything.
+  /// Looks up covers for [requests] and reports each one that lands.
   ///
   /// [onFound] is called per release, as each arrives, rather than once at the
   /// end: a sweep of eight releases takes eight seconds by the rate limit
@@ -174,7 +189,7 @@ class PluginCoverArt {
   /// navigated away from stops costing requests.
   Future<void> fetch(
     Iterable<CoverRequest> requests, {
-    required void Function(String albumId, ReleaseUpgrade upgrade) onFound,
+    required void Function(String albumId, String path) onFound,
     bool Function()? isCancelled,
   }) async {
     if (!_enabled) return;
@@ -192,82 +207,58 @@ class PluginCoverArt {
       final slice = pending.skip(start).take(_atATime);
       await Future.wait([
         for (final request in slice)
-          _one(request).then((upgrade) {
-            if (upgrade != null) onFound(request.albumId, upgrade);
+          _one(request).then((path) {
+            if (path != null) onFound(request.albumId, path);
           }),
       ]);
     }
   }
 
-  /// One release's sleeve and metadata, or null when there is neither to be
-  /// had.
+  /// One release's sleeve on disk, or null when there is not one to be had.
   ///
-  /// Every failure is silent and every failure is the same answer: whatever
+  /// Every failure is silent and every failure is the same answer: the picture
   /// the plugin already supplied stays where it is. This is an improvement on
   /// something that already works, so nothing about it is worth an error
   /// message, and certainly not worth failing a search over.
   ///
-  /// The cover and the metadata fail independently of one another — a release
-  /// the detail lookup could not parse can still hand back a sleeve, and one
-  /// the archive has no picture for can still hand back a year. Only when
-  /// neither half produced anything does this report nothing at all.
-  Future<ReleaseUpgrade?> _one(CoverRequest request) async {
+  /// One request per release, and only ever the cover. The detail lookup this
+  /// used to make as well — `release/<id>`, for the title, credits and track
+  /// listing — is gone along with everything that read it: see the library
+  /// comment for why a plugin row's text is the service's to answer for.
+  Future<String?> _one(CoverRequest request) async {
     // Both non-null whenever this runs: `fetch` returns before reaching here on
     // a disabled instance, which is the only one that has neither.
     final client = _client!;
-    final coverPath = _paths!.artworkFile('release-${_key(request.albumId)}');
-    final coverFile = File(coverPath);
+    final path = _paths!.artworkFile('$sleevePrefix${_key(request.albumId)}');
+    final file = File(path);
+    if (file.existsSync() && file.lengthSync() > 0) return path;
 
-    String matchedId;
     try {
       final matches = await client.searchReleases(
         album: request.album,
         artist: request.artist,
         // Only the front runner is wanted. Picking a pressing out of eleven
         // reissues is a judgement, and it is one the desktop's own metadata
-        // screen asks a person to make — but a cover, a title and a year are
-        // not a pressing: the reissues of a record overwhelmingly share all
-        // three, so the best match's answer is the right one even when the
-        // exact edition is not the one somebody owns.
+        // screen asks a person to make — but a cover is not a pressing: the
+        // reissues of a record overwhelmingly share its sleeve, so the best
+        // match's artwork is the right picture even when the exact edition is
+        // not the one somebody owns.
         limit: 1,
       );
       if (matches.isEmpty) return null;
-      matchedId = matches.first.id;
+
+      final bytes = await client.frontCover(matches.first.id, size: _size);
+      if (bytes == null || bytes.isEmpty) return null;
+
+      await file.parent.create(recursive: true);
+      await file.writeAsBytes(bytes);
+      return path;
     } catch (_) {
+      // Including anything the client itself raises. MusicBrainz asking us to
+      // slow down, a network that went away mid-request and a release that does
+      // not parse are all the same outcome here.
       return null;
     }
-
-    // The full release: title, artist, year and the track listing, all in one
-    // request — a search result already answered the headline facts, but not
-    // the tracklist, which is what a track-by-track correction needs.
-    ReleaseMatch? full;
-    try {
-      full = await client.release(matchedId);
-    } catch (_) {
-      // Nothing to correct metadata with this time; the cover below is still
-      // worth trying.
-    }
-
-    String? path;
-    if (coverFile.existsSync() && coverFile.lengthSync() > 0) {
-      path = coverPath;
-    } else {
-      try {
-        final bytes = await client.frontCover(matchedId, size: _size);
-        if (bytes != null && bytes.isNotEmpty) {
-          await coverFile.parent.create(recursive: true);
-          await coverFile.writeAsBytes(bytes);
-          path = coverPath;
-        }
-      } catch (_) {
-        // Including anything the client itself raises. MusicBrainz asking us
-        // to slow down, a network that went away mid-request and a release
-        // that does not parse are all the same outcome here.
-      }
-    }
-
-    if (path == null && full == null) return null;
-    return ReleaseUpgrade(coverPath: path, release: full);
   }
 
   /// A filename-safe key for a media id, which may contain anything at all.
@@ -290,12 +281,20 @@ class PluginCoverArt {
 /// A track with no release id is skipped, which is the whole of the "official
 /// releases only" rule — see the library comment for why an upload has nothing
 /// to look up.
+///
+/// So is a track whose album is the placeholder the mapper writes when the
+/// service named no release. `Unknown album` is not a search term, it is the
+/// absence of one — and MusicBrainz has real releases titled exactly that,
+/// which it will match at full confidence and hand back a stranger's sleeve
+/// for. The same query, unguarded, is how a stranger's *credits* used to reach
+/// these rows; see the library comment.
 List<CoverRequest> coverRequestsFor(Iterable<Track> tracks) {
   final byRelease = <String, CoverRequest>{};
   for (final track in tracks) {
     final albumId = track.albumId;
     if (albumId == null || albumId.isEmpty) continue;
     if (track.isVideo) continue;
+    if (_isPlaceholderAlbum(track.album)) continue;
     byRelease.putIfAbsent(
       albumId,
       () => CoverRequest(
@@ -310,111 +309,9 @@ List<CoverRequest> coverRequestsFor(Iterable<Track> tracks) {
   return byRelease.values.toList();
 }
 
-/// What [release] would correct about [current] — the tracks currently filed
-/// under it — and nothing more than that.
-///
-/// Two kinds of fact travel separately, because they are true at different
-/// scopes. The release's own title, credited artist and year are true of
-/// every track filed under it, so they are offered to all of them regardless
-/// of whether this release's listing can place that particular song. A
-/// track's own title, artist, track number and disc number are true of
-/// exactly one entry in that listing, so they are offered only to the track
-/// this release can actually name — matched by position, the one join key a
-/// plugin's own listing and MusicBrainz's agree on without either side having
-/// to guess at the other. (The desktop tagging screen matches a ripped file
-/// by the length of its audio instead, because a rip that lost its titles
-/// usually lost its numbering in the same accident — but a plugin track
-/// carries the source's own track number, which is exactly the fact a rip
-/// cannot be trusted to have kept.)
-///
-/// A track this release's listing cannot place — no track number of its own,
-/// or on a disc this release's tracklist never mentions — keeps exactly what
-/// the plugin gave it. So does every field, on every track, that MusicBrainz
-/// has no opinion on: every argument built for [Track.copyWith] below is
-/// either a real answer or null, and a null argument to [Track.copyWith]
-/// means "leave this alone", never "clear it". That is what keeps this a
-/// strict upgrade, the same as the cover swap it rides in on — see the
-/// library comment.
-///
-/// Only the tracks that actually change come back, so a caller can upsert the
-/// result directly without writing a row that is already correct.
-List<Track> applyReleaseMetadata(
-  Iterable<Track> current,
-  ReleaseMatch release,
-) {
-  // MusicBrainzClient substitutes these when the release itself carries no
-  // title or artist credit — a defensive fallback for a record almost nothing
-  // in the database actually lacks. Treated as "MusicBrainz said nothing"
-  // rather than applied literally, or a release the archive genuinely knows
-  // nothing about would blank a real title down to the word "Untitled".
-  final album = _realText(release.title, placeholder: 'Untitled');
-  final albumArtist = _realText(release.artist, placeholder: 'Unknown artist');
-  final year = release.year;
-
-  // A [ReleaseTrack.discNumber] is only ever non-null when the release itself
-  // has more than one disc — see [MusicBrainzClient.release]. So this is true
-  // exactly when disc numbers in [byPosition] mean something, and false
-  // exactly when every track on the release is implicitly disc one.
-  final multiDisc = release.tracks.any((t) => t.discNumber != null);
-  final byPosition = <String, ReleaseTrack>{
-    for (final track in release.tracks)
-      _positionKey(track.discNumber ?? 1, track.position): track,
-  };
-
-  final updated = <Track>[];
-  for (final track in current) {
-    final number = track.trackNumber;
-    ReleaseTrack? match;
-    if (number != null) {
-      if (multiDisc) {
-        // A multi-disc release with no disc number of the track's own is
-        // genuinely ambiguous — track three could be on either disc — and
-        // guessing disc one would risk writing disc two's title over a song
-        // that is not it. Left alone rather than risked.
-        final disc = track.discNumber;
-        if (disc != null) match = byPosition[_positionKey(disc, number)];
-      } else {
-        match = byPosition[_positionKey(1, number)];
-      }
-    }
-
-    final title = match == null ? null : _realText(match.title);
-    final artist = match == null ? null : _realText(match.artist);
-    final trackNumber = match?.position;
-    final discNumber = match?.discNumber;
-
-    final changed = (album != null && album != track.album) ||
-        (albumArtist != null && albumArtist != track.albumArtist) ||
-        (year != null && year != track.year) ||
-        (title != null && title != track.title) ||
-        (artist != null && artist != track.artist) ||
-        (trackNumber != null && trackNumber != track.trackNumber) ||
-        (discNumber != null && discNumber != track.discNumber);
-    if (!changed) continue;
-
-    updated.add(track.copyWith(
-      album: album,
-      albumArtist: albumArtist,
-      year: year,
-      title: title,
-      artist: artist,
-      trackNumber: trackNumber,
-      discNumber: discNumber,
-    ));
-  }
-  return updated;
-}
-
-/// A key that pairs a disc and a track number, so a two-disc release's disc
-/// one, track three is never confused for disc two's.
-String _positionKey(int disc, int number) => '$disc-$number';
-
-/// [value], unless it is blank or is the exact placeholder MusicBrainz's own
-/// client substitutes for a field the release did not have — in which case
-/// null, meaning "no correction to offer".
-String? _realText(String value, {String? placeholder}) {
-  final trimmed = value.trim();
-  if (trimmed.isEmpty) return null;
-  if (placeholder != null && trimmed == placeholder) return null;
-  return trimmed;
+/// True for the name `plugin_track_mapper` writes in place of a release the
+/// service did not name, and for anything else that is not a name at all.
+bool _isPlaceholderAlbum(String album) {
+  final lower = album.trim().toLowerCase();
+  return lower.isEmpty || lower == 'unknown album';
 }

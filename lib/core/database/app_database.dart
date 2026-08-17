@@ -983,6 +983,76 @@ class AppDatabase {
         [originDeviceId],
       ).first['c'] as int;
 
+  /// Every plugin whose rows are in the table, and how many each holds.
+  ///
+  /// Distinct from walking [Track.pluginOriginPrefix] in Dart because the
+  /// caller — a repair sweep — wants to know about plugins that are *not*
+  /// running: those are the rows it cannot fix, and saying so requires knowing
+  /// they exist. Nothing else can tell it, since the set of installed plugins
+  /// and the set of plugins with rows in the table are not the same set.
+  ///
+  /// Keyed by plugin id, with the prefix already taken off.
+  Map<String, int> pluginTrackCounts() {
+    final result = <String, int>{};
+    for (final row in _db.select(
+      'SELECT origin_device_id AS origin, COUNT(*) AS c FROM tracks '
+      'WHERE origin_device_id LIKE ? GROUP BY origin_device_id',
+      ['${Track.pluginOriginPrefix}%'],
+    )) {
+      final origin = row['origin'] as String;
+      result[origin.substring(Track.pluginOriginPrefix.length)] =
+          row['c'] as int;
+    }
+    return result;
+  }
+
+  /// The releases a plugin's rows are filed under, and how many rows each
+  /// holds.
+  ///
+  /// The unit a repair works in. A release is what the damage was applied in —
+  /// one MusicBrainz answer went to every row sharing an `album_id` — so it is
+  /// what putting it back has to work in too, and it is also the only unit a
+  /// plugin can be asked about: `SwayveCatalogProvider.album` answers for a
+  /// record, and there is no "describe this one song again" call.
+  ///
+  /// Counts rather than rows, because that is all a plan needs and because the
+  /// plan is worked out on the platform thread in front of somebody: building a
+  /// [Track] for every plugin row, joined across three tables, to arrive at a
+  /// number per release is the expensive way to count.
+  ///
+  /// Rows with no release id are absent. Nothing ever wrote MusicBrainz's
+  /// answer to one — the lookup needed a release id to be asked at all — and a
+  /// plugin cannot be asked to re-describe a song it filed under no record.
+  Map<String, int> pluginAlbumTrackCounts(String originDeviceId) {
+    final counts = <String, int>{};
+    for (final row in _db.select(
+      'SELECT album_id AS album, COUNT(*) AS c FROM tracks '
+      "WHERE origin_device_id = ? AND album_id IS NOT NULL AND album_id != '' "
+      'GROUP BY album_id',
+      [originDeviceId],
+    )) {
+      counts[row['album'] as String] = row['c'] as int;
+    }
+    return counts;
+  }
+
+  /// The rows carrying a wrongly matched sleeve, across every plugin.
+  ///
+  /// A query rather than a walk over [tracksFromOrigin] per plugin: the caller
+  /// wants the handful of rows whose `artwork_path` points at a cached sleeve,
+  /// and reading every plugin row into a [Track] to discover that most of them
+  /// do not is the expensive way to find out. The `LIKE` is anchored on the
+  /// filename rather than the whole path so it does not depend on where the
+  /// artwork directory happens to be on this device.
+  List<Track> pluginTracksWithCachedSleeve(String sleevePrefix) => _db
+      .select(
+        '$_selectTracks WHERE t.origin_device_id LIKE ? '
+        'AND t.artwork_path LIKE ?',
+        ['${Track.pluginOriginPrefix}%', '%$sleevePrefix%'],
+      )
+      .map(_rowToTrack)
+      .toList();
+
   /// Forgets every row a given library supplied.
   ///
   /// One statement rather than [deleteTracks] over a list of ids, because the
@@ -2101,8 +2171,13 @@ abstract final class SettingKeys {
   static const recentSearches = 'recent_searches';
   static const checkForUpdates = 'check_for_updates';
 
-  /// Whether the desktop may ask MusicBrainz about an album. Off until asked
-  /// for, like every other thing in here that reaches the internet.
+  /// Whether MusicBrainz may be asked about an album. Off until asked for, like
+  /// every other thing in here that reaches the internet.
+  ///
+  /// Both the things that ask: the desktop's own metadata editors, which is
+  /// what this was written for, and the sleeve sweep a plugin search kicks off
+  /// (`PluginCatalog._upgradeCovers`). The second one used to ignore it, which
+  /// made this switch a claim rather than a control.
   static const metadataLookup = 'metadata_lookup';
 
   /// Whether the desktop may ask Wikipedia and Wikimedia Commons about an

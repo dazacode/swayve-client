@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/models/installed_plugin.dart';
 import '../../core/plugins/plugin_bundle.dart';
+import '../../core/plugins/plugin_catalog.dart';
 import '../../core/plugins/plugin_manager.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_button.dart';
@@ -39,7 +40,9 @@ class PluginsSettingsScreen extends StatelessWidget {
             ),
       body: installed.isEmpty
           ? const _EmptyPlugins()
-          : SettingsList(children: const [_InstalledSection()]),
+          : SettingsList(
+              children: const [_InstalledSection(), _RepairSection()],
+            ),
     );
 
     if (embedded) return page;
@@ -85,6 +88,172 @@ class _InstalledSection extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// Putting plugin rows back to what their own service says about them.
+///
+/// This exists because of a specific, shipped mistake rather than as a general
+/// maintenance tool: for a while a plugin search also looked the release up in
+/// MusicBrainz and wrote its answer — titles, credits, years, track numbers —
+/// over the rows the service had described. Where the match was wrong, and it
+/// often was, correctly credited songs ended up under somebody else's name.
+///
+/// The bad values went into the track table rather than the corrections
+/// overlay, so there is nothing to revert and no marker saying which rows were
+/// hit. Re-asking each plugin is the repair, and it is offered as a button
+/// rather than run on launch: it costs a request per release to somebody's
+/// service, and a person who never hit the bug should not silently pay for it.
+class _RepairSection extends StatefulWidget {
+  const _RepairSection();
+
+  @override
+  State<_RepairSection> createState() => _RepairSectionState();
+}
+
+class _RepairSectionState extends State<_RepairSection> {
+  /// The plan, and the libraries it describes.
+  ///
+  /// Held rather than worked out in [build]. A plan is a query per plugin and
+  /// this widget rebuilds on every notification the catalogue makes — including
+  /// one per release while a repair is running — so computing it inline would
+  /// put the database on the platform thread throughout, to produce a number
+  /// that only moves when the set of plugin rows does. `librariesSignature`
+  /// exists for exactly this and is free to compare.
+  MetadataRepairPlan? _plan;
+  String? _planFor;
+
+  @override
+  Widget build(BuildContext context) {
+    final catalog = context.watch<PluginCatalog>();
+    final progress = catalog.repairProgress;
+
+    // Not while a repair is running: it bumps the signature per release, and
+    // the plan is not on screen then anyway — the progress line is.
+    if (!catalog.isRepairing) {
+      final signature = catalog.librariesSignature;
+      if (_planFor != signature) {
+        _planFor = signature;
+        _plan = catalog.planRepair();
+      }
+    }
+    final plan = catalog.isRepairing ? null : _plan;
+
+    return SettingsSection(
+      title: 'Repairing metadata',
+      rows: [
+        SettingsRow(
+          label: 'Restore from the source',
+          subtitle: progress != null
+              ? 'Asked about ${progress.releasesDone} of '
+                    '${progress.releasesTotal} releases · '
+                    '${progress.tracksRepaired} songs put right'
+              : plan == null || plan.isEmpty
+              ? 'Nothing to repair: no plugin release is filed on this device.'
+              : 'Re-asks each plugin about '
+                    '${_count(plan.releases.length, 'release')} covering '
+                    '${_count(plan.trackCount, 'song')}, and puts back what '
+                    'the service itself says. Downloads, likes and play '
+                    'counts are kept.',
+        ),
+      ],
+      footer: SettingsActions([
+        if (catalog.isRepairing)
+          SettingsAction(
+            label: 'Stop',
+            tone: SettingsActionTone.danger,
+            onPressed: catalog.cancelRepair,
+          )
+        else
+          SettingsAction(
+            label: 'Repair metadata',
+            tone: SettingsActionTone.secondary,
+            onPressed: plan == null || plan.isEmpty
+                ? null
+                : () => _repair(context, plan),
+          ),
+        if (catalog.isRepairing)
+          const SettingsAction(label: 'Repairing…', busy: true),
+      ]),
+    );
+  }
+
+  Future<void> _repair(BuildContext context, MetadataRepairPlan plan) async {
+    final confirmed = await showAdaptiveConfirm(
+      context,
+      title: 'Repair ${_count(plan.trackCount, 'song')}?',
+      message:
+          'Each plugin is asked to describe '
+          '${_count(plan.releases.length, 'release')} again, one at a time, '
+          'and whatever it says replaces the titles and credits on those rows. '
+          'Nothing you have downloaded, liked or played is touched. You can '
+          'stop it at any point and what it has already fixed stays fixed.',
+      confirmLabel: 'Repair',
+    );
+    if (!confirmed || !context.mounted) return;
+
+    final catalog = context.read<PluginCatalog>();
+    final outcome = await catalog.repairPluginMetadata();
+    if (!context.mounted) return;
+    showAppMessage(
+      context,
+      _describe(outcome),
+      isError: outcome.stoppedOn != null,
+    );
+  }
+
+  /// What actually happened, in a sentence somebody can act on.
+  ///
+  /// Says what is *left* as well as what was done. A repair that could not
+  /// reach a switched-off plugin has a next step, and a message that only
+  /// reported the good half would hide it.
+  static String _describe(MetadataRepairOutcome outcome) {
+    final parts = <String>[];
+
+    if (outcome.stoppedOn != null) {
+      parts.add(outcome.stoppedOn!);
+    } else if (outcome.tracksRepaired == 0) {
+      parts.add(
+        outcome.cancelled
+            ? 'Stopped before anything needed changing.'
+            : 'Nothing needed repairing — every song already matches its '
+                  'source.',
+      );
+    } else {
+      parts.add(
+        '${_count(outcome.tracksRepaired, 'song')} put back to what '
+        '${outcome.releasesAnswered == 1 ? 'its' : 'their'} source says.',
+      );
+    }
+
+    if (outcome.sleevesDropped > 0) {
+      parts.add(
+        '${_count(outcome.sleevesDropped, 'cover')} dropped; the '
+        "plugins' own artwork is being fetched again.",
+      );
+    }
+    if (outcome.cancelled && outcome.stoppedOn == null) {
+      parts.add('Stopped early — run it again to finish.');
+    }
+    if (outcome.releasesUnanswered > 0) {
+      parts.add(
+        '${_count(outcome.releasesUnanswered, 'release')} could not be '
+        'described; try again later.',
+      );
+    }
+    if (outcome.unreachableRows > 0) {
+      parts.add(
+        '${_count(outcome.unreachableRows, 'song')} left alone because '
+        '${outcome.unreachablePlugins.join(', ')} is not running — switch it '
+        'on and repeat this to finish them.',
+      );
+    }
+
+    return parts.join(' ');
+  }
+
+  /// `1 song` / `12 songs`, because "1 songs" in a report about somebody's
+  /// music library reads as a bug in the thing reporting it.
+  static String _count(int n, String noun) => '$n $noun${n == 1 ? '' : 's'}';
 }
 
 class _PluginRow extends StatelessWidget {

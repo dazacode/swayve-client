@@ -809,7 +809,7 @@ class _MatchRow extends StatelessWidget {
               MusicArtwork(
                 size: AppSizes.rowArtwork,
                 shape: ArtworkShape.album,
-                label: match.title,
+                label: match.displayTitle,
               ),
               const SizedBox(width: AppSpace.md),
               Expanded(
@@ -820,7 +820,7 @@ class _MatchRow extends StatelessWidget {
                       children: [
                         Flexible(
                           child: Text(
-                            match.title,
+                            match.displayTitle,
                             style: AppType.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -837,7 +837,7 @@ class _MatchRow extends StatelessWidget {
                     ),
                     const SizedBox(height: AppSpace.xxs),
                     Text(
-                      '${match.artist} · ${match.subtitle}',
+                      '${match.displayArtist} · ${match.subtitle}',
                       style: AppType.metadata
                           .copyWith(color: context.music.textSecondary),
                       maxLines: 1,

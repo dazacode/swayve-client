@@ -95,6 +95,103 @@ class PluginSearchOutcome {
   bool get isEmpty => trackIds.isEmpty;
 }
 
+/// What a metadata repair would cost, worked out before any of it is spent.
+///
+/// See [PluginCatalog.repairPluginMetadata] for what is being repaired and why
+/// the unit is a release.
+class MetadataRepairPlan {
+  const MetadataRepairPlan({
+    required this.releases,
+    required this.unreachableRows,
+    required this.unreachablePlugins,
+  });
+
+  /// One entry per release to be re-asked about, biggest first.
+  final List<({String pluginId, String albumId, int trackCount})> releases;
+
+  /// Rows whose plugin cannot be asked, because it is not running or registered
+  /// no catalogue. Reported rather than skipped silently: switching the plugin
+  /// back on and repeating the repair is the fix, and somebody has to be told
+  /// that is what is left to do.
+  final int unreachableRows;
+
+  /// The names of those plugins, for saying which.
+  final List<String> unreachablePlugins;
+
+  int get trackCount =>
+      releases.fold(0, (total, release) => total + release.trackCount);
+
+  bool get isEmpty => releases.isEmpty;
+}
+
+/// Where a running repair has got to.
+class MetadataRepairProgress {
+  const MetadataRepairProgress({
+    required this.releasesDone,
+    required this.releasesTotal,
+    required this.tracksRepaired,
+    this.current,
+  });
+
+  final int releasesDone;
+  final int releasesTotal;
+
+  /// Songs actually put right so far — which is the number a person cares
+  /// about, since nobody counts in releases.
+  final int tracksRepaired;
+
+  /// The release being asked about right now.
+  final String? current;
+
+  double get fraction => releasesTotal == 0 ? 1 : releasesDone / releasesTotal;
+}
+
+/// How a repair ended.
+class MetadataRepairOutcome {
+  const MetadataRepairOutcome({
+    required this.releasesAsked,
+    required this.releasesAnswered,
+    required this.tracksRepaired,
+    required this.sleevesDropped,
+    required this.unreachableRows,
+    required this.unreachablePlugins,
+    this.cancelled = false,
+    this.stoppedOn,
+  });
+
+  final int releasesAsked;
+
+  /// The releases whose own service actually described them again. Lower than
+  /// [releasesAsked] when a record has been taken down or the network faltered.
+  final int releasesAnswered;
+
+  /// Rows whose text the service's answer changed. A repair that reports zero
+  /// found nothing wrong, which after the fix is the expected answer.
+  final int tracksRepaired;
+
+  /// Rows that had a wrongly matched sleeve taken off them.
+  final int sleevesDropped;
+
+  final int unreachableRows;
+  final List<String> unreachablePlugins;
+
+  /// True when somebody stopped it. What was repaired stays repaired.
+  final bool cancelled;
+
+  /// Why it gave up early, when it did.
+  final String? stoppedOn;
+
+  /// Releases asked about that their service would not describe.
+  int get releasesUnanswered => releasesAsked - releasesAnswered;
+
+  /// Whether there is anything left for a second run to do.
+  bool get isComplete =>
+      !cancelled &&
+      stoppedOn == null &&
+      releasesUnanswered == 0 &&
+      unreachableRows == 0;
+}
+
 /// Reads the installed plugins and turns what they know into library rows.
 class PluginCatalog extends ChangeNotifier {
   PluginCatalog({
@@ -522,9 +619,14 @@ class PluginCatalog extends ChangeNotifier {
   /// A search's covers are dropped when the query has moved on — they are
   /// decoration on a list nobody is looking at any more — while a browse has no
   /// newer answer to be superseded by, so its covers always land.
+  ///
+  /// [upgradeSleeves] is false for exactly one caller: the repair, which has
+  /// just taken wrongly matched sleeves *off* these rows and wants the plugin's
+  /// own artwork back rather than another trip to the archive it is undoing.
   Future<void> _fillArtwork(
     List<({SwayveTrack track, String pluginId})> found, {
     int? generation,
+    bool upgradeSleeves = true,
   }) async {
     // The sleeve hunt, started here and never waited on.
     //
@@ -532,11 +634,13 @@ class PluginCatalog extends ChangeNotifier {
     // two do not contend: this one spends almost all of its time waiting out
     // somebody else's rate limit, and the service's own covers are what the
     // screen draws in the meantime.
-    unawaited(
-      _upgradeCovers([
-        for (final entry in found) entry.track.id.uri,
-      ], generation: generation),
-    );
+    if (upgradeSleeves) {
+      unawaited(
+        _upgradeCovers([
+          for (final entry in found) entry.track.id.uri,
+        ], generation: generation),
+      );
+    }
 
     final wanted = <String, Uri>{};
     for (final entry in found) {
@@ -659,29 +763,44 @@ class PluginCatalog extends ChangeNotifier {
     _library.reload();
   }
 
-  /// Replaces a release's cover with the sleeve, and its metadata with
-  /// MusicBrainz's own account of the record, wherever either is better than
-  /// what the plugin already gave.
+  /// Replaces a release's cover with the sleeve, where the archive has one.
+  ///
+  /// ## The cover, and nothing else
+  ///
+  /// This briefly wrote the release's title, credited artist, year and track
+  /// listing over the rows as well. It no longer does, and must not again: a
+  /// plugin row's text is the service's to answer for, and a second opinion
+  /// matched by name desynchronised rows from the catalogue they belong to —
+  /// most visibly by crediting songs to a stranger, or to the placeholder that
+  /// went out in the query. See `plugin_cover_art.dart` for the full account.
   ///
   /// ## Why this runs after everything else
   ///
   /// It is the slowest thing in this file by two orders of magnitude, and it is
   /// the least important. MusicBrainz asks for one request a second, so eight
   /// releases is eight seconds — but nothing is waiting on it: the rows are
-  /// already filed, the service's own artwork and metadata are already drawn
-  /// and shown, and this only ever swaps a good answer for a better one, for
-  /// the cover exactly as for the text around it. Somebody who never looks at
-  /// the album page never notices it happened, which is the correct amount of
-  /// attention for it to demand.
+  /// already filed, the service's own artwork is already downloaded and drawn,
+  /// and this only ever swaps a good picture for a better one. Somebody who
+  /// never looks at the album page never notices it happened, which is the
+  /// correct amount of attention for it to demand.
   ///
   /// ## Why the whole release is rewritten at once
   ///
   /// A sleeve belongs to the record, not to the song, so the cover that arrives
-  /// for one track is the cover for all twelve — and so is the record's own
-  /// title, artist and year. Writing them to only the row that prompted the
-  /// lookup would leave an album page where one song is drawn from the archive
-  /// and the other eleven from the service — visibly two different accounts of
-  /// the same record.
+  /// for one track is the cover for all twelve. Writing it to only the row that
+  /// prompted the lookup would leave an album page where one song is drawn from
+  /// the archive and the other eleven from the service — visibly two different
+  /// pictures of the same record.
+  ///
+  /// ## Why it asks permission first
+  ///
+  /// It sends an album and an artist name to a third party, which is the exact
+  /// thing `SettingKeys.metadataLookup` exists to be asked about — and the
+  /// settings screen says so in those words. The two hand-driven editors have
+  /// always checked it. This did not: it was the one MusicBrainz request in the
+  /// app that nobody had agreed to, made on every search, for rows somebody was
+  /// only scrolling past. A switch that the background sweep ignores is not a
+  /// switch.
   ///
   /// [generation] is the search this belongs to, and null for a browse or an
   /// album, exactly as in [_fillArtwork].
@@ -689,6 +808,8 @@ class PluginCatalog extends ChangeNotifier {
     Iterable<String> trackIds, {
     int? generation,
   }) async {
+    if (!_db.getBoolSetting(SettingKeys.metadataLookup)) return;
+
     bool superseded() => generation != null && generation != _searchGeneration;
     if (superseded()) return;
 
@@ -699,50 +820,321 @@ class PluginCatalog extends ChangeNotifier {
     await _covers.fetch(
       requests,
       isCancelled: superseded,
-      onFound: (albumId, upgrade) {
+      onFound: (albumId, path) {
         // Read fresh rather than from the batch above: a lookup takes seconds,
         // and in that time the same release may have gained rows from another
         // search or had a download land on one of them.
-        final ofRelease = _db.tracksFromAlbum(albumId);
-        if (ofRelease.isEmpty) return;
-
-        // Metadata first — [applyReleaseMetadata] already reports only the
-        // rows it actually changes — then the cover on top of whichever copy
-        // of each row that left it with, so a release with both corrections
-        // still costs one upsert rather than two.
-        final withMetadata = upgrade.release == null
-            ? const <String, Track>{}
-            : {
-                for (final row in applyReleaseMetadata(
-                  ofRelease,
-                  upgrade.release!,
-                ))
-                  row.id: row,
-              };
-
-        final merged = <Track>[
-          for (final row in ofRelease)
-            ?_mergeUpgrade(row, withMetadata[row.id], upgrade.coverPath),
+        final ofRelease = <Track>[
+          for (final row in _db.tracksFromAlbum(albumId))
+            if (row.artworkPath != path) row.copyWith(artworkPath: path),
         ];
-        if (merged.isEmpty) return;
-        _db.upsertTracks(merged);
+        if (ofRelease.isEmpty) return;
+        _db.upsertTracks(ofRelease);
         _library.reload();
       },
     );
   }
 
-  /// One track, carrying whichever of a metadata correction and a cover
-  /// actually changes it — or null when neither does.
-  static Track? _mergeUpgrade(
-    Track row,
-    Track? withMetadata,
-    String? coverPath,
-  ) {
-    var next = withMetadata ?? row;
-    if (coverPath != null && next.artworkPath != coverPath) {
-      next = next.copyWith(artworkPath: coverPath);
+  // --------------------------------------------------------------- repairing
+
+  /// Whether a repair is running now.
+  bool get isRepairing => _repairing;
+  bool _repairing = false;
+  bool _repairCancelled = false;
+
+  /// Where the running repair has got to, or null when none is.
+  MetadataRepairProgress? get repairProgress => _repairProgress;
+  MetadataRepairProgress? _repairProgress;
+
+  /// Stops the repair after the release in flight.
+  ///
+  /// Nothing is rolled back, because nothing needs to be: each release is put
+  /// right in its own write, so a repair stopped half way through has fixed
+  /// half the library rather than left it in a third state. Running it again
+  /// picks up where it stopped in the only sense that matters — the releases
+  /// already correct are re-fetched and found to need no change.
+  void cancelRepair() {
+    if (!_repairing) return;
+    _repairCancelled = true;
+    notifyListeners();
+  }
+
+  /// What a repair would cost, worked out without asking anybody anything.
+  MetadataRepairPlan planRepair() {
+    final counts = _db.pluginTrackCounts();
+    final releases = <({String pluginId, String albumId, int trackCount})>[];
+    var unreachableRows = 0;
+    final unreachable = <String>[];
+
+    for (final MapEntry(key: pluginId, value: rowCount) in counts.entries) {
+      // Only a running plugin can answer for its own catalogue. A plugin that
+      // is installed but switched off, or uninstalled while its rows survived,
+      // is a real and reportable case rather than one to fail on: switching it
+      // back on and running this again is the fix, and saying so is better
+      // than silently repairing four libraries out of five.
+      final entry = _entryFor(pluginId);
+      if (entry == null || entry.context.registeredCatalogProviders.isEmpty) {
+        unreachableRows += rowCount;
+        // Named rather than identified. The message this ends up in asks
+        // somebody to switch a plugin back on, and "app.example.plugins.alpha"
+        // is not what the switch is labelled — the manager still holds the
+        // name of a plugin that is installed but not running, which is the
+        // case this branch exists for.
+        unreachable.add(_nameOf(pluginId));
+        continue;
+      }
+      final byAlbum = _db.pluginAlbumTrackCounts(
+        Track.originForPlugin(pluginId),
+      );
+      for (final MapEntry(key: albumId, value: count) in byAlbum.entries) {
+        releases.add((
+          pluginId: pluginId,
+          albumId: albumId,
+          trackCount: count,
+        ));
+      }
     }
-    return identical(next, row) ? null : next;
+
+    // Biggest first, so a repair somebody stops early has put the most songs
+    // right — the same reasoning `TaggingRunner.planFor` orders its units by.
+    releases.sort((a, b) {
+      final bySize = b.trackCount.compareTo(a.trackCount);
+      return bySize != 0 ? bySize : a.albumId.compareTo(b.albumId);
+    });
+
+    return MetadataRepairPlan(
+      releases: releases,
+      unreachableRows: unreachableRows,
+      unreachablePlugins: unreachable,
+    );
+  }
+
+  /// Puts plugin rows back to what their own service says about them.
+  ///
+  /// ## What this is repairing
+  ///
+  /// For a while [_upgradeCovers] also wrote MusicBrainz's account of a release
+  /// — its title, credited artist, year and per-track titles and numbering —
+  /// over the rows filed under it. That was wrong in principle, and in practice
+  /// it went wrong in the worst available way: a search result carries no album
+  /// for a single, so the query went out as the mapper's `Unknown album`
+  /// placeholder, MusicBrainz matched a real release of that name at full
+  /// confidence, and its credits landed on every row of the release. Songs the
+  /// service had named correctly ended up credited to a stranger.
+  ///
+  /// The write went into the `tracks` table itself rather than the corrections
+  /// overlay, so there is nothing to revert and no record of which rows were
+  /// touched. That is why this is a sweep and not a targeted undo: **every**
+  /// plugin release is re-fetched and re-filed, because there is no way to tell
+  /// a damaged row from an intact one by looking at it.
+  ///
+  /// ## Why re-asking the plugin is the whole repair
+  ///
+  /// The service is the authority for its own catalogue, so its answer is not a
+  /// best guess at the original values — it *is* the original values. Re-filing
+  /// goes through [_file], which means [pluginTrackToTrack] merges each row with
+  /// the copy already in the table: the downloaded file, its size and spec, the
+  /// play count, the date it was added and the cached artwork are all carried
+  /// across, and the like was never in this table to begin with. A repair
+  /// therefore costs nothing a person would notice losing.
+  ///
+  /// One thing is deliberately *not* carried across: a cached sleeve. It was
+  /// fetched for the same wrongly matched release as the text, so it is a
+  /// picture of the wrong record, and it is dropped here so the plugin's own
+  /// artwork can be fetched again in its place — see [isCachedSleeve].
+  ///
+  /// ## Its cost
+  ///
+  /// One request to the plugin's own service per release, run one at a time.
+  /// Not MusicBrainz's rate limit this time but somebody's API all the same, so
+  /// it is sequential and cancellable rather than a fan-out.
+  Future<MetadataRepairOutcome> repairPluginMetadata({
+    void Function(MetadataRepairProgress)? onProgress,
+  }) async {
+    if (_repairing) {
+      return const MetadataRepairOutcome(
+        releasesAsked: 0,
+        releasesAnswered: 0,
+        tracksRepaired: 0,
+        sleevesDropped: 0,
+        unreachableRows: 0,
+        unreachablePlugins: [],
+        stoppedOn: 'A repair is already running.',
+      );
+    }
+
+    final plan = planRepair();
+    _repairing = true;
+    _repairCancelled = false;
+
+    var answered = 0;
+    var asked = 0;
+    var repaired = 0;
+    var sleeves = 0;
+    var consecutiveFailures = 0;
+    String? stoppedOn;
+
+    void report(int done, String? current) {
+      _repairProgress = MetadataRepairProgress(
+        releasesDone: done,
+        releasesTotal: plan.releases.length,
+        tracksRepaired: repaired,
+        current: current,
+      );
+      onProgress?.call(_repairProgress!);
+      notifyListeners();
+    }
+
+    try {
+      report(0, null);
+
+      // Every wrongly matched sleeve goes in one write, before a single request
+      // is made. Done up front rather than per release so that a repair
+      // somebody cancels has still taken the wrong pictures off the rows it
+      // never reached — those rows keep their bad text, which the plugin will
+      // correct on the next search, but a sleeve has nothing that would ever
+      // come back and replace it.
+      sleeves = _dropCachedSleeves();
+
+      for (final release in plan.releases) {
+        if (_repairCancelled) break;
+        asked++;
+        report(asked - 1, release.albumId);
+
+        final outcome = await _refileRelease(release.pluginId, release.albumId);
+        if (outcome == null) {
+          // The plugin could not answer for this release — it has been taken
+          // down, the network went away, or the id is one it no longer mints.
+          // A run of them means the service is not answering at all, and
+          // grinding through four hundred more to be told so four hundred
+          // times helps nobody. Three is the signal; one dead release is not.
+          consecutiveFailures++;
+          if (consecutiveFailures >= 3) {
+            stoppedOn =
+                'The plugin stopped answering, so the repair stopped too. '
+                'What it had already put right has been kept.';
+            break;
+          }
+          continue;
+        }
+        consecutiveFailures = 0;
+        answered++;
+        repaired += outcome;
+      }
+    } finally {
+      _repairing = false;
+      _repairProgress = null;
+      _librariesRevision++;
+      notifyListeners();
+    }
+
+    return MetadataRepairOutcome(
+      releasesAsked: asked,
+      releasesAnswered: answered,
+      tracksRepaired: repaired,
+      sleevesDropped: sleeves,
+      unreachableRows: plan.unreachableRows,
+      unreachablePlugins: plan.unreachablePlugins,
+      cancelled: _repairCancelled,
+      stoppedOn: stoppedOn,
+    );
+  }
+
+  /// Takes every wrongly matched sleeve off the rows carrying one.
+  ///
+  /// Returns how many rows lost a picture, which is worth reporting: it is the
+  /// visible half of the repair, and the half that takes a moment to come back.
+  ///
+  /// The files themselves are left on disk, exactly as [_cacheOne] leaves a
+  /// superseded cover. They are a few kilobytes each, no row points at them any
+  /// more, and they go with the rest when a plugin is switched off.
+  int _dropCachedSleeves() {
+    final cleared = <Track>[
+      // The query narrows by filename; [isCachedSleeve] is what actually
+      // decides, so a plugin cover that happened to contain the word is not
+      // thrown away on the strength of a `LIKE`.
+      for (final row in _db.pluginTracksWithCachedSleeve(sleevePrefix))
+        if (row.artworkPath case final path? when isCachedSleeve(path))
+          row.copyWith(clearArtworkPath: true),
+    ];
+    if (cleared.isEmpty) return 0;
+    _db.upsertTracks(cleared);
+    _library.reload();
+    return cleared.length;
+  }
+
+  /// Asks [pluginId] to describe [albumId] again and re-files what it says.
+  ///
+  /// Returns how many rows the plugin's answer actually changed, or null when
+  /// it could not answer at all — a distinction the caller needs, because a
+  /// release that came back already correct is a success and one that came back
+  /// not at all is not.
+  Future<int?> _refileRelease(String pluginId, String albumId) async {
+    final id = SwayveMediaId.tryParse(albumId);
+    if (id == null) return null;
+    final entry = _entryFor(pluginId);
+    if (entry == null) return null;
+
+    final before = {
+      for (final row in _db.tracksFromAlbum(albumId)) row.id: row,
+    };
+    if (before.isEmpty) return 0;
+
+    final cancel = _Deadline();
+    SwayveAlbum? release;
+    try {
+      // The first provider that knows this release wins, exactly as in
+      // [openAlbum] — `album` answers null for an id it did not mint rather
+      // than throwing, which is the signal to ask the next one.
+      for (final provider in entry.context.registeredCatalogProviders) {
+        release = await provider
+            .album(id, cancel: cancel)
+            .timeout(SwayveTimeouts.operation);
+        if (release != null) break;
+      }
+    } catch (_) {
+      cancel.cancel();
+      return null;
+    }
+
+    // A plugin that no longer holds this record cannot put it right, and an
+    // empty listing must not be read as "the record has no songs" — the rows
+    // are left exactly as they are for the next run to try again.
+    if (release == null || release.tracks.isEmpty) return null;
+
+    final credit = release.artistsLabel.trim();
+    final found = [
+      for (final track in release.tracks)
+        (track: track, pluginId: pluginId),
+    ];
+    _file(found, albumArtist: credit.isEmpty ? null : credit);
+
+    // What the service's answer actually put back, counted against the rows as
+    // they were rather than reported as "every row we wrote". A release the
+    // damage never reached re-files identically and correctly reports nothing.
+    var changed = 0;
+    for (final row in _db.tracksFromAlbum(albumId)) {
+      final was = before[row.id];
+      if (was == null) continue;
+      if (was.title != row.title ||
+          was.artist != row.artist ||
+          was.albumArtist != row.albumArtist ||
+          was.album != row.album ||
+          was.year != row.year ||
+          was.trackNumber != row.trackNumber ||
+          was.discNumber != row.discNumber) {
+        changed++;
+      }
+    }
+
+    // The plugin's own artwork, for the rows whose sleeve was just dropped —
+    // and only that. A repair that re-ran the sleeve hunt would be undoing its
+    // own work one release behind itself.
+    //
+    // Not awaited: it is a picture, the text is already right, and making the
+    // repair wait on an image per release would double how long it takes.
+    unawaited(_fillArtwork(found, upgradeSleeves: false));
+    return changed;
   }
 
   /// One cover on disk, or null when it could not be had.
@@ -1257,6 +1649,15 @@ class PluginCatalog extends ChangeNotifier {
     if (likedFound.isNotEmpty || repostedFound.isNotEmpty) {
       unawaited(_fillArtwork([...likedFound, ...repostedFound]));
     }
+  }
+
+  /// What [pluginId] is called, falling back to the id when nothing installed
+  /// answers to it — a plugin whose rows outlived its uninstall.
+  String _nameOf(String pluginId) {
+    for (final plugin in _plugins.installed) {
+      if (plugin.id == pluginId) return plugin.name;
+    }
+    return pluginId;
   }
 
   /// The running plugin with this id, or null when it is not one.

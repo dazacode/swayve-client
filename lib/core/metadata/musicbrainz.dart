@@ -53,7 +53,19 @@ class ReleaseMatch {
   /// MusicBrainz release id — also the key into the Cover Art Archive.
   final String id;
 
+  /// The release title, or empty when MusicBrainz named none. Empty rather
+  /// than "Untitled", for the reason spelled out on [artist] below.
   final String title;
+
+  /// The credited artist, or **empty when MusicBrainz named none**.
+  ///
+  /// Empty rather than a stand-in like "Unknown artist". A stand-in reads as an
+  /// answer, and this one was written into people's libraries as if it were
+  /// one: every field on a release with no credit landed on every track filed
+  /// under it, so a record the database happened to know nothing about renamed
+  /// a shelf of real artists to the words "Unknown artist". Anything that
+  /// *displays* this is welcome to substitute a label of its own — that is a
+  /// caption, and captions are not written to a database.
   final String artist;
 
   /// 0-100, as returned by the search index. Ordering only; it says nothing
@@ -70,6 +82,15 @@ class ReleaseMatch {
 
   /// Populated by [MusicBrainzClient.release], not by a search.
   final List<ReleaseTrack> tracks;
+
+  /// What to put on screen where a name has to appear.
+  ///
+  /// **Display only.** These are the stand-ins [title] and [artist] deliberately
+  /// no longer carry, kept on this side of the line: a caption is read once by
+  /// a person deciding whether a match is theirs, where a stored value is read
+  /// forever by everything that groups a library.
+  String get displayTitle => title.isEmpty ? 'Untitled release' : title;
+  String get displayArtist => artist.isEmpty ? 'No credited artist' : artist;
 
   /// A single line describing which pressing this is.
   String get subtitle {
@@ -116,6 +137,9 @@ class RecordingMatch {
   final String id;
 
   final String title;
+
+  /// The credited artist, or empty when MusicBrainz named none — exactly as
+  /// [ReleaseMatch.artist], and for the same reason.
   final String artist;
 
   /// The release this recording was found on, when it is on one at all.
@@ -129,6 +153,10 @@ class RecordingMatch {
 
   Duration? get length =>
       lengthMs == null ? null : Duration(milliseconds: lengthMs!);
+
+  /// Display-only stand-ins, exactly as [ReleaseMatch.displayTitle].
+  String get displayTitle => title.isEmpty ? 'Untitled recording' : title;
+  String get displayArtist => artist.isEmpty ? 'No credited artist' : artist;
 
   /// A single line saying where this recording comes from and how long it runs.
   ///
@@ -444,8 +472,10 @@ class MusicBrainzClient {
 
     return ReleaseMatch(
       id: _string(json['id']) ?? '',
-      title: _string(json['title']) ?? 'Untitled',
-      artist: _credit(json['artist-credit']) ?? 'Unknown artist',
+      title: _string(json['title']) ?? '',
+      // Empty, never a stand-in. See [ReleaseMatch.artist] and
+      // [ReleaseMatch.title] for what a stand-in cost.
+      artist: _credit(json['artist-credit']) ?? '',
       score: (json['score'] as num?)?.toInt() ?? 0,
       year: _year(_string(json['date'])),
       trackCount: trackCount ?? (json['track-count'] as num?)?.toInt(),
@@ -473,8 +503,8 @@ class MusicBrainzClient {
 
     return RecordingMatch(
       id: _string(json['id']) ?? '',
-      title: _string(json['title']) ?? 'Untitled',
-      artist: _credit(json['artist-credit']) ?? 'Unknown artist',
+      title: _string(json['title']) ?? '',
+      artist: _credit(json['artist-credit']) ?? '',
       album: release == null ? null : _string(release['title']),
       year: release == null ? null : _year(_string(release['date'])),
       lengthMs: (json['length'] as num?)?.toInt(),
