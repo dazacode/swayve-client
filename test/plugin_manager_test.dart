@@ -4,7 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:music_sync/core/database/app_database.dart';
 import 'package:music_sync/core/plugins/plugin_manager.dart';
 import 'package:music_sync/core/services/app_paths.dart';
+import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
 
+import 'support/fake_plugin.dart';
 import 'support/plugin_bundle_builder.dart';
 
 /// `PluginManager`'s lifecycle, exercised against a real bundle for the
@@ -142,5 +144,53 @@ void main() {
     expect(manifest.id, 'dev.nobody.swayve.unknown');
     expect(manifest.permissions, ['network']);
     expect(manager.installed, isEmpty);
+  });
+
+  group('declaresCapability()', () {
+    test('true for a capability the installed manifest declares', () {
+      installFakePlugin(
+        db,
+        id: 'dev.nobody.swayve.watchable',
+        name: 'Watchable',
+        capabilities: ['search', 'streaming', 'webview'],
+      );
+      manager = PluginManager(database: db, paths: paths);
+
+      expect(
+        manager.declaresCapability(
+          'dev.nobody.swayve.watchable',
+          SwayveCapability.webview,
+        ),
+        isTrue,
+      );
+    });
+
+    test('false for a capability the installed manifest does not declare',
+        () {
+      // The SoundCloud case this exists for: audio-only, so no `webview`.
+      installFakePlugin(
+        db,
+        id: 'dev.nobody.swayve.audio-only',
+        name: 'Audio Only',
+        capabilities: ['search', 'streaming'],
+      );
+      manager = PluginManager(database: db, paths: paths);
+
+      expect(
+        manager.declaresCapability(
+          'dev.nobody.swayve.audio-only',
+          SwayveCapability.webview,
+        ),
+        isFalse,
+      );
+    });
+
+    test('false for an id nothing has installed', () {
+      expect(
+        manager.declaresCapability('dev.nobody.swayve.ghost',
+            SwayveCapability.webview),
+        isFalse,
+      );
+    });
   });
 }

@@ -100,6 +100,21 @@ class PluginManager extends ChangeNotifier {
   /// the lifecycle stays this class's alone.
   PluginHostContext? contextFor(String id) => _activeContexts[id];
 
+  /// Whether the plugin [pluginId] declared [capability] in its manifest.
+  ///
+  /// Read off [InstalledPlugin.capabilities] rather than whether the plugin
+  /// is currently active — a capability is a fact about what a plugin *is*,
+  /// declared once when it was packaged, not something that comes and goes
+  /// with whether it happens to be running right now.
+  ///
+  /// False for an id with no installed match. That is the same "assume
+  /// nothing" default every capability check in this app already applies to
+  /// an id it does not recognise — a track whose plugin was since deleted
+  /// still needs an honest answer to "can this be watched", not a crash.
+  bool declaresCapability(String pluginId, SwayveCapability capability) =>
+      _findInstalled(pluginId)?.capabilities.contains(capability.wireName) ??
+      false;
+
   /// Every plugin that is running right now, paired with its context.
   ///
   /// In [installed] order, so a fan-out over plugins produces results in the

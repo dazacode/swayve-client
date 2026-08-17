@@ -4,12 +4,13 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
-    show SwayvePluginException;
+    show SwayveCapability, SwayvePluginException;
 
 import '../../app/router.dart';
 import '../../core/models/track.dart';
 import '../../core/plugins/plugin_catalog.dart';
 import '../../core/plugins/plugin_host_context.dart';
+import '../../core/plugins/plugin_manager.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
@@ -117,15 +118,33 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
 
   /// Whether this song could be watched rather than only heard.
   ///
-  /// Two questions, and both are cheap. It has to have come from a plugin —
-  /// nothing in the music folder has a video — and this platform has to have
+  /// Three questions, and all are cheap. It has to have come from a plugin —
+  /// nothing in the music folder has a video. This platform has to have
   /// somewhere to render one, which is the same answer the host gives the
-  /// plugins themselves. Whether the plugin actually holds a video for this
-  /// particular song is not knowable without asking it, so the button is
-  /// offered and the answer arrives when it is pressed.
-  bool _couldWatch(Track track) =>
-      track.isPluginTrack &&
-      PluginHostContext.supportedEmbedsHere().isNotEmpty;
+  /// plugins themselves. And the plugin that owns it has to have declared the
+  /// `webview` capability — the SDK's own signal that this service can hand
+  /// back something to *render* rather than only something to *play*.
+  ///
+  /// That third question is the one this used to skip, on the reasoning that
+  /// whether a plugin holds a video for this particular song is not knowable
+  /// without asking it. True, but it proves too much: a plugin that declares
+  /// no `webview` capability at all — SoundCloud's public API has no notion
+  /// of video, and its plugin declares exactly what it can do — was never
+  /// going to answer anything but "no video" no matter which song was asked
+  /// about, so offering the button was offering a question with one answer,
+  /// forever, for every song from that source. `webview` is a fact about the
+  /// *plugin*, known the moment it is installed, so it is checked before
+  /// asking rather than after — no request made, no button shown, nothing to
+  /// explain when it always says no.
+  bool _couldWatch(Track track) {
+    final pluginId = track.pluginId;
+    if (pluginId == null) return false;
+    return PluginHostContext.supportedEmbedsHere().isNotEmpty &&
+        context.read<PluginManager>().declaresCapability(
+              pluginId,
+              SwayveCapability.webview,
+            );
+  }
 
   Future<void> _setWatching(bool watching, Track track) async {
     Haptics.toggle();

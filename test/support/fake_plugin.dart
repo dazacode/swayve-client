@@ -24,6 +24,7 @@ Map<String, Object?> fakeManifestJson({
   required String name,
   bool streamable = true,
   bool downloadable = false,
+  List<String> capabilities = const <String>['search', 'streaming'],
 }) => <String, Object?>{
   'schemaVersion': 1,
   'id': id,
@@ -33,7 +34,7 @@ Map<String, Object?> fakeManifestJson({
   'minimumSwayveVersion': '0.1.0',
   'runtime': 'compiled',
   'platforms': <String>['android', 'ios', 'windows'],
-  'capabilities': <String>['search', 'streaming'],
+  'capabilities': capabilities,
   'permissions': <String>['network'],
   'entrypoint': 'fake',
   'media': <String, Object?>{
@@ -55,6 +56,7 @@ InstalledPlugin installFakePlugin(
   bool streamable = true,
   bool downloadable = false,
   bool enabled = true,
+  List<String> capabilities = const <String>['search', 'streaming'],
 }) {
   final record = InstalledPlugin(
     id: id,
@@ -65,6 +67,7 @@ InstalledPlugin installFakePlugin(
       name: name,
       streamable: streamable,
       downloadable: downloadable,
+      capabilities: capabilities,
     ),
     enabled: enabled,
     installedAt: DateTime(2026, 1, 1),
