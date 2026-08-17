@@ -16,7 +16,7 @@ import '../../core/widgets/app_page.dart';
 import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
 import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
-import '../settings/plugins_settings_screen.dart' show importPlugin;
+import '../settings/plugins_settings_screen.dart' show addPlugin;
 
 /// Every source this player can reach, and the way to add another one.
 ///
@@ -108,8 +108,8 @@ class LibrariesScreen extends StatelessWidget {
                     ),
                     SourceActionRow(
                       icon: Icons.extension_rounded,
-                      label: 'Import a plugin…',
-                      onTap: () => importPlugin(context),
+                      label: 'Add a plugin…',
+                      onTap: () => addPlugin(context),
                     ),
                   ],
                 ),

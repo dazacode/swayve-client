@@ -23,7 +23,7 @@ import '../../mobile/mobile_controller.dart';
 import '../library/like_actions.dart';
 import '../library/track_list_view.dart';
 import '../player/play_actions.dart';
-import '../settings/plugins_settings_screen.dart' show importPlugin;
+import '../settings/plugins_settings_screen.dart' show addPlugin;
 import 'libraries_screen.dart';
 
 /// Where somebody comes to find music, in the hope of growing what is theirs.
@@ -961,8 +961,8 @@ class _Browse extends StatelessWidget {
                 ),
                 SourceActionRow(
                   icon: Icons.extension_rounded,
-                  label: 'Import a plugin…',
-                  onTap: () => importPlugin(context),
+                  label: 'Add a plugin…',
+                  onTap: () => addPlugin(context),
                 ),
               ],
             ),

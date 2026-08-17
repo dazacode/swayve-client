@@ -239,7 +239,7 @@ PluginBundleReadResult readPluginBundleBytes(Uint8List bytes) {
     );
   }
 
-  final manifestResult = _parseManifest(manifestJsonResult);
+  final manifestResult = parsePluginManifest(manifestJsonResult);
   if (manifestResult.error != null) {
     return PluginBundleReadResult.failure(manifestResult.error!);
   }
@@ -346,15 +346,27 @@ bool? _readSignedFlag(Uint8List raw) {
 
 // ---------------------------------------------------------------- manifest
 
-class _ManifestParseResult {
-  const _ManifestParseResult.success(this.manifest) : error = null;
-  const _ManifestParseResult.failure(this.error) : manifest = null;
+/// A `plugin.json` read on its own: either the [manifest] it describes, or a
+/// plain-English [error] saying why it cannot be used here.
+class PluginManifestParseResult {
+  const PluginManifestParseResult.success(this.manifest) : error = null;
+  const PluginManifestParseResult.failure(this.error) : manifest = null;
 
   final PluginManifest? manifest;
   final String? error;
 }
 
-_ManifestParseResult _parseManifest(Map<String, Object?> json) {
+/// Reads a decoded `plugin.json`, applying every compatibility rule a bundle's
+/// manifest is held to.
+///
+/// Public because a bundle is not the only place a manifest arrives from any
+/// more: `plugin_repository.dart` reads one straight out of a repository's
+/// tree, where there is no zip to verify and nothing else to check it against.
+/// Both paths must agree on what a usable manifest is — a schema this build
+/// understands, an api level it implements, a platform it runs on and a
+/// version of the app that is at least what the plugin asks for — so they run
+/// the same function rather than two readings of the same rules.
+PluginManifestParseResult parsePluginManifest(Map<String, Object?> json) {
   // Only a *newer* schemaVersion is rejected, the same shape as the
   // `swayvePluginApi` check below — see `swayve-plugins`' own
   // `ManifestRules.checkCompatibility` for the reasoning this mirrors: the
@@ -365,7 +377,7 @@ _ManifestParseResult _parseManifest(Map<String, Object?> json) {
   final schemaVersion = json['schemaVersion'];
   final schemaLevel = schemaVersion is int ? schemaVersion : 1;
   if (schemaLevel > kSwayveManifestSchemaVersion) {
-    return const _ManifestParseResult.failure(
+    return const PluginManifestParseResult.failure(
       'This plugin was built for a version of the manifest format this '
       'app does not understand.',
     );
@@ -383,7 +395,7 @@ _ManifestParseResult _parseManifest(Map<String, Object?> json) {
       version.isEmpty ||
       entrypoint is! String ||
       entrypoint.isEmpty) {
-    return const _ManifestParseResult.failure(
+    return const PluginManifestParseResult.failure(
       "This bundle's plugin.json is missing required fields.",
     );
   }
@@ -391,7 +403,7 @@ _ManifestParseResult _parseManifest(Map<String, Object?> json) {
   final apiLevel = json['swayvePluginApi'];
   final swayvePluginApi = apiLevel is int ? apiLevel : 1;
   if (swayvePluginApi > kSwayvePluginApiVersion) {
-    return _ManifestParseResult.failure(
+    return PluginManifestParseResult.failure(
       '$name requires a newer version of Swayve.',
     );
   }
@@ -403,7 +415,7 @@ _ManifestParseResult _parseManifest(Map<String, Object?> json) {
       const <String>[];
   final currentPlatform = _currentPlatformWireName();
   if (currentPlatform == null || !platforms.contains(currentPlatform)) {
-    return _ManifestParseResult.failure(
+    return PluginManifestParseResult.failure(
       'This bundle was built for ${platforms.join(', ')} but this device '
       'is ${currentPlatform ?? 'not supported'}.',
     );
@@ -414,7 +426,7 @@ _ManifestParseResult _parseManifest(Map<String, Object?> json) {
       ? minimumSwayveVersion
       : '0.0.0';
   if (compareVersions(minVersion, kAppVersion) > 0) {
-    return _ManifestParseResult.failure(
+    return PluginManifestParseResult.failure(
       '$name requires Swayve $minVersion or newer.',
     );
   }
@@ -431,7 +443,7 @@ _ManifestParseResult _parseManifest(Map<String, Object?> json) {
       const <String>[];
   final description = json['description'];
 
-  return _ManifestParseResult.success(
+  return PluginManifestParseResult.success(
     PluginManifest(
       id: id,
       name: name,

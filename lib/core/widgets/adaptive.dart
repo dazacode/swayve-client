@@ -20,6 +20,7 @@ import '../../design/tokens/app_space.dart' show AppRadii, AppSpace;
 import '../../design/tokens/app_type.dart' show AppType;
 import '../utils/haptics.dart';
 import '../utils/touch.dart';
+import 'app_input.dart';
 import 'common.dart';
 
 /// One choice in an adaptive menu.
@@ -262,6 +263,146 @@ Future<bool> showAdaptiveConfirm(
     ),
   );
   return result ?? false;
+}
+
+/// A question with a line to answer it on. Returns what was typed, or null if
+/// it was dismissed.
+///
+/// The same three shells [showAdaptiveConfirm] uses, around one [AppTextField]
+/// — the field is the app's own in all three, because a dialog that swaps its
+/// text input for the platform's is a dialog whose field does not match any
+/// other field in the app.
+///
+/// An empty answer reads as a cancel. Every caller of this so far is asking
+/// for something specific enough that "nothing" is not one of the possible
+/// answers, and handing back the empty string would only mean each of them
+/// checking for it.
+Future<String?> showAdaptivePrompt(
+  BuildContext context, {
+  required String title,
+  required String message,
+  String? hint,
+  String initialValue = '',
+  String confirmLabel = 'OK',
+  String cancelLabel = 'Cancel',
+}) async {
+  final controller = TextEditingController(text: initialValue);
+  try {
+    String? submit(BuildContext dialogContext) {
+      final value = controller.text.trim();
+      Navigator.of(dialogContext).pop(value.isEmpty ? null : value);
+      return null;
+    }
+
+    if (AppPlatform.isCupertino) {
+      return await showCupertinoDialog<String>(
+        context: context,
+        builder: (dialogContext) => CupertinoAlertDialog(
+          title: Text(title),
+          content: Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(message),
+                const SizedBox(height: AppSpacing.md),
+                AppTextField(
+                  controller: controller,
+                  hint: hint,
+                  autofocus: true,
+                  keyboardType: TextInputType.url,
+                  onSubmitted: (_) => submit(dialogContext),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            CupertinoDialogAction(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: Text(cancelLabel),
+            ),
+            CupertinoDialogAction(
+              onPressed: () => submit(dialogContext),
+              child: Text(confirmLabel),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (AppPlatform.isFluent) {
+      return await fluent.showDialog<String>(
+        context: context,
+        builder: (dialogContext) => fluent.ContentDialog(
+          title: Text(title,
+              style: AppText.titleMd
+                  .copyWith(color: dialogContext.music.textPrimary)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(message,
+                  style: AppText.bodySm
+                      .copyWith(color: dialogContext.music.textSecondary)),
+              const SizedBox(height: AppSpacing.md),
+              AppTextField(
+                controller: controller,
+                hint: hint,
+                autofocus: true,
+                keyboardType: TextInputType.url,
+                onSubmitted: (_) => submit(dialogContext),
+              ),
+            ],
+          ),
+          actions: [
+            fluent.Button(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: Text(cancelLabel),
+            ),
+            fluent.FilledButton(
+              onPressed: () => submit(dialogContext),
+              child: Text(confirmLabel),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(message),
+            const SizedBox(height: AppSpacing.md),
+            AppTextField(
+              controller: controller,
+              hint: hint,
+              autofocus: true,
+              keyboardType: TextInputType.url,
+              onSubmitted: (_) => submit(dialogContext),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(cancelLabel),
+          ),
+          TextButton(
+            onPressed: () => submit(dialogContext),
+            child: Text(confirmLabel),
+          ),
+        ],
+      ),
+    );
+  } finally {
+    controller.dispose();
+  }
 }
 
 /// The platform's own busy indicator: Apple's spokes, or Material's arc.

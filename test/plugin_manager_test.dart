@@ -1,8 +1,12 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:music_sync/core/database/app_database.dart';
 import 'package:music_sync/core/plugins/plugin_manager.dart';
+import 'package:music_sync/core/plugins/plugin_repository.dart';
 import 'package:music_sync/core/services/app_paths.dart';
 import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
 
@@ -144,6 +148,97 @@ void main() {
     expect(manifest.id, 'dev.nobody.swayve.unknown');
     expect(manifest.permissions, ['network']);
     expect(manager.installed, isEmpty);
+  });
+
+  group('adding from a repository', () {
+    /// A repository holding one plugin's `plugin.json`, answered without a
+    /// network.
+    PluginRepositorySource sourceHolding(Map<String, Object?> manifest) {
+      return PluginRepositorySource(
+        httpClient: MockClient((request) async {
+          if (request.url.path.contains('/git/trees/')) {
+            return http.Response(
+              jsonEncode({
+                'tree': [
+                  {'path': 'the_plugin/plugin.json', 'type': 'blob'},
+                ],
+              }),
+              200,
+            );
+          }
+          if (request.url.host == 'raw.githubusercontent.com') {
+            return http.Response(jsonEncode(manifest), 200);
+          }
+          return http.Response('not found', 404);
+        }),
+      );
+    }
+
+    test('a manifest found in one installs exactly as a bundle does', () async {
+      manager.dispose();
+      manager = PluginManager(
+        database: db,
+        paths: paths,
+        factories: FakePlugin.factories({
+          'dev.nobody.swayve.repo': FakePlugin.new,
+        }),
+        repository: sourceHolding(
+          testManifest(
+            id: 'dev.nobody.swayve.repo',
+            name: 'Repo Plugin',
+            permissions: ['network'],
+          ),
+        ),
+      );
+
+      final found = await manager.discoverInRepository('github.com/o/r');
+      expect(found, hasLength(1));
+      expect(found.single.manifest.name, 'Repo Plugin');
+      expect(manager.installed, isEmpty, reason: 'finding is not installing');
+
+      await manager.importManifest(found.single.manifest);
+
+      expect(manager.error, isNull);
+      expect(manager.installed.single.id, 'dev.nobody.swayve.repo');
+      expect(manager.isActive('dev.nobody.swayve.repo'), isTrue);
+    });
+
+    test(
+      'a repository whose plugin this build has no code for is refused, not '
+      'half-installed',
+      () async {
+        manager.dispose();
+        manager = PluginManager(
+          database: db,
+          paths: paths,
+          repository: sourceHolding(
+            testManifest(id: 'dev.nobody.swayve.uncompiled'),
+          ),
+        );
+
+        final found = await manager.discoverInRepository('o/r');
+        await manager.importManifest(found.single.manifest);
+
+        expect(manager.error, contains('does not include a compiled'));
+        expect(manager.installed, isEmpty);
+      },
+    );
+
+    test('a repository with no plugin in it reports why', () async {
+      manager.dispose();
+      manager = PluginManager(
+        database: db,
+        paths: paths,
+        repository: PluginRepositorySource(
+          httpClient: MockClient(
+            (request) async => http.Response(jsonEncode({'tree': []}), 200),
+          ),
+        ),
+      );
+
+      expect(await manager.discoverInRepository('o/r'), isEmpty);
+      expect(manager.error, contains('No Swayve plugin in o/r'));
+    });
   });
 
   group('declaresCapability()', () {

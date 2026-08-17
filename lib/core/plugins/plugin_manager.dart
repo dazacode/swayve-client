@@ -19,6 +19,7 @@ import '../services/app_paths.dart';
 import 'compiled_plugins.dart';
 import 'plugin_bundle.dart';
 import 'plugin_host_context.dart';
+import 'plugin_repository.dart';
 
 /// Raised by [PluginManager.inspect] when a bundle fails verification.
 ///
@@ -40,13 +41,20 @@ class PluginManager extends ChangeNotifier {
     required AppDatabase database,
     required AppPaths paths,
     Map<String, SwayvePluginFactory>? factories,
+    PluginRepositorySource? repository,
   }) : _db = database,
        _paths = paths,
        _factories = factories ?? kCompiledPluginFactories,
+       _repository = repository ?? PluginRepositorySource(),
        _installed = database.plugins();
 
   final AppDatabase _db;
   final AppPaths _paths;
+
+  /// Where a pasted repository address is looked up. Injectable for the same
+  /// reason [_factories] is: a test proving what the screen does with two
+  /// plugins in one repository has no business reaching GitHub to get them.
+  final PluginRepositorySource _repository;
 
   /// What this build knows how to instantiate, by plugin id.
   ///
@@ -222,29 +230,89 @@ class PluginManager extends ChangeNotifier {
         _error = result.error;
         return;
       }
-
-      final activated = await _activate(
-        id: manifest.id,
-        name: manifest.name,
-        grantedPermissions: manifest.permissionSet,
-      );
-      if (!activated) return;
-
-      _db.upsertPlugin(
-        InstalledPlugin(
-          id: manifest.id,
-          name: manifest.name,
-          version: manifest.version,
-          manifestJson: manifest.raw,
-          enabled: true,
-          installedAt: DateTime.now(),
-        ),
-      );
-      _installed = _db.plugins();
+      await _install(manifest);
     } finally {
       _busy = false;
       notifyListeners();
     }
+  }
+
+  /// Every plugin a public GitHub repository publishes, or an empty list with
+  /// [error] set to the reason there are none.
+  ///
+  /// The reason is reported through [error] rather than thrown because that is
+  /// what every other failure on this class does, and because "no plugin in
+  /// that repository" is an ordinary answer to an ordinary question — the
+  /// screen shows the sentence and stays where it is.
+  ///
+  /// Nothing is installed by asking. What comes back is a set of manifests to
+  /// show somebody, and [importManifest] is what acts on the one they pick.
+  Future<List<RepositoryPlugin>> discoverInRepository(String input) async {
+    _busy = true;
+    _error = null;
+    notifyListeners();
+    try {
+      return await _repository.discover(input);
+    } on PluginRepositoryException catch (error) {
+      _error = error.message;
+      return const [];
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Activates and persists an already-verified [manifest].
+  ///
+  /// The other half of [importFromFile], for a manifest that did not come out
+  /// of a file on this device: `plugin_repository.dart` reads one from a public
+  /// GitHub repository, and by the time it has one it has applied exactly the
+  /// checks a bundle's manifest is held to (`parsePluginManifest`, the same
+  /// function the bundle reader runs).
+  ///
+  /// What it does *not* skip is any part of installing: the same compiled
+  /// implementation has to exist, the same `initialize` has to succeed, and
+  /// nothing is written down unless it did. A plugin whose code this build was
+  /// not compiled against is refused here with the same sentence however its
+  /// manifest arrived — which is the honest answer, since a manifest fetched
+  /// from a repository brings no runnable code with it and never could.
+  Future<void> importManifest(PluginManifest manifest) async {
+    _busy = true;
+    _error = null;
+    notifyListeners();
+    try {
+      await _install(manifest);
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Starts [manifest]'s plugin and, only if it started, records it.
+  ///
+  /// Nothing is written to the database unless activation succeeds: a manifest
+  /// that verifies but whose plugin fails to initialize, or that this build has
+  /// no compiled implementation for, leaves no trace — a broken plugin must
+  /// never leave the host in a bad state.
+  Future<void> _install(PluginManifest manifest) async {
+    final activated = await _activate(
+      id: manifest.id,
+      name: manifest.name,
+      grantedPermissions: manifest.permissionSet,
+    );
+    if (!activated) return;
+
+    _db.upsertPlugin(
+      InstalledPlugin(
+        id: manifest.id,
+        name: manifest.name,
+        version: manifest.version,
+        manifestJson: manifest.raw,
+        enabled: true,
+        installedAt: DateTime.now(),
+      ),
+    );
+    _installed = _db.plugins();
   }
 
   /// Enables or disables an installed plugin.
@@ -383,6 +451,7 @@ class PluginManager extends ChangeNotifier {
     for (final id in _activePlugins.keys.toList()) {
       unawaited(_deactivate(id));
     }
+    _repository.dispose();
     super.dispose();
   }
 }
