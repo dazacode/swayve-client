@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
@@ -17,6 +18,7 @@ import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/utils/haptics.dart';
 import '../../core/widgets/adaptive.dart';
+import '../../core/widgets/common.dart' show showAppMessage;
 import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
 import 'queue_sheet.dart';
@@ -427,6 +429,13 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
             icon: Icons.person_rounded,
             onPressed: () => AppNavigator.openArtist(context, artist),
           ),
+        if (track.sourceUrl case final String url)
+          AdaptiveAction(
+            label: 'Copy link',
+            subtitle: 'Copies the song\'s page on the service it came from',
+            icon: Icons.link_rounded,
+            onPressed: () => _copyLink(context, url),
+          ),
         AdaptiveAction(
           label: player.sleepAt == null
               ? 'Sleep timer'
@@ -438,6 +447,12 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         ),
       ],
     );
+  }
+
+  Future<void> _copyLink(BuildContext context, String url) async {
+    await Clipboard.setData(ClipboardData(text: url));
+    if (!context.mounted) return;
+    showAppMessage(context, 'Copied.');
   }
 }
 

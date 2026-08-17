@@ -130,6 +130,40 @@ void main() {
     expect(loaded.dateAdded.millisecondsSinceEpoch, 1000);
   });
 
+  test('sourceUrl round-trips, and a later upsert with none does not erase it',
+      () {
+    db.upsertTrack(
+      Track(
+        id: 't1',
+        hash: 'hash-1',
+        title: 'Song',
+        artist: 'Artist',
+        albumArtist: 'Artist',
+        album: 'Album',
+        duration: const Duration(minutes: 3),
+        format: 'mp3',
+        fileSize: 4096,
+        dateAdded: DateTime.fromMillisecondsSinceEpoch(1000),
+        lastModified: DateTime.fromMillisecondsSinceEpoch(2000),
+        sourceUrl: 'https://soundcloud.com/artist/song',
+      ),
+    );
+    expect(
+      db.trackById('t1')!.sourceUrl,
+      'https://soundcloud.com/artist/song',
+    );
+
+    // A play being registered, or any other caller that rebuilds this row
+    // without asking the plugin again, must not scrub a link that was
+    // already learned — the same COALESCE contract `media_id`/`album_id`
+    // already carry.
+    db.upsertTrack(_track(title: 'Song'));
+    expect(
+      db.trackById('t1')!.sourceUrl,
+      'https://soundcloud.com/artist/song',
+    );
+  });
+
   test('upsert updates an existing row instead of duplicating it', () {
     db.upsertTrack(_track());
     db.upsertTrack(_track(title: 'Renamed Song'));

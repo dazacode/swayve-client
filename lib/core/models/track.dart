@@ -62,6 +62,7 @@ class Track {
     this.mediaId,
     this.albumId,
     this.artistMediaId,
+    this.sourceUrl,
     this.explicit = false,
     this.isVideo = false,
   });
@@ -227,6 +228,17 @@ class Track {
   ///
   /// Deliberately absent from [toWireJson], for the same reason [mediaId] is.
   final String? artistMediaId;
+
+  /// Where a person can view this song on the service that published it —
+  /// its page on soundcloud.com, its watch page on music.youtube.com. Not a
+  /// playable address; see `PlayerController.ResolvedSource` for that. Null
+  /// for everything off a disk or a paired computer, and for a plugin that
+  /// does not say.
+  ///
+  /// Deliberately absent from [toWireJson], for the same reason [mediaId] is:
+  /// it is only ever learned by the device that asked the plugin itself, and
+  /// nothing about it is the paired computer's to serve.
+  final String? sourceUrl;
 
   /// Whether the source marks this recording as explicit.
   ///
@@ -394,6 +406,7 @@ class Track {
     String? mediaId,
     String? albumId,
     String? artistMediaId,
+    String? sourceUrl,
     bool? explicit,
     bool? isVideo,
     bool clearLocalPath = false,
@@ -430,6 +443,7 @@ class Track {
       localSize: clearLocalSpec ? null : (localSize ?? this.localSize),
       albumId: albumId ?? this.albumId,
       artistMediaId: artistMediaId ?? this.artistMediaId,
+      sourceUrl: sourceUrl ?? this.sourceUrl,
       explicit: explicit ?? this.explicit,
       isVideo: isVideo ?? this.isVideo,
       // Unliking has to be expressible, and a null argument here already means

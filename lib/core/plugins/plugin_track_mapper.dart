@@ -84,6 +84,11 @@ Track pluginTrackToTrack(
     artistMediaId: source.artists.isEmpty
         ? existing?.artistMediaId
         : source.artists.first.id?.uri,
+    // Falls back to what this row already carried rather than a provider
+    // that hasn't been asked properly erasing it — a search result and a
+    // full lookup both mint a `Track`, and only one of them necessarily
+    // says where the song lives on the service.
+    sourceUrl: source.externalUrl?.toString() ?? existing?.sourceUrl,
     // Restated by the provider every time it describes the song, so the newest
     // answer is taken rather than merged with what was already known.
     explicit: source.explicit,

@@ -200,6 +200,36 @@ void main() {
       );
     });
 
+    test('the provider\'s external link is carried onto the row', () {
+      final track = map(
+        SwayveTrack(
+          id: SwayveMediaId(pluginId, 'abc123'),
+          title: 'A Song',
+          externalUrl: Uri.parse('https://soundcloud.com/artist/a-song'),
+        ),
+      );
+
+      expect(track.sourceUrl, 'https://soundcloud.com/artist/a-song');
+    });
+
+    test('a search result with no link does not erase one already known',
+        () {
+      final existing = map(
+        SwayveTrack(
+          id: SwayveMediaId(pluginId, 'abc123'),
+          title: 'A Song',
+          externalUrl: Uri.parse('https://soundcloud.com/artist/a-song'),
+        ),
+      );
+
+      final track = map(
+        SwayveTrack(id: SwayveMediaId(pluginId, 'abc123'), title: 'A Song'),
+        existing: existing,
+      );
+
+      expect(track.sourceUrl, 'https://soundcloud.com/artist/a-song');
+    });
+
     test('nothing is claimed about the audio until something is fetched', () {
       final track = map(fakePluginTrack(pluginId: pluginId, value: 'abc123'));
 

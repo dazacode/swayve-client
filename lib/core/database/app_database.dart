@@ -24,7 +24,7 @@ class AppDatabase {
 
   final Database _db;
 
-  static const _schemaVersion = 16;
+  static const _schemaVersion = 17;
 
   static AppDatabase open(String path) {
     final db = sqlite3.open(path);
@@ -96,6 +96,7 @@ class AppDatabase {
         media_id          TEXT,
         album_id          TEXT,
         artist_media_id   TEXT,
+        source_url        TEXT,
         explicit          INTEGER NOT NULL DEFAULT 0,
         is_video          INTEGER NOT NULL DEFAULT 0
       )
@@ -395,6 +396,21 @@ class AppDatabase {
       // Guarded for the reason spelled out at version 8.
       if (!_hasColumn('tracks', 'artist_media_id')) {
         _db.execute('ALTER TABLE tracks ADD COLUMN artist_media_id TEXT');
+      }
+    }
+
+    if (from < 17) {
+      // Where a person can view a plugin song on the service that published
+      // it — see `Track.sourceUrl`.
+      //
+      // Null on every row already here, for the same reason `artist_media_id`
+      // is at version 16: nothing has ever asked a plugin for this before,
+      // and it fills in the next time that row is upserted from a fresh
+      // `SwayveTrack`.
+      //
+      // Guarded for the reason spelled out at version 8.
+      if (!_hasColumn('tracks', 'source_url')) {
+        _db.execute('ALTER TABLE tracks ADD COLUMN source_url TEXT');
       }
     }
   }
@@ -796,8 +812,8 @@ class AppDatabase {
         codec, sample_rate, bit_depth, bitrate, channels,
         local_codec, local_sample_rate, local_bit_depth, local_bitrate,
         local_channels, local_profile, local_size,
-        media_id, album_id, artist_media_id, explicit, is_video
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        media_id, album_id, artist_media_id, source_url, explicit, is_video
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET
         hash = excluded.hash,
         title = excluded.title,
@@ -850,7 +866,11 @@ class AppDatabase {
         -- that rebuilds a row, and taking a blind null would strand a source
         -- label with nothing to resolve it against.
         artist_media_id = COALESCE(excluded.artist_media_id, tracks.artist_media_id),
-        -- Not coalesced, and deliberately unlike the three above. This is a plain
+        -- Coalesced for the same reason `artist_media_id` is: learned once
+        -- from a plugin describing the song properly, not restated by every
+        -- caller that rebuilds a row.
+        source_url = COALESCE(excluded.source_url, tracks.source_url),
+        -- Not coalesced, and deliberately unlike the four above. This is a plain
         -- fact the source restates every time it describes the song, so the
         -- newest answer is the best one — and false has to be able to overwrite
         -- true, or a row mislabelled once could never be corrected.
@@ -901,6 +921,7 @@ class AppDatabase {
           track.mediaId,
           track.albumId,
           track.artistMediaId,
+          track.sourceUrl,
           track.explicit ? 1 : 0,
           track.isVideo ? 1 : 0,
         ]);
@@ -1925,6 +1946,11 @@ class AppDatabase {
         // activity with" — which is what every row in an upgrading database
         // is.
         artistMediaId: _override(row, 'artist_media_id') as String?,
+        // Guarded like `artist_media_id` above, and for the same reason one
+        // step later: it arrived at schema 17, so a query written before it
+        // existed reads as "nowhere to view this" — which is what every row
+        // in an upgrading database is.
+        sourceUrl: _override(row, 'source_url') as String?,
         explicit: (_override(row, 'explicit') as int? ?? 0) != 0,
         isVideo: (_override(row, 'is_video') as int? ?? 0) != 0,
       );
