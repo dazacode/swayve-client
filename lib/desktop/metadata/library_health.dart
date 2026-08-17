@@ -298,7 +298,18 @@ class LibraryHealth {
 /// correction and every intake, and a health report that is quietly out of date
 /// is worse than one that takes fifty milliseconds.
 LibraryHealth analyseLibrary(Iterable<Track> tracks) {
-  final all = tracks.toList(growable: false);
+  // A health report is a report about this computer's files — the tags a
+  // scan genuinely left incomplete, and the record of what somebody has
+  // taken it on themselves to fix. A plugin row is neither: it is a
+  // streaming service's own catalogue entry, supplying its year, genre and
+  // artwork on the service's own schedule rather than this app's, and a
+  // freshly searched one showing 'Unknown album' with no cover yet is not
+  // evidence the library needs work — only evidence nobody has asked the
+  // service anything yet. Counting it here would inflate every bucket, and
+  // [HealthBucket.tracks] is handed straight to the batch tagging runner,
+  // which has no more business touching a plugin row than this report has
+  // flagging one.
+  final all = tracks.where((t) => !t.isPluginTrack).toList(growable: false);
   final clusters = clusterAlbums(all);
 
   final clusterOf = <String, AlbumCluster>{};

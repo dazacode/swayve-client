@@ -104,6 +104,8 @@ class MetadataService extends ChangeNotifier {
   /// second rule is what makes the editor's "clear this box to use the tag"
   /// behaviour work without a separate revert button per field.
   void editTrack(Track track, MetadataDraft draft) {
+    // A plugin row is not this app's to correct — see [_isPluginRow].
+    if (_isPluginRow(track)) return;
     final existing = _db.editFor(track.hash) ?? TrackEdit(hash: track.hash);
     _db.saveEdit(_merge(existing, draft, scanned: track));
     _refresh();
@@ -131,6 +133,11 @@ class MetadataService extends ChangeNotifier {
 
     final edits = <TrackEdit>[];
     for (final track in album.tracks) {
+      // A plugin row is not this app's to correct — see [_isPluginRow]. A
+      // mixed album, plugin single and ripped record sharing an [Album.key],
+      // still gets its local tracks fixed; the plugin one is left to the
+      // service that speaks for it.
+      if (_isPluginRow(track)) continue;
       var edit = _db.editFor(track.hash) ?? TrackEdit(hash: track.hash);
       if (albumWide != null) {
         edit = _merge(edit, albumWide, scanned: track);
@@ -141,6 +148,7 @@ class MetadataService extends ChangeNotifier {
       }
       edits.add(edit);
     }
+    if (edits.isEmpty) return;
 
     _db.saveEdits(edits);
     _refresh();
@@ -153,6 +161,8 @@ class MetadataService extends ChangeNotifier {
 
     final edits = <TrackEdit>[];
     for (final track in _library.tracks) {
+      // A plugin row is not this app's to correct — see [_isPluginRow].
+      if (_isPluginRow(track)) continue;
       final matchesArtist = track.artist == from;
       final matchesAlbumArtist = track.albumArtist == from;
       if (!matchesArtist && !matchesAlbumArtist) continue;
@@ -278,6 +288,8 @@ class MetadataService extends ChangeNotifier {
   /// with the search, and no cover is fetched, because one song is no reason to
   /// replace the artwork of the album around it.
   void applyRecording({required Track track, required RecordingMatch match}) {
+    // A plugin row is not this app's to correct — see [_isPluginRow].
+    if (_isPluginRow(track)) return;
     final existing = _db.editFor(track.hash) ?? TrackEdit(hash: track.hash);
     _db.saveEdit(existing.copyWith(
       title: match.title,
@@ -329,11 +341,14 @@ class MetadataService extends ChangeNotifier {
   /// library this feature exists for. See [alignTracks]: durations come off the
   /// audio itself and are the one thing no tagger can have got wrong.
   ///
-  /// **Album-level facts are written for every song; track-level facts only for
-  /// the songs that were actually identified.** A file nothing on the release
-  /// matches keeps its title. That is the difference between fixing eleven
-  /// songs and damaging twelve, and it is why a rip missing track four no
-  /// longer renames everything after the gap.
+  /// **Album-level facts are written for every song of ours; track-level facts
+  /// only for the songs that were actually identified.** A file nothing on the
+  /// release matches keeps its title. That is the difference between fixing
+  /// eleven songs and damaging twelve, and it is why a rip missing track four
+  /// no longer renames everything after the gap. "Of ours" is doing real work
+  /// too — see [_isPluginRow]: a plugin single sharing this album's key with a
+  /// ripped copy is never touched, and an album that turns out to be nothing
+  /// but plugin rows is turned away before a request is made.
   ///
   /// [acceptUnverified] is the deliberate override, for when somebody has
   /// looked at the pairing and wants it anyway — a release that carries no
@@ -346,6 +361,19 @@ class MetadataService extends ChangeNotifier {
     bool acceptUnverified = false,
     AlignmentResult? alignment,
   }) async {
+    final ours = [...album.tracks.where((t) => !_isPluginRow(t))]
+      ..sort(_byPosition);
+    if (ours.isEmpty) {
+      // Nothing here is ours to fix, so nothing is asked and nothing fetched
+      // — see [_isPluginRow].
+      return (
+        tracksChanged: 0,
+        artworkChanged: false,
+        note: null,
+        alignment: null,
+      );
+    }
+
     _busy = true;
     _error = null;
     notifyListeners();
@@ -353,8 +381,6 @@ class MetadataService extends ChangeNotifier {
     try {
       final full =
           release.tracks.isEmpty ? await _client.release(release.id) : release;
-
-      final ours = [...album.tracks]..sort(_byPosition);
 
       // Reuse the pairing that was reviewed, when there was one, so what gets
       // written is exactly what was on screen rather than a second run that
@@ -482,6 +508,25 @@ class MetadataService extends ChangeNotifier {
     if (number != 0) return number;
     return a.title.compareTo(b.title);
   }
+
+  /// **A plugin's catalogue belongs to the streaming service that owns it.**
+  ///
+  /// [Track.isPluginTrack] is how a row a scan found is told apart from a row
+  /// a plugin wrote from its service's own data. The distinction matters here
+  /// because `track_edits` cannot make it on its own: the overlay is keyed by
+  /// [Track.hash], which a plugin row carries exactly as a scanned one does,
+  /// and it is LEFT JOINed over every read. An edit written against a plugin
+  /// row would therefore not be a one-off mistake — it would outlive whatever
+  /// prompted it and win forever, silently overriding whatever the service
+  /// says about that recording next, including a correction the service
+  /// makes to its own listing tomorrow. A scanned file's tags have no
+  /// authority behind them, which is the entire reason this class exists to
+  /// correct them; a plugin row's fields are already the service's own word,
+  /// and nothing here has any standing to overrule it. Every method below
+  /// that writes an edit skips a plugin row rather than acting on it, and a
+  /// record with some of each simply corrects whichever of its tracks are
+  /// ours.
+  bool _isPluginRow(Track track) => track.isPluginTrack;
 
   /// Re-reads the library and tells every paired phone something moved.
   ///

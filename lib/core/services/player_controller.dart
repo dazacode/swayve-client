@@ -475,6 +475,19 @@ class PlayerController extends ChangeNotifier {
     // it is written by [_recordStatedDuration] rather than here.
     if (_resolved[track.id]?.duration != null) return;
 
+    // Nor over a plugin's row, even when its resolver said nothing at all.
+    //
+    // There is a reading under which this would be harmless: a measured
+    // length is this device's own knowledge of the bytes it played, arguably
+    // the same class of fact as `localPath` or a play count rather than a
+    // competing claim about the song. But the row it would land on is not
+    // this device's to complete — it is the streaming service's catalogue,
+    // silence included, and filling a gap the service left with a number of
+    // this app's own devising is still this app overwriting that catalogue,
+    // just with a plausible-looking value instead of a wrong one. Better an
+    // honest gap than a guess nobody asked for.
+    if (track.isPluginTrack) return;
+
     if ((track.duration - reported).abs() <= _durationDrift) return;
     // Marked only once there is something to write, so a track whose duration
     // arrives late still gets corrected on the report that carries it.

@@ -1043,7 +1043,14 @@ void showTrackActions(
       // Only on the computer. It owns the library and the files, so it is the
       // only place a correction can be made — and the only place the change
       // has anywhere to travel from.
-      if (mobile == null)
+      //
+      // Not for a plugin row, though, computer or not. This save goes into
+      // the `track_edits` overlay, which outlives whatever prompted it and
+      // is applied over every later read — so an edit made here would stand
+      // forever, silently overruling the next answer the service gives about
+      // its own song. A streaming service's catalogue is its own to describe;
+      // correcting it is not a service this app offers.
+      if (mobile == null && !track.isPluginTrack)
         AdaptiveAction(
           label: 'Edit details',
           subtitle: 'Fix the title, artist or year for this song alone.',

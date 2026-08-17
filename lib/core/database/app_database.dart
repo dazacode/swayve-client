@@ -952,7 +952,31 @@ class AppDatabase {
     }
   }
 
+  /// Empties the whole table, every library in it.
+  ///
+  /// Nothing in the app calls this any more, and new code almost certainly
+  /// wants [clearScannedTracks] instead — see there for what the difference
+  /// cost. It survives for the tests that need a library to vanish wholesale,
+  /// which is a thing worth being able to simulate and not a thing worth
+  /// offering a person a button for.
   void clearTracks() => _db.execute('DELETE FROM tracks');
+
+  /// Forgets every song read off this computer's disk, and nothing else.
+  ///
+  /// What [clearTracks] should have been at its two call sites. Changing or
+  /// forgetting the music folder is a statement about *files* — "this is not
+  /// my library any more" — and answering it with `DELETE FROM tracks` also
+  /// threw away every row a plugin had filed, which no part of that sentence
+  /// asked for. A streaming catalogue has nothing to do with which folder the
+  /// scanner is pointed at.
+  ///
+  /// Scoped by `source_path` rather than by origin, because that column is
+  /// precisely "this row came from a file on this disk": the scanner is the
+  /// only thing that sets it (see `LibraryScanner`), and a plugin row never
+  /// has one. It is the same predicate [sourceFileStates] already uses to
+  /// decide what the scanner is answerable for.
+  void clearScannedTracks() =>
+      _db.execute('DELETE FROM tracks WHERE source_path IS NOT NULL');
 
   /// Every song a given library supplied.
   ///

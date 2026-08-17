@@ -386,8 +386,18 @@ class TaggingRunner extends ChangeNotifier {
       );
     }
 
-    final scope =
-        expandToAlbums ? _library.tracks : tracks.toList(growable: false);
+    // Plugin rows never enter the scope a cluster is built from. MusicBrainz
+    // corrections are for scanned files, whose tags carry no authority — see
+    // the doc on [MetadataService] for why a plugin row's fields are not
+    // this app's to touch — and a streaming service's catalogue is neither
+    // incomplete nor this app's to fix. The filter belongs here, at the
+    // plan, rather than only at [apply]: a plan states a request count and a
+    // track count somebody decides to wait on, and a plan that counted
+    // plugin rows would be stating a cost for work [apply] would then
+    // quietly not do, because [MetadataService] refuses to write them.
+    final scope = (expandToAlbums ? _library.tracks : tracks)
+        .where((track) => !track.isPluginTrack)
+        .toList(growable: false);
     final clusters = clusterAlbums(scope)
         .where((cluster) => cluster.tracks.any((t) => wanted.contains(t.id)))
         .toList();
@@ -397,9 +407,15 @@ class TaggingRunner extends ChangeNotifier {
     final unsearchable = <Track>[];
 
     for (final cluster in clusters) {
-      final members = expandToAlbums
-          ? cluster.tracks
-          : cluster.tracks.where((t) => wanted.contains(t.id)).toList();
+      // Belt and braces: [scope] above already kept plugin rows out of every
+      // cluster, so this can never actually drop anything — but a
+      // [TaggingUnit] holding one is exactly the bug worth being unable to
+      // reintroduce by accident later.
+      final members = (expandToAlbums
+              ? cluster.tracks
+              : cluster.tracks.where((t) => wanted.contains(t.id)))
+          .where((t) => !t.isPluginTrack)
+          .toList();
       if (members.isEmpty) continue;
 
       final fresh = redoFinishedLookups

@@ -509,7 +509,15 @@ class _ArtistDetails extends StatelessWidget {
         // The computer owns the library, so it is the only side that can write
         // to it. A phone showing this would be offering to edit something it
         // only holds a copy of.
-        if (!isMobile) ...[
+        //
+        // Withheld as well when every song credited here is a plugin's. The
+        // edit lands in the `track_edits` overlay and is read back over the
+        // service's own answer on every later load, so it would keep
+        // overruling whatever the plugin next says about this artist — and
+        // an artist's credit is the service's to state, not this app's to
+        // fix. One local song among the plugin ones is enough to keep the
+        // action, since that song is genuinely ours to correct.
+        if (!isMobile && artist.tracks.any((t) => !t.isPluginTrack)) ...[
           const SizedBox(height: AppSpace.xs),
           PosterTextAction(
             icon: Icons.edit_outlined,

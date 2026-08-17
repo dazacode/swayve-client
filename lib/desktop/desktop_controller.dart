@@ -264,8 +264,10 @@ class DesktopController extends ChangeNotifier {
     _db.setSetting(SettingKeys.musicFolder, path);
 
     if (isNewFolder) {
-      // Switching folders replaces the library rather than merging two roots.
-      _db.clearTracks();
+      // Switching folders replaces the scanned library rather than merging two
+      // roots — and replaces only that. A plugin's catalogue is not filed under
+      // any folder, so it survives a change of mind about where the music is.
+      _db.clearScannedTracks();
       _library.reload();
     }
 
@@ -317,7 +319,9 @@ class DesktopController extends ChangeNotifier {
   Future<void> forgetFolder() async {
     await _watcher.stop();
     _db.deleteSetting(SettingKeys.musicFolder);
-    _db.clearTracks();
+    // The folder's songs, and only the folder's. Forgetting where the music
+    // lives says nothing about a plugin's catalogue, which was never in there.
+    _db.clearScannedTracks();
     _musicFolder = null;
     _issues = const [];
     _bumpLibraryVersion();

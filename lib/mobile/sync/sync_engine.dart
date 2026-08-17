@@ -285,8 +285,17 @@ class SyncEngine {
         }
       }
 
-      // Point every track in the album at the cached image.
+      // Point every track in the album at the cached image — except a
+      // plugin's own. `albumKey` is a grouping, not an identity: it falls
+      // back to albumArtist+album whenever a plugin hands over no release
+      // id, so a plugin single can land in the same bucket as an unrelated
+      // computer album and quietly inherit its cover. A plugin's artwork is
+      // its service's to publish, not this sync's to decide — and unlike the
+      // rest of what this method writes, which lands in the artwork cache or
+      // an overlay, `updateArtworkPath` rewrites the `tracks` row itself, so
+      // getting this one wrong is not something a later correction undoes.
       for (final track in _db.allTracks()) {
+        if (track.isPluginTrack) continue;
         if (track.albumKey == entry.key && track.artworkPath != target.path) {
           _db.updateArtworkPath(track.id, target.path);
         }

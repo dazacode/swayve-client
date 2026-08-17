@@ -429,7 +429,18 @@ class _AlbumActions extends StatelessWidget {
         // The computer owns the library, so it is the only side that can
         // correct it. A phone showing this button would be offering to edit
         // something it only has a copy of.
-        if (!isMobile) ...[
+        //
+        // Withheld again when every track here is a plugin's. An edit here
+        // is written to the `track_edits` overlay and read back over the top
+        // of the row forever after, so it would outlast and override
+        // whatever the service next says about its own release — and a
+        // service's catalogue is not this app's to correct. A mixed album
+        // — a plugin single sharing a bucket with a ripped record, the two
+        // only ever landing together because `Track.albumKey` fell back to
+        // artist-and-title — still offers the edit, because the local rows
+        // in it are genuinely ours; only the plugin ones inside it decline
+        // the write.
+        if (!isMobile && album.tracks.any((t) => !t.isPluginTrack)) ...[
           const SizedBox(height: AppSpace.sm),
           PosterTextAction(
             icon: Icons.edit_outlined,
