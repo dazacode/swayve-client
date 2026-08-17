@@ -75,11 +75,20 @@ dependencies:
   # last verified against. A `path:` dependency would be simpler locally but
   # breaks anywhere the swayve-plugins working copy isn't sitting beside this
   # one, CI runners included: they check out only this repo.
+  #
+  # Kept at the exact same commit as `swayve_plugin_registry` below, and that
+  # is load-bearing rather than tidiness: the registry depends on this same
+  # package too (also by git, for its own reasons — see its pubspec.yaml),
+  # and pub requires every request for one package to agree on a single
+  # source. Letting the two drift apart is what used to need a
+  # dependency_overrides here to paper over; fixed at the source instead
+  # (swayve-plugins@a67ad06), so nothing needs overriding on this side
+  # anymore.
   swayve_plugin_sdk:
     git:
       url: https://github.com/dazacode/swayve-plugins.git
       path: packages/swayve_plugin_sdk
-      ref: cc32f3dba79a6c440e62a288febba53558877b9e
+      ref: 78810a83a51be4c7d1e3039000f6f64ec57ddc1c
   # The first-party plugin catalogue, in one dependency. This app never
   # depends on an individual plugin package like `youtube_music` directly —
   # see lib/core/plugins/compiled_plugins.dart for why.
@@ -87,7 +96,7 @@ dependencies:
     git:
       url: https://github.com/dazacode/swayve-plugins.git
       path: packages/swayve_plugin_registry
-      ref: cc32f3dba79a6c440e62a288febba53558877b9e
+      ref: a67ad06a75f120165ff6db3ee5e4dbe7d1607a19
   just_audio: ^0.10.6
   just_audio_background: ^0.0.1-beta.17
   # Already pulled in by just_audio; named here because the sound settings use
@@ -292,22 +301,4 @@ flutter:
 dependency_overrides:
   just_audio:
     path: packages/just_audio_fork
-  # swayve_plugin_registry pulls youtube_music and soundcloud in from
-  # Daza-Swayve-plugins, and each of those pins its own swayve_plugin_sdk git
-  # dependency independently. A `path:` dependency reached through a
-  # git-fetched package (which is what swayve_plugin_registry's own SDK
-  # dependency becomes, once *this* app fetches it via git) resolves to
-  # whatever commit that package itself was fetched at — so the registry's
-  # implied SDK ref, this app's own direct SDK ref, and each plugin's
-  # independently-declared SDK ref would all need to name the exact same
-  # commit for pub to resolve at all, and updating any one of the three
-  # repos involved is itself a commit that moves the target. That's a fixed
-  # point that never settles on its own. Overriding here breaks the chase:
-  # every request for swayve_plugin_sdk, wherever it comes from in the
-  # graph, resolves to this one pin instead.
-  swayve_plugin_sdk:
-    git:
-      url: https://github.com/dazacode/swayve-plugins.git
-      path: packages/swayve_plugin_sdk
-      ref: cc32f3dba79a6c440e62a288febba53558877b9e
 
