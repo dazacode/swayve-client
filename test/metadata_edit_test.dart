@@ -426,4 +426,120 @@ void main() {
       expect(db.getIntSetting(SettingKeys.libraryVersion), greaterThan(before));
     });
   });
+
+  /// A plugin's catalogue is the plugin's, and this service cannot reach it.
+  ///
+  /// The service is origin-blind everywhere else by design — an edit is keyed
+  /// by content hash and the overlay is joined onto every row that has one —
+  /// so nothing about the storage layer stops a plugin row being corrected.
+  /// The refusal is a deliberate rule, which is why it is worth a test: the
+  /// failure it prevents is silent. A row keeps playing, keeps looking right,
+  /// and has quietly stopped agreeing with the catalogue the plugin uses to
+  /// fetch its audio and resolve its artist.
+  group('a plugin owns its own rows', () {
+    const pluginId = 'app.example.plugins.fake';
+
+    Track pluginRow(
+      String id, {
+      required String hash,
+      String title = 'Nightdrive',
+      String artist = 'Halo Sun',
+      String album = 'Long Way Home',
+    }) {
+      return scanned(id, hash: hash, title: title, artist: artist, album: album)
+          .copyWith(
+        mediaId: 'plugin-media-$id',
+        originDeviceId: Track.originForPlugin(pluginId),
+      );
+    }
+
+    setUp(() {
+      db.upsertTrack(pluginRow('p1', hash: 'ph1'));
+      library.reload();
+    });
+
+    Track row() => library.trackById('p1')!;
+
+    test('a MusicBrainz recording is not written over it', () {
+      metadata.applyRecording(
+        track: row(),
+        match: const RecordingMatch(
+          id: 'mbid-1',
+          title: 'Some Other Song',
+          artist: 'A Stranger',
+          album: 'A Stranger\'s Record',
+          year: 1979,
+        ),
+      );
+      library.reload();
+
+      expect(row().title, 'Nightdrive');
+      expect(row().artist, 'Halo Sun');
+      expect(row().album, 'Long Way Home');
+      expect(metadata.editedCount, 0);
+    });
+
+    test('and it is never even looked up', () async {
+      // No client is reachable from this suite, so a lookup that got as far as
+      // the network would hang or throw rather than return empty. Returning
+      // empty is the guard answering before the request is built.
+      expect(await metadata.searchTrack(row()), isEmpty);
+    });
+
+    test('a hand edit does not reach it either', () {
+      metadata.editTrack(row(), const MetadataDraft(title: 'By Hand'));
+      library.reload();
+
+      expect(row().title, 'Nightdrive');
+      expect(metadata.editedCount, 0);
+    });
+
+    test('an artist rename sweeping the library steps over it', () {
+      db.upsertTrack(scanned('t1', hash: 'h1', artist: 'Halo Sun'));
+      library.reload();
+
+      metadata.renameArtist('Halo Sun', 'Halo Son');
+      library.reload();
+
+      expect(
+        library.trackById('t1')!.artist,
+        'Halo Son',
+        reason: 'The scanned file is ours to correct.',
+      );
+      expect(
+        row().artist,
+        'Halo Sun',
+        reason: 'The plugin row merely spells the name the same way. A rename '
+            'matched by name is exactly how a local correction leaks into a '
+            'catalogue that never asked for one.',
+      );
+    });
+
+    test('a plugin album cannot be searched, aligned or applied', () async {
+      final album = library.albums.firstWhere(
+        (a) => a.tracks.any((t) => t.isPluginTrack),
+      );
+
+      expect(await metadata.search(album), isEmpty);
+
+      const release = ReleaseMatch(
+        id: 'mbid-release',
+        title: 'A Stranger\'s Record',
+        artist: 'A Stranger',
+        score: 100,
+      );
+      expect((await metadata.alignRelease(album, release)).pairings, isEmpty);
+
+      final outcome = await metadata.applyRelease(
+        album: album,
+        release: release,
+      );
+      library.reload();
+
+      expect(outcome.tracksChanged, 0);
+      expect(outcome.artworkChanged, isFalse);
+      expect(row().album, 'Long Way Home');
+      expect(metadata.editedCount, 0);
+    });
+  });
 }

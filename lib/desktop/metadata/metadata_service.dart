@@ -95,6 +95,32 @@ class MetadataService extends ChangeNotifier {
     notifyListeners();
   }
 
+  // -------------------------------------------------- what this may touch
+
+  /// Whether [track] came from a plugin rather than from the scanned library.
+  ///
+  /// Everything in this file exists because a ripper's tags have no authority
+  /// behind them — nobody stands over `trakc 03` and says it is correct, so a
+  /// second source is an improvement. A plugin's catalogue is the opposite
+  /// case: the service *is* the authority for it, and its ids, credits and
+  /// numbering are what the plugin then uses to fetch audio, resolve an artist
+  /// and open an album. Writing a MusicBrainz answer over that does not merge
+  /// two views of one record; it desynchronises the row from the catalogue that
+  /// still has to answer for it.
+  ///
+  /// So this is not a lookup that is merely unhelpful for a plugin row — it is
+  /// one that must never run against it, and the guard sits here rather than in
+  /// the screens because a service that can be asked is a service that will
+  /// eventually be asked by something new.
+  static bool _isPlugin(Track track) => track.isPluginTrack;
+
+  /// Whether any part of [album] belongs to a plugin.
+  ///
+  /// `any` rather than `every` on purpose: a cluster that mixes a plugin's rows
+  /// with scanned files is exactly the case where a bulk write does the most
+  /// damage, and there is no version of "correct half of it" worth having.
+  static bool _albumIsPlugin(Album album) => album.tracks.any(_isPlugin);
+
   // ------------------------------------------------------------ hand edits
 
   /// Applies [draft] to one track.
@@ -104,6 +130,7 @@ class MetadataService extends ChangeNotifier {
   /// second rule is what makes the editor's "clear this box to use the tag"
   /// behaviour work without a separate revert button per field.
   void editTrack(Track track, MetadataDraft draft) {
+    if (_isPlugin(track)) return;
     final existing = _db.editFor(track.hash) ?? TrackEdit(hash: track.hash);
     _db.saveEdit(_merge(existing, draft, scanned: track));
     _refresh();
@@ -128,6 +155,7 @@ class MetadataService extends ChangeNotifier {
     Map<String, MetadataDraft> perTrack = const {},
   }) {
     if (albumWide == null && perTrack.isEmpty) return;
+    if (_albumIsPlugin(album)) return;
 
     final edits = <TrackEdit>[];
     for (final track in album.tracks) {
@@ -153,6 +181,10 @@ class MetadataService extends ChangeNotifier {
 
     final edits = <TrackEdit>[];
     for (final track in _library.tracks) {
+      // A rename sweeps the whole library by name, which is precisely how a
+      // scanned artist's correction would reach a plugin's rows that merely
+      // spell the name the same way.
+      if (_isPlugin(track)) continue;
       final matchesArtist = track.artist == from;
       final matchesAlbumArtist = track.albumArtist == from;
       if (!matchesArtist && !matchesAlbumArtist) continue;
@@ -223,6 +255,7 @@ class MetadataService extends ChangeNotifier {
 
   /// Asks MusicBrainz which releases look like [album].
   Future<List<ReleaseMatch>> search(Album album) async {
+    if (_albumIsPlugin(album)) return const [];
     _busy = true;
     _error = null;
     notifyListeners();
@@ -246,6 +279,7 @@ class MetadataService extends ChangeNotifier {
   /// song out of context matches half the covers ever recorded. It is only a
   /// hint, though — the client drops it when the file has no real album tag.
   Future<List<RecordingMatch>> searchTrack(Track track) async {
+    if (_isPlugin(track)) return const [];
     _busy = true;
     _error = null;
     notifyListeners();
@@ -278,6 +312,7 @@ class MetadataService extends ChangeNotifier {
   /// with the search, and no cover is fetched, because one song is no reason to
   /// replace the artwork of the album around it.
   void applyRecording({required Track track, required RecordingMatch match}) {
+    if (_isPlugin(track)) return;
     final existing = _db.editFor(track.hash) ?? TrackEdit(hash: track.hash);
     _db.saveEdit(existing.copyWith(
       title: match.title,
@@ -315,6 +350,7 @@ class MetadataService extends ChangeNotifier {
     Album album,
     ReleaseMatch release,
   ) async {
+    if (_albumIsPlugin(album)) return alignTracks(const [], const []);
     final full =
         release.tracks.isEmpty ? await _client.release(release.id) : release;
     return alignTracks([...album.tracks]..sort(_byPosition), full.tracks);
@@ -346,6 +382,15 @@ class MetadataService extends ChangeNotifier {
     bool acceptUnverified = false,
     AlignmentResult? alignment,
   }) async {
+    if (_albumIsPlugin(album)) {
+      return (
+        tracksChanged: 0,
+        artworkChanged: false,
+        note: 'This album belongs to a plugin, and the plugin is the authority '
+            'for it.',
+        alignment: null,
+      );
+    }
     _busy = true;
     _error = null;
     notifyListeners();

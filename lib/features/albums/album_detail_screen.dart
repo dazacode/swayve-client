@@ -407,8 +407,10 @@ class _AlbumActions extends StatelessWidget {
         ],
         // The computer owns the library, so it is the only side that can
         // correct it. A phone showing this button would be offering to edit
-        // something it only has a copy of.
-        if (!isMobile) ...[
+        // something it only has a copy of — and a plugin's album is not ours
+        // to correct on either side, since the service is the authority for
+        // everything on it.
+        if (!isMobile && !album.tracks.any((t) => t.isPluginTrack)) ...[
           const SizedBox(height: AppSpace.sm),
           PosterTextAction(
             icon: Icons.edit_outlined,

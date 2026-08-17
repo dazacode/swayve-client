@@ -1043,7 +1043,12 @@ void showTrackActions(
       // Only on the computer. It owns the library and the files, so it is the
       // only place a correction can be made — and the only place the change
       // has anywhere to travel from.
-      if (mobile == null)
+      //
+      // And only for a song the computer actually owns. A plugin's row is the
+      // service's record of it, not ours: correcting it here would leave the
+      // screen disagreeing with the catalogue the plugin still uses to fetch
+      // the audio and open the album.
+      if (mobile == null && !track.isPluginTrack)
         AdaptiveAction(
           label: 'Edit details',
           subtitle: 'Fix the title, artist or year for this song alone.',

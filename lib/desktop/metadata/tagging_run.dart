@@ -376,7 +376,19 @@ class TaggingRunner extends ChangeNotifier {
     bool fetchListings = true,
     bool redoFinishedLookups = false,
   }) {
-    final wanted = {for (final track in tracks) track.id};
+    // Plugin rows are out of scope before anything else happens.
+    //
+    // This is a sweep, and a sweep's whole shape is "take the library and fix
+    // what looks wrong in it" — which is the right instinct for scanned files
+    // and exactly the wrong one for a catalogue whose service is already the
+    // authority for it. Excluded at the door rather than at the write, because
+    // `expandToAlbums` widens the scope to the whole library below and
+    // `clusterAlbums` groups by fuzzy name, so a plugin row would otherwise be
+    // pulled into a scanned album's cluster by nothing more than spelling.
+    final wanted = {
+      for (final track in tracks)
+        if (!track.isPluginTrack) track.id,
+    };
     if (wanted.isEmpty) {
       return TaggingPlan(
         units: const [],
@@ -386,8 +398,11 @@ class TaggingRunner extends ChangeNotifier {
       );
     }
 
-    final scope =
-        expandToAlbums ? _library.tracks : tracks.toList(growable: false);
+    final scope = [
+      for (final track
+          in expandToAlbums ? _library.tracks : tracks.toList(growable: false))
+        if (!track.isPluginTrack) track,
+    ];
     final clusters = clusterAlbums(scope)
         .where((cluster) => cluster.tracks.any((t) => wanted.contains(t.id)))
         .toList();
