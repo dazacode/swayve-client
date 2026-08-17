@@ -108,7 +108,9 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
       safeAreaBottom: false,
       body: CustomScrollView(
         slivers: [
-          const SliverToBoxAdapter(child: PosterBackButton()),
+          SliverToBoxAdapter(
+            child: _AlbumHeaderRow(album: album, gutter: gutter),
+          ),
           SliverPadding(
             padding: EdgeInsets.fromLTRB(
               gutter,
@@ -142,6 +144,44 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
               showArtwork: false,
               numbered: true,
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The back control and, when there is a link to offer, the overflow menu —
+/// on the same line, at the top of the page.
+class _AlbumHeaderRow extends StatelessWidget {
+  const _AlbumHeaderRow({required this.album, required this.gutter});
+
+  final Album album;
+  final double gutter;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      // Only the right inset: [PosterBackButton] already carries its own left
+      // one, and doubling it here would pull the back glyph in from the edge
+      // every other poster starts it at.
+      padding: EdgeInsets.only(right: gutter - AppSpace.xs),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          const PosterBackButton(),
+          PosterMoreButton(
+            title: album.displayName,
+            actions: [
+              if (album.sourceUrl case final String url)
+                AdaptiveAction(
+                  label: 'Copy link',
+                  subtitle:
+                      "Copies the album's page on the service it came from",
+                  icon: Icons.link_rounded,
+                  onPressed: () => copyLinkToClipboard(context, url),
+                ),
+            ],
           ),
         ],
       ),
@@ -226,8 +266,6 @@ class _AlbumInfo extends StatelessWidget {
     final width = MediaQuery.sizeOf(context).width;
     final ink = PosterSurface.inkOf(context);
     final inkSoft = PosterSurface.inkSoftOf(context);
-    final mobile = context.watch<MobileController>();
-    final sources = groupTracksBySource(album.tracks, mobile, mobile.libraries);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -246,24 +284,7 @@ class _AlbumInfo extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        // Only when this release's songs actually come from more than one
-        // place — a plugin release fetched whole by `openAlbum` has exactly
-        // one, and gets no clutter here.
-        if (sources.length > 1) ...[
-          const SizedBox(height: AppSpace.xs),
-          Wrap(
-            spacing: AppSpace.sm,
-            runSpacing: AppSpace.xxs,
-            children: [
-              for (final source in sources)
-                UtilityLabel(
-                  source.label,
-                  trailing: '${source.tracks.length}',
-                  color: ink,
-                ),
-            ],
-          ),
-        ],
+        PosterSourceBadges(tracks: album.tracks, ink: ink),
         const SizedBox(height: AppSpace.md),
         Wrap(
           spacing: AppSpace.lg,
@@ -433,6 +454,51 @@ class _AlbumActions extends StatelessWidget {
 // rather than against the page. They live here because the album is the fuller
 // of the two posters; the artist page imports them.
 
+/// The "whose music is this" badges under a record or artist's byline.
+///
+/// Split out of the info column it sits in and given its own [context.watch]
+/// on purpose. [MobileController] notifies several times a second during a
+/// sync (see the doc on `MobileController.canDownload`), and
+/// [groupTracksBySource] composes a fresh [MusicLibrary] per device on every
+/// one of those — a walk of the whole track table for any device that has
+/// not yet said how big it is. Watching from here means only this small
+/// `Wrap` pays for that on each notification, rather than the title, the
+/// Type/Tracks/Duration row and the play/shuffle/like buttons beside it. Same
+/// fix, same reasoning, as `NowPlayingScreen`'s `_Headline._sourceLabel`.
+class PosterSourceBadges extends StatelessWidget {
+  const PosterSourceBadges({required this.tracks, required this.ink, super.key});
+
+  final List<Track> tracks;
+  final Color ink;
+
+  @override
+  Widget build(BuildContext context) {
+    final mobile = context.watch<MobileController>();
+    final sources = groupTracksBySource(tracks, mobile, mobile.libraries);
+
+    // Only when these songs actually come from more than one place — a
+    // plugin release or artist fetched whole has exactly one, and gets no
+    // clutter here.
+    if (sources.length <= 1) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpace.xs),
+      child: Wrap(
+        spacing: AppSpace.sm,
+        runSpacing: AppSpace.xxs,
+        children: [
+          for (final source in sources)
+            UtilityLabel(
+              source.label,
+              trailing: '${source.tracks.length}',
+              color: ink,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// The way back off a poster.
 class PosterBackButton extends StatelessWidget {
   const PosterBackButton({super.key});
@@ -450,6 +516,38 @@ class PosterBackButton extends StatelessWidget {
           label: 'Back',
           onPressed: () => Navigator.of(context).maybePop(),
         ),
+      ),
+    );
+  }
+}
+
+/// The overflow control on a poster: whatever can be said about the whole
+/// record or the whole artist rather than one of its songs, one glyph away.
+///
+/// Draws nothing at all when [actions] is empty — a plugin-less local album
+/// or an artist with no fetched details has nothing to offer here, and a
+/// button that opens onto an empty sheet is worse than no button.
+class PosterMoreButton extends StatelessWidget {
+  const PosterMoreButton({required this.actions, this.title, super.key});
+
+  /// What the menu offers. Empty means "draw nothing".
+  final List<AdaptiveAction> actions;
+
+  /// The sheet's own title — the record's name, or the artist's.
+  final String? title;
+
+  @override
+  Widget build(BuildContext context) {
+    if (actions.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      // Matches [PosterBackButton]'s own top inset, so the two glyphs land on
+      // the same line rather than the back button sitting lower than this one.
+      padding: const EdgeInsets.only(top: AppSpace.xs),
+      child: PosterGlyphButton(
+        icon: AppIcons.more,
+        label: 'More',
+        onPressed: () =>
+            showAdaptiveMenu(context, title: title, actions: actions),
       ),
     );
   }

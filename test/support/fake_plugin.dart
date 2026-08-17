@@ -137,8 +137,9 @@ final class FakeSearchProvider implements SwayveSearchProvider {
     // cursor wrong should fail on the results it asserts rather than on an
     // index nobody can see.
     final String? cursor = query.cursor;
-    final int index =
-        cursor == null ? 0 : int.tryParse(cursor.split('-').last) ?? 0;
+    final int index = cursor == null
+        ? 0
+        : int.tryParse(cursor.split('-').last) ?? 0;
     if (index >= scripted.length) return SwayveSearchResult.empty;
 
     return SwayveSearchResult(
@@ -337,7 +338,9 @@ final class FakeArtistActivityProvider implements SwayveArtistActivityProvider {
     likedLookups.add(artistId);
     final Object? thrown = failure;
     if (thrown != null) throw thrown;
-    if (_likedCalls >= likedPages.length) return const SwayvePage<SwayveTrack>();
+    if (_likedCalls >= likedPages.length) {
+      return const SwayvePage<SwayveTrack>();
+    }
     final items = likedPages[_likedCalls];
     _likedCalls++;
     return SwayvePage<SwayveTrack>(
@@ -362,9 +365,39 @@ final class FakeArtistActivityProvider implements SwayveArtistActivityProvider {
     _repostedCalls++;
     return SwayvePage<SwayveTrack>(
       items: items,
-      cursor:
-          _repostedCalls < repostedPages.length ? 'reposted-$_repostedCalls' : null,
+      cursor: _repostedCalls < repostedPages.length
+          ? 'reposted-$_repostedCalls'
+          : null,
     );
+  }
+}
+
+/// An artwork provider that answers from a fixed map, keyed by media value.
+///
+/// What `SwayveArtworkProvider` is for: answering "what does this id look
+/// like" from the id alone, with no search result or album page carrying an
+/// image along. Proves the host's backfill actually reaches for it rather
+/// than only ever reading artwork off a freshly-minted `SwayveTrack`.
+final class FakeArtworkProvider implements SwayveArtworkProvider {
+  FakeArtworkProvider({this.images = const <String, Uri>{}});
+
+  /// Maps a media id's `value` to the image it should answer with. A value
+  /// with no entry answers `null`, same as a plugin that genuinely has
+  /// nothing for that id.
+  Map<String, Uri> images;
+
+  /// Every id this provider was asked about, in order.
+  final List<SwayveMediaId> asked = <SwayveMediaId>[];
+
+  @override
+  Future<SwayveImageRef?> artwork(
+    SwayveMediaId id, {
+    SwayveArtworkSize size = SwayveArtworkSize.medium,
+    SwayveCancellationToken? cancel,
+  }) async {
+    asked.add(id);
+    final Uri? uri = images[id.value];
+    return uri == null ? null : SwayveImageRef(uri: uri);
   }
 }
 
@@ -376,6 +409,7 @@ final class FakePlugin implements SwayvePlugin {
     this.catalog,
     this.artistActivity,
     this.playlist,
+    this.artwork,
   });
 
   /// Registered when non-null.
@@ -389,6 +423,7 @@ final class FakePlugin implements SwayvePlugin {
 
   final SwayveArtistActivityProvider? artistActivity;
   final SwayvePlaylistProvider? playlist;
+  final SwayveArtworkProvider? artwork;
 
   /// The most recently built instance for each plugin id.
   ///
@@ -432,6 +467,7 @@ final class FakePlugin implements SwayvePlugin {
       context.registerArtistActivityProvider(artistActivity!);
     }
     if (playlist != null) context.registerPlaylistProvider(playlist!);
+    if (artwork != null) context.registerArtworkProvider(artwork!);
   }
 
   @override

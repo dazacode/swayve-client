@@ -5,7 +5,10 @@ import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
 import '../../core/database/app_database.dart';
+import '../../core/models/collections.dart';
+import '../../core/models/music_library.dart';
 import '../../core/models/track.dart';
+import '../../core/plugins/plugin_catalog.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/app_input.dart';
@@ -23,6 +26,54 @@ enum _Filter {
 
   const _Filter(this.label);
   final String label;
+}
+
+/// Which library a result came from.
+///
+/// Value type rather than an enum, the same choice Explore's own
+/// `_BrowseSection` makes and for the same reason: the plugin case carries
+/// data — which plugin — that an enum's fixed set of constants cannot hold.
+/// Equality is by [key] alone, which is what lets a plugin chip rebuilt from a
+/// fresh [MusicLibrary] snapshot — a new instance every frame, same id — still
+/// compare equal to whichever chip is already selected.
+///
+/// The desktop has no `MobileController` and so no paired computers to sort
+/// among — a track here is either this computer's own or a plugin's, never a
+/// third machine's — which is why this is a narrower question than the one
+/// `groupTracksBySource` answers for the phone.
+class _Source {
+  const _Source(this.key, this.label, {this.pluginId});
+
+  factory _Source.plugin(MusicLibrary library) => _Source(
+        'plugin:${library.pluginId}',
+        library.name,
+        pluginId: library.pluginId,
+      );
+
+  final String key;
+  final String label;
+
+  /// Set only for a plugin chip — null for [all] and [local].
+  final String? pluginId;
+
+  static const all = _Source('all', 'All');
+
+  /// Everything not attributed to a plugin: scanned or imported straight onto
+  /// this computer.
+  static const local = _Source('local', 'This computer');
+
+  /// Whether [track] belongs to this source.
+  bool matches(Track track) {
+    if (key == all.key) return true;
+    if (key == local.key) return track.pluginId == null;
+    return track.pluginId == pluginId;
+  }
+
+  @override
+  bool operator ==(Object other) => other is _Source && other.key == key;
+
+  @override
+  int get hashCode => key.hashCode;
 }
 
 /// Offline search across songs, albums and artists.
@@ -58,6 +109,11 @@ class SearchScreenState extends State<SearchScreen> {
   Timer? _pending;
   String _query = '';
   _Filter _filter = _Filter.all;
+
+  /// Which library the results are narrowed to. Defaults to [_Source.all], so
+  /// nobody who never touches this control sees anything different from
+  /// before it existed.
+  _Source _source = _Source.all;
   List<String> _recents = const [];
 
   // The last search and what produced it.
@@ -176,6 +232,28 @@ class SearchScreenState extends State<SearchScreen> {
     final hasQuery = _query.trim().isNotEmpty;
     final gutter = Layout.gutter(Layout.of(context));
 
+    // A cheap signature rather than the list itself — the same trade Explore
+    // makes for `MobileController.libraries`. `PluginCatalog.libraries`
+    // composes a fresh list on every call, so a selector returning it would
+    // rebuild this screen on every notification the catalogue makes.
+    context.select<PluginCatalog, String>((c) => c.librariesSignature);
+    final catalog = context.read<PluginCatalog>();
+
+    // Every source a result on this screen could actually be attributed to
+    // right now: this computer, when it holds anything, plus every enabled
+    // plugin that has synced at least one track. A plugin that is installed
+    // but has never been asked, or answered empty, offers nothing to narrow
+    // to and so gets no chip.
+    final hasLocal = source.any((t) => t.pluginId == null);
+    final availableSources = [
+      if (hasLocal) _Source.local,
+      for (final library in catalog.libraries)
+        if (library.trackCount > 0) _Source.plugin(library),
+    ];
+    // No point offering a source filter that cannot narrow anything: with one
+    // source or none, every chip beside "All" would draw the identical list.
+    final showSourceFilter = availableSources.length > 1;
+
     return SafeArea(
       bottom: false,
       child: Column(
@@ -203,7 +281,7 @@ class SearchScreenState extends State<SearchScreen> {
               ],
             ),
           ),
-          if (hasQuery && !results.isEmpty)
+          if (hasQuery && !results.isEmpty) ...[
             Padding(
               padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.md),
               child: _FilterBar(
@@ -211,6 +289,17 @@ class SearchScreenState extends State<SearchScreen> {
                 onSelect: (next) => setState(() => _filter = next),
               ),
             ),
+            if (showSourceFilter)
+              Padding(
+                padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.md),
+                child: _ChipBar<_Source>(
+                  items: [_Source.all, ...availableSources],
+                  labelOf: (candidate) => candidate.label,
+                  selected: _source,
+                  onSelect: (next) => setState(() => _source = next),
+                ),
+              ),
+          ],
           Expanded(
             child: !hasQuery
                 ? _RecentSearches(
@@ -224,7 +313,11 @@ class SearchScreenState extends State<SearchScreen> {
                         message:
                             'Nothing in your library matches "${_query.trim()}".',
                       )
-                    : _Results(results: results, filter: _filter),
+                    : _Results(
+                        results: results,
+                        filter: _filter,
+                        source: _source,
+                      ),
           ),
         ],
       ),
@@ -251,6 +344,38 @@ class _FilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return _ChipBar<_Filter>(
+      items: _Filter.values,
+      labelOf: (filter) => filter.label,
+      selected: selected,
+      onSelect: onSelect,
+    );
+  }
+}
+
+/// A horizontal row of pills, exactly one of which is selected.
+///
+/// Generic over what the pills are a row *of* — [_FilterBar] narrows by kind,
+/// the source row built in [SearchScreenState.build] narrows by library —
+/// because the two are the same control wearing two different sets of words:
+/// a raised surface and a step up in type contrast for the selected one,
+/// never the accent, which this design reserves for "this is the live thing"
+/// rather than for a filter (§8).
+class _ChipBar<T> extends StatelessWidget {
+  const _ChipBar({
+    required this.items,
+    required this.labelOf,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final List<T> items;
+  final String Function(T item) labelOf;
+  final T selected;
+  final ValueChanged<T> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
     // The row height for a pill control, same as `SettingsChip`'s own
     // `minHeight: AppSpace.xl` — not a new number, the existing one for this
     // exact shape (§8's pill-carries-meaning case) read as a fixed height
@@ -260,22 +385,23 @@ class _FilterBar extends StatelessWidget {
       height: AppSpace.xl,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        itemCount: _Filter.values.length,
+        itemCount: items.length,
         separatorBuilder: (_, _) => const SizedBox(width: AppSpace.xs),
         itemBuilder: (context, index) {
-          final filter = _Filter.values[index];
-          final active = filter == selected;
+          final item = items[index];
+          final active = item == selected;
           final music = context.music;
+          final label = labelOf(item);
 
           return Semantics(
             button: true,
             selected: active,
-            label: filter.label,
+            label: label,
             excludeSemantics: true,
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
               child: GestureDetector(
-                onTap: () => onSelect(filter),
+                onTap: () => onSelect(item),
                 behavior: HitTestBehavior.opaque,
                 child: AnimatedContainer(
                   duration: AppMotion.of(context, AppMotion.fast),
@@ -293,7 +419,7 @@ class _FilterBar extends StatelessWidget {
                     ),
                   ),
                   child: Text(
-                    filter.label,
+                    label,
                     style: AppType.control.copyWith(
                       color: active
                           ? music.textPrimary
@@ -311,23 +437,66 @@ class _FilterBar extends StatelessWidget {
 }
 
 class _Results extends StatelessWidget {
-  const _Results({required this.results, required this.filter});
+  const _Results({
+    required this.results,
+    required this.filter,
+    required this.source,
+  });
 
   final SearchResults results;
   final _Filter filter;
 
+  /// Narrows [results] down to one library. [_Source.all] leaves everything
+  /// as it was, which is what makes not touching the new control behave
+  /// exactly as it always has.
+  final _Source source;
+
   bool _shows(_Filter section) => filter == _Filter.all || filter == section;
+
+  /// [results], narrowed to [source]. An album or artist counts as [source]'s
+  /// if any of its tracks do — the same rule Explore's own plugin shelves use
+  /// — because neither is stored as belonging to one library; both are
+  /// derived from whichever tracks happen to share a name.
+  List<Track> get _tracks => source == _Source.all
+      ? results.tracks
+      : results.tracks.where(source.matches).toList();
+
+  List<Album> get _albums => source == _Source.all
+      ? results.albums
+      : results.albums.where((a) => a.tracks.any(source.matches)).toList();
+
+  List<Artist> get _artists => source == _Source.all
+      ? results.artists
+      : results.artists.where((a) => a.tracks.any(source.matches)).toList();
+
+  /// What to say when the kind filter, the source filter, or both together
+  /// leave nothing to show — even though the search itself found something.
+  String get _emptyFilterMessage {
+    final kindNarrowed = filter != _Filter.all;
+    final sourceNarrowed = source != _Source.all;
+    if (kindNarrowed && sourceNarrowed) {
+      return 'There are matches, but not from ${source.label} in this '
+          'category. Try "All".';
+    }
+    if (sourceNarrowed) {
+      return 'There are matches, but not from ${source.label}. Try "All".';
+    }
+    return 'There are matches, but not in this category. Try "All".';
+  }
 
   @override
   Widget build(BuildContext context) {
-    final showArtists = _shows(_Filter.artists) && results.artists.isNotEmpty;
-    final showAlbums = _shows(_Filter.albums) && results.albums.isNotEmpty;
-    final showTracks = _shows(_Filter.songs) && results.tracks.isNotEmpty;
+    final tracks = _tracks;
+    final albums = _albums;
+    final artists = _artists;
+    final showArtists = _shows(_Filter.artists) && artists.isNotEmpty;
+    final showAlbums = _shows(_Filter.albums) && albums.isNotEmpty;
+    final showTracks = _shows(_Filter.songs) && tracks.isNotEmpty;
 
     if (!showArtists && !showAlbums && !showTracks) {
-      return const EmptyState(
+      return EmptyState(
         headline: 'NOT IN\nTHIS FILTER.',
-        message: 'There are matches, but not in this category. Try "All".',
+        message: _emptyFilterMessage,
       );
     }
 
@@ -338,13 +507,13 @@ class _Results extends StatelessWidget {
     return CustomScrollView(
       slivers: [
         if (showArtists) ...[
-          _label('Artists', results.artists.length, headerPadding),
+          _label('Artists', artists.length, headerPadding),
           SliverPadding(
             padding: rowPadding,
             sliver: SliverList.builder(
-              itemCount: results.artists.length,
+              itemCount: artists.length,
               itemBuilder: (context, index) {
-                final artist = results.artists[index];
+                final artist = artists[index];
                 return _ResultRow(
                   key: ValueKey('artist:${artist.key}'),
                   title: artist.name,
@@ -359,13 +528,13 @@ class _Results extends StatelessWidget {
           const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xl)),
         ],
         if (showAlbums) ...[
-          _label('Albums', results.albums.length, headerPadding),
+          _label('Albums', albums.length, headerPadding),
           SliverPadding(
             padding: rowPadding,
             sliver: SliverList.builder(
-              itemCount: results.albums.length,
+              itemCount: albums.length,
               itemBuilder: (context, index) {
-                final album = results.albums[index];
+                final album = albums[index];
                 return _ResultRow(
                   key: ValueKey('album:${album.key}'),
                   title: album.displayName,
@@ -381,11 +550,11 @@ class _Results extends StatelessWidget {
           const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xl)),
         ],
         if (showTracks) ...[
-          _label('Songs', results.tracks.length, headerPadding),
+          _label('Songs', tracks.length, headerPadding),
           SliverPadding(
             padding: rowPadding,
             sliver: TrackListSliver(
-              tracks: results.tracks,
+              tracks: tracks,
               queueTitle: 'Search results',
             ),
           ),

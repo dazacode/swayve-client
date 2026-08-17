@@ -295,8 +295,9 @@ class PluginCatalog extends ChangeNotifier {
   bool get isSearchingMore => _searchingMore;
 
   /// Whether any plugin has more of this answer to give.
-  bool get hasMoreResults => _searchCursors.values
-      .any((cursors) => cursors.any((cursor) => cursor != null));
+  bool get hasMoreResults => _searchCursors.values.any(
+    (cursors) => cursors.any((cursor) => cursor != null),
+  );
 
   /// Takes the next page of the search already run.
   ///
@@ -353,11 +354,7 @@ class PluginCatalog extends ChangeNotifier {
 
     final answers = await Future.wait([
       for (final entry in sources)
-        _searchOne(
-          entry,
-          query,
-          more ? _searchCursors[entry.plugin.id] : null,
-        ),
+        _searchOne(entry, query, more ? _searchCursors[entry.plugin.id] : null),
     ]);
     if (generation != _searchGeneration) {
       if (more) _searchingMore = false;
@@ -536,10 +533,9 @@ class PluginCatalog extends ChangeNotifier {
     // somebody else's rate limit, and the service's own covers are what the
     // screen draws in the meantime.
     unawaited(
-      _upgradeCovers(
-        [for (final entry in found) entry.track.id.uri],
-        generation: generation,
-      ),
+      _upgradeCovers([
+        for (final entry in found) entry.track.id.uri,
+      ], generation: generation),
     );
 
     final wanted = <String, Uri>{};
@@ -589,25 +585,103 @@ class PluginCatalog extends ChangeNotifier {
     _library.reload();
   }
 
-  /// Replaces a release's cover with the sleeve, where the archive has one.
+  /// Retries the cover for every row of [pluginId]'s library that still has
+  /// none.
+  ///
+  /// [_fillArtwork] only ever sees a track at the moment it arrives from a
+  /// search, a browse page or an album lookup. A row that missed its cover
+  /// then — a request lost to a bad connection, or a row filed by an older
+  /// build of the plugin that had not yet learned a fallback for it — is
+  /// never asked about again: nothing before this re-read a row already
+  /// sitting in the table, so a cover that would now succeed stayed missing
+  /// for as long as the row did.
+  ///
+  /// `SwayveArtworkProvider` is what closes that gap. It is registered by a
+  /// plugin under the `artwork` capability specifically to answer "what does
+  /// this id look like", with no search result or album page needed to carry
+  /// an image along — and until now nothing on this side ever called it. A
+  /// plugin that registers none is asked for nothing.
+  Future<void> _fillMissingArtwork(String pluginId) async {
+    final entry = _entryFor(pluginId);
+    if (entry == null) return;
+    final providers = entry.context.registeredArtworkProviders;
+    if (providers.isEmpty) return;
+    final provider = providers.first;
+
+    final stuck = _db
+        .tracksFromOrigin(Track.originForPlugin(pluginId))
+        .where((row) => row.artworkPath == null)
+        .toList();
+    if (stuck.isEmpty) return;
+
+    final wanted = <String, Uri>{};
+    for (final row in stuck) {
+      final mediaId = row.mediaId;
+      if (mediaId == null) continue;
+      final id = SwayveMediaId.tryParse(mediaId);
+      if (id == null) continue;
+      SwayveImageRef? image;
+      try {
+        image = await provider
+            .artwork(id, size: SwayveArtworkSize.large)
+            .timeout(SwayveTimeouts.operation);
+      } catch (_) {
+        // Best-effort, same as [_fillArtwork]: a row that still has no cover
+        // after this is exactly where it started, not worse off.
+        continue;
+      }
+      if (image != null) wanted[row.id] = image.uri;
+    }
+    if (wanted.isEmpty) return;
+
+    // Downloaded a few at a time, for the same reason as [_fillArtwork].
+    final paths = <String, String>{};
+    final queue = wanted.entries.toList();
+    for (var start = 0; start < queue.length; start += _artworkAtATime) {
+      final slice = queue.skip(start).take(_artworkAtATime);
+      await Future.wait([
+        for (final MapEntry(key: id, value: uri) in slice)
+          _cacheOne(id, uri).then((path) {
+            if (path != null) paths[id] = path;
+          }),
+      ]);
+    }
+    if (paths.isEmpty) return;
+
+    final rows = _db.tracksByIds(paths.keys);
+    final updated = <Track>[
+      for (final MapEntry(key: id, value: path) in paths.entries)
+        if (rows[id] case final row? when row.artworkPath != path)
+          row.copyWith(artworkPath: path),
+    ];
+    if (updated.isEmpty) return;
+    _db.upsertTracks(updated);
+    _library.reload();
+  }
+
+  /// Replaces a release's cover with the sleeve, and its metadata with
+  /// MusicBrainz's own account of the record, wherever either is better than
+  /// what the plugin already gave.
   ///
   /// ## Why this runs after everything else
   ///
   /// It is the slowest thing in this file by two orders of magnitude, and it is
   /// the least important. MusicBrainz asks for one request a second, so eight
   /// releases is eight seconds — but nothing is waiting on it: the rows are
-  /// already filed, the service's own artwork is already downloaded and drawn,
-  /// and this only ever swaps a good picture for a better one. Somebody who
-  /// never looks at the album page never notices it happened, which is the
-  /// correct amount of attention for it to demand.
+  /// already filed, the service's own artwork and metadata are already drawn
+  /// and shown, and this only ever swaps a good answer for a better one, for
+  /// the cover exactly as for the text around it. Somebody who never looks at
+  /// the album page never notices it happened, which is the correct amount of
+  /// attention for it to demand.
   ///
   /// ## Why the whole release is rewritten at once
   ///
   /// A sleeve belongs to the record, not to the song, so the cover that arrives
-  /// for one track is the cover for all twelve. Writing it to only the row that
-  /// prompted the lookup would leave an album page where one song is drawn from
-  /// the archive and the other eleven from the service — visibly two different
-  /// pictures of the same record.
+  /// for one track is the cover for all twelve — and so is the record's own
+  /// title, artist and year. Writing them to only the row that prompted the
+  /// lookup would leave an album page where one song is drawn from the archive
+  /// and the other eleven from the service — visibly two different accounts of
+  /// the same record.
   ///
   /// [generation] is the search this belongs to, and null for a browse or an
   /// album, exactly as in [_fillArtwork].
@@ -615,8 +689,7 @@ class PluginCatalog extends ChangeNotifier {
     Iterable<String> trackIds, {
     int? generation,
   }) async {
-    bool superseded() =>
-        generation != null && generation != _searchGeneration;
+    bool superseded() => generation != null && generation != _searchGeneration;
     if (superseded()) return;
 
     final rows = _db.tracksByIds(trackIds).values;
@@ -626,19 +699,50 @@ class PluginCatalog extends ChangeNotifier {
     await _covers.fetch(
       requests,
       isCancelled: superseded,
-      onFound: (albumId, path) {
+      onFound: (albumId, upgrade) {
         // Read fresh rather than from the batch above: a lookup takes seconds,
         // and in that time the same release may have gained rows from another
         // search or had a download land on one of them.
-        final ofRelease = <Track>[
-          for (final row in _db.tracksFromAlbum(albumId))
-            if (row.artworkPath != path) row.copyWith(artworkPath: path),
-        ];
+        final ofRelease = _db.tracksFromAlbum(albumId);
         if (ofRelease.isEmpty) return;
-        _db.upsertTracks(ofRelease);
+
+        // Metadata first — [applyReleaseMetadata] already reports only the
+        // rows it actually changes — then the cover on top of whichever copy
+        // of each row that left it with, so a release with both corrections
+        // still costs one upsert rather than two.
+        final withMetadata = upgrade.release == null
+            ? const <String, Track>{}
+            : {
+                for (final row in applyReleaseMetadata(
+                  ofRelease,
+                  upgrade.release!,
+                ))
+                  row.id: row,
+              };
+
+        final merged = <Track>[
+          for (final row in ofRelease)
+            ?_mergeUpgrade(row, withMetadata[row.id], upgrade.coverPath),
+        ];
+        if (merged.isEmpty) return;
+        _db.upsertTracks(merged);
         _library.reload();
       },
     );
+  }
+
+  /// One track, carrying whichever of a metadata correction and a cover
+  /// actually changes it — or null when neither does.
+  static Track? _mergeUpgrade(
+    Track row,
+    Track? withMetadata,
+    String? coverPath,
+  ) {
+    var next = withMetadata ?? row;
+    if (coverPath != null && next.artworkPath != coverPath) {
+      next = next.copyWith(artworkPath: coverPath);
+    }
+    return identical(next, row) ? null : next;
   }
 
   /// One cover on disk, or null when it could not be had.
@@ -670,9 +774,7 @@ class PluginCatalog extends ChangeNotifier {
     if (file.existsSync() && file.lengthSync() > 0) return path;
 
     try {
-      final response = await _http
-          .get(image)
-          .timeout(SwayveTimeouts.request);
+      final response = await _http.get(image).timeout(SwayveTimeouts.request);
       if (response.statusCode != 200 || response.bodyBytes.isEmpty) return null;
       await file.parent.create(recursive: true);
       await file.writeAsBytes(response.bodyBytes);
@@ -719,7 +821,23 @@ class PluginCatalog extends ChangeNotifier {
   /// so returning to the page does not re-ask a feed that has not changed and
   /// does not reshuffle the shelf under somebody's thumb. A failure clears that
   /// mark, so the next visit — or the retry the page offers — tries again.
-  Future<void> browse(String pluginId) => _browse(pluginId, more: false);
+  ///
+  /// Opening the page is also what retries any row that is still missing its
+  /// cover — see [_fillMissingArtwork]. That call is unconditional, unlike the
+  /// page fetch above it: a library already fully asked for in this session
+  /// still has rows worth trying again, and the check is cheap enough that
+  /// asking it every visit is no waste.
+  ///
+  /// Fired before the page fetch, not after, and that ordering is load-bearing
+  /// rather than cosmetic: [_fillMissingArtwork] takes its snapshot of which
+  /// rows are stuck synchronously, before anything below it runs, so a row
+  /// this same call is about to insert is never read back mid-download and
+  /// mistaken for one that has been sitting there unanswered. Its own cover
+  /// is [_browse]'s job below, not this one's.
+  Future<void> browse(String pluginId) async {
+    unawaited(_fillMissingArtwork(pluginId));
+    await _browse(pluginId, more: false);
+  }
 
   /// Takes the next page of [pluginId]'s catalogue.
   ///
@@ -926,7 +1044,10 @@ class PluginCatalog extends ChangeNotifier {
         // album, so `albumArtist` stays null and every row keeps its own.
         for (final provider in entry.context.registeredPlaylistProviders) {
           final page = await provider
-              .playlistTracks(id, const SwayveBrowseRequest(limit: _browseLimit))
+              .playlistTracks(
+                id,
+                const SwayveBrowseRequest(limit: _browseLimit),
+              )
               .timeout(SwayveTimeouts.operation);
           if (page.items.isNotEmpty) {
             tracks = page.items;
@@ -949,8 +1070,7 @@ class PluginCatalog extends ChangeNotifier {
 
     if (tracks.isNotEmpty) {
       final found = [
-        for (final track in tracks)
-          (track: track, pluginId: entry.plugin.id),
+        for (final track in tracks) (track: track, pluginId: entry.plugin.id),
       ];
       _file(found, albumArtist: albumArtist);
       unawaited(_fillArtwork(found));
@@ -1011,8 +1131,10 @@ class PluginCatalog extends ChangeNotifier {
     if (entry == null) return;
 
     final providers = entry.context.registeredArtistActivityProviders;
-    final state =
-        _artistActivity.putIfAbsent(artistMediaId, _ArtistActivity.new);
+    final state = _artistActivity.putIfAbsent(
+      artistMediaId,
+      _ArtistActivity.new,
+    );
     if (state.loading || state.asked) return;
     if (providers.isEmpty) {
       state.asked = true;
@@ -1125,13 +1247,11 @@ class PluginCatalog extends ChangeNotifier {
 
     if (likedFound.isNotEmpty) {
       final ids = _file(likedFound);
-      state.likedTrackIds =
-          more ? [...state.likedTrackIds, ...ids] : ids;
+      state.likedTrackIds = more ? [...state.likedTrackIds, ...ids] : ids;
     }
     if (repostedFound.isNotEmpty) {
       final ids = _file(repostedFound);
-      state.repostedTrackIds =
-          more ? [...state.repostedTrackIds, ...ids] : ids;
+      state.repostedTrackIds = more ? [...state.repostedTrackIds, ...ids] : ids;
     }
     notifyListeners();
     if (likedFound.isNotEmpty || repostedFound.isNotEmpty) {
@@ -1337,7 +1457,9 @@ String _fingerprint(Uri image) =>
 
 String pluginArtworkKey(String mediaIdUri) {
   final id = SwayveMediaId.tryParse(mediaIdUri);
-  return id == null ? mediaIdUri.hashCode.toRadixString(16) : pluginTrackHash(id);
+  return id == null
+      ? mediaIdUri.hashCode.toRadixString(16)
+      : pluginTrackHash(id);
 }
 
 class _PluginAnswer {

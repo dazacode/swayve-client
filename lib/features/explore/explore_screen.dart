@@ -126,6 +126,12 @@ class _ExploreScreenState extends State<ExploreScreen> {
   Timer? _pending;
   String _query = '';
   _Filter _filter = _Filter.all;
+
+  /// Which library the results are narrowed to. Persists across searches for
+  /// the same reason [_filter] does, and defaults to [_Source.all] so nobody
+  /// who never touches this control sees anything different from before it
+  /// existed.
+  _Source _source = _Source.all;
   List<String> _recents = const [];
 
   /// Which shelf the browse view's chip row has narrowed to. Persists across
@@ -239,8 +245,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
   void _runSearch(String term) {
     _pending?.cancel();
     _controller.text = term;
-    _controller.selection =
-        TextSelection.collapsed(offset: _controller.text.length);
+    _controller.selection = TextSelection.collapsed(
+      offset: _controller.text.length,
+    );
     _setQuery(term);
     _remember(term);
   }
@@ -463,14 +470,15 @@ class _ExploreScreenState extends State<ExploreScreen> {
     // out of the lists I browse", and a discovery shelf is one of those
     // lists. Newest connection first, so the plugin somebody just added is
     // the one they see something new from.
-    final browsablePlugins = [
-      for (final library in visible)
-        if (library.isPluginLibrary && catalog.canBrowse(library.pluginId!))
-          library,
-    ]..sort(
-        (a, b) => (b.addedAt ?? DateTime.fromMillisecondsSinceEpoch(0))
-            .compareTo(a.addedAt ?? DateTime.fromMillisecondsSinceEpoch(0)),
-      );
+    final browsablePlugins =
+        [
+          for (final library in visible)
+            if (library.isPluginLibrary && catalog.canBrowse(library.pluginId!))
+              library,
+        ]..sort(
+          (a, b) => (b.addedAt ?? DateTime.fromMillisecondsSinceEpoch(0))
+              .compareTo(a.addedAt ?? DateTime.fromMillisecondsSinceEpoch(0)),
+        );
     // Deferred to the end of the frame rather than called straight from
     // build: `PluginCatalog.browse` notifies synchronously the moment it is
     // called (async functions run to their first `await` immediately), and
@@ -481,9 +489,51 @@ class _ExploreScreenState extends State<ExploreScreen> {
       (_) => _ensurePluginsBrowsed(browsablePlugins, catalog),
     );
 
+    // Every song this search matched, sorted into the library it came from —
+    // computed once here rather than inside `_Results`, because the source
+    // filter's own chip row needs the same buckets to know which libraries
+    // are worth offering a chip for.
+    final trackGroups = hasQuery && !results.isEmpty
+        ? groupTracksBySource(results.tracks, mobile, libraries)
+        : const <SourceGroup>[];
+
+    // Every library actually represented among the current results — songs
+    // and video uploads both carry an origin (see [sourceIdFor]); albums and
+    // artists do not (see this class's own doc comment on why they stay
+    // ungrouped), so they are not consulted here and instead narrow by
+    // whether any of their own tracks match a chosen source. Built from the
+    // current search rather than from every library that merely has synced
+    // music somewhere, the way the desktop's own chip row is — a phone can
+    // be reaching a dozen libraries at once, and a chip for the eleven this
+    // query found nothing in would be exactly the noise a filter that cannot
+    // narrow anything already is.
+    final videoGroups = hasQuery && !results.isEmpty
+        ? groupTracksBySource(results.videos, mobile, libraries)
+        : const <SourceGroup>[];
+    final sourceOrder = {
+      for (var i = 0; i < libraries.length; i++) libraries[i].id: i,
+    };
+    final sourceLabels = <String, String>{
+      for (final group in trackGroups) group.id: group.label,
+      for (final group in videoGroups) group.id: group.label,
+    };
+    final sourceIds = sourceLabels.keys.toList()
+      ..sort(
+        (a, b) => (sourceOrder[a] ?? libraries.length).compareTo(
+          sourceOrder[b] ?? libraries.length,
+        ),
+      );
+    final sources = [
+      for (final id in sourceIds) _Source(id, sourceLabels[id]!),
+    ];
+    // No point offering a source filter that cannot narrow anything: with one
+    // source or none, every chip beside "All" would draw the identical list.
+    final showSourceFilter = sources.length > 1;
+
     // Assembled here rather than in the empty state, which would otherwise be
     // four nested conditionals deep in a widget tree.
-    final noMatches = 'Nothing you can reach right now matches '
+    final noMatches =
+        'Nothing you can reach right now matches '
         '"${_query.trim()}".';
     final noMatchesMessage = hidden.isEmpty
         ? noMatches
@@ -528,8 +578,20 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 onSelect: (next) => setState(() => _filter = next),
               ),
             ),
+          if (hasQuery && !results.isEmpty && showSourceFilter)
+            Padding(
+              padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.md),
+              child: _ChipBar<_Source>(
+                items: [_Source.all, ...sources],
+                labelOf: (candidate) => candidate.label,
+                selected: _source,
+                onSelect: (next) => setState(() => _source = next),
+              ),
+            ),
           if (hasQuery &&
-              (_pluginsAnswering || _pluginFailures.isNotEmpty || _pluginsPartial))
+              (_pluginsAnswering ||
+                  _pluginFailures.isNotEmpty ||
+                  _pluginsPartial))
             Padding(
               padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.md),
               child: _PluginSearchNote(
@@ -541,71 +603,69 @@ class _ExploreScreenState extends State<ExploreScreen> {
           Expanded(
             child: hasQuery
                 ? (results.isEmpty
-                    // Nothing found *yet*. A search box that says "NO MATCHES"
-                    // while a service is still being asked is telling somebody
-                    // their query failed a second before it succeeds, and the
-                    // headline is set at display scale — it is the loudest
-                    // thing this screen ever says. The note above already
-                    // reports who is still answering, so this state simply
-                    // waits rather than adding a second spinner to look at.
-                    ? (_pluginsAnswering
-                        ? const SizedBox.shrink()
-                        : EmptyState(
-                            headline: 'NO\nMATCHES.',
-                            // A search that came up empty while a library is
-                            // hidden has two possible explanations and the
-                            // screen knows which ones apply, so it says the
-                            // second one out loud. Offered only here and not
-                            // under every search: a result set with matches in
-                            // it is not being explained by anything.
-                            message: noMatchesMessage,
-                            actionLabel: hidden.isEmpty
-                                ? null
-                                : hidden.length == 1
+                      // Nothing found *yet*. A search box that says "NO MATCHES"
+                      // while a service is still being asked is telling somebody
+                      // their query failed a second before it succeeds, and the
+                      // headline is set at display scale — it is the loudest
+                      // thing this screen ever says. The note above already
+                      // reports who is still answering, so this state simply
+                      // waits rather than adding a second spinner to look at.
+                      ? (_pluginsAnswering
+                            ? const SizedBox.shrink()
+                            : EmptyState(
+                                headline: 'NO\nMATCHES.',
+                                // A search that came up empty while a library is
+                                // hidden has two possible explanations and the
+                                // screen knows which ones apply, so it says the
+                                // second one out loud. Offered only here and not
+                                // under every search: a result set with matches in
+                                // it is not being explained by anything.
+                                message: noMatchesMessage,
+                                actionLabel: hidden.isEmpty
+                                    ? null
+                                    : hidden.length == 1
                                     ? 'Show ${hidden.single.name}'
                                     : 'Show hidden libraries',
-                            onAction: hidden.isEmpty
-                                ? null
-                                : () => _showAll(hidden, mobile),
-                          ))
-                    : _Results(
-                        results: results,
-                        filter: _filter,
-                        groups: groupTracksBySource(
-                          results.tracks,
-                          mobile,
-                          libraries,
-                        ),
-                        // Selected rather than watched: the catalogue notifies
-                        // for a dozen reasons and only these two are drawn.
-                        loadingMore: context.select<PluginCatalog, bool>(
-                          (catalog) => catalog.isSearchingMore,
-                        ),
-                        hasMore: context.select<PluginCatalog, bool>(
-                          (catalog) => catalog.hasMoreResults,
-                        ),
-                        onLoadMore: () => unawaited(
-                          context.read<PluginCatalog>().searchMore(),
-                        ),
-                      ))
+                                onAction: hidden.isEmpty
+                                    ? null
+                                    : () => _showAll(hidden, mobile),
+                              ))
+                      : _Results(
+                          results: results,
+                          filter: _filter,
+                          source: _source,
+                          mobile: mobile,
+                          groups: trackGroups,
+                          // Selected rather than watched: the catalogue notifies
+                          // for a dozen reasons and only these two are drawn.
+                          loadingMore: context.select<PluginCatalog, bool>(
+                            (catalog) => catalog.isSearchingMore,
+                          ),
+                          hasMore: context.select<PluginCatalog, bool>(
+                            (catalog) => catalog.hasMoreResults,
+                          ),
+                          onLoadMore: () => unawaited(
+                            context.read<PluginCatalog>().searchMore(),
+                          ),
+                        ))
                 : showRecents
-                    ? _RecentSearches(
-                        recents: _recents,
-                        onSelect: _runSearch,
-                        onClear: _clearRecents,
-                      )
-                    : _Browse(
-                        // Passed rather than read again inside, so that the one
-                        // frame this screen builds describes one consistent
-                        // moment.
-                        reachableLibraryCount: mobile.reachableLibraryCount,
-                        hiddenCount: hidden.length,
-                        genres: _genresOf(source),
-                        browsablePlugins: browsablePlugins,
-                        section: _browseSection,
-                        onSelectSection: (next) =>
-                            setState(() => _browseSection = next),
-                      ),
+                ? _RecentSearches(
+                    recents: _recents,
+                    onSelect: _runSearch,
+                    onClear: _clearRecents,
+                  )
+                : _Browse(
+                    // Passed rather than read again inside, so that the one
+                    // frame this screen builds describes one consistent
+                    // moment.
+                    reachableLibraryCount: mobile.reachableLibraryCount,
+                    hiddenCount: hidden.length,
+                    genres: _genresOf(source),
+                    browsablePlugins: browsablePlugins,
+                    section: _browseSection,
+                    onSelectSection: (next) =>
+                        setState(() => _browseSection = next),
+                  ),
           ),
         ],
       ),
@@ -649,10 +709,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
       hidden.length == 1
           ? '${hidden.single.name} is back in your lists.'
           : '${pluralize(hidden.length, 'library', 'libraries')} back in your '
-              'lists.',
+                'lists.',
     );
   }
-
 }
 
 /// What the sources out on the internet are doing, while and after they are
@@ -707,9 +766,7 @@ class _PluginSearchNote extends StatelessWidget {
 
     final message = failures.isEmpty
         ? 'Some results may be missing.'
-        : failures
-            .map((f) => '${f.pluginName}: ${f.message}')
-            .join(' ');
+        : failures.map((f) => '${f.pluginName}: ${f.message}').join(' ');
 
     return Semantics(
       liveRegion: true,
@@ -813,6 +870,43 @@ class _ChipBar<T> extends StatelessWidget {
   }
 }
 
+/// Which library a search result came from: this phone, one paired computer,
+/// or one plugin — every library [LibraryStore.search] can currently draw
+/// from.
+///
+/// Value type rather than an enum, the same choice [_BrowseSection] makes and
+/// for the same reason: a computer or plugin chip carries data — which
+/// library — that an enum's fixed set of constants cannot hold. Equality is
+/// by [key] alone, matched against [sourceIdFor] — the identical identity
+/// [groupTracksBySource]'s own subheadings already bucket tracks by, so a
+/// chip and the heading over the songs it selects can never disagree about
+/// whose music something is.
+///
+/// The desktop's own `_Source` only ever chooses between "this computer" and
+/// a plugin, because a computer has no paired devices of its own to sort
+/// among. A phone can be reaching several computers and several plugins at
+/// once, so this one is keyed by library id rather than by a `pluginId ==
+/// null` check — the richer question this screen actually has to answer.
+class _Source {
+  const _Source(this.key, this.label);
+
+  static const all = _Source('all', 'All');
+
+  final String key;
+  final String label;
+
+  /// Whether [track] belongs to this source. [all] matches everything, which
+  /// is what makes not touching the chip row behave exactly as it always has.
+  bool matches(Track track, MobileController mobile) =>
+      key == all.key || sourceIdFor(track, mobile) == key;
+
+  @override
+  bool operator ==(Object other) => other is _Source && other.key == key;
+
+  @override
+  int get hashCode => key.hashCode;
+}
+
 /// One chip in the browse view's own selector: everything, one of the
 /// built-in shelves, or one plugin's own catalogue.
 ///
@@ -839,12 +933,12 @@ class _BrowseSection {
   static const genres = _BrowseSection('genres');
 
   String label() => switch (key) {
-        'all' => 'All',
-        'recent' => 'Recently added',
-        'artists' => 'Artists',
-        'genres' => 'Genres',
-        _ => library!.name,
-      };
+    'all' => 'All',
+    'recent' => 'Recently added',
+    'artists' => 'Artists',
+    'genres' => 'Genres',
+    _ => library!.name,
+  };
 
   @override
   bool operator ==(Object other) => other is _BrowseSection && other.key == key;
@@ -912,13 +1006,15 @@ class _Browse extends StatelessWidget {
     final recent = context.select<LibraryStore, List<Album>>(
       (store) => store.recentlyAddedAlbums,
     );
-    final artists =
-        context.select<LibraryStore, List<Artist>>((store) => store.artists);
+    final artists = context.select<LibraryStore, List<Artist>>(
+      (store) => store.artists,
+    );
     // The full album list, only for the plugin shelves below — [recent] is a
     // capped, pre-sorted twenty and cannot answer "everything from this one
     // plugin".
-    final albums =
-        context.select<LibraryStore, List<Album>>((store) => store.albums);
+    final albums = context.select<LibraryStore, List<Album>>(
+      (store) => store.albums,
+    );
 
     // Composed once and then indexed by id, rather than filtered afresh for
     // the count, the shelf and the "is there anything here" check each shelf
@@ -926,9 +1022,11 @@ class _Browse extends StatelessWidget {
     final pluginAlbums = {
       for (final library in browsablePlugins)
         library.id: albums
-            .where((album) => album.tracks.any(
-                  (track) => track.originDeviceId == library.id,
-                ))
+            .where(
+              (album) => album.tracks.any(
+                (track) => track.originDeviceId == library.id,
+              ),
+            )
             .toList(),
     };
 
@@ -1132,8 +1230,9 @@ class _Browse extends StatelessWidget {
 
   /// The space between two sections. Space is the separator in this design —
   /// there is no rule and no card edge to do it instead.
-  static const _sectionGap =
-      SliverToBoxAdapter(child: SizedBox(height: AppSpace.xl));
+  static const _sectionGap = SliverToBoxAdapter(
+    child: SizedBox(height: AppSpace.xl),
+  );
 }
 
 /// The one line Explore keeps of what used to be a whole section: how many
@@ -1162,9 +1261,7 @@ class _LibrariesSummaryRow extends StatelessWidget {
         onTap: () => AppNavigator.openLibraries(context),
         behavior: HitTestBehavior.opaque,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minHeight: AppSizes.minTouchTarget,
-          ),
+          constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
           child: Padding(
             padding: const EdgeInsets.all(AppSpace.xs),
             child: Row(
@@ -1185,8 +1282,11 @@ class _LibrariesSummaryRow extends StatelessWidget {
                   style: AppType.metadata.copyWith(color: music.textSecondary),
                 ),
                 const SizedBox(width: AppSpace.xxs),
-                Icon(Icons.chevron_right_rounded,
-                    size: 20, color: music.textDisabled),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: music.textDisabled,
+                ),
               ],
             ),
           ),
@@ -1220,9 +1320,7 @@ class _GenreRow extends StatelessWidget {
         onTap: () => AppNavigator.openGenre(context, label),
         behavior: HitTestBehavior.opaque,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minHeight: AppSizes.minTouchTarget,
-          ),
+          constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
             child: Row(
@@ -1241,8 +1339,11 @@ class _GenreRow extends StatelessWidget {
                   style: AppType.monoSmall.copyWith(color: music.textSecondary),
                 ),
                 const SizedBox(width: AppSpace.xs),
-                Icon(Icons.chevron_right_rounded,
-                    size: 18, color: music.textDisabled),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: music.textDisabled,
+                ),
               ],
             ),
           ),
@@ -1263,6 +1364,8 @@ class _Results extends StatelessWidget {
   const _Results({
     required this.results,
     required this.filter,
+    required this.source,
+    required this.mobile,
     required this.groups,
     required this.loadingMore,
     required this.hasMore,
@@ -1271,6 +1374,15 @@ class _Results extends StatelessWidget {
 
   final SearchResults results;
   final _Filter filter;
+
+  /// Narrows the results down to one library. [_Source.all] leaves everything
+  /// as it was, which is what makes not touching the chip row behave exactly
+  /// as it always has.
+  final _Source source;
+
+  /// What [_Source.matches] resolves a track's library against.
+  final MobileController mobile;
+
   final List<SourceGroup> groups;
 
   /// Whether a further page is on its way.
@@ -1292,18 +1404,67 @@ class _Results extends StatelessWidget {
 
   bool _shows(_Filter section) => filter == _Filter.all || filter == section;
 
+  /// [groups], narrowed to [source]. Each group is already keyed by the same
+  /// id [source] matches against, so narrowing is a lookup rather than a
+  /// second pass over every track.
+  List<SourceGroup> get _groups => source == _Source.all
+      ? groups
+      : [
+          for (final group in groups)
+            if (group.id == source.key) group,
+        ];
+
+  /// [results.videos], narrowed to [source] the same way the songs above are.
+  List<Track> get _videos => source == _Source.all
+      ? results.videos
+      : results.videos.where((t) => source.matches(t, mobile)).toList();
+
+  /// Albums and artists are not attributed to one library — see this file's
+  /// class doc comment on why — so [source] narrows them by whether any of
+  /// their own tracks match rather than by being assigned one themselves.
+  List<Album> get _albums => source == _Source.all
+      ? results.albums
+      : results.albums
+            .where((a) => a.tracks.any((t) => source.matches(t, mobile)))
+            .toList();
+
+  List<Artist> get _artists => source == _Source.all
+      ? results.artists
+      : results.artists
+            .where((a) => a.tracks.any((t) => source.matches(t, mobile)))
+            .toList();
+
+  /// What to say when the kind filter, the source filter, or both together
+  /// leave nothing to show — even though the search itself found something.
+  String get _emptyFilterMessage {
+    final kindNarrowed = filter != _Filter.all;
+    final sourceNarrowed = source != _Source.all;
+    if (kindNarrowed && sourceNarrowed) {
+      return 'There are matches, but not from ${source.label} in this '
+          'category. Try "All".';
+    }
+    if (sourceNarrowed) {
+      return 'There are matches, but not from ${source.label}. Try "All".';
+    }
+    return 'There are matches, but not in this category. Try "All".';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final showArtists = _shows(_Filter.artists) && results.artists.isNotEmpty;
-    final showAlbums = _shows(_Filter.albums) && results.albums.isNotEmpty;
+    final groups = _groups;
+    final albums = _albums;
+    final artists = _artists;
+    final videos = _videos;
+    final showArtists = _shows(_Filter.artists) && artists.isNotEmpty;
+    final showAlbums = _shows(_Filter.albums) && albums.isNotEmpty;
     final showTracks = _shows(_Filter.songs) && groups.isNotEmpty;
     // Their own filter now — see [_Filter.videos] for why that changed.
-    final showVideos = _shows(_Filter.videos) && results.videos.isNotEmpty;
+    final showVideos = _shows(_Filter.videos) && videos.isNotEmpty;
 
     if (!showArtists && !showAlbums && !showTracks && !showVideos) {
-      return const EmptyState(
+      return EmptyState(
         headline: 'NOT IN\nTHIS FILTER.',
-        message: 'There are matches, but not in this category. Try "All".',
+        message: _emptyFilterMessage,
       );
     }
 
@@ -1321,127 +1482,127 @@ class _Results extends StatelessWidget {
       child: CustomScrollView(
         slivers: [
           if (showArtists) ...[
-          SliverPadding(
-            padding: headerPadding,
-            sliver: SliverToBoxAdapter(
-              child: SectionHeader(
-                title: 'Artists',
-                count: results.artists.length,
-                expressive: false,
-              ),
-            ),
-          ),
-          SliverPadding(
-            padding: rowPadding,
-            sliver: SliverList.builder(
-              itemCount: results.artists.length,
-              itemBuilder: (context, index) {
-                final artist = results.artists[index];
-                return _ResultRow(
-                  key: ValueKey('artist:${artist.key}'),
-                  title: artist.name,
-                  subtitle: pluralize(artist.tracks.length, 'song'),
-                  artworkPath: artist.artworkPath,
-                  shape: ArtworkShape.artist,
-                  onTap: () => AppNavigator.openArtist(context, artist),
-                );
-              },
-            ),
-          ),
-          const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xl)),
-        ],
-        if (showAlbums) ...[
-          SliverPadding(
-            padding: headerPadding,
-            sliver: SliverToBoxAdapter(
-              child: SectionHeader(
-                title: 'Albums',
-                count: results.albums.length,
-                expressive: false,
-              ),
-            ),
-          ),
-          SliverPadding(
-            padding: rowPadding,
-            sliver: SliverList.builder(
-              itemCount: results.albums.length,
-              itemBuilder: (context, index) {
-                final album = results.albums[index];
-                return _ResultRow(
-                  key: ValueKey('album:${album.key}'),
-                  title: album.displayName,
-                  subtitle: album.artist,
-                  artworkPath: album.artworkPath,
-                  shape: ArtworkShape.album,
-                  onTap: () => AppNavigator.openAlbum(context, album),
-                  like: AlbumLikeButton(album: album),
-                );
-              },
-            ),
-          ),
-          const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xl)),
-        ],
-        if (showTracks)
-          for (final group in groups) ...[
             SliverPadding(
               padding: headerPadding,
-              // The source, in the quietest register the design has. It is a
-              // note in the margin of the results, not a heading somebody
-              // arrived at — which is the whole difference between one search
-              // and one search per library.
               sliver: SliverToBoxAdapter(
-                child: UtilityLabel(
-                  group.label,
-                  trailing: '${group.tracks.length}',
+                child: SectionHeader(
+                  title: 'Artists',
+                  count: artists.length,
+                  expressive: false,
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: rowPadding,
+              sliver: SliverList.builder(
+                itemCount: artists.length,
+                itemBuilder: (context, index) {
+                  final artist = artists[index];
+                  return _ResultRow(
+                    key: ValueKey('artist:${artist.key}'),
+                    title: artist.name,
+                    subtitle: pluralize(artist.tracks.length, 'song'),
+                    artworkPath: artist.artworkPath,
+                    shape: ArtworkShape.artist,
+                    onTap: () => AppNavigator.openArtist(context, artist),
+                  );
+                },
+              ),
+            ),
+            const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xl)),
+          ],
+          if (showAlbums) ...[
+            SliverPadding(
+              padding: headerPadding,
+              sliver: SliverToBoxAdapter(
+                child: SectionHeader(
+                  title: 'Albums',
+                  count: albums.length,
+                  expressive: false,
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: rowPadding,
+              sliver: SliverList.builder(
+                itemCount: albums.length,
+                itemBuilder: (context, index) {
+                  final album = albums[index];
+                  return _ResultRow(
+                    key: ValueKey('album:${album.key}'),
+                    title: album.displayName,
+                    subtitle: album.artist,
+                    artworkPath: album.artworkPath,
+                    shape: ArtworkShape.album,
+                    onTap: () => AppNavigator.openAlbum(context, album),
+                    like: AlbumLikeButton(album: album),
+                  );
+                },
+              ),
+            ),
+            const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xl)),
+          ],
+          if (showTracks)
+            for (final group in groups) ...[
+              SliverPadding(
+                padding: headerPadding,
+                // The source, in the quietest register the design has. It is a
+                // note in the margin of the results, not a heading somebody
+                // arrived at — which is the whole difference between one search
+                // and one search per library.
+                sliver: SliverToBoxAdapter(
+                  child: UtilityLabel(
+                    group.label,
+                    trailing: '${group.tracks.length}',
+                  ),
+                ),
+              ),
+              SliverPadding(
+                padding: rowPadding,
+                sliver: TrackListSliver(
+                  tracks: group.tracks,
+                  queueTitle: 'Search results',
+                  // The label above this run already names the library, and it
+                  // names it once for the whole run rather than once per row.
+                  // Repeating it under every song would make the grouping look
+                  // like a coincidence. The state is not withheld with it: a
+                  // result from a library that is asleep still says so.
+                  showSource: false,
+                ),
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: AppSpace.lg)),
+            ],
+          // Last, and headed rather than folded in among the releases.
+          //
+          // These are what the service's users uploaded rather than what its
+          // catalogue licensed: the remix, the demo, the live take, the song that
+          // was never released anywhere else. Worth having — often it is the only
+          // copy in existence — and worth saying so about, because one popular
+          // song can carry thirty covers of itself and mixing them into the run
+          // above would bury the record under them.
+          if (showVideos) ...[
+            SliverPadding(
+              padding: headerPadding,
+              sliver: SliverToBoxAdapter(
+                child: SectionHeader(
+                  title: 'Videos',
+                  count: videos.length,
+                  expressive: false,
                 ),
               ),
             ),
             SliverPadding(
               padding: rowPadding,
               sliver: TrackListSliver(
-                tracks: group.tracks,
+                tracks: videos,
                 queueTitle: 'Search results',
-                // The label above this run already names the library, and it
-                // names it once for the whole run rather than once per row.
-                // Repeating it under every song would make the grouping look
-                // like a coincidence. The state is not withheld with it: a
-                // result from a library that is asleep still says so.
+                // The heading above says where the whole run came from, once,
+                // for the same reason the source labels do.
                 showSource: false,
               ),
             ),
             const SliverToBoxAdapter(child: SizedBox(height: AppSpace.lg)),
           ],
-        // Last, and headed rather than folded in among the releases.
-        //
-        // These are what the service's users uploaded rather than what its
-        // catalogue licensed: the remix, the demo, the live take, the song that
-        // was never released anywhere else. Worth having — often it is the only
-        // copy in existence — and worth saying so about, because one popular
-        // song can carry thirty covers of itself and mixing them into the run
-        // above would bury the record under them.
-        if (showVideos) ...[
-          SliverPadding(
-            padding: headerPadding,
-            sliver: SliverToBoxAdapter(
-              child: SectionHeader(
-                title: 'Videos',
-                count: results.videos.length,
-                expressive: false,
-              ),
-            ),
-          ),
-          SliverPadding(
-            padding: rowPadding,
-            sliver: TrackListSliver(
-              tracks: results.videos,
-              queueTitle: 'Search results',
-              // The heading above says where the whole run came from, once,
-              // for the same reason the source labels do.
-              showSource: false,
-            ),
-          ),
-          const SliverToBoxAdapter(child: SizedBox(height: AppSpace.lg)),
-        ],
           // The foot of the answer: a spinner while a page is on its way, and
           // a button when there is more to be had and nothing has asked for it.
           //
@@ -1684,10 +1845,7 @@ class _ResultRow extends StatelessWidget {
         child: Row(
           children: [
             Expanded(child: body),
-            if (like != null) ...[
-              const SizedBox(width: AppSpace.xxs),
-              like!,
-            ],
+            if (like != null) ...[const SizedBox(width: AppSpace.xxs), like!],
             Icon(
               Icons.chevron_right_rounded,
               size: 20,
@@ -1730,10 +1888,11 @@ class GenreScreen extends StatelessWidget {
     // list never compares equal to the last one, so the page would rebuild
     // behind its own playback.
     final source = context.select<LibraryStore, List<Track>>((s) => s.tracks);
-    final tracks = source
-        .where((t) => (t.genre?.trim().toLowerCase() ?? '') == needle)
-        .toList()
-      ..sort(compareTracksByTitle);
+    final tracks =
+        source
+            .where((t) => (t.genre?.trim().toLowerCase() ?? '') == needle)
+            .toList()
+          ..sort(compareTracksByTitle);
     final gutter = Layout.gutter(Layout.of(context));
 
     return Scaffold(

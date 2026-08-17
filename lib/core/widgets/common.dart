@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/platform.dart';
@@ -302,6 +303,17 @@ class InfoRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Copies [url] to the clipboard and confirms it happened.
+///
+/// The one place this app writes to the clipboard, so a track, an album and
+/// an artist all say "Copied." the same way rather than each inventing its
+/// own confirmation.
+Future<void> copyLinkToClipboard(BuildContext context, String url) async {
+  await Clipboard.setData(ClipboardData(text: url));
+  if (!context.mounted) return;
+  showAppMessage(context, 'Copied.');
 }
 
 /// Shows a transient message using the app's snack bar styling.

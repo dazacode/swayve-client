@@ -111,6 +111,24 @@ class Album {
     return null;
   }
 
+  /// Where a person can view this release on the service it came from.
+  ///
+  /// The SDK's own `SwayveAlbum` carries no page of its own — a plugin release
+  /// is an id, a title, credits and a track listing, and none of those is an
+  /// address. What every track of a plugin release *does* carry is its own
+  /// song page (`Track.sourceUrl`), so the first one that has one stands in,
+  /// the same way [artworkPath] stands in with a track's cover when the
+  /// release has no sleeve of its own. It is honestly a song's page rather
+  /// than the record's — there is no better answer to be had until a provider
+  /// publishes one — which is why the action built on this says "Copy link"
+  /// rather than naming the album specifically.
+  String? get sourceUrl {
+    for (final track in tracks) {
+      if (track.sourceUrl != null) return track.sourceUrl;
+    }
+    return null;
+  }
+
   Duration get duration =>
       tracks.fold(Duration.zero, (total, t) => total + t.duration);
 
@@ -179,6 +197,19 @@ class Artist {
 
   int get downloadedCount =>
       tracks.where((t) => t.syncState == SyncState.downloaded).length;
+
+  /// Where the details on this page came from, when they came from anywhere
+  /// nameable.
+  ///
+  /// [profile.sourceUrl] is written by exactly one thing today — the
+  /// Wikipedia lookup in `artist_service.dart`, which stores the article's own
+  /// address alongside its CC BY-SA text. `SwayveArtist`, the plugin SDK's own
+  /// shape for a performer, carries no page of its own — an id, a name, an
+  /// image, some genres — so there is no plugin equivalent of `Track.sourceUrl`
+  /// to fall back to here the way [Album.sourceUrl] falls back to a song's
+  /// page. An artist credited only by a plugin, with no biography ever fetched,
+  /// has nothing this can return.
+  String? get sourceUrl => profile?.sourceUrl;
 }
 
 /// Groups tracks into albums, ordered by disc then track number.

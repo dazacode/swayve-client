@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:music_sync/core/database/app_database.dart';
 import 'package:music_sync/core/models/track.dart';
 import 'package:music_sync/core/plugins/plugin_catalog.dart';
@@ -30,8 +32,36 @@ void main() {
   late PluginManager manager;
   late PluginCatalog catalog;
 
+  /// Waits for [condition] to hold, polling with real delays.
+  ///
+  /// [pumpEventQueue] drains microtasks and zero-length timers, which is
+  /// enough for the async chains most tests here wait on. It is not enough
+  /// for one that ends in real file I/O — writing a downloaded cover to disk
+  /// — which completes on its own OS-driven schedule. This polls for that
+  /// instead of guessing at how many rounds would be enough.
+  Future<void> waitUntil(
+    bool Function() condition, {
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    final DateTime deadline = DateTime.now().add(timeout);
+    while (!condition()) {
+      if (DateTime.now().isAfter(deadline)) {
+        fail('Condition not met within $timeout.');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+  }
+
   /// Starts a catalogue over whichever fake plugins [make] describes.
-  Future<void> start(Map<String, FakePlugin Function()> make) async {
+  ///
+  /// [httpClient] is null by default, which leaves artwork downloads unable
+  /// to succeed — every test that never puts a URL on a `fakePluginTrack` or
+  /// in a `FakeArtworkProvider` never asks it to try. A test about the
+  /// download itself passes one in.
+  Future<void> start(
+    Map<String, FakePlugin Function()> make, {
+    http.Client? httpClient,
+  }) async {
     manager = PluginManager(
       database: db,
       paths: paths,
@@ -42,6 +72,7 @@ void main() {
       database: db,
       library: library,
       paths: paths,
+      httpClient: httpClient,
       // Never the real one. These are about what a plugin publishes, and a
       // suite that sent a request per release to a donated public service
       // every time it ran would be slow, rude, and green or red depending on
@@ -87,7 +118,8 @@ void main() {
       expect(
         library.allTracks.map((Track t) => t.title),
         containsAll(<String>['First Song', 'Second Song']),
-        reason: 'The whole point of filing them is that the ordinary search, '
+        reason:
+            'The whole point of filing them is that the ordinary search, '
             'the ordinary rows and the ordinary hearts find them without '
             'knowing plugins exist.',
       );
@@ -190,24 +222,28 @@ void main() {
       expect(
         outcome.partial,
         isTrue,
-        reason: 'An empty result and a source that could not look are '
+        reason:
+            'An empty result and a source that could not look are '
             'different facts, and only one of them is "NO MATCHES".',
       );
     });
 
-    test('a plugin throwing something that is not an SDK error is contained',
-        () async {
-      installFakePlugin(db, id: alpha, name: 'Alpha');
-      await start(<String, FakePlugin Function()>{
-        alpha: () =>
-            FakePlugin(search: FakeSearchProvider(failure: StateError('boom'))),
-      });
+    test(
+      'a plugin throwing something that is not an SDK error is contained',
+      () async {
+        installFakePlugin(db, id: alpha, name: 'Alpha');
+        await start(<String, FakePlugin Function()>{
+          alpha: () => FakePlugin(
+            search: FakeSearchProvider(failure: StateError('boom')),
+          ),
+        });
 
-      final outcome = await catalog.search('song');
+        final outcome = await catalog.search('song');
 
-      expect(outcome.failures, hasLength(1));
-      expect(outcome.failures.single.message, contains('Alpha'));
-    });
+        expect(outcome.failures, hasLength(1));
+        expect(outcome.failures.single.message, contains('Alpha'));
+      },
+    );
 
     test('a plugin claiming partial results says so', () async {
       installFakePlugin(db, id: alpha, name: 'Alpha');
@@ -260,7 +296,8 @@ void main() {
       expect(
         library_.canDownload(),
         isFalse,
-        reason: 'Exactly the shape a shared library already has, so every row '
+        reason:
+            'Exactly the shape a shared library already has, so every row '
             'in the app already knows how to draw it.',
       );
     });
@@ -314,7 +351,8 @@ void main() {
       expect(
         library.allTracks.map((Track t) => t.title),
         containsAll(<String>['Opener', 'Closer']),
-        reason: 'Before this, the only thing that ever wrote a plugin row was '
+        reason:
+            'Before this, the only thing that ever wrote a plugin row was '
             'a search — so a connected service with a full catalogue read as '
             '"0 songs" until somebody typed something.',
       );
@@ -338,7 +376,8 @@ void main() {
       expect(
         library.allTracks.single.originDeviceId,
         Track.originForPlugin(alpha),
-        reason: 'It is the stamp the library page filters on, so a browse that '
+        reason:
+            'It is the stamp the library page filters on, so a browse that '
             'wrote anything else would fill the table and leave the page empty.',
       );
     });
@@ -386,7 +425,8 @@ void main() {
       expect(
         catalog.hasMore(alpha),
         isFalse,
-        reason: 'A provider at the end of its feed returns no cursor, and the '
+        reason:
+            'A provider at the end of its feed returns no cursor, and the '
             'SDK defines that as the end. The page stops offering more.',
       );
     });
@@ -407,7 +447,8 @@ void main() {
       expect(
         browse.requests.single.sort,
         SwayveSortOrder.popular,
-        reason: 'A chart is a fact about a lot of other people rather than a '
+        reason:
+            'A chart is a fact about a lot of other people rather than a '
             'profile of this one — it needs no history, no identity and no '
             'account, which is what makes it the right front page here.',
       );
@@ -435,7 +476,8 @@ void main() {
       expect(
         library.allTracks.single.title,
         'Anything',
-        reason: '"We asked the wrong question" is not something to make '
+        reason:
+            '"We asked the wrong question" is not something to make '
             'somebody read an empty screen over.',
       );
     });
@@ -459,7 +501,8 @@ void main() {
       expect(
         browse.sorts.last,
         isNull,
-        reason: 'A cursor belongs to the listing that produced it. Continuing '
+        reason:
+            'A cursor belongs to the listing that produced it. Continuing '
             'the default order with a request for the chart is asking one feed '
             'to carry on from another feed\'s bookmark.',
       );
@@ -478,40 +521,44 @@ void main() {
       expect(
         library.allTracks,
         isEmpty,
-        reason: 'A service that only answers searches is a real shape, and it '
+        reason:
+            'A service that only answers searches is a real shape, and it '
             'is not a failure — the page says so rather than showing an error.',
       );
     });
 
-    test('a failure is kept in the plugin\'s own words, and can be retried',
-        () async {
-      installFakePlugin(db, id: alpha, name: 'Alpha');
-      final browse = FakeCatalogProvider(
-        pages: <List<SwayveTrack>>[
-          <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'one')],
-        ],
-        failure: const SwayvePluginUnavailableException('Alpha is down.'),
-      );
-      await start(<String, FakePlugin Function()>{
-        alpha: () => FakePlugin(catalog: browse),
-      });
+    test(
+      'a failure is kept in the plugin\'s own words, and can be retried',
+      () async {
+        installFakePlugin(db, id: alpha, name: 'Alpha');
+        final browse = FakeCatalogProvider(
+          pages: <List<SwayveTrack>>[
+            <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'one')],
+          ],
+          failure: const SwayvePluginUnavailableException('Alpha is down.'),
+        );
+        await start(<String, FakePlugin Function()>{
+          alpha: () => FakePlugin(catalog: browse),
+        });
 
-      await catalog.browse(alpha);
+        await catalog.browse(alpha);
 
-      expect(catalog.browseFailure(alpha)!.message, 'Alpha is down.');
-      expect(catalog.browseFailure(alpha)!.pluginName, 'Alpha');
+        expect(catalog.browseFailure(alpha)!.message, 'Alpha is down.');
+        expect(catalog.browseFailure(alpha)!.pluginName, 'Alpha');
 
-      browse.failure = null;
-      await catalog.browse(alpha);
+        browse.failure = null;
+        await catalog.browse(alpha);
 
-      expect(
-        catalog.browseFailure(alpha),
-        isNull,
-        reason: 'A page that failed once must not become permanent — a phone '
-            'that changed network mid-fetch is the ordinary case.',
-      );
-      expect(library.allTracks, hasLength(1));
-    });
+        expect(
+          catalog.browseFailure(alpha),
+          isNull,
+          reason:
+              'A page that failed once must not become permanent — a phone '
+              'that changed network mid-fetch is the ordinary case.',
+        );
+        expect(library.allTracks, hasLength(1));
+      },
+    );
 
     test('a plugin that is not running is not asked', () async {
       installFakePlugin(db, id: alpha, name: 'Alpha', enabled: false);
@@ -530,31 +577,134 @@ void main() {
       expect(library.allTracks, isEmpty);
     });
 
-    test('switching a plugin off and on again re-reads its catalogue',
-        () async {
+    test(
+      'switching a plugin off and on again re-reads its catalogue',
+      () async {
+        installFakePlugin(db, id: alpha, name: 'Alpha');
+        await start(<String, FakePlugin Function()>{
+          alpha: () => FakePlugin(
+            catalog: FakeCatalogProvider(
+              pages: <List<SwayveTrack>>[
+                <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'one')],
+              ],
+            ),
+          ),
+        });
+        await catalog.browse(alpha);
+        expect(library.allTracks, hasLength(1));
+
+        await manager.setEnabled(alpha, false);
+        await manager.setEnabled(alpha, true);
+        await catalog.browse(alpha);
+
+        expect(
+          library.allTracks,
+          hasLength(1),
+          reason:
+              'The rows it left behind were dropped with it, so the mark '
+              'saying "already asked" has to go with them or the library comes '
+              'back permanently empty.',
+        );
+      },
+    );
+  });
+
+  group('opening a plugin library retries any row still missing a cover', () {
+    test('a row with no cover gets one from the artwork provider on the '
+        'next visit', () async {
       installFakePlugin(db, id: alpha, name: 'Alpha');
+      final artwork = FakeArtworkProvider(
+        images: <String, Uri>{'one': Uri.parse('https://example.com/one.jpg')},
+      );
+      final http.Client client = MockClient((http.Request request) async {
+        if (request.url.toString() == 'https://example.com/one.jpg') {
+          return http.Response.bytes(<int>[1, 2, 3], 200);
+        }
+        return http.Response('not found', 404);
+      });
       await start(<String, FakePlugin Function()>{
         alpha: () => FakePlugin(
+          // No `artwork:` on the track itself — the same shape a row filed
+          // before the plugin learned a fallback for it would have, or one
+          // whose download simply failed the first time.
           catalog: FakeCatalogProvider(
             pages: <List<SwayveTrack>>[
               <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'one')],
             ],
           ),
+          artwork: artwork,
         ),
-      });
-      await catalog.browse(alpha);
-      expect(library.allTracks, hasLength(1));
+      }, httpClient: client);
 
-      await manager.setEnabled(alpha, false);
-      await manager.setEnabled(alpha, true);
       await catalog.browse(alpha);
+      await pumpEventQueue();
+      expect(
+        library.allTracks.single.artworkPath,
+        isNull,
+        reason:
+            'The track itself carried no artwork, so the ordinary '
+            'search/browse download path had nothing to fetch, and the row '
+            'this call just inserted is not yet "a row missing its cover" — '
+            'it is still being asked about by the page fetch that filed it.',
+      );
+
+      // The library page is opened again — the ordinary way a row that
+      // missed its cover the first time gets read back at all.
+      await catalog.browse(alpha);
+      await waitUntil(() => library.allTracks.single.artworkPath != null);
 
       expect(
-        library.allTracks,
-        hasLength(1),
-        reason: 'The rows it left behind were dropped with it, so the mark '
-            'saying "already asked" has to go with them or the library comes '
-            'back permanently empty.',
+        artwork.asked,
+        contains(const SwayveMediaId(alpha, 'one')),
+        reason:
+            '`SwayveArtworkProvider` is registered for exactly this — a '
+            'lookup by id alone, with no search result or album page needed '
+            'to carry an image along — and was never read before this.',
+      );
+      final String? path = library.allTracks.single.artworkPath;
+      expect(path, isNotNull);
+      expect(File(path!).existsSync(), isTrue);
+    });
+
+    test('a row that already has a cover is left alone', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final artwork = FakeArtworkProvider(
+        images: <String, Uri>{'one': Uri.parse('https://example.com/one.jpg')},
+      );
+      final http.Client client = MockClient(
+        (http.Request request) async =>
+            http.Response.bytes(<int>[1, 2, 3], 200),
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(
+          catalog: FakeCatalogProvider(
+            pages: <List<SwayveTrack>>[
+              <SwayveTrack>[
+                fakePluginTrack(
+                  pluginId: alpha,
+                  value: 'one',
+                  artwork: Uri.parse('https://example.com/already.jpg'),
+                ),
+              ],
+            ],
+          ),
+          artwork: artwork,
+        ),
+      }, httpClient: client);
+
+      await catalog.browse(alpha);
+      await waitUntil(() => library.allTracks.single.artworkPath != null);
+
+      await catalog.browse(alpha);
+      await pumpEventQueue();
+
+      expect(
+        artwork.asked,
+        isEmpty,
+        reason:
+            'A row that already has a cover is not "stuck", and asking '
+            'the provider about it anyway would be a request the plugin '
+            'never needed to answer.',
       );
     });
   });
@@ -604,7 +754,8 @@ void main() {
       expect(
         library.allTracks.map((Track t) => t.title),
         containsAll(<String>['Opener', 'The Duet']),
-        reason: 'A release published by a service is not derivable from the '
+        reason:
+            'A release published by a service is not derivable from the '
             'songs this phone happens to hold — it has to be asked for.',
       );
     });
@@ -620,7 +771,8 @@ void main() {
       expect(
         library.allTracks.map((Track t) => t.albumKey).toSet(),
         hasLength(1),
-        reason: 'Grouping by the credited artist splits a record with a guest '
+        reason:
+            'Grouping by the credited artist splits a record with a guest '
             'on it into several. The release id is what stops that.',
       );
       expect(library.albums, hasLength(1));
@@ -638,13 +790,15 @@ void main() {
       expect(
         library.allTracks.map((Track t) => t.albumArtist).toSet(),
         <String>{'Aster Vale'},
-        reason: 'The artist of a record is not the artist of each song on it. '
+        reason:
+            'The artist of a record is not the artist of each song on it. '
             'The duet credits its guest; the album does not.',
       );
       expect(
         library.allTracks.firstWhere((Track t) => t.title == 'The Duet').artist,
         'Aster Vale, Someone Else',
-        reason: 'The song keeps its own credit. Only the album-level one is '
+        reason:
+            'The song keeps its own credit. Only the album-level one is '
             'taken from the release.',
       );
     });
@@ -664,7 +818,8 @@ void main() {
       expect(
         byTitle['Opener']!.explicit,
         isFalse,
-        reason: 'Two cuts of a song are two recordings with two ids, and both '
+        reason:
+            'Two cuts of a song are two recordings with two ids, and both '
             'are listed. Without this they are a duplicate the app appears to '
             'have drawn twice.',
       );
@@ -692,8 +847,10 @@ void main() {
       });
 
       await catalog.openAlbum('swayve://$alpha/MPREb_1');
-      expect(catalog.albumFailure('swayve://$alpha/MPREb_1')!.message,
-          'Alpha is down.');
+      expect(
+        catalog.albumFailure('swayve://$alpha/MPREb_1')!.message,
+        'Alpha is down.',
+      );
 
       browse.failure = null;
       await catalog.openAlbum('swayve://$alpha/MPREb_1');
@@ -716,129 +873,140 @@ void main() {
       expect(library.allTracks, isEmpty);
     });
 
-    test('a release no catalogue claims falls back to a playlist provider',
-        () async {
-      installFakePlugin(db, id: alpha, name: 'Alpha');
-      final tracks = <SwayveTrack>[
-        fakePluginTrack(
-          pluginId: alpha,
-          value: 'one',
-          title: 'Song A',
-          artist: 'Artist A',
-        ),
-        fakePluginTrack(
-          pluginId: alpha,
-          value: 'two',
-          title: 'Song B',
-          artist: 'Artist B',
-        ),
-      ];
-      final playlist = FakePlaylistProvider(
-        tracksById: <String, List<SwayveTrack>>{'PL1': tracks},
-      );
-      await start(<String, FakePlugin Function()>{
-        alpha: () => FakePlugin(
-              catalog: FakeCatalogProvider(),
-              playlist: playlist,
-            ),
-      });
-
-      await catalog.openAlbum('swayve://$alpha/PL1');
-
-      expect(
-        playlist.lookups,
-        hasLength(1),
-        reason: 'No catalogue provider claimed this as an album, so the '
-            'playlist provider is the one plugins actually have for a plain '
-            'set.',
-      );
-      expect(
-        library.allTracks.map((Track t) => t.title),
-        containsAll(<String>['Song A', 'Song B']),
-      );
-      expect(
-        library.allTracks.map((Track t) => t.artist).toSet(),
-        <String>{'Artist A', 'Artist B'},
-        reason: 'A playlist has no single artist to credit the whole page '
-            'to, unlike an album — each row keeps its own rather than being '
-            'filed under a blank or invented name.',
-      );
-    });
-
-    test('a release a search already touched is completed, not duplicated',
-        () async {
-      installFakePlugin(db, id: alpha, name: 'Alpha');
-      final browse = recordWithAGuest();
-      await start(<String, FakePlugin Function()>{
-        alpha: () => FakePlugin(
-          catalog: browse,
-          search: FakeSearchProvider(
-            tracks: <SwayveTrack>[
-              fakePluginTrack(
-                pluginId: alpha,
-                value: 'one',
-                title: 'Opener',
-                artist: 'Aster Vale',
-                album: 'Long Way Home',
-              ),
-            ],
+    test(
+      'a release no catalogue claims falls back to a playlist provider',
+      () async {
+        installFakePlugin(db, id: alpha, name: 'Alpha');
+        final tracks = <SwayveTrack>[
+          fakePluginTrack(
+            pluginId: alpha,
+            value: 'one',
+            title: 'Song A',
+            artist: 'Artist A',
           ),
-        ),
-      });
+          fakePluginTrack(
+            pluginId: alpha,
+            value: 'two',
+            title: 'Song B',
+            artist: 'Artist B',
+          ),
+        ];
+        final playlist = FakePlaylistProvider(
+          tracksById: <String, List<SwayveTrack>>{'PL1': tracks},
+        );
+        await start(<String, FakePlugin Function()>{
+          alpha: () =>
+              FakePlugin(catalog: FakeCatalogProvider(), playlist: playlist),
+        });
 
-      // The row a search files carries no release id — the result named the
-      // album without identifying it — so it groups the old way until the
-      // release is opened.
-      await catalog.search('opener');
-      expect(library.allTracks, hasLength(1));
+        await catalog.openAlbum('swayve://$alpha/PL1');
 
-      await catalog.openAlbum('swayve://$alpha/MPREb_1');
+        expect(
+          playlist.lookups,
+          hasLength(1),
+          reason:
+              'No catalogue provider claimed this as an album, so the '
+              'playlist provider is the one plugins actually have for a plain '
+              'set.',
+        );
+        expect(
+          library.allTracks.map((Track t) => t.title),
+          containsAll(<String>['Song A', 'Song B']),
+        );
+        expect(
+          library.allTracks.map((Track t) => t.artist).toSet(),
+          <String>{'Artist A', 'Artist B'},
+          reason:
+              'A playlist has no single artist to credit the whole page '
+              'to, unlike an album — each row keeps its own rather than being '
+              'filed under a blank or invented name.',
+        );
+      },
+    );
 
-      expect(
-        library.allTracks,
-        hasLength(2),
-        reason: 'The same song keyed by the same media id is one row, and the '
-            'lookup fills in what the search could not say.',
-      );
-      expect(library.albums, hasLength(1));
-    });
+    test(
+      'a release a search already touched is completed, not duplicated',
+      () async {
+        installFakePlugin(db, id: alpha, name: 'Alpha');
+        final browse = recordWithAGuest();
+        await start(<String, FakePlugin Function()>{
+          alpha: () => FakePlugin(
+            catalog: browse,
+            search: FakeSearchProvider(
+              tracks: <SwayveTrack>[
+                fakePluginTrack(
+                  pluginId: alpha,
+                  value: 'one',
+                  title: 'Opener',
+                  artist: 'Aster Vale',
+                  album: 'Long Way Home',
+                ),
+              ],
+            ),
+          ),
+        });
+
+        // The row a search files carries no release id — the result named the
+        // album without identifying it — so it groups the old way until the
+        // release is opened.
+        await catalog.search('opener');
+        expect(library.allTracks, hasLength(1));
+
+        await catalog.openAlbum('swayve://$alpha/MPREb_1');
+
+        expect(
+          library.allTracks,
+          hasLength(2),
+          reason:
+              'The same song keyed by the same media id is one row, and the '
+              'lookup fills in what the search could not say.',
+        );
+        expect(library.albums, hasLength(1));
+      },
+    );
   });
 
   group('opening an artist\'s activity asks their own plugin for it', () {
     String artistId(String pluginId) => SwayveMediaId(pluginId, 'artist-1').uri;
 
-    test('liked and reposted tracks both arrive and file as ordinary tracks',
-        () async {
-      installFakePlugin(db, id: alpha, name: 'Alpha');
-      final activity = FakeArtistActivityProvider(
-        likedPages: <List<SwayveTrack>>[
-          <SwayveTrack>[
-            fakePluginTrack(pluginId: alpha, value: 'liked-1', title: 'Liked One'),
+    test(
+      'liked and reposted tracks both arrive and file as ordinary tracks',
+      () async {
+        installFakePlugin(db, id: alpha, name: 'Alpha');
+        final activity = FakeArtistActivityProvider(
+          likedPages: <List<SwayveTrack>>[
+            <SwayveTrack>[
+              fakePluginTrack(
+                pluginId: alpha,
+                value: 'liked-1',
+                title: 'Liked One',
+              ),
+            ],
           ],
-        ],
-        repostedPages: <List<SwayveTrack>>[
-          <SwayveTrack>[
-            fakePluginTrack(
-              pluginId: alpha,
-              value: 'reposted-1',
-              title: 'Reposted One',
-            ),
+          repostedPages: <List<SwayveTrack>>[
+            <SwayveTrack>[
+              fakePluginTrack(
+                pluginId: alpha,
+                value: 'reposted-1',
+                title: 'Reposted One',
+              ),
+            ],
           ],
-        ],
-      );
-      await start(<String, FakePlugin Function()>{
-        alpha: () => FakePlugin(artistActivity: activity),
-      });
+        );
+        await start(<String, FakePlugin Function()>{
+          alpha: () => FakePlugin(artistActivity: activity),
+        });
 
-      await catalog.openArtistActivity(artistId(alpha));
+        await catalog.openArtistActivity(artistId(alpha));
 
-      expect(
-        library.allTracks.map((Track t) => t.title),
-        containsAll(<String>['Liked One', 'Reposted One']),
-      );
-      expect(catalog.likedTrackIdsFor(artistId(alpha)), hasLength(1));
-      expect(catalog.repostedTrackIdsFor(artistId(alpha)), hasLength(1));
-    });
+        expect(
+          library.allTracks.map((Track t) => t.title),
+          containsAll(<String>['Liked One', 'Reposted One']),
+        );
+        expect(catalog.likedTrackIdsFor(artistId(alpha)), hasLength(1));
+        expect(catalog.repostedTrackIdsFor(artistId(alpha)), hasLength(1));
+      },
+    );
 
     test('a second visit does not ask again', () async {
       installFakePlugin(db, id: alpha, name: 'Alpha');
@@ -899,40 +1067,48 @@ void main() {
       expect(catalog.likedTrackIdsFor(artistId(alpha)), isEmpty);
     });
 
-    test('loading more takes the next page of just the feed asked for',
-        () async {
-      installFakePlugin(db, id: alpha, name: 'Alpha');
-      final activity = FakeArtistActivityProvider(
-        likedPages: <List<SwayveTrack>>[
-          <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'liked-1')],
-          <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'liked-2')],
-        ],
-        repostedPages: <List<SwayveTrack>>[
-          <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'reposted-1')],
-        ],
-      );
-      await start(<String, FakePlugin Function()>{
-        alpha: () => FakePlugin(artistActivity: activity),
-      });
+    test(
+      'loading more takes the next page of just the feed asked for',
+      () async {
+        installFakePlugin(db, id: alpha, name: 'Alpha');
+        final activity = FakeArtistActivityProvider(
+          likedPages: <List<SwayveTrack>>[
+            <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'liked-1')],
+            <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'liked-2')],
+          ],
+          repostedPages: <List<SwayveTrack>>[
+            <SwayveTrack>[
+              fakePluginTrack(pluginId: alpha, value: 'reposted-1'),
+            ],
+          ],
+        );
+        await start(<String, FakePlugin Function()>{
+          alpha: () => FakePlugin(artistActivity: activity),
+        });
 
-      await catalog.openArtistActivity(artistId(alpha));
-      expect(
-        catalog.hasMoreArtistActivity(artistId(alpha), reposts: false),
-        isTrue,
-      );
-      expect(
-        catalog.hasMoreArtistActivity(artistId(alpha), reposts: true),
-        isFalse,
-      );
+        await catalog.openArtistActivity(artistId(alpha));
+        expect(
+          catalog.hasMoreArtistActivity(artistId(alpha), reposts: false),
+          isTrue,
+        );
+        expect(
+          catalog.hasMoreArtistActivity(artistId(alpha), reposts: true),
+          isFalse,
+        );
 
-      await catalog.loadMoreArtistActivity(artistId(alpha), reposts: false);
+        await catalog.loadMoreArtistActivity(artistId(alpha), reposts: false);
 
-      expect(catalog.likedTrackIdsFor(artistId(alpha)), hasLength(2));
-      expect(catalog.repostedTrackIdsFor(artistId(alpha)), hasLength(1));
-      expect(activity.repostedLookups, hasLength(1),
-          reason: 'Asking to load more of the liked feed must not re-ask the '
-              'reposted one.');
-    });
+        expect(catalog.likedTrackIdsFor(artistId(alpha)), hasLength(2));
+        expect(catalog.repostedTrackIdsFor(artistId(alpha)), hasLength(1));
+        expect(
+          activity.repostedLookups,
+          hasLength(1),
+          reason:
+              'Asking to load more of the liked feed must not re-ask the '
+              'reposted one.',
+        );
+      },
+    );
   });
 
   group('switching a plugin off takes its music with it', () {
@@ -960,7 +1136,8 @@ void main() {
       expect(
         library.allTracks.single.pluginId,
         beta,
-        reason: 'Only the plugin that was switched off. A disabled plugin '
+        reason:
+            'Only the plugin that was switched off. A disabled plugin '
             'cannot resolve a source, so leaving its songs listed would leave '
             'rows that do nothing when tapped — but its neighbour is fine.',
       );
@@ -987,7 +1164,8 @@ void main() {
       expect(
         library.allTracks.single.liked,
         isTrue,
-        reason: 'Likes are keyed by content hash and the hash for a plugin '
+        reason:
+            'Likes are keyed by content hash and the hash for a plugin '
             'item is derived from its media id, so switching the plugin back '
             'on mints the same hash. Somebody who turns a service off for a '
             'week gets their hearts back with it.',
@@ -1056,7 +1234,8 @@ void main() {
       expect(
         stream.resolutions,
         1,
-        reason: 'Starting a queue asks once to decide what belongs in it and '
+        reason:
+            'Starting a queue asks once to decide what belongs in it and '
             'again when the song comes round. Two round trips for one answer '
             'is a round trip nobody needed.',
       );
@@ -1132,7 +1311,8 @@ void main() {
     expect(
       manager.isActive(alpha),
       isTrue,
-      reason: 'Before restore() existed, an installed plugin was a database '
+      reason:
+          'Before restore() existed, an installed plugin was a database '
           'row and nothing else after a restart: it read as switched on, '
           'supplied no results, and played nothing.',
     );
@@ -1172,7 +1352,8 @@ void main() {
       expect(
         catalog.hasMoreResults,
         isTrue,
-        reason: 'The provider handed back a cursor. Nothing used to read it, '
+        reason:
+            'The provider handed back a cursor. Nothing used to read it, '
             'so twenty results per plugin was the end of the answer however '
             'much the service still had.',
       );
@@ -1186,8 +1367,14 @@ void main() {
 
       expect(
         library.search('beat').tracks.map((Track t) => t.title),
-        containsAll(<String>['Beat One', 'Beat Two', 'Beat Three', 'Beat Four']),
-        reason: 'A page is added to the answer, not swapped for it. Replacing '
+        containsAll(<String>[
+          'Beat One',
+          'Beat Two',
+          'Beat Three',
+          'Beat Four',
+        ]),
+        reason:
+            'A page is added to the answer, not swapped for it. Replacing '
             'would move the rows out from under somebody mid-scroll.',
       );
     });
@@ -1202,7 +1389,8 @@ void main() {
       expect(
         catalog.hasMoreResults,
         isFalse,
-        reason: 'The last page carries no cursor, which is the SDK\'s way of '
+        reason:
+            'The last page carries no cursor, which is the SDK\'s way of '
             'saying that was all of it. A host that kept asking would restart '
             'the shelf and file the first page again as though it were new.',
       );
@@ -1229,7 +1417,8 @@ void main() {
       expect(
         search.queries[1].cursor,
         isNotNull,
-        reason: 'A continuation belongs to the provider that issued it. Asking '
+        reason:
+            'A continuation belongs to the provider that issued it. Asking '
             'again with no cursor would hand back the first page a second '
             'time, as though those songs were new.',
       );
@@ -1245,7 +1434,8 @@ void main() {
       expect(
         search.queries.last.cursor,
         isNull,
-        reason: 'A cursor bookmarks one answer. Carrying it into a different '
+        reason:
+            'A cursor bookmarks one answer. Carrying it into a different '
             'question would resume a search nobody is running.',
       );
     });
@@ -1268,7 +1458,8 @@ void main() {
       expect(
         search.queries,
         hasLength(1),
-        reason: 'A provider that cannot page returns no cursor, and a host '
+        reason:
+            'A provider that cannot page returns no cursor, and a host '
             'that asked anyway would be re-running the same search for the '
             'same results on every scroll.',
       );

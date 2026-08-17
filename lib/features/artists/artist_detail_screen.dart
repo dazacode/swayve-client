@@ -13,15 +13,20 @@ import '../../core/plugins/plugin_catalog.dart';
 import '../../core/plugins/plugin_manager.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
-import '../../core/services/source_grouping.dart';
 import '../../core/utils/external_url.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
+import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
 import '../../design/design.dart';
-import '../../mobile/mobile_controller.dart';
 import '../albums/album_detail_screen.dart'
-    show PosterBackButton, PosterGlyphButton, PosterPlayDisc, PosterTextAction;
+    show
+        PosterBackButton,
+        PosterGlyphButton,
+        PosterMoreButton,
+        PosterPlayDisc,
+        PosterSourceBadges,
+        PosterTextAction;
 import '../library/like_actions.dart';
 import '../library/track_list_view.dart';
 import '../player/play_actions.dart';
@@ -250,7 +255,9 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
       safeAreaBottom: false,
       body: CustomScrollView(
         slivers: [
-          const SliverToBoxAdapter(child: PosterBackButton()),
+          SliverToBoxAdapter(
+            child: _ArtistHeaderRow(artist: artist, gutter: gutter),
+          ),
           SliverPadding(
             padding: EdgeInsets.fromLTRB(
               gutter,
@@ -337,6 +344,46 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
   }
 }
 
+/// The back control and, when there is a link to offer, the overflow menu —
+/// on the same line, at the top of the page.
+class _ArtistHeaderRow extends StatelessWidget {
+  const _ArtistHeaderRow({required this.artist, required this.gutter});
+
+  final Artist artist;
+  final double gutter;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      // Only the right inset: [PosterBackButton] already carries its own left
+      // one, and doubling it here would pull the back glyph in from the edge
+      // every other poster starts it at.
+      padding: EdgeInsets.only(right: gutter - AppSpace.xs),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          const PosterBackButton(),
+          PosterMoreButton(
+            title: artist.name,
+            actions: [
+              // [Artist.sourceUrl] is only ever a Wikipedia citation today —
+              // see its doc comment — so this deliberately does not borrow the
+              // album/track wording that names "the service it came from".
+              if (artist.sourceUrl case final String url)
+                AdaptiveAction(
+                  label: 'Copy link',
+                  subtitle: 'Copies where these details came from',
+                  icon: Icons.link_rounded,
+                  onPressed: () => copyLinkToClipboard(context, url),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// The portrait, the name, and what can be done with the artist.
 ///
 /// The circle is pushed to the right of the column and the name is anchored to
@@ -408,8 +455,6 @@ class _ArtistDetails extends StatelessWidget {
   Widget build(BuildContext context) {
     final ink = PosterSurface.inkOf(context);
     final isMobile = context.read<AppRole>().isMobile;
-    final mobile = context.watch<MobileController>();
-    final sources = groupTracksBySource(artist.tracks, mobile, mobile.libraries);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -418,25 +463,10 @@ class _ArtistDetails extends StatelessWidget {
         // Set to the composition rather than to the column: a long name runs
         // off the right edge instead of dropping two type sizes to fit.
         BleedHeadline(artist.name, maxLines: 1),
-        // Only when this artist's songs actually come from more than one
-        // place — the overwhelmingly common single-source case gets no
-        // clutter. What tells "Kanye West, on SoundCloud" apart from
-        // "Kanye West, in your library" is exactly this line.
-        if (sources.length > 1) ...[
-          const SizedBox(height: AppSpace.xs),
-          Wrap(
-            spacing: AppSpace.sm,
-            runSpacing: AppSpace.xxs,
-            children: [
-              for (final source in sources)
-                UtilityLabel(
-                  source.label,
-                  trailing: '${source.tracks.length}',
-                  color: ink,
-                ),
-            ],
-          ),
-        ],
+        // What tells "Kanye West, on SoundCloud" apart from "Kanye West, in
+        // your library" — see [PosterSourceBadges] for why this watches
+        // [MobileController] on its own rather than here.
+        PosterSourceBadges(tracks: artist.tracks, ink: ink),
         const SizedBox(height: AppSpace.md),
         Wrap(
           spacing: AppSpace.lg,
