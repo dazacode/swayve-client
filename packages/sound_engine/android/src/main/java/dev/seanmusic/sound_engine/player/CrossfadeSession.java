@@ -62,12 +62,26 @@ final class CrossfadeSession {
         }
     };
     private boolean finished;
-    /** Whether [onTick] has already made its one readiness check. */
-    private boolean readinessChecked;
     /** Whether the incoming player has reached {@link Player#STATE_READY} at least once. */
     private boolean incomingEverReady;
     private long lastIncomingPositionMs;
     private long lastIncomingProgressElapsedMs;
+    /**
+     * Set the first time the incoming player's position is observed to have
+     * actually moved — proof it is decoding, not just that it accepted the
+     * connection. -1 until then.
+     */
+    private long firstProgressElapsedMs = -1;
+    /**
+     * Set once {@link #firstProgressElapsedMs} has held for
+     * {@link #HEALTH_CONFIRM_MS} — the moment this session starts actually
+     * moving either player's volume. -1 until then.
+     */
+    private long rampStartElapsedMs = -1;
+    /** Whether this session is currently ramping the primary back up after an abort. */
+    private boolean recovering;
+    private long recoveryStartElapsedMs;
+    private float recoveryStartVolume;
 
     /**
      * How long the incoming player is allowed to sit at the same playback
@@ -79,6 +93,25 @@ final class CrossfadeSession {
      * player that never advances rather than one that errors.
      */
     private static final long STALL_TIMEOUT_MS = 600;
+
+    /**
+     * How long the incoming player must show continuous forward progress
+     * before this session trusts it enough to start audibly ramping the
+     * primary down. Without this, a connection that trickles just enough to
+     * dodge {@link #STALL_TIMEOUT_MS} still drags the primary down to near
+     * silence on a fixed clock while nothing is actually coming in — this is
+     * the fix for that: the primary stays at full volume until there's real
+     * proof, so a stream that never arrives costs nothing but silence that
+     * was already there.
+     */
+    private static final long HEALTH_CONFIRM_MS = 150;
+
+    /** How long the primary takes to ramp back to full volume after an abort,
+     * once the fade already had it partway down when the incoming stream was
+     * given up on. Replaces an instant volume snap, which is audible as a
+     * pop precisely because the whole point of this class is that volume
+     * changes here are supposed to be heard as a fade, not a jump. */
+    private static final long RECOVERY_RAMP_MS = 200;
 
     CrossfadeSession(
         Context context,
@@ -116,13 +149,18 @@ final class CrossfadeSession {
         handler.postDelayed(tick, TICK_MS);
     }
 
-    /** Drops the fade because the incoming stream itself failed, restoring
-     * the primary to full volume rather than leaving it ramped down toward a
-     * track that isn't actually going to play. */
+    /** Drops the fade because the incoming stream itself failed, ramping the
+     * primary back to full volume rather than leaving it ramped down toward a
+     * track that isn't actually going to play — or snapping it back in one
+     * step, which is exactly as audible as the ramp down it undoes. */
     private void abort() {
-        if (finished) return;
-        finish();
-        onFailed.run();
+        if (finished || recovering) return;
+        recovering = true;
+        recoveryStartElapsedMs = SystemClock.elapsedRealtime();
+        recoveryStartVolume = primary.getVolume();
+        incoming.setVolume(0f);
+        handler.removeCallbacks(tick);
+        handler.postDelayed(tick, TICK_MS);
     }
 
     /**
@@ -133,7 +171,11 @@ final class CrossfadeSession {
      * should drop its reference either way once true comes back.
      */
     boolean notifyPrimaryIndex(int index) {
-        if (finished || index != targetIndex) return false;
+        // recovering means this session already gave up on the incoming
+        // player — its position is no longer trustworthy to sync the primary
+        // against, even if the primary's own advance happens to land on the
+        // same index while the recovery ramp is still running.
+        if (finished || recovering || index != targetIndex) return false;
         syncPrimaryToIncomingPosition();
         finish();
         return true;
@@ -161,36 +203,29 @@ final class CrossfadeSession {
 
     private void onTick() {
         if (finished) return;
-        final long elapsed = SystemClock.elapsedRealtime() - startElapsedMs;
-        final float t = durationMs > 0
-            ? Math.min(1f, (float) elapsed / (float) durationMs)
-            : 1f;
+        final long nowElapsedMs = SystemClock.elapsedRealtime();
 
-        // A stream that can't tolerate the crossfade's duplicate connection
-        // doesn't necessarily *error* — onPlayerError above only fires for a
-        // hard refusal. Just as often the second connection is simply
-        // throttled: it never errors, it just never buffers, and ramping
-        // volume toward it regardless is how a fade goes silent rather than
-        // failing loudly. If it isn't even ready by the fade's own midpoint,
-        // it isn't going to make it — better to abort now, while the primary
-        // is still audible, than ride the ramp all the way to a stream that
-        // was never going to arrive.
-        if (!readinessChecked && t >= 0.5f) {
-            readinessChecked = true;
-            if (incoming.getPlaybackState() != Player.STATE_READY) {
-                abort();
+        if (recovering) {
+            final float recoveryT = RECOVERY_RAMP_MS > 0
+                ? Math.min(1f, (float) (nowElapsedMs - recoveryStartElapsedMs) / (float) RECOVERY_RAMP_MS)
+                : 1f;
+            primary.setVolume(recoveryStartVolume + (baseVolume - recoveryStartVolume) * recoveryT);
+            if (recoveryT >= 1f) {
+                finish();
+                onFailed.run();
                 return;
             }
+            handler.postDelayed(tick, TICK_MS);
+            return;
         }
 
         // Reaching STATE_READY only proves the opening chunk arrived — a
         // throttled duplicate connection can pass that check and then never
         // deliver another byte, which the state alone can't see. Watched
-        // every tick, not once, because the stall can start at any point in
-        // the fade, not just before the midpoint check above.
+        // every tick so a stall is caught whether it starts before or after
+        // this session has started ramping the primary down.
         if (incoming.getPlaybackState() == Player.STATE_READY) {
             final long positionMs = incoming.getCurrentPosition();
-            final long nowElapsedMs = SystemClock.elapsedRealtime();
             if (!incomingEverReady) {
                 incomingEverReady = true;
                 lastIncomingPositionMs = positionMs;
@@ -198,11 +233,40 @@ final class CrossfadeSession {
             } else if (positionMs != lastIncomingPositionMs) {
                 lastIncomingPositionMs = positionMs;
                 lastIncomingProgressElapsedMs = nowElapsedMs;
+                if (firstProgressElapsedMs < 0) firstProgressElapsedMs = nowElapsedMs;
             } else if (nowElapsedMs - lastIncomingProgressElapsedMs > STALL_TIMEOUT_MS) {
                 abort();
                 return;
             }
         }
+
+        final boolean healthy = firstProgressElapsedMs >= 0
+            && nowElapsedMs - firstProgressElapsedMs >= HEALTH_CONFIRM_MS;
+
+        if (!healthy) {
+            // Nothing has proven itself yet — hold the primary at full
+            // volume rather than ramping it down on a fixed clock toward a
+            // stream that might never arrive. Once this session's whole
+            // window has passed without that proof, there's no time left to
+            // fade audibly anyway: abort and let the ordinary gapless
+            // advance, which never depended on this second connection, take
+            // over instead.
+            if (nowElapsedMs - startElapsedMs >= durationMs) {
+                abort();
+                return;
+            }
+            handler.postDelayed(tick, TICK_MS);
+            return;
+        }
+
+        if (rampStartElapsedMs < 0) rampStartElapsedMs = nowElapsedMs;
+
+        // Runs over whatever time is left until this session's original
+        // deadline, not the full configured duration — confirming health
+        // itself eats into the window, and a fast fade over what's left
+        // reaches the same handoff point rather than running long past it.
+        final long rampBudgetMs = Math.max(50L, (startElapsedMs + durationMs) - rampStartElapsedMs);
+        final float t = Math.min(1f, (float) (nowElapsedMs - rampStartElapsedMs) / (float) rampBudgetMs);
 
         // Equal-power rather than linear: a straight-line crossfade dips in
         // perceived loudness at the midpoint, because two signals at 0.5

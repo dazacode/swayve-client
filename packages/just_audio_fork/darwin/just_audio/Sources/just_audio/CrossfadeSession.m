@@ -14,10 +14,22 @@ static const NSTimeInterval kTickInterval = 1.0 / 60.0;
     BOOL _finished;
     BOOL _rampDone;
     BOOL _observingIncomingItem;
-    BOOL _readinessChecked;
     BOOL _incomingEverReady;
     CMTime _lastIncomingPosition;
     CFAbsoluteTime _lastIncomingProgressTime;
+    // Set the first time the incoming item's position is observed to have
+    // actually moved — proof it is decoding, not just that it accepted the
+    // connection. NAN until then.
+    CFAbsoluteTime _firstProgressTime;
+    // Set once _firstProgressTime has held for kHealthConfirmInterval — the
+    // moment this session starts actually moving either player's volume.
+    // NAN until then.
+    CFAbsoluteTime _rampStartTime;
+    // Whether this session is currently ramping the primary back up after an
+    // abort.
+    BOOL _recovering;
+    CFAbsoluteTime _recoveryStartTime;
+    float _recoveryStartVolume;
 }
 @end
 
@@ -31,6 +43,23 @@ static void *kCrossfadeIncomingStatusContext = &kCrossfadeIncomingStatusContext;
 // request after it throttled or refused, which looks like a player that
 // never advances rather than one that errors.
 static const NSTimeInterval kIncomingStallTimeout = 0.6;
+
+// How long the incoming item must show continuous forward progress before
+// this session trusts it enough to start audibly ramping the primary down.
+// Without this, a connection that trickles just enough to dodge
+// kIncomingStallTimeout still drags the primary down to near silence on a
+// fixed clock while nothing is actually coming in — this is the fix for
+// that: the primary stays at full volume until there's real proof, so a
+// stream that never arrives costs nothing but silence that was already
+// there.
+static const NSTimeInterval kHealthConfirmInterval = 0.15;
+
+// How long the primary takes to ramp back to full volume after an abort,
+// once the fade already had it partway down when the incoming stream was
+// given up on. Replaces an instant volume snap, which is audible as a pop
+// precisely because the whole point of this class is that volume changes
+// here are supposed to be heard as a fade, not a jump.
+static const NSTimeInterval kRecoveryRampInterval = 0.2;
 
 /// Ramped on an NSTimer tick rather than a sample-accurate audio callback —
 /// nothing in the public AVFoundation API hands this plugin a per-buffer hook
@@ -70,6 +99,9 @@ static const NSTimeInterval kIncomingStallTimeout = 0.6;
     _startTime = CFAbsoluteTimeGetCurrent() - MAX(0, fadeElapsedMs) / 1000.0;
     _finished = NO;
     _rampDone = NO;
+    _firstProgressTime = NAN;
+    _rampStartTime = NAN;
+    _recovering = NO;
 
     _incomingItem = item;
     [_incomingItem addObserver:self
@@ -109,14 +141,24 @@ static const NSTimeInterval kIncomingStallTimeout = 0.6;
     [self abort];
 }
 
+// Drops the fade because the incoming item itself failed, ramping the
+// primary back to full volume rather than leaving it ramped down toward a
+// track that isn't actually going to play — or snapping it back in one step,
+// which is exactly as audible as the ramp down it undoes.
 - (void)abort {
-    if (_finished) return;
-    [self finish];
-    if (self.onFailed) self.onFailed();
+    if (_finished || _recovering) return;
+    _recovering = YES;
+    _recoveryStartTime = CFAbsoluteTimeGetCurrent();
+    _recoveryStartVolume = _primary.volume;
+    _incoming.volume = 0.0f;
 }
 
 - (BOOL)notifyPrimaryIndex:(int)index {
-    if (_finished || index != _targetIndex) return NO;
+    // _recovering means this session already gave up on the incoming item —
+    // its position is no longer trustworthy to sync the primary against,
+    // even if the primary's own advance happens to land on the same index
+    // while the recovery ramp is still running.
+    if (_finished || _recovering || index != _targetIndex) return NO;
     [self syncPrimaryToIncomingPosition];
     [self finish];
     return YES;
@@ -145,33 +187,27 @@ static const NSTimeInterval kIncomingStallTimeout = 0.6;
 
 - (void)onTick {
     if (_finished) return;
-    const NSTimeInterval elapsed = CFAbsoluteTimeGetCurrent() - _startTime;
-    const double t = _durationSeconds > 0 ? MIN(1.0, elapsed / _durationSeconds) : 1.0;
+    const CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
 
-    // A stream that can't tolerate the crossfade's duplicate connection
-    // doesn't necessarily *fail* — the KVO above only fires for a hard
-    // refusal. Just as often the second connection is simply throttled: it
-    // never fails, it just never buffers, and ramping volume toward it
-    // regardless is how a fade goes silent rather than failing loudly. If it
-    // isn't even ready by the fade's own midpoint, it isn't going to make it
-    // — better to abort now, while the primary is still audible, than ride
-    // the ramp all the way to a stream that was never going to arrive.
-    if (!_readinessChecked && t >= 0.5) {
-        _readinessChecked = YES;
-        if (_incomingItem.status != AVPlayerItemStatusReadyToPlay) {
-            [self abort];
-            return;
+    if (_recovering) {
+        const double recoveryT = kRecoveryRampInterval > 0
+            ? MIN(1.0, (now - _recoveryStartTime) / kRecoveryRampInterval)
+            : 1.0;
+        _primary.volume = _recoveryStartVolume + (_baseVolume - _recoveryStartVolume) * (float)recoveryT;
+        if (recoveryT >= 1.0) {
+            [self finish];
+            if (self.onFailed) self.onFailed();
         }
+        return;
     }
 
     // Reaching AVPlayerItemStatusReadyToPlay only proves the opening chunk
     // arrived — a throttled duplicate connection can pass that check and
     // then never deliver another byte, which the status alone can't see.
-    // Watched every tick, not once, because the stall can start at any point
-    // in the fade, not just before the midpoint check above.
+    // Watched every tick so a stall is caught whether it starts before or
+    // after this session has started ramping the primary down.
     if (_incomingItem.status == AVPlayerItemStatusReadyToPlay) {
         const CMTime position = _incoming.currentTime;
-        const CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
         if (!_incomingEverReady) {
             _incomingEverReady = YES;
             _lastIncomingPosition = position;
@@ -179,11 +215,37 @@ static const NSTimeInterval kIncomingStallTimeout = 0.6;
         } else if (CMTimeCompare(position, _lastIncomingPosition) != 0) {
             _lastIncomingPosition = position;
             _lastIncomingProgressTime = now;
+            if (isnan(_firstProgressTime)) _firstProgressTime = now;
         } else if (now - _lastIncomingProgressTime > kIncomingStallTimeout) {
             [self abort];
             return;
         }
     }
+
+    const BOOL healthy = !isnan(_firstProgressTime)
+        && (now - _firstProgressTime) >= kHealthConfirmInterval;
+
+    if (!healthy) {
+        // Nothing has proven itself yet — hold the primary at full volume
+        // rather than ramping it down on a fixed clock toward a stream that
+        // might never arrive. Once this session's whole window has passed
+        // without that proof, there's no time left to fade audibly anyway:
+        // abort and let the ordinary gapless advance, which never depended
+        // on this second connection, take over instead.
+        if (now - _startTime >= _durationSeconds) {
+            [self abort];
+        }
+        return;
+    }
+
+    if (isnan(_rampStartTime)) _rampStartTime = now;
+
+    // Runs over whatever time is left until this session's original
+    // deadline, not the full configured duration — confirming health itself
+    // eats into the window, and a fast fade over what's left reaches the
+    // same handoff point rather than running long past it.
+    const NSTimeInterval rampBudget = MAX(0.05, (_startTime + _durationSeconds) - _rampStartTime);
+    const double t = MIN(1.0, (now - _rampStartTime) / rampBudget);
 
     // Equal-power rather than linear: a straight-line crossfade dips in
     // perceived loudness at the midpoint, because two signals at 0.5 gain
