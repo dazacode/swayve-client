@@ -30,6 +30,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
 import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
 
 import '../database/app_database.dart';
@@ -38,7 +39,6 @@ import '../models/music_library.dart';
 import '../models/track.dart';
 import '../services/app_paths.dart';
 import '../services/library_store.dart';
-import 'plugin_cover_art.dart';
 import 'plugin_host_context.dart';
 import 'plugin_manager.dart';
 import 'plugin_track_mapper.dart';
@@ -200,13 +200,11 @@ class PluginCatalog extends ChangeNotifier {
     required LibraryStore library,
     required AppPaths paths,
     http.Client? httpClient,
-    PluginCoverArt? coverArt,
   }) : _plugins = plugins,
        _db = database,
        _library = library,
        _paths = paths,
-       _http = httpClient ?? http.Client(),
-       _covers = coverArt ?? PluginCoverArt(paths: paths) {
+       _http = httpClient ?? http.Client() {
     // Rows belonging to a plugin that is no longer running are rows nothing
     // can play, so they go when it does. Claimed here rather than called from
     // the settings screen: switching a plugin off has to have the same
@@ -232,7 +230,6 @@ class PluginCatalog extends ChangeNotifier {
   final LibraryStore _library;
   final AppPaths _paths;
   final http.Client _http;
-  final PluginCoverArt _covers;
 
   /// How many results to ask each plugin for.
   ///
@@ -255,6 +252,17 @@ class PluginCatalog extends ChangeNotifier {
   /// other. See [_fillArtwork] for why the whole page at once is slower than it
   /// looks.
   static const _artworkAtATime = 6;
+
+  /// What the removed sleeve cache named its files.
+  ///
+  /// The feature that wrote them is gone; this survives only so a repair can
+  /// recognise its leftovers and take them off the rows still pointing at one.
+  static const _sleevePrefix = 'release-';
+
+  /// True when [artworkPath] is one of those leftovers rather than artwork the
+  /// plugin itself published, which [_cacheOne] names `plugin-…`.
+  static bool _isCachedSleeve(String artworkPath) =>
+      p.basename(artworkPath).startsWith(_sleevePrefix);
 
   /// The last playable source resolved for a media id, and when it goes stale.
   ///
@@ -620,28 +628,13 @@ class PluginCatalog extends ChangeNotifier {
   /// decoration on a list nobody is looking at any more — while a browse has no
   /// newer answer to be superseded by, so its covers always land.
   ///
-  /// [upgradeSleeves] is false for exactly one caller: the repair, which has
-  /// just taken wrongly matched sleeves *off* these rows and wants the plugin's
-  /// own artwork back rather than another trip to the archive it is undoing.
+  /// The artwork is the plugin's own and nothing else's. This used to start a
+  /// second hunt alongside it, for the record's sleeve from the Cover Art
+  /// Archive; that whole idea is gone — see the class comment.
   Future<void> _fillArtwork(
     List<({SwayveTrack track, String pluginId})> found, {
     int? generation,
-    bool upgradeSleeves = true,
   }) async {
-    // The sleeve hunt, started here and never waited on.
-    //
-    // It runs alongside the downloads below rather than after them because the
-    // two do not contend: this one spends almost all of its time waiting out
-    // somebody else's rate limit, and the service's own covers are what the
-    // screen draws in the meantime.
-    if (upgradeSleeves) {
-      unawaited(
-        _upgradeCovers([
-          for (final entry in found) entry.track.id.uri,
-        ], generation: generation),
-      );
-    }
-
     final wanted = <String, Uri>{};
     for (final entry in found) {
       final uri = pluginArtworkUri(entry.track);
@@ -763,78 +756,6 @@ class PluginCatalog extends ChangeNotifier {
     _library.reload();
   }
 
-  /// Replaces a release's cover with the sleeve, where the archive has one.
-  ///
-  /// ## The cover, and nothing else
-  ///
-  /// This briefly wrote the release's title, credited artist, year and track
-  /// listing over the rows as well. It no longer does, and must not again: a
-  /// plugin row's text is the service's to answer for, and a second opinion
-  /// matched by name desynchronised rows from the catalogue they belong to —
-  /// most visibly by crediting songs to a stranger, or to the placeholder that
-  /// went out in the query. See `plugin_cover_art.dart` for the full account.
-  ///
-  /// ## Why this runs after everything else
-  ///
-  /// It is the slowest thing in this file by two orders of magnitude, and it is
-  /// the least important. MusicBrainz asks for one request a second, so eight
-  /// releases is eight seconds — but nothing is waiting on it: the rows are
-  /// already filed, the service's own artwork is already downloaded and drawn,
-  /// and this only ever swaps a good picture for a better one. Somebody who
-  /// never looks at the album page never notices it happened, which is the
-  /// correct amount of attention for it to demand.
-  ///
-  /// ## Why the whole release is rewritten at once
-  ///
-  /// A sleeve belongs to the record, not to the song, so the cover that arrives
-  /// for one track is the cover for all twelve. Writing it to only the row that
-  /// prompted the lookup would leave an album page where one song is drawn from
-  /// the archive and the other eleven from the service — visibly two different
-  /// pictures of the same record.
-  ///
-  /// ## Why it asks permission first
-  ///
-  /// It sends an album and an artist name to a third party, which is the exact
-  /// thing `SettingKeys.metadataLookup` exists to be asked about — and the
-  /// settings screen says so in those words. The two hand-driven editors have
-  /// always checked it. This did not: it was the one MusicBrainz request in the
-  /// app that nobody had agreed to, made on every search, for rows somebody was
-  /// only scrolling past. A switch that the background sweep ignores is not a
-  /// switch.
-  ///
-  /// [generation] is the search this belongs to, and null for a browse or an
-  /// album, exactly as in [_fillArtwork].
-  Future<void> _upgradeCovers(
-    Iterable<String> trackIds, {
-    int? generation,
-  }) async {
-    if (!_db.getBoolSetting(SettingKeys.metadataLookup)) return;
-
-    bool superseded() => generation != null && generation != _searchGeneration;
-    if (superseded()) return;
-
-    final rows = _db.tracksByIds(trackIds).values;
-    final requests = coverRequestsFor(rows);
-    if (requests.isEmpty) return;
-
-    await _covers.fetch(
-      requests,
-      isCancelled: superseded,
-      onFound: (albumId, path) {
-        // Read fresh rather than from the batch above: a lookup takes seconds,
-        // and in that time the same release may have gained rows from another
-        // search or had a download land on one of them.
-        final ofRelease = <Track>[
-          for (final row in _db.tracksFromAlbum(albumId))
-            if (row.artworkPath != path) row.copyWith(artworkPath: path),
-        ];
-        if (ofRelease.isEmpty) return;
-        _db.upsertTracks(ofRelease);
-        _library.reload();
-      },
-    );
-  }
-
   // --------------------------------------------------------------- repairing
 
   /// Whether a repair is running now.
@@ -913,14 +834,17 @@ class PluginCatalog extends ChangeNotifier {
   ///
   /// ## What this is repairing
   ///
-  /// For a while [_upgradeCovers] also wrote MusicBrainz's account of a release
-  /// — its title, credited artist, year and per-track titles and numbering —
-  /// over the rows filed under it. That was wrong in principle, and in practice
-  /// it went wrong in the worst available way: a search result carries no album
-  /// for a single, so the query went out as the mapper's `Unknown album`
-  /// placeholder, MusicBrainz matched a real release of that name at full
-  /// confidence, and its credits landed on every row of the release. Songs the
-  /// service had named correctly ended up credited to a stranger.
+  /// A plugin search used to look the release up in MusicBrainz as well, and
+  /// write what came back — the title, credited artist, year and per-track
+  /// titles and numbering — over the rows filed under it. That whole feature is
+  /// gone, and this is what it left behind.
+  ///
+  /// It was wrong in principle, and in practice it went wrong in the worst
+  /// available way: a search result carries no album for a single, so the query
+  /// went out as the mapper's `Unknown album` placeholder, MusicBrainz matched a
+  /// real release of that name at full confidence, and its credits landed on
+  /// every row of the release. Songs the service had named correctly ended up
+  /// credited to a stranger.
   ///
   /// The write went into the `tracks` table itself rather than the corrections
   /// overlay, so there is nothing to revert and no record of which rows were
@@ -941,7 +865,7 @@ class PluginCatalog extends ChangeNotifier {
   /// One thing is deliberately *not* carried across: a cached sleeve. It was
   /// fetched for the same wrongly matched release as the text, so it is a
   /// picture of the wrong record, and it is dropped here so the plugin's own
-  /// artwork can be fetched again in its place — see [isCachedSleeve].
+  /// artwork can be fetched again in its place — see [_isCachedSleeve].
   ///
   /// ## Its cost
   ///
@@ -1050,11 +974,11 @@ class PluginCatalog extends ChangeNotifier {
   /// more, and they go with the rest when a plugin is switched off.
   int _dropCachedSleeves() {
     final cleared = <Track>[
-      // The query narrows by filename; [isCachedSleeve] is what actually
+      // The query narrows by filename; [_isCachedSleeve] is what actually
       // decides, so a plugin cover that happened to contain the word is not
       // thrown away on the strength of a `LIKE`.
-      for (final row in _db.pluginTracksWithCachedSleeve(sleevePrefix))
-        if (row.artworkPath case final path? when isCachedSleeve(path))
+      for (final row in _db.pluginTracksWithCachedSleeve(_sleevePrefix))
+        if (row.artworkPath case final path? when _isCachedSleeve(path))
           row.copyWith(clearArtworkPath: true),
     ];
     if (cleared.isEmpty) return 0;
@@ -1127,13 +1051,11 @@ class PluginCatalog extends ChangeNotifier {
       }
     }
 
-    // The plugin's own artwork, for the rows whose sleeve was just dropped —
-    // and only that. A repair that re-ran the sleeve hunt would be undoing its
-    // own work one release behind itself.
+    // The plugin's own artwork, for the rows whose sleeve was just dropped.
     //
     // Not awaited: it is a picture, the text is already right, and making the
     // repair wait on an image per release would double how long it takes.
-    unawaited(_fillArtwork(found, upgradeSleeves: false));
+    unawaited(_fillArtwork(found));
     return changed;
   }
 
@@ -1837,7 +1759,6 @@ class PluginCatalog extends ChangeNotifier {
       ..onDeactivated = null
       ..removeListener(_librariesChanged);
     _http.close();
-    _covers.close();
     super.dispose();
   }
 }

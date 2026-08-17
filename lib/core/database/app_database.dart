@@ -1036,14 +1036,18 @@ class AppDatabase {
     return counts;
   }
 
-  /// The rows carrying a wrongly matched sleeve, across every plugin.
+  /// The rows still carrying a sleeve from the cover-fetching feature that has
+  /// since been removed, across every plugin.
   ///
-  /// A query rather than a walk over [tracksFromOrigin] per plugin: the caller
-  /// wants the handful of rows whose `artwork_path` points at a cached sleeve,
-  /// and reading every plugin row into a [Track] to discover that most of them
-  /// do not is the expensive way to find out. The `LIKE` is anchored on the
-  /// filename rather than the whole path so it does not depend on where the
-  /// artwork directory happens to be on this device.
+  /// Nothing writes one of these any more — the caller keeps this only so a
+  /// repair can find the leftovers and take them off the rows still pointing
+  /// at one, see `PluginCatalog._isCachedSleeve`. A query rather than a walk
+  /// over [tracksFromOrigin] per plugin: the caller wants the handful of rows
+  /// whose `artwork_path` points at a cached sleeve, and reading every plugin
+  /// row into a [Track] to discover that most of them do not is the expensive
+  /// way to find out. The `LIKE` is anchored on the filename rather than the
+  /// whole path so it does not depend on where the artwork directory happens
+  /// to be on this device.
   List<Track> pluginTracksWithCachedSleeve(String sleevePrefix) => _db
       .select(
         '$_selectTracks WHERE t.origin_device_id LIKE ? '
@@ -2171,13 +2175,8 @@ abstract final class SettingKeys {
   static const recentSearches = 'recent_searches';
   static const checkForUpdates = 'check_for_updates';
 
-  /// Whether MusicBrainz may be asked about an album. Off until asked for, like
-  /// every other thing in here that reaches the internet.
-  ///
-  /// Both the things that ask: the desktop's own metadata editors, which is
-  /// what this was written for, and the sleeve sweep a plugin search kicks off
-  /// (`PluginCatalog._upgradeCovers`). The second one used to ignore it, which
-  /// made this switch a claim rather than a control.
+  /// Whether the desktop may ask MusicBrainz about an album. Off until asked
+  /// for, like every other thing in here that reaches the internet.
   static const metadataLookup = 'metadata_lookup';
 
   /// Whether the desktop may ask Wikipedia and Wikimedia Commons about an

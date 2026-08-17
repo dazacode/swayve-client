@@ -6,7 +6,6 @@ import 'package:http/testing.dart';
 import 'package:music_sync/core/database/app_database.dart';
 import 'package:music_sync/core/models/track.dart';
 import 'package:music_sync/core/plugins/plugin_catalog.dart';
-import 'package:music_sync/core/plugins/plugin_cover_art.dart';
 import 'package:music_sync/core/plugins/plugin_manager.dart';
 import 'package:music_sync/core/services/app_paths.dart';
 import 'package:music_sync/core/services/library_store.dart';
@@ -73,11 +72,6 @@ void main() {
       library: library,
       paths: paths,
       httpClient: httpClient,
-      // Never the real one. These are about what a plugin publishes, and a
-      // suite that sent a request per release to a donated public service
-      // every time it ran would be slow, rude, and green or red depending on
-      // the network.
-      coverArt: PluginCoverArt.disabled(),
     );
     await manager.restore();
   }
@@ -1700,7 +1694,10 @@ void main() {
       await damaged();
 
       final List<Track> rows = library.allTracks.toList();
-      final String sleeve = paths.artworkFile('${sleevePrefix}deadbeef');
+      // The name the removed sleeve cache used. Written out rather than
+      // imported: the constant it came from went with the feature, and the
+      // leftovers on disk still carry this prefix.
+      final String sleeve = paths.artworkFile('release-deadbeef');
       final String own = paths.artworkFile('plugin-abc-123');
       db.upsertTracks(<Track>[
         rows[0].copyWith(artworkPath: sleeve),
