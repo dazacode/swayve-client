@@ -716,6 +716,55 @@ void main() {
       expect(library.allTracks, isEmpty);
     });
 
+    test('a release no catalogue claims falls back to a playlist provider',
+        () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final tracks = <SwayveTrack>[
+        fakePluginTrack(
+          pluginId: alpha,
+          value: 'one',
+          title: 'Song A',
+          artist: 'Artist A',
+        ),
+        fakePluginTrack(
+          pluginId: alpha,
+          value: 'two',
+          title: 'Song B',
+          artist: 'Artist B',
+        ),
+      ];
+      final playlist = FakePlaylistProvider(
+        tracksById: <String, List<SwayveTrack>>{'PL1': tracks},
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(
+              catalog: FakeCatalogProvider(),
+              playlist: playlist,
+            ),
+      });
+
+      await catalog.openAlbum('swayve://$alpha/PL1');
+
+      expect(
+        playlist.lookups,
+        hasLength(1),
+        reason: 'No catalogue provider claimed this as an album, so the '
+            'playlist provider is the one plugins actually have for a plain '
+            'set.',
+      );
+      expect(
+        library.allTracks.map((Track t) => t.title),
+        containsAll(<String>['Song A', 'Song B']),
+      );
+      expect(
+        library.allTracks.map((Track t) => t.artist).toSet(),
+        <String>{'Artist A', 'Artist B'},
+        reason: 'A playlist has no single artist to credit the whole page '
+            'to, unlike an album — each row keeps its own rather than being '
+            'filed under a blank or invented name.',
+      );
+    });
+
     test('a release a search already touched is completed, not duplicated',
         () async {
       installFakePlugin(db, id: alpha, name: 'Alpha');

@@ -231,6 +231,42 @@ final class FakeCatalogProvider implements SwayveCatalogProvider {
   }) async => null;
 }
 
+/// A playlist provider that hands out a fixed track list for one id.
+///
+/// Simpler than [FakeCatalogProvider]'s paging: the one thing a test using
+/// this needs to prove is that the host falls back to it when no catalogue
+/// provider claimed the id as an album, not that it pages a playlist's own
+/// listing.
+final class FakePlaylistProvider implements SwayvePlaylistProvider {
+  FakePlaylistProvider({this.tracksById = const <String, List<SwayveTrack>>{}});
+
+  /// What [playlistTracks] answers for each id's own [SwayveMediaId.value].
+  /// Absent keys answer empty, matching a provider that does not recognise
+  /// the id.
+  Map<String, List<SwayveTrack>> tracksById;
+
+  /// Every playlist id this provider has been asked to look up.
+  final List<SwayveMediaId> lookups = <SwayveMediaId>[];
+
+  @override
+  Future<SwayvePage<SwayvePlaylist>> playlists(
+    SwayveBrowseRequest request, {
+    SwayveCancellationToken? cancel,
+  }) async => const SwayvePage<SwayvePlaylist>();
+
+  @override
+  Future<SwayvePage<SwayveTrack>> playlistTracks(
+    SwayveMediaId id,
+    SwayveBrowseRequest request, {
+    SwayveCancellationToken? cancel,
+  }) async {
+    lookups.add(id);
+    final List<SwayveTrack>? found = tracksById[id.value];
+    if (found == null) return const SwayvePage<SwayveTrack>();
+    return SwayvePage<SwayveTrack>(items: found);
+  }
+}
+
 /// A stream provider that answers from a fixed source, or throws.
 final class FakeStreamProvider implements SwayveStreamProvider {
   FakeStreamProvider({this.source, this.failure});
@@ -334,7 +370,13 @@ final class FakeArtistActivityProvider implements SwayveArtistActivityProvider {
 
 /// A plugin that registers whatever providers a test hands it.
 final class FakePlugin implements SwayvePlugin {
-  FakePlugin({this.search, this.stream, this.catalog, this.artistActivity});
+  FakePlugin({
+    this.search,
+    this.stream,
+    this.catalog,
+    this.artistActivity,
+    this.playlist,
+  });
 
   /// Registered when non-null.
   final FakeSearchProvider? search;
@@ -346,6 +388,7 @@ final class FakePlugin implements SwayvePlugin {
   final SwayveCatalogProvider? catalog;
 
   final SwayveArtistActivityProvider? artistActivity;
+  final SwayvePlaylistProvider? playlist;
 
   /// The most recently built instance for each plugin id.
   ///
@@ -388,6 +431,7 @@ final class FakePlugin implements SwayvePlugin {
     if (artistActivity != null) {
       context.registerArtistActivityProvider(artistActivity!);
     }
+    if (playlist != null) context.registerPlaylistProvider(playlist!);
   }
 
   @override

@@ -22,9 +22,23 @@ class ResolvedSource {
     this.headers = const {},
     this.expiresAt,
     this.duration,
+    this.isHls = false,
+    this.isDash = false,
   });
 
   final Uri uri;
+
+  /// Whether [uri] is an HLS manifest rather than a single media file.
+  ///
+  /// just_audio's own [AudioSource.uri] guesses the stream type from the
+  /// address's file extension, which is a plugin's business to know and
+  /// this app's business to act on, not to reverse-engineer from a URL a
+  /// service is free to shape however it likes. A resolver that knows better
+  /// — because a plugin protocol told it — says so here instead.
+  final bool isHls;
+
+  /// Whether [uri] is a DASH manifest, for the same reason as [isHls].
+  final bool isDash;
 
   /// Sent with every request for [uri], and nothing else is.
   ///
@@ -1322,6 +1336,21 @@ class PlayerController extends ChangeNotifier {
       // requires a user agent or a referer is the case this exists for, and
       // the SDK promises these are sufficient on their own.
       final headers = remote.headers.isEmpty ? null : remote.headers;
+
+      // A manifest, not a single file — just_audio's own `AudioSource.uri`
+      // only guesses this from the address's file extension, and a signed
+      // CDN url is under no obligation to carry one that survives the
+      // query string. The resolver already knows which this is because a
+      // plugin protocol told it, which is a fact worth acting on rather
+      // than re-guessing. Clipping to the stated length is skipped here:
+      // an adaptive manifest carries its own end, and clipping one is not
+      // the same operation clipping a single file is.
+      if (remote.isHls) {
+        return HlsAudioSource(remote.uri, headers: headers, tag: tag);
+      }
+      if (remote.isDash) {
+        return DashAudioSource(remote.uri, headers: headers, tag: tag);
+      }
 
       // When the resolver stated exactly how long this stream runs, that is
       // enforced as a hard stop rather than left as a number this app prints

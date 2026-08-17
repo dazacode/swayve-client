@@ -893,6 +893,8 @@ class PluginCatalog extends ChangeNotifier {
 
     final cancel = _Deadline();
     SwayveAlbum? release;
+    List<SwayveTrack> tracks = const <SwayveTrack>[];
+    String? albumArtist;
     PluginFailure? failure;
 
     try {
@@ -906,6 +908,32 @@ class PluginCatalog extends ChangeNotifier {
             .timeout(SwayveTimeouts.operation);
         if (release != null) break;
       }
+      if (release != null) {
+        tracks = release.tracks;
+        // The release's own credit, handed to every row it holds. Empty
+        // stays null so the mapper keeps its per-song fallback rather than
+        // filing the whole record under a blank name.
+        final credit = release.artistsLabel.trim();
+        albumArtist = credit.isEmpty ? null : credit;
+      } else {
+        // Not every release a service holds is an album — SoundCloud in
+        // particular keeps plain playlists (mixes, a user's own sets)
+        // genuinely distinct from `is_album` releases, and `album` above
+        // answers null for one on purpose rather than guessing. This id is
+        // still a real collection somewhere, though, so a plugin that
+        // registered a playlist reader gets the same one chance to claim it
+        // — with no single artist to credit the whole page to, unlike an
+        // album, so `albumArtist` stays null and every row keeps its own.
+        for (final provider in entry.context.registeredPlaylistProviders) {
+          final page = await provider
+              .playlistTracks(id, const SwayveBrowseRequest(limit: _browseLimit))
+              .timeout(SwayveTimeouts.operation);
+          if (page.items.isNotEmpty) {
+            tracks = page.items;
+            break;
+          }
+        }
+      }
     } catch (error) {
       cancel.cancel();
       failure = PluginFailure(
@@ -914,7 +942,6 @@ class PluginCatalog extends ChangeNotifier {
       );
     }
 
-    final tracks = release?.tracks ?? const <SwayveTrack>[];
     state
       ..loading = false
       ..failure = failure
@@ -925,11 +952,7 @@ class PluginCatalog extends ChangeNotifier {
         for (final track in tracks)
           (track: track, pluginId: entry.plugin.id),
       ];
-      // The release's own credit, handed to every row it holds. Empty stays
-      // null so the mapper keeps its per-song fallback rather than filing the
-      // whole record under a blank name.
-      final credit = release!.artistsLabel.trim();
-      _file(found, albumArtist: credit.isEmpty ? null : credit);
+      _file(found, albumArtist: albumArtist);
       unawaited(_fillArtwork(found));
     }
     notifyListeners();

@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart' show SwayvePluginException;
+import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
+    show SwayvePlayableKind, SwayvePluginException;
 
 import '../core/database/app_database.dart';
 import '../core/plugins/plugin_catalog.dart';
@@ -324,6 +325,11 @@ class SwayveApp extends StatelessWidget {
           // describes the recording as the catalogue lists it, and a service
           // that says 3:16 for an upload that runs 3:07 is an ordinary event.
           duration: source.duration,
+          // The plugin protocol already says which of these `uri` is; letting
+          // just_audio re-guess it from the address's extension is how a
+          // signed CDN url that doesn't happen to carry one fails to play.
+          isHls: source.kind == SwayvePlayableKind.hlsUrl,
+          isDash: source.kind == SwayvePlayableKind.dashUrl,
         );
       } on SwayvePluginException {
         // Already described where it matters: the row says the plugin cannot
