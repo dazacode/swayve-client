@@ -2456,6 +2456,13 @@ abstract final class SettingKeys {
   /// offered on first run and never again unasked.
   static const soundTuned = 'sound_tuned';
 
+  /// Whether the splash makes a sound. Defaults to on, and is the one setting
+  /// in this table that is read before the interface exists — `main()` asks for
+  /// it so the sting can be decoded and waiting by the time the first frame
+  /// draws. Turning it off therefore takes effect on the *next* launch, which
+  /// is the only launch it could possibly affect.
+  static const launchSound = 'launch_sound';
+
   /// Which ground the interface is drawn on: `system`, `light` or `dark`.
   ///
   /// Stored as the enum's name rather than its index, so a person reading this

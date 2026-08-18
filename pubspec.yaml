@@ -192,6 +192,7 @@ dependencies:
   # screen at the first frame, and fading that in delays the only thing worth
   # looking at. Anything still wanted was a plain AnimatedOpacity.
   flutter_staggered_grid_view: ^0.7.0
+  audioplayers: ^6.8.1
 
   # No liquid_glass_widgets. The Graphic Player language is explicit that blur
   # is not a foundational primitive: the interface has to look right built from
@@ -261,6 +262,13 @@ flutter:
 
   assets:
     - assets/fonts/OFL.txt
+    # The splash's sting. Generated rather than sourced — see
+    # tool/make_launch_sound.dart, which writes it from the same timings
+    # lib/app/splash.dart animates with. The brand SVGs beside it are
+    # deliberately *not* declared: the splash draws the mark from path data
+    # embedded in Dart, so nothing has to be read off disk to paint the first
+    # frame of the app.
+    - assets/sound/launch.wav
 
   # To add assets to your application, add an assets section, like this:
   # assets:

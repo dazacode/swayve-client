@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +7,7 @@ import 'package:just_audio_background/just_audio_background.dart';
 import 'package:sound_engine/sound_engine.dart';
 
 import 'app/app.dart';
+import 'core/audio/launch_sting.dart';
 import 'core/database/app_database.dart';
 import 'core/plugins/plugin_catalog.dart';
 import 'core/plugins/plugin_downloader.dart';
@@ -123,6 +125,20 @@ Future<void> main() async {
 
     final paths = await AppPaths.init(role);
     final database = AppDatabase.open(paths.databaseFile);
+
+    // The splash's sting, decoded now so that the first frame can simply play
+    // it. Started here rather than from the widget that fires it because the
+    // notes are pinned to the frames the mark's four bars land on, and a decode
+    // begun at the same moment as the animation would put the sound a hundred
+    // milliseconds behind the picture — which the ear reads as a fault rather
+    // than as a delay. Never awaited: everything below is a better use of the
+    // time, and a launch sound that could hold up a launch would be absurd.
+    unawaited(
+      LaunchSting.prepare(
+        enabled: database.getBoolSetting(SettingKeys.launchSound, fallback: true),
+      ),
+    );
+
     final identity = await DeviceIdentity.load(database);
 
     final library = LibraryStore(database)..reload();

@@ -49,6 +49,7 @@ class SoundSettingsScreen extends StatelessWidget {
           _ListeningTestSection(),
           _SignalPathSection(),
           _CrossfadeSection(),
+          _LaunchSection(),
         ],
       ),
     );
@@ -655,6 +656,40 @@ class _CrossfadeSection extends StatelessWidget {
               'by $seconds seconds, rather than cutting between them.',
           value: player.crossfadeEnabled,
           onChanged: (value) => player.setCrossfadeEnabled(value),
+        ),
+      ],
+    );
+  }
+}
+
+/// The one sound in this app that nobody asked to hear.
+///
+/// Last on the screen deliberately. It is the least consequential switch here
+/// and the one somebody is most likely to come looking for, and putting it
+/// above the equaliser would imply the app thought it mattered more than the
+/// equaliser does.
+class _LaunchSection extends StatelessWidget {
+  const _LaunchSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final sound = context.watch<SoundController>();
+
+    return SettingsSection(
+      title: 'Launch',
+      rows: [
+        SettingsSwitchRow(
+          title: 'Sound when the app opens',
+          // Says what it does and when the change lands. The sting is decoded
+          // before the first frame draws, so a switch flipped here is a
+          // statement about the next launch — and a switch that appeared to do
+          // nothing would be reported as broken by somebody who turned it off
+          // and then never launched the app again to find out.
+          subtitle: 'Plays the Swayve mark as it draws itself, from the next '
+              'time you open the app. Never over music that is already '
+              'playing, and never louder than the silent switch allows.',
+          value: sound.launchSound,
+          onChanged: sound.setLaunchSound,
         ),
       ],
     );

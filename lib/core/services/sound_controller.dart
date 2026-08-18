@@ -66,6 +66,7 @@ class SoundController extends ChangeNotifier {
   bool _matchSampleRate = true;
   bool _pauseOnUnplug = true;
   bool _tuned = false;
+  bool _launchSound = true;
 
   /// The rate the chain was last designed for.
   double _designRate = 48000;
@@ -92,6 +93,16 @@ class SoundController extends ChangeNotifier {
   bool get adaptive => _adaptive;
   bool get matchSampleRate => _matchSampleRate;
   bool get pauseOnUnplug => _pauseOnUnplug;
+
+  /// Whether the splash makes a sound.
+  ///
+  /// It lives here rather than in a controller of its own because this is
+  /// already the object that owns "what this app sounds like", and a switch
+  /// with its own three-line ChangeNotifier behind it is a class nobody would
+  /// thank anyone for. What it is *not* is part of the signal chain: the sting
+  /// never goes near the equaliser, and playing it is not this controller's
+  /// job either. This holds the answer; `LaunchSting` holds the sound.
+  bool get launchSound => _launchSound;
 
   /// True once somebody has been through the listening test at least once.
   bool get isTuned => _tuned;
@@ -303,6 +314,16 @@ class SoundController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Takes effect next launch, which is the only launch it can affect — the
+  /// sting is decoded before the first frame and the splash is long gone by the
+  /// time anybody reaches Settings.
+  void setLaunchSound(bool value) {
+    if (_launchSound == value) return;
+    _launchSound = value;
+    _db.setBoolSetting(SettingKeys.launchSound, value);
+    notifyListeners();
+  }
+
   void setPauseOnUnplug(bool value) {
     if (_pauseOnUnplug == value) return;
     _pauseOnUnplug = value;
@@ -460,6 +481,7 @@ class SoundController extends ChangeNotifier {
     _pauseOnUnplug =
         _db.getBoolSetting(SettingKeys.soundPauseOnUnplug, fallback: true);
     _tuned = _db.getBoolSetting(SettingKeys.soundTuned);
+    _launchSound = _db.getBoolSetting(SettingKeys.launchSound, fallback: true);
 
     for (final kind in OutputKind.values) {
       // The chain's own key first, then the curve key that preceded it. A
