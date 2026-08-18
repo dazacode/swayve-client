@@ -72,12 +72,12 @@ class HomeScreen extends StatelessWidget {
       // — see [_MobileHome], which holds the argument for why Home stopped
       // carrying one at all — has gone from both branches of this screen.
       //
-      // What has deliberately *not* gone is the empty state's own "Connect a
-      // library" action, and that is not the same offer wearing a different
-      // hat. A chip on a page full of music is an errand set beside the thing
-      // somebody came for; on a library holding nothing there is no music to
-      // set it beside, so connecting is not an interruption of the content, it
-      // is the content.
+      // What has deliberately *not* gone is the empty state's own single
+      // action, and that is not the same offer wearing a different hat. A chip
+      // on a page full of music is an errand set beside the thing somebody came
+      // for; on a library holding nothing there is no music to set it beside,
+      // so going and finding some is not an interruption of the content, it is
+      // the content.
       //
       // The [Column] and its [Expanded] went with the chip. They existed only
       // to stack one row above a full-height state, and with nothing left to
@@ -2452,7 +2452,7 @@ class _ScanningState extends StatelessWidget {
   }
 }
 
-/// What the phone shows before it has been connected to any library.
+/// What the phone shows before anything has reached it.
 class _MobileEmptyState extends StatelessWidget {
   const _MobileEmptyState();
 
@@ -2460,14 +2460,21 @@ class _MobileEmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     return EmptyState(
       headline: 'NOTHING\nHERE YET.',
-      // The machine is described by what it holds rather than by whose it is.
-      // This is the first sentence a person reads in the app, and "your PC"
-      // would teach them at the outset that a library is something they own —
-      // which is the assumption the whole model was rewritten to drop.
-      message: 'Connect a library to start listening. Open Swayve on the '
-          'computer holding your music, choose Pair Phone, and scan the code.',
-      actionLabel: 'Connect a library',
-      onAction: () => AppNavigator.openSync(context),
+      // Home is empty, not the app. Explore reaches every service this phone
+      // has a plugin for and needs nothing paired to do it, so the first
+      // sentence somebody reads should point at music rather than at setup.
+      // Pairing a computer is one way to fill this page and no longer the only
+      // one, and an empty Home that opens with a QR-code errand reads like a
+      // player that cannot play a note until you go and find a PC.
+      //
+      // The pairing route is moved a tap out rather than buried: Explore's own
+      // libraries row leads to it, which is where it belongs now that a paired
+      // computer is one source among several rather than the precondition for
+      // all of them.
+      message: 'Head to Explore to find something to play. Whatever you '
+          'listen to turns up here.',
+      actionLabel: 'Go to Explore',
+      onAction: () => ShellNavigation.goToTab(ShellNavigation.exploreTab),
     );
   }
 }
