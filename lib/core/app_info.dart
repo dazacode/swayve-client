@@ -33,7 +33,7 @@ const String kAppVersion = String.fromEnvironment(
 /// which is what the App Store and Play both read as the build number.
 const int kBuildNumber = int.fromEnvironment(
   'MUSICSYNC_BUILD',
-  defaultValue: 3,
+  defaultValue: 4,
 );
 
 /// Which audience this build was made for: `beta`, or `stable`.
