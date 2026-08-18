@@ -130,6 +130,43 @@ enum PlayerRepeat {
 /// verified local file, that file is played. The computer is only ever a
 /// fallback, never a requirement.
 class PlayerController extends ChangeNotifier {
+  /// How much of a stream the engine gathers before it will start, and how
+  /// much it is allowed to hold while it runs.
+  ///
+  /// Both halves of this exist because of one report: tapping play on an
+  /// hour-long track froze the app, and the same track at three minutes did
+  /// not. Nothing here reads a file whole — a plugin resolves to a URL and the
+  /// engine streams it — so length should not have mattered, and the reason it
+  /// did is the default on each platform.
+  ///
+  /// On iOS, `automaticallyWaitsToMinimizeStalling` is on by default and means
+  /// what it says: AVPlayer holds playback until it estimates it can get
+  /// through *the item* without stalling. That estimate is a function of how
+  /// long the item is, so a DJ set on a hotel connection can sit there
+  /// gathering audio for a very long time with nothing on screen to say so —
+  /// which is indistinguishable from a freeze, and is worse the longer the
+  /// track. Off, with a stated buffer ahead of the playhead instead, the engine
+  /// starts once it has forty seconds in hand and keeps filling as it goes. The
+  /// trade is real and it is the right way round: a long track that starts now
+  /// and may stall later beats one that might never start.
+  ///
+  /// On Android the equivalent risk is memory rather than patience. ExoPlayer
+  /// buffers by time and will happily hold fifty seconds of a high-bitrate
+  /// stream, so the cap that matters is the one in bytes — eight megabytes,
+  /// which is far more than a compressed stream needs and far less than a
+  /// low-end phone can be pushed over by. The time figures are ExoPlayer's own
+  /// defaults, restated rather than changed, because the byte ceiling is the
+  /// only part of this that was ever the problem.
+  static const _buffering = AudioLoadConfiguration(
+    darwinLoadControl: DarwinLoadControl(
+      automaticallyWaitsToMinimizeStalling: false,
+      preferredForwardBufferDuration: Duration(seconds: 40),
+    ),
+    androidLoadControl: AndroidLoadControl(
+      targetBufferBytes: 8 * 1024 * 1024,
+    ),
+  );
+
   PlayerController({
     required LibraryStore library,
     AudioPlayer? player,
@@ -138,7 +175,7 @@ class PlayerController extends ChangeNotifier {
   })  : _library = library,
         _db = database,
         _nativeCrossfade = nativeCrossfade,
-        _player = player ?? AudioPlayer() {
+        _player = player ?? AudioPlayer(audioLoadConfiguration: _buffering) {
     _restorePreferences();
 
     _indexSubscription = _player.currentIndexStream.listen((index) {
