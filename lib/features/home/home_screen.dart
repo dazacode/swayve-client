@@ -1605,57 +1605,30 @@ class _RecordCard extends StatelessWidget {
 
     // Starting the song — from where it was left, when it was left somewhere.
     //
-    // The ordinary case goes through [playAndShow], which is where "listen to
-    // this now" is defined for the whole product: it starts the queue and, on a
-    // phone, raises the player over it. The resume case cannot go through it.
-    // `playAndShow` takes a queue, an index and a title, and there is no way to
-    // say *and begin at 2:14* through that signature; `PlayerController.playAll`
-    // underneath has the same gap, handing the engine `initialPosition:
-    // Duration.zero` with nothing able to override it.
+    // One path for both cases, which it did not used to be. This card once
+    // spelled the resume out itself — play, seek, raise the player — because
+    // neither [playAndShow] nor `playAll` could express *and begin at 2:14*,
+    // and it copied two of `playAndShow`'s guards to do it. That copy is gone:
+    // `startAt` now lives on `playAll`, where every caller in the product
+    // inherits it and where the one hard question about it is answered once.
     //
-    // Neither was edited to add one. A start position belongs in `playAll`,
-    // where every caller in the product would inherit it — the queue sheet, the
-    // album screen, a notification action — and that is a change to make
-    // deliberately rather than as a side effect of a shelf on Home. So the
-    // resume path is spelled out here instead: play, seek, raise the player.
+    // The hard question is what a position means after the queue has been
+    // filtered for unplayable songs and rolled for shuffle, because the song
+    // at the opening index is then not always the one asked for. It is
+    // answered in `_openingPosition` rather than here, which is why this call
+    // site can pass a resume point without knowing whether shuffle is on.
     //
-    // The two guards are `playAndShow`'s own, copied rather than shared. If
-    // nothing in the queue is playable no player is raised over the top of the
-    // message that explains why, and if the unplayable tracks were filtered out
-    // around the one asked for then something else is now playing and is not a
-    // song to seek three minutes into.
-    //
-    // What is *not* copied is the platform check, and that is safe here for a
-    // reason worth writing down: this card is only ever built on a phone —
-    // [_RecordShelf] belongs to [_MobileHome] — so raising the player is the
-    // branch `playAndShow` would have taken anyway. On the desktop it would be
-    // wrong, which is the clearest argument that a start position belongs in
-    // `playAll` rather than in a second copy of this a screen from now.
-    Future<void> begin() async {
-      final resume = track.lastPosition;
-      if (resume == null) {
-        await playAndShow(
-          context,
-          queue,
-          startIndex: index,
-          queueTitle: 'Continue listening',
+    // `lastPosition` is null for a song played to its end, so the ordinary
+    // case passes null and starts at the top without a branch.
+    void start() => unawaited(
+          playAndShow(
+            context,
+            queue,
+            startIndex: index,
+            queueTitle: 'Continue listening',
+            startAt: track.lastPosition,
+          ),
         );
-        return;
-      }
-
-      final player = context.read<PlayerController>();
-      await player.playAll(
-        queue,
-        startIndex: index,
-        queueTitle: 'Continue listening',
-      );
-      if (!context.mounted || player.current == null) return;
-      if (player.current!.id == track.id) await player.seek(resume);
-      if (!context.mounted) return;
-      await AppNavigator.openNowPlaying(context);
-    }
-
-    void start() => unawaited(begin());
 
     // The card and its control answer the same tap differently once the song is
     // already on. Pressing the card is "take me to this record", which is Now

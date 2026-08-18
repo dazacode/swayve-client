@@ -25,12 +25,18 @@ import '../../core/services/player_controller.dart';
 /// Everything that means "listen to this now" goes through here. Queueing
 /// actions — play next, add to queue — deliberately do not: they are about a
 /// later song, and hijacking the screen for one would be wrong.
+/// [startAt] begins the named song part-way through, for the callers that are
+/// resuming rather than starting. It is passed straight down to
+/// [PlayerController.playAll], which is the one place that decides whether a
+/// requested position still applies once the queue has been filtered and
+/// rolled — so a screen asking to resume never has to reason about shuffle.
 Future<void> playAndShow(
   BuildContext context,
   List<Track> tracks, {
   int? startIndex,
   String? queueTitle,
   bool? shuffle,
+  Duration? startAt,
 }) async {
   final player = context.read<PlayerController>();
   final isPhone = context.read<AppRole>().isMobile;
@@ -40,6 +46,7 @@ Future<void> playAndShow(
     startIndex: startIndex,
     queueTitle: queueTitle,
     shuffle: shuffle,
+    startAt: startAt,
   );
 
   if (!context.mounted || !isPhone) return;

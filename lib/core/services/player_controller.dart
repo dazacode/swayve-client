@@ -741,11 +741,22 @@ class PlayerController extends ChangeNotifier {
   /// Passing [shuffle] turns shuffle mode on or off as part of starting
   /// playback, so a Shuffle button leaves the toggle in the player reading
   /// "on" rather than quietly handing over a pre-scrambled list.
+  ///
+  /// [startAt] begins the first song part-way through, which is what turns a
+  /// stored [Track.lastPosition] back into picking up where somebody left off.
+  /// It is handed to the engine as the initial position rather than seeked
+  /// after playback starts, and the difference is audible: a seek after the
+  /// fact plays a fraction of a second from the top of the song first, which is
+  /// exactly the "wrong song for a moment" that makes resuming feel broken.
+  ///
+  /// It is honoured only for the song [startIndex] actually names — see the
+  /// guard below, which is doing more work than it looks like.
   Future<void> playAll(
     List<Track> tracks, {
     int? startIndex,
     String? queueTitle,
     bool? shuffle,
+    Duration? startAt,
   }) async {
     final playable = tracks.where(_canPlay).toList();
     if (playable.isEmpty) {
@@ -826,7 +837,7 @@ class PlayerController extends ChangeNotifier {
       final loading = _player.setAudioSources(
         [for (final track in running) _sourceFor(track)],
         initialIndex: resolvedIndex,
-        initialPosition: Duration.zero,
+        initialPosition: _openingPosition(startAt, running[resolvedIndex], anchor),
       );
 
       // `play()` doesn't complete until playback *finishes*, so it must never
@@ -1549,6 +1560,45 @@ class PlayerController extends ChangeNotifier {
     // Should be unreachable — playAll filters these out — but a missing file
     // must not crash the player.
     return AudioSource.file(local ?? '', tag: tag);
+  }
+
+  /// Where the queue's first song should open, given what the caller asked for.
+  ///
+  /// Three ways a requested [startAt] is refused, and each one is a bug that
+  /// would otherwise be very hard to recognise from the outside.
+  ///
+  /// **The song moved.** [playAll] filters unplayable tracks out and may roll
+  /// the list for shuffle, so the track that ends up at the opening index is
+  /// not always the one [startIndex] named. A position is a fact about one
+  /// recording; carrying it onto whatever the roll landed on would drop
+  /// somebody two minutes into a song they did not choose, which reads as the
+  /// app losing its place rather than as the shuffle it actually was. So the
+  /// position is taken only when [opening] is still the [anchor].
+  ///
+  /// **No song was named at all.** `startAt` without a `startIndex` is a
+  /// caller asking to begin part-way through "whatever comes first", which is
+  /// not a thing anybody means.
+  ///
+  /// **The position is at or past the end.** A stored resume point is written
+  /// only for a song left in the middle — the judging in [_judgeOutgoing]
+  /// clears it on completion — but a row can outlive the rules that wrote it,
+  /// and a queue opened past its own duration ends the track instantly and
+  /// advances. That looks exactly like a song that refuses to play. Two seconds
+  /// of margin, because a position within a breath of the end is the same
+  /// situation and deserves the same answer.
+  static Duration _openingPosition(
+    Duration? startAt,
+    Track opening,
+    Track? anchor,
+  ) {
+    if (startAt == null || startAt <= Duration.zero) return Duration.zero;
+    if (anchor == null || opening.id != anchor.id) return Duration.zero;
+    final length = opening.duration;
+    if (length > Duration.zero &&
+        startAt >= length - const Duration(seconds: 2)) {
+      return Duration.zero;
+    }
+    return startAt;
   }
 
   void _registerPlay() {
