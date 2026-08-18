@@ -50,6 +50,18 @@ class _PairingScreenState extends State<PairingScreen> {
   List<DiscoveredServer> _discovered = const [];
   bool _discovering = false;
 
+  /// The raw QR text last acted on, and when. `noDuplicates` on
+  /// [MobileScannerController] only throttles how often the camera scans a
+  /// frame — it does not suppress repeat values — so a code held in view
+  /// keeps being reported on every eligible frame. Without this, a code that
+  /// gets rejected (wrong, expired, already spent) or fails to reach the
+  /// library gets resubmitted several times a second for as long as the
+  /// phone stays pointed at it, instead of once.
+  String? _lastAttemptedRaw;
+  DateTime? _lastAttemptAt;
+
+  static const _rescanCooldown = Duration(seconds: 3);
+
   /// The library this screen just connected, once it has.
   ///
   /// Set the moment a code is accepted, and the screen becomes a statement
@@ -118,6 +130,16 @@ class _PairingScreenState extends State<PairingScreen> {
         .firstWhere((value) => value != null && value.isNotEmpty,
             orElse: () => null);
     if (raw == null) return;
+
+    final now = DateTime.now();
+    final lastAttempt = _lastAttemptAt;
+    if (raw == _lastAttemptedRaw &&
+        lastAttempt != null &&
+        now.difference(lastAttempt) < _rescanCooldown) {
+      return;
+    }
+    _lastAttemptedRaw = raw;
+    _lastAttemptAt = now;
 
     await _handleScanned(raw);
   }

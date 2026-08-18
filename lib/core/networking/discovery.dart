@@ -33,25 +33,33 @@ class DiscoveryResponder {
     socket.broadcastEnabled = true;
     _socket = socket;
 
-    socket.listen((event) {
-      if (event != RawSocketEvent.read) return;
-      final datagram = socket.receive();
-      if (datagram == null) return;
+    socket.listen(
+      (event) {
+        if (event != RawSocketEvent.read) return;
+        final datagram = socket.receive();
+        if (datagram == null) return;
 
-      final message = utf8.decode(datagram.data, allowMalformed: true);
-      if (!message.startsWith(kDiscoveryProbe)) return;
+        final message = utf8.decode(datagram.data, allowMalformed: true);
+        if (!message.startsWith(kDiscoveryProbe)) return;
 
-      try {
-        final payload = jsonEncode(statusProvider().toJson());
-        socket.send(
-          utf8.encode('$kDiscoveryReply$payload'),
-          datagram.address,
-          datagram.port,
-        );
-      } catch (_) {
-        // A malformed probe must never take the beacon down.
-      }
-    });
+        try {
+          final payload = jsonEncode(statusProvider().toJson());
+          socket.send(
+            utf8.encode('$kDiscoveryReply$payload'),
+            datagram.address,
+            datagram.port,
+          );
+        } catch (_) {
+          // A malformed probe must never take the beacon down.
+        }
+      },
+      // A UDP socket surfaces some send failures on the stream rather than
+      // at the call that caused them — a broadcast to an interface with no
+      // route back arrives here as a stream error, not an exception at
+      // `socket.send`. Without a handler that is an uncaught zone error and
+      // the beacon goes down with it.
+      onError: (_) {},
+    );
   }
 
   Future<void> stop() async {
@@ -96,31 +104,39 @@ class DiscoveryClient {
     final found = <String, DiscoveredServer>{};
     final completer = Completer<List<DiscoveredServer>>();
 
-    socket.listen((event) {
-      if (event != RawSocketEvent.read) return;
-      final datagram = socket.receive();
-      if (datagram == null) return;
+    socket.listen(
+      (event) {
+        if (event != RawSocketEvent.read) return;
+        final datagram = socket.receive();
+        if (datagram == null) return;
 
-      final message = utf8.decode(datagram.data, allowMalformed: true);
-      if (!message.startsWith(kDiscoveryReply)) return;
+        final message = utf8.decode(datagram.data, allowMalformed: true);
+        if (!message.startsWith(kDiscoveryReply)) return;
 
-      try {
-        final json = jsonDecode(message.substring(kDiscoveryReply.length));
-        if (json is! Map<String, Object?>) return;
-        final status = ServerStatus.fromJson(json);
-        found[status.deviceId] = DiscoveredServer(
-          status: status,
-          // The reply's source address is whichever interface the OS happened
-          // to answer on, which on Windows is often an unusable APIPA address.
-          // The computer's own pick is better when it looks routable.
-          host: isUsableLanAddress(status.host)
-              ? status.host!
-              : datagram.address.address,
-        );
-      } catch (_) {
-        // Ignore anything that isn't one of ours.
-      }
-    });
+        try {
+          final json = jsonDecode(message.substring(kDiscoveryReply.length));
+          if (json is! Map<String, Object?>) return;
+          final status = ServerStatus.fromJson(json);
+          found[status.deviceId] = DiscoveredServer(
+            status: status,
+            // The reply's source address is whichever interface the OS happened
+            // to answer on, which on Windows is often an unusable APIPA address.
+            // The computer's own pick is better when it looks routable.
+            host: isUsableLanAddress(status.host)
+                ? status.host!
+                : datagram.address.address,
+          );
+        } catch (_) {
+          // Ignore anything that isn't one of ours.
+        }
+      },
+      // Same reasoning as the responder's socket: a probe to an unreachable
+      // interface (no Wi-Fi, cellular-only, a VPN with no broadcast route)
+      // can surface as a stream error here instead of at `socket.send`, and
+      // an unguarded one kills discovery with an uncaught zone error — which
+      // is what the "No route to host" crash in the field was.
+      onError: (_) {},
+    );
 
     final targets = await broadcastTargets();
     final probe = utf8.encode(kDiscoveryProbe);
