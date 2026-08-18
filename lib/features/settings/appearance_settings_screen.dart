@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/localization/title_display.dart';
+import '../../core/localization/translation_service.dart';
 import '../../core/services/accent_controller.dart';
 import '../../core/services/theme_controller.dart';
 import '../../core/widgets/adaptive.dart';
@@ -8,8 +12,27 @@ import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
 import '../../design/design.dart';
 import 'settings_kit.dart';
+import 'title_display_controller.dart';
 
-/// Which ground the interface stands on, and where its one colour comes from.
+/// Which ground the interface stands on, where its one colour comes from, and
+/// which of a song's names it prints.
+///
+/// The third of those is the newest and looks, at first glance, like it belongs
+/// somewhere else. It was placed here rather than under Library because it is
+/// not a fact about the library: nothing on this screen edits a song, and the
+/// name a record was released under survives every switch on it. What a title
+/// is *shown* as is the same kind of question as whether the page is black or
+/// white, and this is the only screen about how the app presents itself that
+/// both shells offer.
+///
+/// The translation switch then follows the choice it exists to fill, rather
+/// than going where the app's other network consents live. That would have been
+/// "Looking things up" — MusicBrainz and Wikipedia sit there for exactly this
+/// reason — and it was rejected on one fact: that screen is desktop-only, so
+/// filing the switch there would have left a phone showing an option for
+/// translated titles with no way to permit the translation. A consent is worth
+/// grouping with other consents right up until the grouping costs half the
+/// product the ability to give it.
 class AppearanceSettingsScreen extends StatelessWidget {
   const AppearanceSettingsScreen({super.key, this.embedded = false});
 
@@ -30,6 +53,8 @@ class AppearanceSettingsScreen extends StatelessWidget {
         children: [
           _AppearanceSection(),
           _ColourSection(),
+          _SongTitlesSection(),
+          _TranslationSection(),
         ],
       ),
     );
@@ -289,6 +314,136 @@ class _Swatch extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Which of a song's names goes on the row, when it has more than one.
+///
+/// Three options rather than two, and the third is the default. "Original" and
+/// "Translated" on their own each hide something from somebody — the first
+/// leaves a library nobody in the house can read, the second replaces the name
+/// the record actually has with a machine's rendering of it — whereas showing
+/// both costs nothing at all to the overwhelming majority of libraries, where
+/// there is only ever one name and all three options look identical.
+///
+/// The footer is the most important text on this screen and is deliberately
+/// blunt about the thing people are right to worry about. A translation feature
+/// that quietly rewrites a music library is a real product that has really
+/// shipped, and somebody who has spent years tagging files has every reason to
+/// assume this is one. So the section says, in the plainest words available,
+/// that it is not: this changes what is printed and nothing else, and the
+/// original comes back intact the moment it is asked for. The rejected wording
+/// was the reassuring-but-vague kind — "your library is safe" — which is what
+/// you write when you do not want to be pinned to a specific claim. The claim
+/// here is specific because it is true and because it is checkable.
+class _SongTitlesSection extends StatelessWidget {
+  const _SongTitlesSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final titles = context.watch<TitleDisplayController>();
+    final mode = titles.mode;
+
+    return SettingsSection(
+      title: 'Song titles',
+      rows: [
+        SettingsOptionRow(
+          title: 'Original',
+          summary: 'The title the song was released under, in its own script.',
+          selected: mode == TitleDisplay.original,
+          onTap: () => titles.setMode(TitleDisplay.original),
+        ),
+        SettingsOptionRow(
+          title: 'Translated',
+          summary: 'The translated title where one is known. Songs without one '
+              'are shown as they are.',
+          selected: mode == TitleDisplay.translated,
+          onTap: () => titles.setMode(TitleDisplay.translated),
+        ),
+        SettingsOptionRow(
+          title: 'Original + Translation',
+          summary: 'The original, with the translation on a second line where '
+              'there is one.',
+          selected: mode == TitleDisplay.both,
+          onTap: () => titles.setMode(TitleDisplay.both),
+        ),
+      ],
+      footer: const SettingsNote(
+        'This changes what is shown and nothing else. The title a song was '
+        'released under is kept exactly as it is — never edited, never '
+        'replaced — and switching back to Original brings it straight back.',
+      ),
+    );
+  }
+}
+
+/// The switch that lets a name leave the device, and the one thing on this
+/// screen that has a cost worth stating.
+///
+/// Off on a fresh install, and off is a decision rather than a placeholder.
+/// Everything else on this screen is a matter of taste and takes effect against
+/// data the app already holds; this one sends words somebody's music is
+/// described by to a company that is not us, and a setting like that is not one
+/// to arrive already agreed to. It is the same reasoning `SettingKeys`
+/// already carries for the desktop's MusicBrainz and Wikipedia switches.
+///
+/// Its subtitle says what is sent and what is not, in that order, and then says
+/// the reversal is real. The temptation in both directions was strong and both
+/// were declined. Scare copy — warning icons, "third parties", a paragraph
+/// about data — would be dishonest about a feature that sends a song title and
+/// an artist name and nothing else, and would make the honest thing to do look
+/// dangerous. Marketing copy — "unlock your global library" — would be worse,
+/// because it would be selling somebody a decision instead of describing one.
+/// What is left is the register the rest of these screens are written in: this
+/// is what it does, this is what it does not do, and you can undo it.
+///
+/// The service is named, and named by asking the service object rather than by
+/// writing "MyMemory" into this file. Naming it at all is the precedent the
+/// desktop's lookup switches set — "sends an album and artist name to
+/// MusicBrainz" is a sentence somebody can check, and "sends it to a partner"
+/// is not — and reading [TranslationService.sourceName] is what keeps that
+/// sentence true if the source behind it is ever swapped. Copy that hard-coded
+/// the provider would quietly become a lie the day it changed, which is worse
+/// than never having named it.
+///
+/// The footer exists because the sentence it contains is the one that stops
+/// this switch from looking like the on/off for the whole feature. It is not.
+/// A plugin that publishes an English title alongside a Japanese one has
+/// already done the work, and a romanisation is arithmetic on a table that runs
+/// on this device — neither needs the network, so neither is gated here.
+/// Turning this off narrows what the app can find out; it does not blank the
+/// column.
+class _TranslationSection extends StatelessWidget {
+  const _TranslationSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final translation = context.watch<TranslationService>();
+
+    return SettingsSection(
+      title: 'Translation',
+      rows: [
+        SettingsSwitchRow(
+          title: 'Translate titles',
+          subtitle: 'Sends song and artist names to ${translation.sourceName}, '
+              'a translation service run by someone else, so they can be '
+              'translated. It does not send your audio, and it does not send '
+              'anything about what you have played. You can turn it off again '
+              'whenever you like.',
+          value: translation.enabled,
+          // The write is a round trip to the settings table, and the row is
+          // already drawn from the service rather than from local state — so
+          // there is nothing here to await and nothing to do with a failure
+          // that the switch failing to move would not already have said.
+          onChanged: (value) => unawaited(translation.setEnabled(value)),
+        ),
+      ],
+      footer: const SettingsNote(
+        'Titles a plugin published itself, and romanisations this device works '
+        'out on its own, need neither the network nor this switch. They are '
+        'there whether it is on or off.',
       ),
     );
   }

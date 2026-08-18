@@ -36,6 +36,8 @@ import '../database/app_database.dart';
 import '../models/installed_plugin.dart';
 import '../models/music_library.dart';
 import '../models/track.dart';
+import '../search/plugin_search_gateway.dart';
+import '../search/search_model.dart';
 import '../services/app_paths.dart';
 import '../services/library_store.dart';
 import 'plugin_host_context.dart';
@@ -44,7 +46,20 @@ import 'plugin_track_mapper.dart';
 
 /// What one plugin was unable to do, in words worth showing somebody.
 class PluginFailure {
-  const PluginFailure({required this.pluginName, required this.message});
+  const PluginFailure({
+    required this.pluginName,
+    required this.message,
+    this.pluginId = '',
+  });
+
+  /// Which plugin, as the app identifies one.
+  ///
+  /// Added alongside [pluginName] rather than instead of it, because the two
+  /// are for different readers: the name goes on screen, and the id is what
+  /// files this failure against a source in
+  /// `UnifiedSearchResults.failures`. Defaulted rather than required so that
+  /// nothing already constructing one had to change.
+  final String pluginId;
 
   final String pluginName;
 
@@ -250,18 +265,115 @@ class PluginCatalog extends ChangeNotifier {
   /// Whether [track] belongs to a plugin that is running right now.
   bool canServe(Track track) => pluginFor(track) != null;
 
+  // ------------------------------------------------------- declared abilities
+
+  /// Every running plugin, described as something a search can be sent to.
+  ///
+  /// Composed on demand for the reason [libraries] is, and cheaply: unlike a
+  /// [MusicLibrary] there is no count in here, so this is a handful of map
+  /// reads per plugin and can be asked for freely.
+  List<PluginSearchAbility> get searchAbilities => [
+        for (final entry in _plugins.active) _abilityOf(entry),
+      ];
+
+  /// What [pluginId] declared, or null when no such plugin is running.
+  PluginSearchAbility? searchAbilityFor(String pluginId) {
+    final entry = _entryFor(pluginId);
+    return entry == null ? null : _abilityOf(entry);
+  }
+
+  PluginSearchAbility _abilityOf(
+    ({InstalledPlugin plugin, PluginHostContext context}) entry,
+  ) {
+    final manifest = entry.plugin.manifestJson;
+    return PluginSearchAbility(
+      pluginId: entry.plugin.id,
+      name: entry.plugin.name,
+      // The runtime fact, not the declared one. A manifest can claim anything;
+      // whether a search provider was actually registered is the only answer
+      // that predicts what asking would do.
+      canSearch: entry.context.registeredSearchProviders.isNotEmpty,
+      contentTypes: _declaredContentTypes(manifest),
+      availability: _declaredAvailability(manifest),
+      iconName: _declaredIcon(manifest),
+    );
+  }
+
+  /// The icon a manifest names, under either of the two spellings a plugin
+  /// might reasonably have used. Null when it names none — see
+  /// `SearchSource.iconName` for why one is not invented.
+  static String? _declaredIcon(Map<String, Object?> manifest) {
+    for (final key in const ['iconName', 'icon']) {
+      final value = manifest[key];
+      if (value is String && value.trim().isNotEmpty) return value.trim();
+    }
+    return null;
+  }
+
+  static Set<SearchContentType> _declaredContentTypes(
+    Map<String, Object?> manifest,
+  ) {
+    final search = manifest['search'];
+    // Under `search.contentTypes` where a manifest groups its search keys, and
+    // at the top level where it does not. Both spellings are in the wild and
+    // neither is worth making an author guess.
+    final declared =
+        search is Map ? (search['contentTypes'] ?? manifest['contentTypes'])
+            : manifest['contentTypes'];
+    if (declared is! List) return defaultPluginContentTypes;
+
+    final types = <SearchContentType>{};
+    for (final entry in declared) {
+      if (entry is! String) continue;
+      final wire = entry.trim().toLowerCase();
+      for (final type in SearchContentType.values) {
+        // The enum's own name, and `tracks` beside `songs` because the SDK
+        // calls them tracks and a manifest author is at least as likely to
+        // reach for the SDK's word as for this app's.
+        if (type.name == wire ||
+            (type == SearchContentType.songs && wire == 'tracks')) {
+          types.add(type);
+        }
+      }
+    }
+    // A declaration that parsed to nothing is treated as no declaration at
+    // all. Reading it as "this plugin answers nothing" would silently drop a
+    // working source over a typo in a manifest.
+    return types.isEmpty ? defaultPluginContentTypes : types;
+  }
+
+  static SourceAvailability _declaredAvailability(
+    Map<String, Object?> manifest,
+  ) {
+    final declared = manifest['availability'];
+    if (declared is! String) return SourceAvailability.ready;
+    for (final value in SourceAvailability.values) {
+      if (value.name == declared.trim()) return value;
+    }
+    return SourceAvailability.ready;
+  }
+
   // ---------------------------------------------------------------- search
 
-  /// Asks every enabled plugin about [text] and files what comes back.
+  /// Asks the enabled plugins about [text] and files what comes back.
+  ///
+  /// [within] names which of them to ask, by plugin id. **Null asks every
+  /// one**, which is what every caller predating source filtering means and
+  /// therefore what null has to keep meaning; an empty set asks nobody and
+  /// returns [PluginSearchOutcome.empty] without a round trip. The distinction
+  /// is the same one `SearchFilters.sourceIds` draws and it is drawn the same
+  /// way here so that a coordinator can pass one straight through to the
+  /// other.
   ///
   /// Returns [PluginSearchOutcome.empty] immediately when no plugin is running
   /// or the query is blank, without touching the database or notifying —
   /// Explore calls this on every settled keystroke and the overwhelmingly
   /// common case is an app with no plugins at all.
-  Future<PluginSearchOutcome> search(String text) {
+  Future<PluginSearchOutcome> search(String text, {Set<String>? within}) {
     final query = text.trim();
     // A new question, so nothing about the last one's position survives it.
     _searchedFor = query;
+    _searchedWithin = within;
     _searchCursors.clear();
     return _searchPage(query, more: false);
   }
@@ -269,6 +381,12 @@ class PluginCatalog extends ChangeNotifier {
   /// The query the cursors below belong to. Empty when nothing is being
   /// searched.
   String _searchedFor = '';
+
+  /// Which plugins the current search was sent to, and null when it went to
+  /// all of them. Held so that [searchMore] carries on asking the same set —
+  /// a second page that quietly widened to every plugin would return results
+  /// from sources the reader had deselected.
+  Set<String>? _searchedWithin;
 
   /// How far through its answer each plugin has read, by plugin id, with one
   /// entry per search provider it registered and null where that provider has
@@ -329,8 +447,11 @@ class PluginCatalog extends ChangeNotifier {
     String query, {
     required bool more,
   }) async {
+    final within = _searchedWithin;
     final sources = _plugins.active
         .where((e) => e.context.registeredSearchProviders.isNotEmpty)
+        // Null means every plugin; a set means exactly those. See [search].
+        .where((e) => within == null || within.contains(e.plugin.id))
         .toList();
     if (query.isEmpty || sources.isEmpty) return PluginSearchOutcome.empty;
 
@@ -448,6 +569,7 @@ class PluginCatalog extends ChangeNotifier {
       return _PluginAnswer.failed(
         pluginId: entry.plugin.id,
         failure: PluginFailure(
+          pluginId: entry.plugin.id,
           pluginName: entry.plugin.name,
           message: _describe(error, entry.plugin.name),
         ),
@@ -750,6 +872,7 @@ class PluginCatalog extends ChangeNotifier {
       // with the token — the same contract [_searchOne] works to.
       cancel.cancel();
       failure = PluginFailure(
+        pluginId: entry.plugin.id,
         pluginName: entry.plugin.name,
         message: _describe(error, entry.plugin.name),
       );
@@ -868,6 +991,7 @@ class PluginCatalog extends ChangeNotifier {
     } catch (error) {
       cancel.cancel();
       failure = PluginFailure(
+        pluginId: entry.plugin.id,
         pluginName: entry.plugin.name,
         message: _describe(error, entry.plugin.name),
       );
@@ -1044,6 +1168,7 @@ class PluginCatalog extends ChangeNotifier {
     } catch (error) {
       cancel.cancel();
       failure = PluginFailure(
+        pluginId: entry.plugin.id,
         pluginName: entry.plugin.name,
         message: _describe(error, entry.plugin.name),
       );

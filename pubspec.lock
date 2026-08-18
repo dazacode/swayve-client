@@ -844,8 +844,8 @@ packages:
     dependency: transitive
     description:
       path: soundcloud
-      ref: e13bf86f4ae74f0603ca017284e1ecdc65034948
-      resolved-ref: e13bf86f4ae74f0603ca017284e1ecdc65034948
+      ref: cdf3c974ff5adb28e3ab139ceaadecdb7f0d9c66
+      resolved-ref: cdf3c974ff5adb28e3ab139ceaadecdb7f0d9c66
       url: "https://github.com/dazacode/Daza-Swayve-plugins.git"
     source: git
     version: "0.1.0"
@@ -933,8 +933,8 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/swayve_plugin_registry"
-      ref: "3896e08a571da74cafa25ed4860f4590c16fbecf"
-      resolved-ref: "3896e08a571da74cafa25ed4860f4590c16fbecf"
+      ref: "34261ff72bc846b56cce8f17e428012c7d098de8"
+      resolved-ref: "34261ff72bc846b56cce8f17e428012c7d098de8"
       url: "https://github.com/dazacode/swayve-plugins.git"
     source: git
     version: "0.1.0"
@@ -942,8 +942,8 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/swayve_plugin_sdk"
-      ref: a8d43e67d35108bf1ab45c6b8a94e14453e975af
-      resolved-ref: a8d43e67d35108bf1ab45c6b8a94e14453e975af
+      ref: "21a22e392a32cf9fdf385f6b556bd999d9905a4d"
+      resolved-ref: "21a22e392a32cf9fdf385f6b556bd999d9905a4d"
       url: "https://github.com/dazacode/swayve-plugins.git"
     source: git
     version: "0.1.0"
@@ -1135,8 +1135,8 @@ packages:
     dependency: transitive
     description:
       path: youtube_music
-      ref: e13bf86f4ae74f0603ca017284e1ecdc65034948
-      resolved-ref: e13bf86f4ae74f0603ca017284e1ecdc65034948
+      ref: cdf3c974ff5adb28e3ab139ceaadecdb7f0d9c66
+      resolved-ref: cdf3c974ff5adb28e3ab139ceaadecdb7f0d9c66
       url: "https://github.com/dazacode/Daza-Swayve-plugins.git"
     source: git
     version: "0.1.0"

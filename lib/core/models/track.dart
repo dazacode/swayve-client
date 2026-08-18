@@ -1,6 +1,7 @@
 import 'package:path/path.dart' as p;
 
 import '../audio/audio_quality.dart';
+import 'alternate_names.dart';
 
 /// Where a track's audio currently lives from this device's point of view.
 enum SyncState {
@@ -68,6 +69,7 @@ class Track {
     this.sourceUrl,
     this.explicit = false,
     this.isVideo = false,
+    this.alternates = AlternateNames.empty,
   });
 
   /// Stable identifier. Survives file renames because the scanner re-uses the
@@ -313,6 +315,24 @@ class Track {
   /// asked a song in a music folder.
   final bool isVideo;
 
+  /// The other names this song goes by — romanized, translated, and whatever
+  /// aliases the source published. See [AlternateNames], which is where the
+  /// whole argument for keeping them beside the canonical title rather than
+  /// instead of it lives.
+  ///
+  /// Never null and defaulting to [AlternateNames.empty], which is a `const`
+  /// singleton rather than a per-row object: an English-titled library — most
+  /// of them — carries one instance for the whole thing and every caller can
+  /// reach `.aliases` without a null check.
+  ///
+  /// Nothing here is ever shown in place of [title], [artist] or [album]
+  /// without somebody having asked for it. `displayTitle` and its two
+  /// neighbours in `lib/core/localization/title_display.dart` are the only
+  /// things that choose; search reads both without asking anybody's
+  /// preference, because a person typing the English of a Japanese title is
+  /// still looking for that song.
+  final AlternateNames alternates;
+
   /// Whether somebody has said they like this song. What a heart draws itself
   /// from.
   bool get liked => likedAt != null;
@@ -452,6 +472,7 @@ class Track {
     String? sourceUrl,
     bool? explicit,
     bool? isVideo,
+    AlternateNames? alternates,
     bool clearLocalPath = false,
     bool clearArtworkPath = false,
     bool clearLocalSpec = false,
@@ -497,6 +518,13 @@ class Track {
       sourceUrl: sourceUrl ?? this.sourceUrl,
       explicit: explicit ?? this.explicit,
       isVideo: isVideo ?? this.isVideo,
+      // No `clearAlternates` beside the four flags below, and deliberately.
+      // Emptying this set is not something any screen offers and not something
+      // any sync does: names accumulate, and the way to correct a wrong one is
+      // to hand over a better one, which merging already does. A door that
+      // exists only to throw away work a background pass spent quota on is a
+      // door worth not fitting.
+      alternates: alternates ?? this.alternates,
       // Unliking has to be expressible, and a null argument here already means
       // "leave it alone" — the same problem [TrackEdit.copyWith] solves the
       // same way.
@@ -541,6 +569,19 @@ class Track {
         // list comes out in the same order as the computer's. Null for the
         // vast majority of a library, which costs four characters a track.
         'likedAt': likedAt?.millisecondsSinceEpoch,
+        // Here for the same reason [likedAt] is, and it is the same reason
+        // stated one field over: this is a fact about the *song*, not about
+        // this device. おやすみがこわい is called *I'm Afraid to Sleep* in
+        // English on the computer and on the phone alike, so a translation
+        // fetched once on the machine that has the network belongs to both —
+        // where a play count or a resume position describes one pair of ears
+        // and is left out.
+        //
+        // Sent as the sparse map rather than the encoded string so that a
+        // reader can see what it is holding, and null for the empty set so
+        // that a library of English-titled files — most of them — pays
+        // nothing per track for a feature it never uses.
+        'alternates': alternates.isEmpty ? null : alternates.toJson(),
       };
 
   /// Builds a track from the desktop's wire format. The result is [SyncState.remote]
@@ -574,6 +615,19 @@ class Track {
       likedAt: switch (json['likedAt']) {
         final num ms => DateTime.fromMillisecondsSinceEpoch(ms.toInt()),
         _ => null,
+      },
+      // Absent from anything a computer built before schema 19, and that is
+      // read as "no other names known" rather than as an error. There is no
+      // `RemoteLibrary.keepsLikes` equivalent needed here and none wanted: a
+      // silent peer costs a phone a romanization it can compute itself and a
+      // translation it can fetch itself, where a silent peer on likes would
+      // have cost somebody their hearts. Anything that is not a JSON object —
+      // a null, a string, a list some future writer got wrong — reads the same
+      // way, because a malformed name must never be able to stop a library
+      // arriving.
+      alternates: switch (json['alternates']) {
+        final Map<String, Object?> names => AlternateNames.fromJson(names),
+        _ => AlternateNames.empty,
       },
       spec: switch (json['spec']) {
         final Map<String, Object?> spec => AudioSpec.fromJson(spec),

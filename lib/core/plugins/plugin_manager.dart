@@ -123,6 +123,63 @@ class PluginManager extends ChangeNotifier {
       _findInstalled(pluginId)?.capabilities.contains(capability.wireName) ??
       false;
 
+  /// What [pluginId] declared itself to be as a source, or null when it
+  /// declared nothing.
+  ///
+  /// Read off the stored manifest rather than off the running instance, and
+  /// for the same reason [declaresCapability] is: this is a fact about what a
+  /// plugin *is*, written down once when it was packaged, not something that
+  /// comes and goes with whether it happens to be running. A search screen has
+  /// to be able to draw the row for a source that is switched off — that is
+  /// what a switched-off source looks like — and it cannot ask a plugin that
+  /// is not there.
+  ///
+  /// The one field this deliberately does not answer honestly is
+  /// [SwayveSourceDescriptor.availability], which always reads as whatever the
+  /// manifest declared. Whether a service can answer *right now* is knowable
+  /// only to a running plugin; the caller composing a `SearchSource` overlays
+  /// what it knows — whether the plugin is enabled, whether it started, what
+  /// the plugin last reported — on top of this. A manifest cannot have known,
+  /// months earlier, what its service would be doing today, and treating its
+  /// declared value as an observation would be the app repeating a claim
+  /// nobody made.
+  ///
+  /// Null for an id nothing installed answers to, and for every plugin
+  /// packaged before the block existed. That is not a gap to fill in: a plugin
+  /// that never said it was a source is one the app should not be inventing a
+  /// source row for.
+  SwayveSourceDescriptor? sourceFor(String pluginId) {
+    final record = _findInstalled(pluginId);
+    if (record == null) return null;
+    return SwayveSourceDescriptor.fromManifest(
+      record.manifestJson['source'],
+      capabilities: record.capabilities,
+    );
+  }
+
+  /// Every installed plugin that declared itself a source, in [installed]
+  /// order.
+  ///
+  /// The reader the search layer actually wants: it composes one source per
+  /// place a query can go, and asking "which plugins are sources" one id at a
+  /// time would mean it also had to know which ids exist. In [installed] order
+  /// for the same reason [active] is — two runs of one search must not come
+  /// back arranged differently.
+  ///
+  /// Disabled plugins are included. A source somebody switched off is still a
+  /// source, and hiding it is how an interface loses the only affordance that
+  /// would switch it back on.
+  List<({InstalledPlugin plugin, SwayveSourceDescriptor source})>
+  get declaredSources => [
+    for (final record in _installed)
+      if (SwayveSourceDescriptor.fromManifest(
+            record.manifestJson['source'],
+            capabilities: record.capabilities,
+          )
+          case final source?)
+        (plugin: record, source: source),
+  ];
+
   /// The human name [pluginId] was installed under, or [pluginId] itself when
   /// nothing installed answers to it.
   ///

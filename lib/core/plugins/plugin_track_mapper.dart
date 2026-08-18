@@ -36,6 +36,7 @@ import 'package:crypto/crypto.dart';
 import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
 
 import '../audio/audio_quality.dart';
+import '../models/alternate_names.dart';
 import '../models/track.dart';
 
 /// The [Track.hash] a plugin item is filed under.
@@ -166,6 +167,113 @@ Track pluginTrackToTrack(
     // Never carried. The like lives in `track_likes` keyed by hash and is
     // joined back on by `_selectTracks`; writing it here would be this mapping
     // claiming to know something it read off a stale copy.
+    //
+    // The alternate names are the one exception to the paragraph above, and
+    // the exception is the point of them. Everything else in this block is
+    // knowledge the *device* holds and the plugin cannot see, so the plugin
+    // must not overwrite it. Alternate names run the other way: the service is
+    // the authority, and what this device holds is at best a transliteration
+    // and at worst a machine translation.
+    //
+    // So they merge rather than replace, in the direction
+    // [AlternateNames.mergedWith] documents — the receiver wins every
+    // contested field. What the plugin published now stands, and a translation
+    // this device paid quota for survives in any field the plugin said nothing
+    // about. The reverse order would let a search result quietly wipe every
+    // translation the row had accumulated, which is the failure this whole
+    // merge direction exists to prevent.
+    alternates: pluginAlternateNames(
+      source,
+    ).mergedWith(existing?.alternates ?? AlternateNames.empty),
+  );
+}
+
+/// The other names this plugin published for [source], as this app files them.
+///
+/// The best alternate names in the whole system come through here. A service
+/// that holds a release's own title beside the romanization its label
+/// registered is stating a fact; the transliterator downstream is computing one
+/// from a table, and the translation service after that is guessing. So every
+/// field this produces is stamped [NameOrigin.source], and `AlternateNames`
+/// merges in the direction that lets a stamped name fill a hole a guess left
+/// but never the other way round — a background translation pass must not be
+/// able to quietly overwrite what the service itself said.
+///
+/// ## Why the "original" names become aliases
+///
+/// The SDK lets a provider publish an *original* title, artist and album
+/// alongside the romanized and translated ones, for the services that answer a
+/// search in the querying market's script and keep the release's own name in a
+/// second field. This app has nowhere to put that as such: [Track.title] is
+/// already the canonical name and is never rewritten from here, so an original
+/// title arriving separately is a second name for the same song rather than a
+/// replacement for the first.
+///
+/// It goes into [AlternateNames.aliases], which is exactly the bucket for a
+/// name that does not fit the six labelled fields — search reads aliases as it
+/// reads them, so somebody typing the original script still finds the song. The
+/// rejected alternative was to overwrite the title with it, on the reasoning
+/// that the original is the truer name. It is, and overwriting is still wrong:
+/// this mapping runs on every search result and every lookup, and a mapping
+/// that rewrites titles turns one provider's habit of answering in the local
+/// script into a library that renames itself depending on what was searched.
+/// An original identical to what the row already carries is dropped rather than
+/// stored twice.
+AlternateNames pluginAlternateNames(SwayveTrack source) {
+  final published = source.alternateNames;
+  if (published.isEmpty) return AlternateNames.empty;
+
+  String? clean(String? value) {
+    final trimmed = value?.trim();
+    return trimmed == null || trimmed.isEmpty ? null : trimmed;
+  }
+
+  final aliases = <String>[];
+  void addAlias(String? candidate, String? alreadyKnownAs) {
+    final alias = clean(candidate);
+    if (alias == null || alias == alreadyKnownAs?.trim()) return;
+    if (aliases.contains(alias)) return;
+    aliases.add(alias);
+  }
+
+  addAlias(published.originalTitle, source.title);
+  addAlias(
+    published.originalArtist,
+    source.artists.isEmpty ? null : source.artistsLabel,
+  );
+  addAlias(published.originalAlbum, source.album?.title);
+  for (final alias in published.aliases) {
+    addAlias(alias, null);
+  }
+
+  final romanizedTitle = clean(published.romanizedTitle);
+  final translatedTitle = clean(published.translatedTitle);
+  final romanizedArtist = clean(published.romanizedArtist);
+  final translatedArtist = clean(published.translatedArtist);
+  final romanizedAlbum = clean(published.romanizedAlbum);
+  final translatedAlbum = clean(published.translatedAlbum);
+
+  return AlternateNames(
+    romanizedTitle: romanizedTitle,
+    translatedTitle: translatedTitle,
+    romanizedArtist: romanizedArtist,
+    translatedArtist: translatedArtist,
+    romanizedAlbum: romanizedAlbum,
+    translatedAlbum: translatedAlbum,
+    aliases: aliases,
+    // Sparse, keyed by field name, and only for fields that actually arrived —
+    // `AlternateNames.origins` is documented as sparse precisely so that "no
+    // recorded origin" and "no value" stay different answers. Aliases carry no
+    // per-entry origin because the field is a list rather than a slot, and
+    // there is nothing for a later writer to contest.
+    origins: {
+      if (romanizedTitle != null) 'romanizedTitle': NameOrigin.source,
+      if (translatedTitle != null) 'translatedTitle': NameOrigin.source,
+      if (romanizedArtist != null) 'romanizedArtist': NameOrigin.source,
+      if (translatedArtist != null) 'translatedArtist': NameOrigin.source,
+      if (romanizedAlbum != null) 'romanizedAlbum': NameOrigin.source,
+      if (translatedAlbum != null) 'translatedAlbum': NameOrigin.source,
+    },
   );
 }
 

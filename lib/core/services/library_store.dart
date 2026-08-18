@@ -4,6 +4,7 @@ import '../database/app_database.dart';
 import '../models/artist_profile.dart';
 import '../models/collections.dart';
 import '../models/track.dart';
+import '../search/search_matching.dart';
 
 /// The in-memory view of whatever library this device holds.
 ///
@@ -438,28 +439,48 @@ class LibraryStore extends ChangeNotifier {
   ///
   /// Ranking is still the library's own order, which for a search that just ran
   /// puts the newly filed rows where the service put them.
+  ///
+  /// ## Every name a song has, not only the one printed on the row
+  ///
+  /// The haystack is built from `searchableNamesFor`, which is the canonical
+  /// title, the credits, and every romanization, translation and alias known
+  /// for them — see `lib/core/search/search_matching.dart`. Before that it was
+  /// `'${t.title} ${t.artist} ${t.album}'`, and the consequence was quiet and
+  /// bad: somebody typing *Oyasumi ga Kowai* or *I'm Afraid to Sleep* was told
+  /// おやすみがこわい did not exist, while it sat in their library with the
+  /// heart already filled in.
+  ///
+  /// This is strictly more permissive than what it replaces — the three fields
+  /// are still in the set, so every query that matched before matches now —
+  /// which is what makes it safe to change under the desktop's Search screen
+  /// and the library detail page without touching either of them. The
+  /// normalization also folds accents, so *Beyonce* now finds *Beyoncé*.
+  ///
+  /// It remains this store's own single-library search. The federated one that
+  /// spans plugins and paired computers is `SearchCoordinator`, and this is one
+  /// of the sources it reads rather than something it replaced: the desktop has
+  /// exactly one library, and a phone's Explore has several.
   SearchResults search(String query) {
-    final terms = query
-        .toLowerCase()
-        .split(RegExp(r'\s+'))
-        .where((term) => term.isNotEmpty)
-        .toList();
-    if (terms.isEmpty) return const SearchResults.empty();
+    final parsed = SearchQuery(query);
+    if (parsed.isEmpty) return const SearchResults.empty();
+    final terms = parsed.terms;
 
-    // One lowercased haystack per candidate rather than one per field, so a
-    // query can spread its words across the three of them. The spaces between
-    // are what stop a word from matching across a join — "…Nine" and "Vicious…"
-    // must not add up to "ninevicious".
-    bool matches(String haystack) {
-      final lower = haystack.toLowerCase();
+    // One haystack per candidate rather than one per field, so a query can
+    // spread its words across all of them — "kanye graduation" is one of them
+    // and one of the other, and no single field ever contains it. The spaces
+    // between are what stop a word from matching across a join: "…Nine" and
+    // "Vicious…" must not add up to "ninevicious".
+    bool matchesAll(String haystack) {
       for (final term in terms) {
-        if (!lower.contains(term)) return false;
+        if (!haystack.contains(term)) return false;
       }
       return true;
     }
 
+    bool matches(String raw) => matchesAll(normalizeForMatching(raw));
+
     final matched =
-        _tracks.where((t) => matches('${t.title} ${t.artist} ${t.album}'));
+        _tracks.where((t) => matchesAll(searchableNamesFor(t).join(' ')));
 
     // Uncapped, and the caps that were here are worth saying goodbye to
     // properly. Songs stopped at sixty, uploads at forty and each of the other

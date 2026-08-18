@@ -55,6 +55,7 @@ class PluginManifest {
     required this.permissions,
     required this.entrypoint,
     required this.raw,
+    this.source,
   });
 
   final String id;
@@ -81,6 +82,24 @@ class PluginManifest {
   /// The whole decoded `plugin.json`, for persisting into `manifest_json` and
   /// for anything a later pass needs that isn't modelled above.
   final Map<String, Object?> raw;
+
+  /// What this plugin says it is *as a place a query can be sent* — its name in
+  /// a source row, the glyph beside it, what it can be asked for — or null when
+  /// the manifest declared no `source` block.
+  ///
+  /// Null is the ordinary answer and always will be. Every manifest written
+  /// before the block existed lacks it, and a plugin that only enriches what
+  /// the app already holds is entitled to lack it forever: a lyrics provider is
+  /// not somewhere anybody searches. Nothing here fills the gap in with a guess
+  /// — the search layer composes a source from what it has, and a plugin that
+  /// declared nothing simply contributes nothing to that composition rather
+  /// than contributing an invented claim.
+  ///
+  /// Read here rather than left to a later pass because the import screen needs
+  /// it before the plugin has ever run: the whole point of declaring a source
+  /// in the manifest instead of at runtime is that somebody deciding whether to
+  /// install a plugin can be shown what it will add.
+  final SwayveSourceDescriptor? source;
 
   /// The permissions this manifest declares, as SDK enum values.
   ///
@@ -443,6 +462,21 @@ PluginManifestParseResult parsePluginManifest(Map<String, Object?> json) {
       const <String>[];
   final description = json['description'];
 
+  // Read through the SDK's own forgiving reader rather than picked apart here,
+  // so that the host and the plugins agree on what a `source` block means by
+  // running the same code rather than by two readings of one paragraph. It
+  // answers null for anything unusable and drops a content type it has never
+  // heard of instead of throwing, which is exactly the contract this function
+  // is held to: nothing about an untrusted manifest may reach the UI as an
+  // exception, and a plugin built against a later SDK naming a fifth kind of
+  // content is describing reach this build could not offer anyway. Losing the
+  // whole source over one word in a list would cost the four kinds it does
+  // understand.
+  final source = SwayveSourceDescriptor.fromManifest(
+    json['source'],
+    capabilities: capabilities,
+  );
+
   return PluginManifestParseResult.success(
     PluginManifest(
       id: id,
@@ -456,6 +490,7 @@ PluginManifestParseResult parsePluginManifest(Map<String, Object?> json) {
       permissions: permissions,
       entrypoint: entrypoint,
       raw: json,
+      source: source,
     ),
   );
 }

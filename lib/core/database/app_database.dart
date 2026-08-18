@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../audio/audio_quality.dart';
+import '../models/alternate_names.dart';
 import '../models/artist_profile.dart';
 import '../models/device.dart';
 import '../models/installed_plugin.dart';
@@ -24,7 +25,7 @@ class AppDatabase {
 
   final Database _db;
 
-  static const _schemaVersion = 18;
+  static const _schemaVersion = 19;
 
   static AppDatabase open(String path) {
     final db = sqlite3.open(path);
@@ -101,7 +102,8 @@ class AppDatabase {
         artist_media_id   TEXT,
         source_url        TEXT,
         explicit          INTEGER NOT NULL DEFAULT 0,
-        is_video          INTEGER NOT NULL DEFAULT 0
+        is_video          INTEGER NOT NULL DEFAULT 0,
+        alternates        TEXT
       )
     ''');
     _db
@@ -441,6 +443,34 @@ class AppDatabase {
         'completed_count INTEGER NOT NULL DEFAULT 0',
         'last_position_ms INTEGER',
       ]) {
+        final name = column.split(' ').first;
+        if (!_hasColumn('tracks', name)) {
+          _db.execute('ALTER TABLE tracks ADD COLUMN $column');
+        }
+      }
+    }
+
+    if (from < 19) {
+      // The other names a song goes by — romanized, translated, and whatever
+      // aliases a source published. See `AlternateNames`, which explains at
+      // length why this is one JSON blob rather than eight columns; the short
+      // version is that nothing filters in SQL on a romanized album name, so
+      // the columns would buy nothing and cost a migration every time a source
+      // turns out to publish a ninth kind of name.
+      //
+      // Null on every row already here, and nothing is backfilled. A
+      // romanization this app has not computed is absent rather than guessed —
+      // the same rule the model itself is written to — and every English-titled
+      // library, which is most of them, stays null forever and stores nothing.
+      // Rows fill in as the transliterator and the translation service reach
+      // them, and as plugins re-file songs with names their service published.
+      //
+      // Guarded, and written as a one-element loop matching the shape used at
+      // 9, 14 and 18, for the reason spelled out at version 8: this runs
+      // outside a transaction, so a process killed between the alter and the
+      // `PRAGMA user_version` that follows it comes back to a database that
+      // holds the column and still claims to be at 18.
+      for (final column in const ['alternates TEXT']) {
         final name = column.split(' ').first;
         if (!_hasColumn('tracks', name)) {
           _db.execute('ALTER TABLE tracks ADD COLUMN $column');
@@ -847,8 +877,9 @@ class AppDatabase {
         codec, sample_rate, bit_depth, bitrate, channels,
         local_codec, local_sample_rate, local_bit_depth, local_bitrate,
         local_channels, local_profile, local_size,
-        media_id, album_id, artist_media_id, source_url, explicit, is_video
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        media_id, album_id, artist_media_id, source_url, explicit, is_video,
+        alternates
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET
         hash = excluded.hash,
         title = excluded.title,
@@ -934,7 +965,41 @@ class AppDatabase {
         -- newest answer is the best one — and false has to be able to overwrite
         -- true, or a row mislabelled once could never be corrected.
         explicit = excluded.explicit,
-        is_video = excluded.is_video
+        is_video = excluded.is_video,
+        -- Silence preserves; a statement overwrites. The one clause in here
+        -- that had to be argued from both ends.
+        --
+        -- The play counts below are left out of this SET entirely, and the
+        -- tempting move was to treat alternate names the same way: they are
+        -- accumulated on this device over days, and a rescan that erased them
+        -- would be exactly the silent loss those exclusions exist to prevent.
+        -- But they are not the same kind of thing. A play count is a fact about
+        -- a *device* and nothing outside it can know better; an alternate name
+        -- is a fact about the *song*, like `liked_at` and unlike everything
+        -- else here, and the source that published it can genuinely learn a
+        -- better answer. Freezing the first romanization a service ever offered
+        -- and refusing every correction after it is not caution, it is a
+        -- permanent typo.
+        --
+        -- Nor `excluded.alternates` outright. Almost every caller that upserts
+        -- a row is describing a *file* — a scan, a download landing, a wire
+        -- payload being mirrored — and rebuilds its `Track` with
+        -- `AlternateNames.empty`, which encodes to NULL. Taking that null would
+        -- mean the next library rescan wiping every translation the device had
+        -- fetched, at the cost of asking a third party all over again for names
+        -- it already had. The same shape as `album_id` and `media_id` above: a
+        -- caller that was never told is not a caller saying "nobody".
+        --
+        -- So COALESCE over a NULLIF, which is one step stricter than the
+        -- coalesces above. The encoder already writes NULL for an empty set,
+        -- but a caller holding a literal `{}` or a blank string is saying
+        -- nothing just as plainly, and only the writers that actually carry
+        -- names — a plugin re-filing a song, the translation service through
+        -- [mergeAlternates] — get to replace what is stored.
+        alternates = COALESCE(
+          NULLIF(NULLIF(TRIM(excluded.alternates), ''), '{}'),
+          tracks.alternates
+        )
         -- `last_played`, `play_count`, `skip_count`, `completed_count` and
         -- `last_position_ms` are conspicuously not here, and that is the point.
         -- They are written by the player, one increment at a time, and every
@@ -996,6 +1061,7 @@ class AppDatabase {
           track.sourceUrl,
           track.explicit ? 1 : 0,
           track.isVideo ? 1 : 0,
+          track.alternates.encode(),
         ]);
       }
       _db.execute('COMMIT');
@@ -1131,6 +1197,68 @@ class AppDatabase {
         id,
       ],
     );
+  }
+
+  // ------------------------------------------------------ alternate names
+
+  /// The other names stored against one song, or [AlternateNames.empty].
+  ///
+  /// Read straight off `tracks` rather than through [trackById], because the
+  /// caller asking this — the translation service, deciding whether it has
+  /// anything left to fetch — asks it once per song in a library and does not
+  /// want the three-table join a whole [Track] costs.
+  AlternateNames alternatesFor(String id) {
+    final rows = _db.select('SELECT alternates FROM tracks WHERE id = ?', [id]);
+    if (rows.isEmpty) return AlternateNames.empty;
+    return AlternateNames.decode(rows.first['alternates'] as String?);
+  }
+
+  /// Adds names to what is already stored, and takes nothing away.
+  ///
+  /// Read-merge-write rather than an `UPDATE ... SET alternates = ?`, and the
+  /// merge runs in the direction [AlternateNames.mergedWith] documents: what is
+  /// already on the row wins every contested field. That is what makes this
+  /// safe to hand to a machine translator. A name a plugin's own service
+  /// published is authoritative and has to survive a background pass that
+  /// happens to have an opinion about the same title; a translation can fill a
+  /// hole and can never paper over an answer somebody was actually told.
+  ///
+  /// Whole thing in one transaction, because the caller is a batch — a page of
+  /// songs finishing together — and because the read and the write of one row
+  /// have to be the same instant or two passes racing would each merge onto a
+  /// copy the other had already replaced.
+  void mergeAlternates(Map<String, AlternateNames> byTrackId) {
+    if (byTrackId.isEmpty) return;
+    final read = _db.prepare('SELECT alternates FROM tracks WHERE id = ?');
+    final write = _db.prepare('UPDATE tracks SET alternates = ? WHERE id = ?');
+    try {
+      _db.execute('BEGIN');
+      byTrackId.forEach((id, incoming) {
+        if (incoming.isEmpty) return;
+        final rows = read.select([id]);
+        // A song deleted between the pass starting and finishing. Writing it
+        // back would insert nothing (this is an UPDATE) but reading it as an
+        // empty set and merging onto that would waste the work; skipping says
+        // the same thing and is honest about why.
+        if (rows.isEmpty) return;
+        final stored = AlternateNames.decode(rows.first['alternates'] as String?);
+        final merged = stored.mergedWith(incoming);
+        final encoded = merged.encode();
+        // Compared as the stored text rather than with `==`, which is written
+        // to ignore [AlternateNames.origins] — a merge that only learned *who
+        // said* a name it already had is still a change worth keeping, and
+        // comparing the objects would throw it away.
+        if (encoded == rows.first['alternates']) return;
+        write.execute([encoded, id]);
+      });
+      _db.execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    } finally {
+      read.close();
+      write.close();
+    }
   }
 
   // ----------------------------------------------------------------- edits
@@ -2069,6 +2197,13 @@ class AppDatabase {
         sourceUrl: _override(row, 'source_url') as String?,
         explicit: (_override(row, 'explicit') as int? ?? 0) != 0,
         isVideo: (_override(row, 'is_video') as int? ?? 0) != 0,
+        // Guarded like `source_url` above, and for the same reason one step
+        // later: it arrived at schema 19, so a query written before it existed
+        // reads as "no other names known" — which is what every row in an
+        // upgrading database is. [AlternateNames.decode] is forgiving beyond
+        // that: a blob some future writer manages to mangle degrades to the
+        // same empty answer rather than taking a library load down with it.
+        alternates: AlternateNames.decode(_override(row, 'alternates') as String?),
       );
 
   PairedDevice _rowToDevice(Row row) => PairedDevice(
@@ -2239,6 +2374,32 @@ abstract final class SettingKeys {
   /// words, and agreeing to send an album title to one is not agreeing to send
   /// an artist's name to the other. Off until asked for.
   static const artistLookup = 'artist_lookup';
+
+  /// Whether this device may send song titles to a translation service.
+  ///
+  /// Off until asked for, like [metadataLookup] and [artistLookup] above and
+  /// rather more pointedly than either: those two send an album or an artist
+  /// name, which are published facts about a record. This one works through a
+  /// *library* — the specific set of songs one person chose to keep — and a
+  /// list of those titles arriving at a third party is a description of that
+  /// person. Nothing here turns it on by inference, and nothing turns it on
+  /// because a title happened to be in another script.
+  ///
+  /// Its own key rather than a third use of [metadataLookup], for the reason
+  /// [artistLookup] gives: agreeing to send an album title to MusicBrainz is
+  /// not agreeing to send every title in the library to somebody else.
+  static const translateTitles = 'translate_titles';
+
+  /// Which of a song's names the interface shows — original, translated, or
+  /// both. See `TitleDisplay`.
+  ///
+  /// Filed beside [translateTitles] because the two read as a pair and are set
+  /// on the same screen, but they are genuinely independent and the ordering
+  /// here should not suggest otherwise: this one decides what is *drawn* and
+  /// costs nothing, while [translateTitles] decides whether anything leaves
+  /// the device. A library whose plugins publish their own translations
+  /// honours this key with that one switched off and never asked.
+  static const titleDisplay = 'title_display';
 
   // What travels to the phone, and how much of the phone it may occupy.
   static const downloadProfile = 'download_profile';

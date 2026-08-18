@@ -7,8 +7,11 @@ import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
     show SwayvePlayableKind, SwayvePluginException;
 
 import '../core/database/app_database.dart';
+import '../core/localization/translation_service.dart';
 import '../core/plugins/plugin_catalog.dart';
 import '../core/plugins/plugin_manager.dart';
+import '../core/search/plugin_catalog_gateway.dart';
+import '../core/search/search_coordinator.dart';
 import '../core/services/accent_controller.dart';
 import '../core/services/app_paths.dart';
 import '../core/services/app_role.dart';
@@ -25,6 +28,7 @@ import '../design/design.dart';
 import '../desktop/desktop_controller.dart';
 import '../desktop/metadata/artist_service.dart';
 import '../desktop/metadata/metadata_service.dart';
+import '../features/settings/title_display_controller.dart';
 import '../main.dart' show applySystemBarsForGround;
 import '../mobile/mobile_controller.dart';
 import 'router.dart';
@@ -115,6 +119,79 @@ class SwayveApp extends StatelessWidget {
         // existence after that controller does.
         ChangeNotifierProvider<PluginManager>.value(value: plugins),
         ChangeNotifierProvider<PluginCatalog>.value(value: catalog),
+        // The three below are built here rather than in `main()`, and that is
+        // the difference between them and everything above this line. The
+        // objects handed in as arguments all have to exist before the first
+        // frame — the accent would flash, the theme would flash, and
+        // `MobileController` takes the catalogue as a constructor argument, so
+        // none of them can be born inside the tree. None of these three is in
+        // that position. Nothing about them is read before a screen asks, so
+        // they follow `ArtistProfileService`'s pattern instead: `create:`
+        // rather than `.value`, which also hands the provider responsibility
+        // for disposing them. That matters most for the search coordinator,
+        // which holds an in-flight generation and a set of futures it has to
+        // stop caring about; `.value` would have left all three alive for the
+        // life of the process with nobody owning their teardown.
+        //
+        // Order is significant here in a way it is not further up. Provider
+        // resolves a `create:` closure against the providers *above* it, so
+        // anything that grows a dependency on the translation service has to
+        // sit below it; the reverse would resolve to a `ProviderNotFoundError`
+        // at the first search rather than at compile time. They are therefore
+        // declared cheapest-and-most-depended-upon first.
+
+        // The title preference. Read by every list, grid and now-playing view
+        // that prints a name, which is why it is this high in the tree rather
+        // than scoped to the screens that set it.
+        ChangeNotifierProvider<TitleDisplayController>(
+          create: (_) => TitleDisplayController(database: database),
+        ),
+        // Whether names may be sent away to be translated. Off until somebody
+        // asks, so on the overwhelming majority of launches this object exists
+        // and never touches the network at all.
+        ChangeNotifierProvider<TranslationService>(
+          create: (_) => TranslationService(database: database),
+        ),
+        // The federated search, composed from the things that can answer a
+        // query: this device's own library, every plugin that declares it can
+        // search, and — only to name the computer an unstamped row came from —
+        // the mobile controller.
+        //
+        // The controller is handed over as a *function* rather than as itself,
+        // and that is the coordinator's own boundary rather than a style
+        // choice: attribution needs one answer from it, and taking the whole
+        // controller would put the sync engine and the plugin host behind
+        // every ranking test. `attributeUnstamped` is null on the desktop,
+        // where the question cannot arise — there is one library on a computer
+        // and everything in it came from that machine.
+        //
+        // The catalogue is handed over through [PluginCatalogGateway] rather
+        // than directly, which is the seam that file exists for: the
+        // coordinator wants three methods, not the whole of [PluginCatalog],
+        // and wrapping here is what lets a test drive it without a database, a
+        // temporary directory and a running plugin host. The wrapper is
+        // stateless and holds nothing but the reference, so building one at
+        // this line costs nothing and there is nothing of it to dispose — what
+        // the provider disposes is the coordinator, and the catalogue it wraps
+        // outlives both.
+        ChangeNotifierProvider<SearchCoordinator>(
+          create: (_) {
+            // Copied into a local before the closure below captures it.
+            // [mobile] is a field, and a field cannot be promoted to
+            // non-nullable inside a callback that outlives the check — the
+            // callback runs whenever a query needs attributing, and nothing
+            // can prove the field still holds what it held here. The same
+            // local is taken further down this file for the same reason.
+            final controller = mobile;
+            return SearchCoordinator(
+              library: library,
+              plugins: PluginCatalogGateway(catalog),
+              attributeUnstamped: controller == null
+                  ? null
+                  : (track) => controller.deviceForTrack(track)?.id,
+            );
+          },
+        ),
       ],
       // Two values can change the theme, and this selects exactly those two.
       // Watching either controller wholesale would rebuild `MaterialApp` on

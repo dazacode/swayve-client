@@ -8,7 +8,17 @@ library;
 
 import '../models/music_library.dart';
 import '../models/track.dart';
+import '../search/source_attribution.dart';
 import '../../mobile/mobile_controller.dart';
+
+/// The rule for *which* library a song belongs to, and the words for the case
+/// where there is no answer, both live one layer down — in
+/// `source_attribution.dart`, which has no network layer behind it and can
+/// therefore be asked the same question by the federated search. Re-exported
+/// so that everything already importing this file for [groupTracksBySource]
+/// keeps finding them where it always did.
+export '../search/source_attribution.dart'
+    show sourceIdFor, unknownSourceId, unknownSourceLabel;
 
 /// One run of tracks, and the library they came from.
 class SourceGroup {
@@ -17,9 +27,6 @@ class SourceGroup {
   final String label;
   final List<Track> tracks;
 }
-
-/// The bucket for tracks whose computer this phone no longer knows.
-const unknownSourceId = '';
 
 /// Sorts [tracks] into one [SourceGroup] per library.
 ///
@@ -46,15 +53,18 @@ List<SourceGroup> groupTracksBySource(
   final order = {
     for (var i = 0; i < libraries.length; i++) libraries[i].id: i,
   };
+  // Built once, out of the loop. The whole reason [libraries] is handed in is
+  // that composing it is expensive, and rebuilding a key set per track would
+  // hand that saving straight back.
+  final known = names.keys.toSet();
 
   final buckets = <String, List<Track>>{};
   for (final track in tracks) {
-    // Held here wins over held anywhere else: a downloaded copy plays with
-    // every computer in the house switched off, and that is the one thing
-    // worth saying about where a song is.
-    final id = track.isPlayableOffline
-        ? MusicLibrary.thisDeviceId
-        : (mobile.deviceForTrack(track)?.id ?? unknownSourceId);
+    final id = sourceIdFor(
+      track,
+      known,
+      fallback: (t) => mobile.deviceForTrack(t)?.id,
+    );
     buckets.putIfAbsent(id, () => <Track>[]).add(track);
   }
 
@@ -68,10 +78,11 @@ List<SourceGroup> groupTracksBySource(
   return [
     for (final id in ids)
       SourceGroup(
-        // "Not connected" rather than a device id: the row is still worth
-        // showing — the song is in the library and it is liked or listed —
-        // and there is no name left to offer for it.
-        label: names[id] ?? 'Not connected',
+        // A name rather than a device id, and [unknownSourceLabel] rather than
+        // nothing when there is no name left: the row is still worth showing —
+        // the song is in the library and it is liked or listed — and saying so
+        // beats hiding it.
+        label: names[id] ?? unknownSourceLabel,
         tracks: buckets[id]!,
       ),
   ];
