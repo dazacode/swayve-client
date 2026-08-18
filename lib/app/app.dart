@@ -34,6 +34,7 @@ import '../mobile/mobile_controller.dart';
 import 'router.dart';
 import 'shell/desktop_shell.dart';
 import 'shell/mobile_shell.dart';
+import 'splash.dart';
 import 'theme/fluent.dart';
 import 'theme/platform.dart';
 
@@ -481,6 +482,13 @@ class ReinforcedGround extends StatelessWidget {
 
 /// Runs one-time startup work after the first frame so the window paints
 /// immediately instead of waiting on disk and network.
+///
+/// It also owns the one fact the splash needs, which is why the splash hangs
+/// off this widget rather than off [SwayveApp]: *is the app actually up yet*.
+/// Nothing else in the tree knows — `main()` is finished by the time any of
+/// this runs, and the shells underneath are written to draw perfectly well
+/// while the library is still arriving. [_start] is the only place that can say
+/// when the arriving has stopped.
 class _Bootstrap extends StatefulWidget {
   const _Bootstrap({
     required this.role,
@@ -497,6 +505,11 @@ class _Bootstrap extends StatefulWidget {
 }
 
 class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
+  /// Latched, never cleared. The splash watches this turn true once and is
+  /// gone for the life of the process; a later sync or a plugin restarting is
+  /// not a reason to see the logo again.
+  bool _ready = false;
+
   @override
   void initState() {
     super.initState();
@@ -573,6 +586,20 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
 
     await Future.wait([ready, pluginsReady]);
     if (!mounted) return;
+
+    // Everything that had to happen before this app is itself has happened, so
+    // the splash may leave. Set even if the controller above threw: a startup
+    // that failed has already said so in a message, and holding the logo over
+    // the top of that message would hide the one thing worth reading.
+    setState(() => _ready = true);
+
+    // Long enough for the splash to finish dissolving. The listening test is a
+    // full-screen route, and pushing one underneath a launch animation would
+    // have it fade *in* to a screen that was already there. This is the only
+    // launch in the life of an install where the two can collide, which is
+    // exactly the kind of once-ever oddity nobody would think to look for.
+    await Future<void>.delayed(SplashGate.exitDuration);
+    if (!mounted) return;
     await _offerTheListeningTest(sound);
   }
 
@@ -598,7 +625,8 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) =>
+      SplashGate(ready: _ready, child: widget.child);
 }
 
 /// Shown when the app can't start at all — a broken database or an

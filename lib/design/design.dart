@@ -12,6 +12,7 @@
 /// the design system before it belongs in the widget.
 library;
 
+export 'brand/swayve_mark.dart';
 export 'components/advanced_disclosure.dart';
 export 'components/app_slider.dart';
 export 'components/empty_state.dart';
