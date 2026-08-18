@@ -1215,8 +1215,31 @@ class _Browse extends StatelessWidget {
             .toList(),
     };
 
-    final showsAll = section == _BrowseSection.all;
-    bool shows(_BrowseSection candidate) => showsAll || section == candidate;
+    // Only the chips that have something behind them.
+    //
+    // Every shelf below draws itself `if (…isNotEmpty)`, so a chip offered for
+    // an empty one is a filter whose only possible result is a blank page —
+    // which is what "Genres" was on a library of files nobody tagged, and what
+    // "Artists" and "Recently added" are on a phone that has only just paired.
+    // The plugin chips have always been conditional, for exactly this reason;
+    // the built-in three were not, and being built in is not a reason to be
+    // offered when there is nothing to show.
+    final sections = [
+      _BrowseSection.all,
+      if (recent.isNotEmpty) _BrowseSection.recent,
+      if (artists.isNotEmpty) _BrowseSection.artists,
+      if (genres.isNotEmpty) _BrowseSection.genres,
+      for (final library in browsablePlugins) _BrowseSection.plugin(library),
+    ];
+
+    // A chip can vanish under a selection — the last tagged song leaves the
+    // library, a plugin is removed — and a selection pointing at a chip that is
+    // no longer there would leave the page blank with nothing lit to explain
+    // it. Falling back to "All" shows the music that is still here.
+    final selected = sections.contains(section) ? section : _BrowseSection.all;
+
+    final showsAll = selected == _BrowseSection.all;
+    bool shows(_BrowseSection candidate) => showsAll || selected == candidate;
 
     return CustomScrollView(
       slivers: [
@@ -1251,24 +1274,20 @@ class _Browse extends StatelessWidget {
             ),
           ),
         ),
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(gutter, AppSpace.md, gutter, 0),
-          sliver: SliverToBoxAdapter(
-            child: _ChipBar<_BrowseSection>(
-              items: [
-                _BrowseSection.all,
-                _BrowseSection.recent,
-                _BrowseSection.artists,
-                _BrowseSection.genres,
-                for (final library in browsablePlugins)
-                  _BrowseSection.plugin(library),
-              ],
-              labelOf: (candidate) => candidate.label(),
-              selected: section,
-              onSelect: onSelectSection,
+        // "All" on its own narrows nothing. A bar of one chip is a control that
+        // cannot be operated, and it sits where the music should be.
+        if (sections.length > 1)
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(gutter, AppSpace.md, gutter, 0),
+            sliver: SliverToBoxAdapter(
+              child: _ChipBar<_BrowseSection>(
+                items: sections,
+                labelOf: (candidate) => candidate.label(),
+                selected: selected,
+                onSelect: onSelectSection,
+              ),
             ),
           ),
-        ),
         // Nothing to browse *and* something hidden. The shelves below are all
         // drawn from the listed music, so when every built-in one is empty the
         // reason may well be the group above — and a screen that goes quiet
