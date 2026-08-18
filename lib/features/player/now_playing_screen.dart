@@ -8,6 +8,7 @@ import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
     show SwayveCapability, SwayvePluginException;
 
 import '../../app/router.dart';
+import '../../core/localization/translatable_text.dart';
 import '../../core/models/track.dart';
 import '../../core/plugins/plugin_catalog.dart';
 import '../../core/plugins/plugin_host_context.dart';
@@ -962,16 +963,21 @@ class _Headline extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
         ),
         const SizedBox(height: AppSpace.xs),
-        Semantics(
-          header: true,
-          label: track.title,
-          excludeSemantics: true,
-          child: Text(
-            track.title,
-            style: AppType.heroFor(width).copyWith(color: ink),
-            maxLines: 2,
-            overflow: TextOverflow.clip,
-          ),
+        // Not wrapped in a `Semantics(header: true)` any more, and that is a
+        // real trade rather than an oversight. [TranslatableText] carries its
+        // own node — it is a button when the title is in a script this device
+        // can offer to translate — and a header annotation around a button
+        // would either swallow the action (an excluded parent takes its
+        // children's actions with it, as `_ShelfTitle` on Home explains at
+        // length) or leave a reader with two nodes for one line. Being able to
+        // read the name won out over its being announced as a heading; the
+        // artist above it and the transport below are unchanged.
+        TranslatableText(
+          track.title,
+          translation: track.alternates.translatedTitle,
+          style: AppType.heroFor(width).copyWith(color: ink),
+          maxLines: 2,
+          overflow: TextOverflow.clip,
         ),
         // The one thing a streaming app never has to say: where this audio is
         // coming from. Silent when the file is on the device, because that is

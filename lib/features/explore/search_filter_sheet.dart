@@ -111,50 +111,138 @@ class _CupertinoShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final music = context.music;
+
+    return ConstrainedBox(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * 0.85,
       ),
-      decoration: BoxDecoration(
+      // [Material], not the [Container] this used to be, and it is the one line
+      // the sheet was actually missing rather than a styling preference.
+      //
+      // `showCupertinoModalPopup` puts a route on screen with no [Material]
+      // anywhere above it — it is the same bare route an action sheet arrives
+      // on. A [Text] in that position resolves its style against
+      // `WidgetsApp`'s error fallback, which is red with a yellow *double
+      // underline*. The product's own [AppType] styles then merge over the top
+      // of that, and merging is exactly what hid the cause: they set colour,
+      // size, weight and letter-spacing, so all of those looked right, but not
+      // one of them sets `decoration` — so the yellow underline came through on
+      // every string in the sheet, and the red showed wherever [AppType] left
+      // the colour alone. It read as a stylesheet that had failed to load and
+      // was a missing ancestor.
+      //
+      // The Android path never had this: `showModalBottomSheet` builds its
+      // contents inside a [Material] of its own. That asymmetry is precisely
+      // why it is worth a comment — the same body is correct in one shell and
+      // broken in the other, and nothing about the widget tree says so.
+      child: Material(
         color: ground,
         borderRadius: AppRadii.topLarge,
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpace.md,
-                AppSpace.md,
-                AppSpace.md,
-                AppSpace.xs,
-              ),
-              child: Row(
-                children: [
-                  const Expanded(child: Text('Filters', style: AppType.title)),
-                  GestureDetector(
-                    onTap: () => Navigator.of(context).maybePop(),
-                    behavior: HitTestBehavior.opaque,
-                    child: SizedBox(
-                      height: AppSizes.minTouchTarget,
-                      child: Center(
-                        child: Text(
-                          'Done',
-                          style: AppType.control.copyWith(
-                            color: Theme.of(context).colorScheme.primary,
+        clipBehavior: Clip.antiAlias,
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpace.md,
+                  AppSpace.md,
+                  AppSpace.md,
+                  AppSpace.sm,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Filters',
+                        style: AppType.section.copyWith(fontSize: 20),
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: () => Navigator.of(context).maybePop(),
+                      behavior: HitTestBehavior.opaque,
+                      child: SizedBox(
+                        height: AppSizes.minTouchTarget,
+                        child: Center(
+                          child: Text(
+                            'Done',
+                            style: AppType.control.copyWith(
+                              color: music.accent,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            Flexible(child: child),
-          ],
+              // A hairline under the header, so the title stays put visually
+              // while the body scrolls under it rather than appearing to float
+              // over a list that has no top.
+              Divider(height: 1, thickness: 1, color: music.divider),
+              Flexible(child: child),
+            ],
+          ),
         ),
+      ),
+    );
+  }
+}
+
+/// A run of rows on one raised surface.
+///
+/// The sheet's ground is `surface`, so a group sitting on `surfaceRaised` reads
+/// as a single object with several rows in it rather than as loose lines on a
+/// page. That is the difference this sheet was missing most after the type was
+/// fixed: seven controls with nothing but vertical space between them is a form,
+/// and a form is what a filter sheet should least resemble.
+///
+/// The same shape [_SongCard] on Home already uses, including the inset
+/// dividers — a hairline that stops short of the curve reads as deliberate, one
+/// that runs into it reads as a clipping bug.
+class _SheetCard extends StatelessWidget {
+  const _SheetCard({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final music = context.music;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: music.surfaceRaised,
+        borderRadius: AppRadii.allLarge,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+  }
+}
+
+/// The label over a group of controls, with its optional actions on the right.
+class _SheetHeading extends StatelessWidget {
+  const _SheetHeading({required this.label, this.trailing, this.actions});
+
+  final String label;
+  final String? trailing;
+  final List<Widget>? actions;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpace.xs),
+      child: Row(
+        children: [
+          Expanded(child: UtilityLabel(label, trailing: trailing)),
+          ...?actions,
+        ],
       ),
     );
   }
@@ -249,78 +337,99 @@ class _FilterSheetState extends State<_FilterSheet> {
       }
     }
 
+    // The source rows, assembled into one card rather than laid out loose.
+    //
+    // One card for all three groups, not one card each. The groups are a way of
+    // ordering fifteen sources so they can be found, not three separate
+    // questions — and three stacked cards on a phone would say they were.
+    final sourceRows = <Widget>[];
+    for (final group in [
+      (label: 'This device', sources: thisDevice),
+      (label: 'Libraries', sources: libraries),
+      (label: 'Plugins', sources: plugins),
+    ]) {
+      // A heading for a group with nothing in it is a heading that describes
+      // the absence of a feature. A phone with no plugins installed should not
+      // be told it has a plugins section.
+      if (group.sources.isEmpty) continue;
+      if (sourceRows.isNotEmpty) sourceRows.add(const _CardRule());
+      sourceRows.add(
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpace.md,
+            AppSpace.sm,
+            AppSpace.md,
+            AppSpace.xxs,
+          ),
+          child: Text(
+            group.label.toUpperCase(),
+            style: AppType.utility.copyWith(color: music.textDisabled),
+          ),
+        ),
+      );
+      for (final source in group.sources) {
+        sourceRows.add(
+          _SourceRow(
+            source: source,
+            selected: ticked.contains(source.id),
+            onTap: () => _toggle(source),
+          ),
+        );
+      }
+    }
+
     return ListView(
       shrinkWrap: true,
       padding: const EdgeInsets.fromLTRB(
         AppSpace.md,
-        AppSpace.xs,
+        AppSpace.md,
         AppSpace.md,
         AppSpace.xl,
       ),
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: UtilityLabel(
-                'Sources',
-                trailing: '${ticked.length}/${widget.sources.length}',
-              ),
-            ),
-            _TextAction(
-              label: 'Select all',
-              onTap: () {
-                Haptics.toggle();
-                _select({for (final source in widget.sources) source.id});
-              },
-            ),
-            const SizedBox(width: AppSpace.sm),
-            _TextAction(
-              label: 'Clear',
-              onTap: () {
-                Haptics.toggle();
-                // Deliberately not routed through [_select]: an empty set is
-                // the one selection that must survive untouched.
-                _apply(_filters.copyWith(sourceIds: const {}));
-              },
-            ),
-          ],
+        _SheetHeading(
+          label: 'Sources',
+          trailing: widget.sources.isEmpty
+              ? null
+              : '${ticked.length}/${widget.sources.length}',
+          actions: widget.sources.isEmpty
+              ? null
+              : [
+                  _TextAction(
+                    label: 'Select all',
+                    onTap: () {
+                      Haptics.toggle();
+                      _select({for (final source in widget.sources) source.id});
+                    },
+                  ),
+                  const SizedBox(width: AppSpace.md),
+                  _TextAction(
+                    label: 'Clear',
+                    onTap: () {
+                      Haptics.toggle();
+                      // Deliberately not routed through [_select]: an empty set
+                      // is the one selection that must survive untouched.
+                      _apply(_filters.copyWith(sourceIds: const {}));
+                    },
+                  ),
+                ],
         ),
-        const SizedBox(height: AppSpace.xs),
-        for (final group in [
-          (label: 'This device', sources: thisDevice),
-          (label: 'Libraries', sources: libraries),
-          (label: 'Plugins', sources: plugins),
-        ])
-          // A heading for a group with nothing in it is a heading that
-          // describes the absence of a feature. A phone with no plugins
-          // installed should not be told it has a plugins section.
-          if (group.sources.isNotEmpty) ...[
-            Padding(
-              padding: const EdgeInsets.only(
-                top: AppSpace.sm,
-                bottom: AppSpace.xxs,
-              ),
-              child: Text(
-                group.label,
-                style: AppType.caption.copyWith(color: music.textDisabled),
-              ),
-            ),
-            for (final source in group.sources)
-              _SourceRow(
-                source: source,
-                selected: ticked.contains(source.id),
-                onTap: () => _toggle(source),
-              ),
-          ],
-        if (widget.sources.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
-            child: Text(
-              'Nothing is connected yet, so a search has only this phone to '
-              'ask.',
-              style: AppType.metadata.copyWith(color: music.textSecondary),
-            ),
-          ),
+        _SheetCard(
+          children: widget.sources.isEmpty
+              ? [
+                  Padding(
+                    padding: const EdgeInsets.all(AppSpace.md),
+                    child: Text(
+                      'Nothing is connected yet, so a search has only this '
+                      'phone to ask.',
+                      style: AppType.metadata.copyWith(
+                        color: music.textSecondary,
+                      ),
+                    ),
+                  ),
+                ]
+              : [...sourceRows, const SizedBox(height: AppSpace.xs)],
+        ),
 
         // Language sits here in the design and appears the moment anything can
         // name one.
@@ -333,31 +442,35 @@ class _FilterSheetState extends State<_FilterSheet> {
         // control that cannot change anything.
         if (widget.languages.isNotEmpty) ...[
           const SizedBox(height: AppSpace.lg),
-          const UtilityLabel('Language'),
-          _MenuRow(
-            value: _filters.language ?? 'Any language',
-            onTap: () => showAdaptiveMenu(
-              context,
-              title: 'Language',
-              actions: [
-                AdaptiveAction(
-                  label: 'Any language',
-                  onPressed: () => _apply(_filters.copyWith(clearLanguage: true)),
+          const _SheetHeading(label: 'Language'),
+          _SheetCard(
+            children: [
+              _MenuRow(
+                value: _filters.language ?? 'Any language',
+                onTap: () => showAdaptiveMenu(
+                  context,
+                  title: 'Language',
+                  actions: [
+                    AdaptiveAction(
+                      label: 'Any language',
+                      onPressed: () =>
+                          _apply(_filters.copyWith(clearLanguage: true)),
+                    ),
+                    for (final language in widget.languages)
+                      AdaptiveAction(
+                        label: language,
+                        onPressed: () =>
+                            _apply(_filters.copyWith(language: language)),
+                      ),
+                  ],
                 ),
-                for (final language in widget.languages)
-                  AdaptiveAction(
-                    label: language,
-                    onPressed: () =>
-                        _apply(_filters.copyWith(language: language)),
-                  ),
-              ],
-            ),
+              ),
+            ],
           ),
         ],
 
         const SizedBox(height: AppSpace.lg),
-        const UtilityLabel('Availability'),
-        const SizedBox(height: AppSpace.xs),
+        const _SheetHeading(label: 'Availability'),
         AdaptiveSegmentedControl(
           labels: [
             for (final value in AvailabilityFilter.values) value.label,
@@ -369,8 +482,7 @@ class _FilterSheetState extends State<_FilterSheet> {
         ),
 
         const SizedBox(height: AppSpace.lg),
-        const UtilityLabel('Downloaded'),
-        const SizedBox(height: AppSpace.xs),
+        const _SheetHeading(label: 'Downloaded'),
         AdaptiveSegmentedControl(
           labels: const ['Any', 'Downloaded'],
           index: _filters.downloadedOnly ? 1 : 0,
@@ -379,8 +491,7 @@ class _FilterSheetState extends State<_FilterSheet> {
         ),
 
         const SizedBox(height: AppSpace.lg),
-        const UtilityLabel('Explicit'),
-        const SizedBox(height: AppSpace.xs),
+        const _SheetHeading(label: 'Explicit'),
         AdaptiveSegmentedControl(
           labels: const ['Include', 'Exclude'],
           index: _filters.includeExplicit ? 0 : 1,
@@ -389,28 +500,50 @@ class _FilterSheetState extends State<_FilterSheet> {
         ),
 
         const SizedBox(height: AppSpace.lg),
-        const UtilityLabel('Sort by'),
+        const _SheetHeading(label: 'Sort by'),
         // A menu rather than a fifth segmented control. [AdaptiveSegmentedControl]
         // says two to four in its own doc, and it is right — five segments on a
         // phone gives each of them about sixty points, which turns "Relevance"
         // into an ellipsis.
-        _MenuRow(
-          value: _filters.sort.label,
-          onTap: () => showAdaptiveMenu(
-            context,
-            title: 'Sort by',
-            actions: [
-              for (final sort in SearchSort.values)
-                AdaptiveAction(
-                  label: sort.label,
-                  onPressed: () => _apply(_filters.copyWith(sort: sort)),
-                ),
-            ],
-          ),
+        _SheetCard(
+          children: [
+            _MenuRow(
+              value: _filters.sort.label,
+              onTap: () => showAdaptiveMenu(
+                context,
+                title: 'Sort by',
+                actions: [
+                  for (final sort in SearchSort.values)
+                    AdaptiveAction(
+                      label: sort.label,
+                      onPressed: () => _apply(_filters.copyWith(sort: sort)),
+                    ),
+                ],
+              ),
+            ),
+          ],
         ),
       ],
     );
   }
+}
+
+/// The hairline between two runs inside a [_SheetCard].
+///
+/// Inset to the rows' own padding rather than run to the card's edge, so the
+/// rule never has to meet a corner radius — a hairline that stops short of the
+/// curve reads as deliberate, one that runs into it reads as a clipping bug.
+class _CardRule extends StatelessWidget {
+  const _CardRule();
+
+  @override
+  Widget build(BuildContext context) => Divider(
+        height: 1,
+        thickness: 1,
+        indent: AppSpace.md,
+        endIndent: AppSpace.md,
+        color: context.music.divider,
+      );
 }
 
 /// One source, ticked or not.
@@ -455,18 +588,25 @@ class _SourceRow extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
-          child: Row(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
+            child: Row(
             children: [
               // Present or absent rather than a box that fills, which is the
               // list idiom on both platforms once a row is this wide — and it
               // spends no colour, which this design keeps for playback.
+              //
+              // The slot is reserved whether or not the tick is drawn, so an
+              // unticked row's name starts on the same left edge as a ticked
+              // one. A list whose text shifts sideways as boxes are ticked is a
+              // list that looks like it is being rebuilt rather than read.
               SizedBox(
                 width: AppSpace.lg,
                 child: selected && live
                     ? Icon(
                         Icons.check_rounded,
                         size: 18,
-                        color: music.textPrimary,
+                        color: music.accent,
                       )
                     : null,
               ),
@@ -488,6 +628,7 @@ class _SourceRow extends StatelessWidget {
                 ),
               ],
             ],
+            ),
           ),
         ),
       ),
@@ -516,15 +657,18 @@ class _MenuRow extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
-          child: Row(
-            children: [
-              Expanded(child: Text(value, style: AppType.body)),
-              Icon(
-                Icons.expand_more_rounded,
-                size: 20,
-                color: music.textDisabled,
-              ),
-            ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
+            child: Row(
+              children: [
+                Expanded(child: Text(value, style: AppType.body)),
+                Icon(
+                  Icons.expand_more_rounded,
+                  size: 20,
+                  color: music.textDisabled,
+                ),
+              ],
+            ),
           ),
         ),
       ),

@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
+import '../../core/localization/translatable_text.dart';
+import '../../core/models/alternate_names.dart';
 import '../../core/models/collections.dart';
 import '../../core/models/track.dart';
 import '../../core/plugins/plugin_catalog.dart';
@@ -243,12 +245,26 @@ class _AlbumInfo extends StatelessWidget {
     final mobile = context.watch<MobileController>();
     final sources = groupTracksBySource(album.tracks, mobile, mobile.libraries);
 
+    // A translation already in hand, taken off the first track that carries
+    // one. An album has no row of its own — it is a grouping over tracks — so
+    // its other names are wherever its songs keep theirs. First rather than
+    // most-common: the tracks of one release come from one source and agree,
+    // and counting them would be work to confirm something already known.
+    String? published(String? Function(AlternateNames names) pick) {
+      for (final track in album.tracks) {
+        final value = pick(track.alternates);
+        if (value != null && value.trim().isNotEmpty) return value;
+      }
+      return null;
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
+        TranslatableText(
           album.displayName,
+          translation: published((names) => names.translatedAlbum),
           style: AppType.displayFor(width).copyWith(color: ink),
           maxLines: 3,
           overflow: TextOverflow.ellipsis,
@@ -262,8 +278,9 @@ class _AlbumInfo extends StatelessWidget {
         // headline has no separator to drop.
         if (album.artist.trim().isNotEmpty) ...[
           const SizedBox(height: AppSpace.xs),
-          Text(
+          TranslatableText(
             album.artist,
+            translation: published((names) => names.translatedArtist),
             style: AppType.section.copyWith(color: inkSoft),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

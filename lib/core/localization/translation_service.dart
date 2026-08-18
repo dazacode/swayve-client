@@ -282,6 +282,47 @@ class TranslationService extends ChangeNotifier {
   /// off and straight back on leaves the new pass stopping itself.
   void cancel() => _generation++;
 
+  /// One string, asked for because somebody tapped it.
+  ///
+  /// [enrich] is a sweep: it walks a library, holds a gap between requests and
+  /// refuses to run twice at once, all of which is right for work nobody asked
+  /// for and wrong for work somebody is waiting on. A tap is the opposite case
+  /// — one string, wanted now, with a person watching the place it will appear
+  /// — so it goes straight to the source and is deliberately not subject to
+  /// [_running].
+  ///
+  /// Answers null when translation is off, when the text is already Latin
+  /// script, or when the source declined. Null is "no translation", never an
+  /// error to show: the caller is a piece of text on a screen and the worst
+  /// thing it can do to somebody trying to listen to music is turn into an
+  /// error message.
+  ///
+  /// Cached in memory for the life of the object, misses included. A name that
+  /// could not be translated must not be re-requested every time it scrolls
+  /// past — that is a request per row per scroll, which is how a free service
+  /// stops answering. Nothing here is written to the database: this is asked
+  /// about arbitrary strings, including album and artist names that have no row
+  /// of their own, and [enrich] remains the only path that persists.
+  Future<String?> translateOnce(String text) async {
+    final trimmed = text.trim();
+    if (!_enabled || _disposed || trimmed.isEmpty) return null;
+    if (isLatinScript(trimmed)) return null;
+
+    final cached = _onDemand[trimmed];
+    if (cached != null) return cached.isEmpty ? null : cached;
+    if (_onDemand.containsKey(trimmed)) return null;
+
+    final answer = await _source.translate(trimmed);
+    if (_disposed) return null;
+    // The empty string stands in for "asked, and there is no answer", so that a
+    // miss is remembered as firmly as a hit.
+    _onDemand[trimmed] = answer ?? '';
+    return answer;
+  }
+
+  /// Answers already held for [translateOnce], hits and misses alike.
+  final Map<String, String> _onDemand = <String, String>{};
+
   /// Fills in what is missing for [tracks], and takes nothing away.
   ///
   /// Completes immediately and does nothing at all when [enabled] is false,
