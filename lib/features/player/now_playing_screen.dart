@@ -89,6 +89,30 @@ class NowPlayingScreen extends StatefulWidget {
   /// This gap is most of what makes the layout read as a poster.
   static const double _air = 72;
 
+  /// How short a window has to be before the wide composition is refused.
+  ///
+  /// [Breakpoint.expanded] starts at 900pt, and the thing 900pt wide that this
+  /// screen meets most often is not a tablet or a desktop window — it is a
+  /// phone turned sideways. An iPhone 15 or 16 Pro Max in landscape is 932 to
+  /// 956 points wide and 430 to 440 tall, so it passed the width test and then
+  /// asked [_WidePoster] to stand a record, a headline, a seek line, a
+  /// transport row and the marginalia in about 370 usable points — roughly 365
+  /// of content before any text scaling, and the app clamps scaling at 1.3×.
+  /// Add the failure line and it is over the edge on a device somebody is
+  /// simply holding the wrong way round.
+  ///
+  /// 600 is chosen to sit clearly between the two populations rather than at
+  /// the edge of either: every iPad in either orientation is 744 or taller and
+  /// keeps the spread, and every phone in landscape is under 500 and gets the
+  /// compact composition, which scrolls and was built to be read on a short
+  /// page. Desktop windows dragged shorter than this land on the compact one
+  /// too, which is the right answer for the same reason.
+  ///
+  /// Locking the orientation instead was considered and rejected: whether this
+  /// app rotates at all is a decision about the whole product, taken in
+  /// `app.dart`, and it is not one a layout bug gets to make on the way past.
+  static const double _wideFloor = 600;
+
   @override
   State<NowPlayingScreen> createState() => _NowPlayingScreenState();
 }
@@ -291,7 +315,11 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     // window's width for it, and [Layout.maxContentWidth] is what stops a
     // record-and-text spread from stretching across a 4K display the way an
     // unclamped list would.
-    final wide = breakpoint.isAtLeastExpanded;
+    // Width alone was not enough of a question — see [_wideFloor]. A window
+    // this wide and this short is a phone in landscape, and the spread it asks
+    // for does not fit in it.
+    final wide = breakpoint.isAtLeastExpanded &&
+        media.height >= NowPlayingScreen._wideFloor;
     final column = wide
         ? math.min(media.width, Layout.maxContentWidth(breakpoint))
         : math.min(media.width, NowPlayingScreen._column);
@@ -582,51 +610,73 @@ class _WidePoster extends StatelessWidget {
             (available * 0.46).clamp(HeroArtwork.disc.floor, discCeiling);
         final infoWidth = math.max(available - disc - _discSpan, 0.0);
 
-        return Center(
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: gutter),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                // Wrapped in its own box rather than passed straight through:
-                // [_Record] sizes an [OverflowBox] to run off the right edge
-                // of a page, and a `Row` gives a non-flexible child unbounded
-                // width to do that against. There is no page edge here — the
-                // text column is where that width would go instead — so the
-                // record gets a box exactly its own size and nothing to
-                // overflow into.
-                SizedBox(
-                  width: disc,
-                  // No carousel here. Pushing a record along is a thumb's
-                  // gesture, and this composition is the one that only ever has
-                  // a pointer in front of it — where the transport's own
-                  // buttons are the shorter route and a page view would mostly
-                  // be something to catch a trackpad by accident.
-                  child: _Record(
-                    track: track,
-                    size: disc,
-                    spinning: player.isPlaying,
-                    hero: true,
-                  ),
+        // The same scroll treatment the compact composition has, and for the
+        // same reason: the parts of this spread that can grow — a title that
+        // takes two lines, type scaled to 1.3×, the failure line appearing —
+        // grow downward, and a window that was tall enough for the composition
+        // without them is not tall enough with them. Unlike a page of text this
+        // will not usually scroll at all; the minimum height keeps the spread
+        // vertically centred exactly as it was whenever it fits, and the
+        // scroll exists only for when it does not.
+        //
+        // [_wideFloor] is the other half of this and is not made redundant by
+        // it: a phone in landscape *fits* here in the sense that it can be
+        // scrolled, and still should not be asked to read a spread through a
+        // 430pt slot.
+        return SingleChildScrollView(
+          // Non-null only inside an iOS sheet, where it makes the
+          // drag-to-dismiss gesture defer to the content's own scroll.
+          controller: SheetScrollController.maybeOf(context),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            child: Center(
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: gutter),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    // Wrapped in its own box rather than passed straight
+                    // through: [_Record] sizes an [OverflowBox] to run off the
+                    // right edge of a page, and a `Row` gives a non-flexible
+                    // child unbounded width to do that against. There is no
+                    // page edge here — the text column is where that width
+                    // would go instead — so the record gets a box exactly its
+                    // own size and nothing to overflow into.
+                    SizedBox(
+                      width: disc,
+                      // No carousel here. Pushing a record along is a thumb's
+                      // gesture, and this composition is the one that only
+                      // ever has a pointer in front of it — where the
+                      // transport's own buttons are the shorter route and a
+                      // page view would mostly be something to catch a
+                      // trackpad by accident.
+                      child: _Record(
+                        track: track,
+                        size: disc,
+                        spinning: player.isPlaying,
+                        hero: true,
+                      ),
+                    ),
+                    const SizedBox(width: _discSpan),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _Headline(track: track, width: width),
+                          const SizedBox(height: AppSpace.lg),
+                          _SeekLine(player: player, width: infoWidth),
+                          const SizedBox(height: AppSpace.xl),
+                          const _Transport(),
+                          const SizedBox(height: AppSpace.sm),
+                          _Marginalia(player: player, track: track),
+                          const _PlaybackError(),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: _discSpan),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _Headline(track: track, width: width),
-                      const SizedBox(height: AppSpace.lg),
-                      _SeekLine(player: player, width: infoWidth),
-                      const SizedBox(height: AppSpace.xl),
-                      const _Transport(),
-                      const SizedBox(height: AppSpace.sm),
-                      _Marginalia(player: player, track: track),
-                      const _PlaybackError(),
-                    ],
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         );
@@ -956,13 +1006,21 @@ class _Headline extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          track.artist.toUpperCase(),
-          style: AppType.utility.copyWith(color: ink),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        const SizedBox(height: AppSpace.xs),
+        // The line and the gap under it together, or neither. An untagged file
+        // has no artist, and an empty string is not nothing on a page: it is a
+        // full line of utility type plus [AppSpace.xs], holding the title down
+        // and opening a band of blank above it that reads as a missing element
+        // rather than as air. Most of a person's own music is untagged, so this
+        // is the common case rather than the edge one.
+        if (track.artist.isNotEmpty) ...[
+          Text(
+            track.artist.toUpperCase(),
+            style: AppType.utility.copyWith(color: ink),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: AppSpace.xs),
+        ],
         // Not wrapped in a `Semantics(header: true)` any more, and that is a
         // real trade rather than an oversight. [TranslatableText] carries its
         // own node — it is a button when the title is in a script this device
@@ -1627,6 +1685,15 @@ class _SleepCountdownState extends State<_SleepCountdown> {
 /// A rule and two lines of type rather than a panel: a card here would be a
 /// surface floating on a poster, which is the one thing the register does not
 /// allow.
+///
+/// The headline is chosen from [PlayerController.lastFailure] rather than being
+/// a constant, because the constant was telling one of the two cases something
+/// untrue. "None of this is on this device, and the libraries holding it are
+/// not connected" is not a failure — nothing broke, nothing is corrupt, and the
+/// thing to do about it is obvious once it is named correctly — and printing
+/// PLAYBACK FAILED over it turns a solvable situation into an alarm. The two
+/// headlines are the whole distinction the person needs: we could not *get* it,
+/// or we could not *play* it.
 class _PlaybackError extends StatelessWidget {
   const _PlaybackError();
 
@@ -1639,6 +1706,13 @@ class _PlaybackError extends StatelessWidget {
     final message =
         context.select<PlayerController, String?>((p) => p.lastError);
     if (message == null) return const SizedBox.shrink();
+
+    final kind = context
+        .select<PlayerController, PlaybackFailure?>((p) => p.lastFailure);
+    final headline = switch (kind) {
+      PlaybackFailure.unreachable => 'COULD NOT REACH IT',
+      _ => 'PLAYBACK FAILED',
+    };
 
     final ink = PosterSurface.inkOf(context);
 
@@ -1653,7 +1727,7 @@ class _PlaybackError extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            'PLAYBACK FAILED',
+            headline,
             style: AppType.utility.copyWith(color: ink),
           ),
           const SizedBox(height: AppSpace.xs),

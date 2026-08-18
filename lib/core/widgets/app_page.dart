@@ -91,7 +91,14 @@ class AppPage extends StatelessWidget {
                         const SizedBox(height: AppSpace.xxs),
                         Text(
                           subtitle!,
-                          style: AppType.metadata,
+                          // The quieter voice states its colour. A bare
+                          // `AppType.metadata` carries none, so it inherits the
+                          // ground's primary ink from `DefaultTextStyle` — and a
+                          // subtitle set at the same value as the title above it
+                          // is a page header with no hierarchy in it, on every
+                          // screen that has one.
+                          style: AppType.metadata
+                              .copyWith(color: context.music.textSecondary),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -255,7 +262,11 @@ class _CupertinoPageState extends State<_CupertinoPage> {
                         const SizedBox(height: AppSpace.xxs),
                         Text(
                           widget.subtitle!,
-                          style: AppType.metadata,
+                          // Same correction as the platform branch above, and
+                          // it has to be made twice because the two branches
+                          // draw the header separately.
+                          style: AppType.metadata
+                              .copyWith(color: context.music.textSecondary),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),

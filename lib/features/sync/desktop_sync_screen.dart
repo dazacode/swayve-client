@@ -369,7 +369,14 @@ class _OffLanSharingSection extends StatelessWidget {
           _Notice(
             headline: "Couldn't start",
             tone: StatusTone.negative,
-            message: status.error ?? 'Something went wrong.',
+            // `RelayStatus.error` is written for this line and is set on every
+            // path that reaches this state, so the fallback is unreachable in
+            // practice. It says what was lost rather than "something went
+            // wrong", because a person who has just seen a switch fail knows
+            // that much already and needs to be told what it cost.
+            message: status.error ??
+                'Off‑Wi‑Fi sharing is not running. Everything on this Wi‑Fi '
+                    'network still works as it did.',
           ),
           const SizedBox(height: AppSpace.sm),
           TextButton(

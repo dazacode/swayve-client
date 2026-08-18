@@ -25,6 +25,7 @@ import '../features/metadata/track_editor_screen.dart';
 import '../features/pairing/pairing_screen.dart';
 import '../features/settings/about_settings_screen.dart';
 import '../features/settings/appearance_settings_screen.dart';
+import '../features/settings/diagnostics_screen.dart';
 import '../features/settings/download_settings_screen.dart';
 import '../features/settings/library_sync_settings_screen.dart';
 import '../features/player/now_playing_screen.dart';
@@ -156,6 +157,19 @@ abstract final class AppNavigator {
 
   static Future<void> openAbout(BuildContext context) {
     return _push(context, _slideRoute((_) => const AboutSettingsScreen()));
+  }
+
+  /// What this build is, what it is holding, and what has gone wrong.
+  ///
+  /// Pushed inside the shell like every other settings screen, which is worth
+  /// saying because the temptation with a diagnostics page is to make it modal
+  /// — a developer tool over the top of the app rather than a part of it. It
+  /// is neither. During a beta somebody is meant to be able to reach this
+  /// while a song is still playing, read a number off it, and go back to what
+  /// they were doing; a full-screen takeover that stops the music would be a
+  /// diagnostic that changes the thing it is measuring.
+  static Future<void> openDiagnostics(BuildContext context) {
+    return _push(context, _slideRoute((_) => const DiagnosticsScreen()));
   }
 
   /// Renaming this phone. Mobile only — the desktop's equivalent sits in its

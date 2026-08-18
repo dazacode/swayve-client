@@ -6,6 +6,7 @@ import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/utils/haptics.dart';
+import '../../core/utils/touch.dart';
 import '../../core/widgets/common.dart' show SheetGrabber;
 import '../../design/design.dart';
 import '../library/like_actions.dart';
@@ -110,10 +111,11 @@ class _QueueSheetState extends State<QueueSheet> {
                           player: _player,
                           isCurrent: false,
                           dragHandleIndex: position,
-                          onTap: () {
-                            Haptics.tap();
-                            _player.jumpTo(queueIndex);
-                          },
+                          // No haptic written here any more: [MusicTrackRow]
+                          // fires one on every row tap now, through
+                          // [Pressable], and two impacts for one press read as
+                          // a stutter rather than as confirmation.
+                          onTap: () => _player.jumpTo(queueIndex),
                         );
                       },
                     ),
@@ -290,8 +292,16 @@ class _QueueRow extends StatelessWidget {
               const SizedBox(width: AppSpace.xxs),
               ReorderableDragStartListener(
                 index: dragHandleIndex!,
-                child: Padding(
-                  padding: const EdgeInsets.all(AppSpace.xxs),
+                // A 20pt glyph with 4pt of padding round it is a 28pt target,
+                // and this one is the *only* way to reorder a queue: the row
+                // beside it answers a tap by jumping to the song and a swipe by
+                // removing it, so a finger that misses the handle does one of
+                // those two instead. Grown to the platform floor, drawn at the
+                // same 20 — [AppTouch.minTarget] keeps the desktop at the 32 a
+                // cursor needs.
+                child: SizedBox(
+                  width: AppTouch.minTarget,
+                  height: AppTouch.minTarget,
                   child: Icon(
                     Icons.drag_handle_rounded,
                     size: 20,

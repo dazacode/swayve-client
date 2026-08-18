@@ -907,6 +907,22 @@ class _Credit extends StatelessWidget {
 /// the artist's own field already established (whose plugin, whose feed) has
 /// nothing more to say here; this is a list to read, not a portrait to stand
 /// in front of.
+///
+/// ## Why the empty page is two pages
+///
+/// This screen used to hand whatever it had straight to [TrackListSliver], and
+/// a list of nothing draws as nothing: a back arrow over blank canvas, with a
+/// **Load more** button underneath it offering to fetch a second page of a
+/// first page that was never there. Worse, it drew that same nothing whether
+/// the service had answered "they have not reposted anything" or had not
+/// answered at all — two facts a person would act on very differently, rendered
+/// identically.
+///
+/// So the two are told apart. A failure is the service's own sentence, from
+/// [PluginCatalog.artistActivityFailure], with the offer to ask again; an empty
+/// feed is an ordinary, uninteresting fact about the artist and says so. And
+/// **Load more** is drawn only over something loaded — there is no more of
+/// nothing.
 class _ArtistActivityListScreen extends StatelessWidget {
   const _ArtistActivityListScreen({
     required this.title,
@@ -930,19 +946,46 @@ class _ArtistActivityListScreen extends StatelessWidget {
     final tracks = [
       for (final id in ids) ?library.trackById(id),
     ];
+    final failure = catalog.artistActivityFailure(artistMediaId);
     final hasMore =
         catalog.hasMoreArtistActivity(artistMediaId, reposts: reposts);
     final loading = catalog.isOpeningArtistActivity(artistMediaId);
     final gutter = Layout.gutter(Layout.of(context));
     final rowGutter = gutter - AppSpace.xs;
 
+    // Returned before the list is built at all, which is also what takes
+    // "Load more" off an empty page: a cursor can outlive the rows it was
+    // handed with, and an offer to fetch the second page of a first page that
+    // never arrived is the interface promising something it cannot do.
+    if (tracks.isEmpty) {
+      return Scaffold(
+        backgroundColor: context.music.canvas,
+        body: AppPage(
+          title: title,
+          leading: AppIconButton(
+            icon: AppIcons.back,
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+          body: _ActivityNothing(
+            reposts: reposts,
+            failure: failure,
+            // No guard against a second tap: [PluginCatalog] already refuses
+            // one while a fetch is in flight, and a button that disappears
+            // under a thumb is worse than one that is pressed twice.
+            onRetry: () =>
+                unawaited(catalog.openArtistActivity(artistMediaId)),
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: context.music.canvas,
       body: AppPage(
         title: title,
-        subtitle: tracks.isEmpty
-            ? null
-            : '${tracks.length} ${tracks.length == 1 ? 'song' : 'songs'}',
+        // Always a count now: the empty page is returned above, so the branch
+        // that used to suppress "0 songs" can no longer be reached.
+        subtitle: '${tracks.length} ${tracks.length == 1 ? 'song' : 'songs'}',
         leading: AppIconButton(
           icon: AppIcons.back,
           onPressed: () => Navigator.of(context).maybePop(),
@@ -986,6 +1029,65 @@ class _ArtistActivityListScreen extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// A Reposts or Likes page with nothing on it, which is two different things.
+///
+/// The distinction is the whole reason this exists. "This artist has not
+/// reposted anything" is a fact about a person and needs no repair; "the
+/// service did not answer" is a fact about a connection and has an obvious next
+/// move. Drawing one page for both taught somebody that an empty feed and a
+/// broken one look the same, which makes every empty feed slightly suspicious
+/// and every broken one invisible.
+///
+/// The failure's own sentence is used as written. [PluginFailure.message] is
+/// already copy for a person — the host writes it from a stable code, and the
+/// developer's version of the same failure goes to the log rather than here —
+/// so restating it in this screen's words would only be a second, vaguer
+/// account of something already said well.
+class _ActivityNothing extends StatelessWidget {
+  const _ActivityNothing({
+    required this.reposts,
+    required this.failure,
+    required this.onRetry,
+  });
+
+  /// Which of the two feeds this page is, so the copy can name the gesture the
+  /// artist did not make rather than say "activity".
+  final bool reposts;
+
+  /// Why the service could not be read, when that is what happened.
+  final PluginFailure? failure;
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final problem = failure;
+    if (problem != null) {
+      return EmptyState(
+        headline: '${problem.pluginName.toUpperCase()}\nDIDN\'T ANSWER.',
+        message: problem.message,
+        tone: EmptyTone.warning,
+        actionLabel: 'Try again',
+        onAction: onRetry,
+      );
+    }
+
+    // No action. The way out of a page that is simply empty is the back arrow
+    // already at the top of it, and a button repeating a control on screen is
+    // the interface talking for the sake of it (§11).
+    return EmptyState(
+      headline: reposts ? 'NOTHING\nREPOSTED.' : 'NOTHING\nLIKED.',
+      message: reposts
+          ? 'Reposts are the songs an artist has passed on to their own '
+              'listeners. This one has not passed anything on that this app '
+              'can play, so their own music is all there is to hear.'
+          : 'Likes are the songs an artist has hearted on the service they '
+              'publish through. This one has hearted nothing that this app can '
+              'play, so their own music is all there is to hear.',
     );
   }
 }

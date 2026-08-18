@@ -362,15 +362,19 @@ class _GenreChips extends StatelessWidget {
             selected: active,
             label: labels[i],
             excludeSemantics: true,
-            child: GestureDetector(
+            // Compression and a selection click, as every other chip row in
+            // the product now takes — see [Pressable].
+            child: Pressable(
               onTap: () => onChanged(i),
-              behavior: HitTestBehavior.opaque,
+              overlay: false,
+              pressedScale: Pressable.cardScale,
+              haptic: PressHaptic.toggle,
               child: AnimatedContainer(
                 duration: AppMotion.of(context, AppMotion.fast),
                 alignment: Alignment.center,
                 padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
                 decoration: BoxDecoration(
-                  color: active ? music.surfaceRaised : const Color(0x00000000),
+                  color: active ? music.surfaceRaised : Colors.transparent,
                   borderRadius: AppRadii.allPill,
                   border: Border.all(
                     color: active ? music.dividerStrong : music.divider,
@@ -523,11 +527,16 @@ class _ElsewhereNote extends StatelessWidget {
       label: '${pluralize(count, 'song')} in libraries that are not connected '
           'right now, so they are not listed. Show them',
       excludeSemantics: true,
-      child: GestureDetector(
+      // The whole line is the control, and it was about twenty-one points tall
+      // — a strip of caption type with four points of padding round it, holding
+      // the only way back to several hundred songs. It is grown to the platform
+      // floor here rather than at the "Show" word, because a target that is only
+      // the last word of a sentence is a target nobody aims at.
+      child: Pressable(
         onTap: onShow,
-        behavior: HitTestBehavior.opaque,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: AppSpace.xxs),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: AppTouch.minTarget),
           child: Row(
             children: [
               Icon(

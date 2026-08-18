@@ -6,6 +6,8 @@ import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 
 import '../database/app_database.dart';
+import '../diagnostics/log.dart';
+import '../diagnostics/log_event.dart';
 import '../models/track.dart';
 import 'library_store.dart';
 import 'queue_order.dart';
@@ -124,6 +126,29 @@ enum PlayerRepeat {
       };
 }
 
+/// Which of the two bad answers the player is currently holding.
+///
+/// The distinction exists because the two read as completely different events
+/// to the person holding the phone, and a single headline over both of them
+/// tells one of the two a lie. Music that is on a computer which is asleep has
+/// not failed at anything — nothing broke, nothing is corrupt, and there is a
+/// perfectly good action to take about it. A file the engine choked on is the
+/// other thing entirely.
+///
+/// Two values rather than one per message, because the screen that shows them
+/// only has one decision to make — which of two headlines to set — and a
+/// vocabulary with a member per sentence would be a vocabulary that has to
+/// grow every time the copy is edited.
+enum PlaybackFailure {
+  /// The audio could not be got hold of: nothing on this device, no library
+  /// answering, an address that has stopped working.
+  unreachable,
+
+  /// The audio was there and would not play: an unsupported format, a corrupt
+  /// file, an engine that refused the source.
+  broken,
+}
+
 /// Playback, queue and transport state.
 ///
 /// The rule that makes the product work offline lives here: if a track has a
@@ -218,7 +243,7 @@ class PlayerController extends ChangeNotifier {
       // Tried once per song per queue, so a genuinely dead address reports
       // itself rather than looping.
       if (_retryCurrentSource()) return;
-      _lastError = _describePlaybackError(error);
+      _reportEngineFailure(error, stage: 'playing');
       notifyListeners();
     });
 
@@ -276,6 +301,7 @@ class PlayerController extends ChangeNotifier {
   int _index = 0;
   String? _queueTitle;
   String? _lastError;
+  PlaybackFailure? _lastFailure;
   PlayerState? _lastPlayerState;
 
   bool _shuffle = false;
@@ -332,7 +358,18 @@ class PlayerController extends ChangeNotifier {
   List<Track> get queue => _queue;
   int get index => _index;
   String? get queueTitle => _queueTitle;
+
+  /// The last thing that went wrong, in words a person can act on.
+  ///
+  /// Never an exception's own text and never a code — see
+  /// [_describePlaybackError]. The raw failure goes to [Log] at the same
+  /// moment, which is where a developer reading a tester's export finds the
+  /// half this sentence deliberately leaves out.
   String? get lastError => _lastError;
+
+  /// Which kind of failure [lastError] is describing, or null when there is
+  /// none. Read by the player so it can headline the two differently.
+  PlaybackFailure? get lastFailure => _lastFailure;
 
   Track? get current =>
       (_index >= 0 && _index < _queue.length) ? _queue[_index] : null;
@@ -801,14 +838,27 @@ class PlayerController extends ChangeNotifier {
       // downloaded *and nothing reachable* means the machines holding this
       // music are not around, and telling somebody to sync would be telling
       // them to do the one thing that also cannot happen right now.
-      _lastError = tracks.isEmpty
-          ? null
+      if (tracks.isEmpty) {
+        // Nobody asked for anything, so there is nothing to report. What the
+        // caller does about it is the caller's business — see `playAndShow`,
+        // which is the one place that knows a person pressed a button.
+        _clearFailure();
+      } else {
+        _noteFailure(
           // "Libraries", and "download" rather than "sync": sync is the
           // background operation that keeps a whole library in step, and what
           // is being suggested here is keeping these particular songs.
-          : 'None of this is on this device, and the libraries holding it are '
+          'None of this is on this device, and the libraries holding it are '
               'not connected. Reconnect to one of them, or download these '
-              'songs while you are in range.';
+              'songs while you are in range.',
+          PlaybackFailure.unreachable,
+        );
+        Log.warn(
+          LogSubsystem.playback,
+          'Queue refused: nothing playable',
+          data: {'requested': tracks.length},
+        );
+      }
       notifyListeners();
       return;
     }
@@ -838,8 +888,26 @@ class PlayerController extends ChangeNotifier {
     _queue = running;
     _index = resolvedIndex;
     _queueTitle = queueTitle;
-    _lastError = null;
+    _clearFailure();
+
+    // Everything above this line is synchronous, and deliberately so. By the
+    // time this call returns to its first `await` the queue is published, the
+    // song is chosen and the listeners have been told — which is what lets
+    // `playAndShow` raise the player on the same frame as the tap instead of
+    // half a second later, behind a network round trip it has no reason to
+    // wait for. Nothing below may be moved above it without breaking that.
     notifyListeners();
+
+    Log.info(
+      LogSubsystem.playback,
+      'Queue starting',
+      data: {
+        'requested': tracks.length,
+        'playable': playable.length,
+        'index': resolvedIndex,
+        'shuffle': _shuffle,
+      },
+    );
 
     try {
       // The song being started, and a couple behind it. Not the whole queue.
@@ -893,15 +961,15 @@ class PlayerController extends ChangeNotifier {
       _index = _player.currentIndex ?? resolvedIndex;
       _loading = false;
       _registerPlay();
-    } on PlayerException catch (error) {
+    } on PlayerException catch (error, stack) {
       if (generation == _loadGeneration) {
         _loading = false;
-        _lastError = _describePlaybackError(error);
+        _reportEngineFailure(error, stack: stack, stage: 'opening the queue');
       }
-    } catch (error) {
+    } catch (error, stack) {
       if (generation == _loadGeneration) {
         _loading = false;
-        _lastError = _describePlaybackError(error);
+        _reportEngineFailure(error, stack: stack, stage: 'opening the queue');
       }
     }
     if (generation == _loadGeneration) notifyListeners();
@@ -926,8 +994,8 @@ class PlayerController extends ChangeNotifier {
   /// ends or is paused, so anything that awaits it stalls until then.
   void _requestPlay() {
     unawaited(
-      _player.play().catchError((Object error) {
-        _lastError = _describePlaybackError(error);
+      _player.play().catchError((Object error, StackTrace stack) {
+        _reportEngineFailure(error, stack: stack, stage: 'starting');
         notifyListeners();
       }),
     );
@@ -1308,8 +1376,62 @@ class PlayerController extends ChangeNotifier {
   }
 
   void clearError() {
-    _lastError = null;
+    _clearFailure();
     notifyListeners();
+  }
+
+  /// Records bad news without announcing it.
+  ///
+  /// The message and its kind are set together, in one call, because they are
+  /// two halves of one fact and the way a pair like that rots is by being
+  /// assigned in six different places, five of which get updated. Nothing here
+  /// notifies: every caller is already in the middle of a change that ends in
+  /// its own [notifyListeners], and a helper that notified as well would send
+  /// two rebuilds for one event.
+  void _noteFailure(String message, PlaybackFailure kind) {
+    _lastError = message;
+    _lastFailure = kind;
+  }
+
+  void _clearFailure() {
+    _lastError = null;
+    _lastFailure = null;
+  }
+
+  /// Turns something the engine threw into a sentence, and files the original.
+  ///
+  /// This is the whole of the "the interface says what happened, the log says
+  /// why" rule in one place. The person gets a plain sentence about their
+  /// music; the exception — with its stack, its `OSStatus`, its HTTP status,
+  /// whatever else it was carrying — goes to [Log] at the same instant, which
+  /// is what makes the failure recoverable from a tester's export rather than
+  /// only from their description of it.
+  ///
+  /// [stage] says which part of playback was in progress, because the same
+  /// exception means different things arriving from a queue that was still
+  /// opening and from one that had been playing for two minutes.
+  void _reportEngineFailure(
+    Object error, {
+    required String stage,
+    StackTrace? stack,
+  }) {
+    final (message, kind) = _describePlaybackError(error);
+    _noteFailure(message, kind);
+
+    final track = current;
+    Log.error(
+      LogSubsystem.playback,
+      'Playback failed',
+      data: {
+        'stage': stage,
+        'track': track?.id,
+        'format': track?.format,
+        'offline': track?.isPlayableOffline,
+        'kind': kind.name,
+      },
+      error: error,
+      stack: stack,
+    );
   }
 
   // --------------------------------------------------------------- internals
@@ -1377,14 +1499,37 @@ class PlayerController extends ChangeNotifier {
       for (final track in pending)
         resolver(track)
             .then((source) {
-              if (source != null) _resolved[track.id] = source;
+              if (source != null) {
+                _resolved[track.id] = source;
+                return;
+              }
+              // An answer of "nowhere", which is not an exception and is the
+              // ordinary shape of being away from home. Worth a line all the
+              // same: it is the reason a track will not start, and without one
+              // the log shows a queue opening and then nothing at all.
+              Log.warn(
+                LogSubsystem.playback,
+                'No source offered for a track',
+                data: {'track': track.id},
+              );
             })
-            .catchError((Object _) {
-              // Deliberately swallowed. The resolver's own failures are
-              // already described in the library — a plugin that cannot answer
-              // says so on the row — and a thrown exception here would take
-              // the rest of the queue down with the one song it was about.
+            .catchError((Object error, StackTrace stack) {
+              // Still swallowed as far as the queue is concerned. The
+              // resolver's own failures are already described in the library —
+              // a plugin that cannot answer says so on the row — and a thrown
+              // exception here would take the rest of the queue down with the
+              // one song it was about. What has changed is that it is no
+              // longer swallowed as far as *we* are concerned: "the song did
+              // nothing when I pressed play" is one of the two reports this
+              // subsystem exists to explain, and this is the branch that
+              // produces it silently.
               _resolved.remove(track.id);
+              Log.warn(
+                LogSubsystem.playback,
+                'Could not find an address for a track',
+                data: {'track': track.id},
+                error: error,
+              );
             }),
     ]);
 
@@ -1471,6 +1616,12 @@ class PlayerController extends ChangeNotifier {
     _resolved.remove(track.id);
     onSourceFailed?.call(track);
 
+    Log.info(
+      LogSubsystem.playback,
+      'Source failed, asking for a fresh address',
+      data: {'track': track.id},
+    );
+
     unawaited(() async {
       final generation = _loadGeneration;
       await _resolveAll([track]);
@@ -1478,8 +1629,16 @@ class PlayerController extends ChangeNotifier {
       if (_resolved[track.id] == null) {
         // The second answer was no better than the first. Now it is worth
         // saying so.
-        _lastError = 'This song could not be reached. It may have moved, or '
-            'the service holding it may be unavailable right now.';
+        _noteFailure(
+          'This song could not be reached. It may have moved, or the service '
+              'holding it may be unavailable right now.',
+          PlaybackFailure.unreachable,
+        );
+        Log.error(
+          LogSubsystem.playback,
+          'Retry found no source either',
+          data: {'track': track.id},
+        );
         notifyListeners();
         return;
       }
@@ -1638,22 +1797,81 @@ class PlayerController extends ChangeNotifier {
     return startAt;
   }
 
+  /// One line per song, which is the rate the playback log is worth reading at.
+  ///
+  /// Called when the queue advances and when a queue is opened, so a session
+  /// reads as the list of songs that were actually started — the context a
+  /// failure three tracks later needs, and about twenty lines an hour rather
+  /// than the ten a second a position stream would cost.
   void _registerPlay() {
     final track = current;
-    if (track != null) _library.registerPlay(track.id);
+    if (track == null) return;
+    _library.registerPlay(track.id);
+    Log.info(
+      LogSubsystem.playback,
+      'Track started',
+      data: {
+        'track': track.id,
+        'format': track.format,
+        'offline': track.isPlayableOffline,
+      },
+    );
   }
 
-  String _describePlaybackError(Object error) {
-    if (error is PlayerException) {
-      final message = error.message ?? '';
-      if (message.toLowerCase().contains('format') ||
-          message.toLowerCase().contains('source')) {
-        return 'This file could not be played. It may be corrupt or in an '
-            'unsupported format.';
-      }
-      return 'Playback failed: $message';
-    }
-    return 'Playback failed.';
+  /// What to put on screen, and which kind of failure it is.
+  ///
+  /// ## Why none of the engine's own words survive this
+  ///
+  /// What used to stand here caught ExoPlayer's two common phrasings and then
+  /// gave up: anything else was shown as `Playback failed: $message`, which is
+  /// how an HTTP 403, an `OSStatus -12939` and a Dart type error all ended up
+  /// on a poster, in a product whose copy rule is that a person is never shown
+  /// an exception. The engine's message is not written for the person holding
+  /// the phone — it is written for whoever is reading a stack trace, and it is
+  /// now sent to exactly them, by [_reportEngineFailure], in the same breath as
+  /// this sentence is chosen.
+  ///
+  /// ## Why matching on text at all
+  ///
+  /// Because there is nothing better on offer. `PlayerException` carries a
+  /// platform integer code whose meaning is different on each of the three
+  /// engines this app runs on, so a table of codes would be three tables that
+  /// each drift with their platform's next release. The words are the one part
+  /// that is stable enough to sort into two piles — *could not fetch it* and
+  /// *could not play it* — and two piles is all the interface asks for. A
+  /// phrase that matches nothing lands on [PlaybackFailure.broken], which is
+  /// the safer default: it points at the file rather than at the network, and
+  /// the file is the thing the person can act on without guessing.
+  (String, PlaybackFailure) _describePlaybackError(Object error) {
+    const unreachable = (
+      'This song could not be reached. It may have moved, or the service '
+          'holding it may be unavailable right now.',
+      PlaybackFailure.unreachable,
+    );
+    const unplayable = (
+      'This song could not be played. The file may be damaged, or in a format '
+          'this device does not support.',
+      PlaybackFailure.broken,
+    );
+
+    final words = switch (error) {
+      PlayerException(:final message) => (message ?? '').toLowerCase(),
+      _ => error.toString().toLowerCase(),
+    };
+
+    // Everything that means "the bytes never arrived". The status numbers are
+    // in here because a service that answers 403 to a stream it issued an hour
+    // ago is the expiry case wearing a different hat, and a person reading
+    // "could not be reached" about it is being told the truth.
+    const reachWords = [
+      'network', 'connection', 'connect', 'timeout', 'timed out', 'unreachable',
+      'host', 'dns', 'socket', 'ssl', 'certificate', 'http', '403', '404',
+      '410', '429', '500', '503', 'unauthorized', 'forbidden', 'not found',
+      'offline', 'no address',
+    ];
+    if (reachWords.any(words.contains)) return unreachable;
+
+    return unplayable;
   }
 
   @override

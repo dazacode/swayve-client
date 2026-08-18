@@ -4,13 +4,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/theme/platform.dart';
+import '../../core/diagnostics/log.dart';
+import '../../core/diagnostics/log_event.dart';
 import '../../core/models/artist_profile.dart';
 import '../../core/models/collections.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/external_url.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/adaptive.dart';
-import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
+import '../../core/widgets/common.dart' hide SectionHeader;
 import '../../design/design.dart';
 import '../../desktop/metadata/artist_service.dart';
 import '../../desktop/metadata/wikipedia.dart';
@@ -176,10 +178,25 @@ class _ArtistEditorScreenState extends State<ArtistEditorScreen> {
           ),
         ],
       );
-    } catch (error) {
+    } catch (error, stack) {
+      // The picker is the platform's, and its failures say so —
+      // `PlatformException(channel-error, …)` was what reached the screen.
+      // What is worth saying is that no picture was chosen and the artist is
+      // unchanged.
+      Log.error(
+        LogSubsystem.ui,
+        'File picker would not open',
+        data: {'for': 'artist image'},
+        error: error,
+        stack: stack,
+      );
       if (!mounted) return;
-      showAppMessage(context, 'Could not open the file picker: $error',
-          isError: true);
+      showAppMessage(
+        context,
+        "This device wouldn't open its file browser, so nothing was changed. "
+            'Try again.',
+        isError: true,
+      );
       return;
     }
     if (picked == null || !mounted) return;

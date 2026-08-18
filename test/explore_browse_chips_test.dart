@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:music_sync/core/database/app_database.dart';
+import 'package:music_sync/core/models/music_library.dart';
 import 'package:music_sync/core/models/track.dart';
 import 'package:music_sync/core/plugins/plugin_catalog.dart';
 import 'package:music_sync/core/plugins/plugin_manager.dart';
@@ -153,6 +154,12 @@ void main() {
     expect(find.text('Genres'), findsNothing);
     expect(find.text('Artists'), findsNothing);
     // The ways out of an empty library are still offered.
-    expect(find.text('Connect a computer'), findsOneWidget);
+    //
+    // Asserted through [LibraryWords] rather than against the literal, because
+    // what this line is protecting is that the row is *there* on an empty
+    // library — not the wording, which is deliberately owned in one place and
+    // has already been changed once (from "Connect a computer", which read to
+    // a stranger as though the app needed a PC they did not have).
+    expect(find.text(LibraryWords.connect), findsOneWidget);
   });
 }

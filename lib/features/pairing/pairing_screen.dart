@@ -345,7 +345,7 @@ class _PairingScreenState extends State<PairingScreen> {
                   // succeeds. What changed is said underneath, at the scale it
                   // deserves, rather than by quietly rewriting the chrome.
                   const Expanded(
-                    child: Text('Connect Library', style: AppType.section),
+                    child: Text(LibraryWords.connect, style: AppType.section),
                   ),
                 ],
               ),
@@ -604,7 +604,21 @@ class _ConnectedLibrary extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(library.name, style: AppType.displayFor(width)),
+          // Bounded, because this string is not ours.
+          //
+          // A library's default name is the machine's own hostname, so the
+          // first library a tester connects is called something like
+          // `DESKTOP-9J4KQ2M` — and at display scale on a 390pt phone that is
+          // four lines of 32px weight-900 type, which pushes the Start button
+          // under the fold on the one screen whose entire job is to say *it
+          // worked*. [_ComputerHeader] on the sync screen sets the same string
+          // with the same two lines; this is that, one screen earlier.
+          Text(
+            library.name,
+            style: AppType.displayFor(width),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
           if (library.trackCount > 0) ...[
             const SizedBox(height: AppSpace.sm),
             Text(
@@ -735,7 +749,15 @@ class _InvitePreviewPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(result?.name ?? payload.deviceName, style: AppType.displayFor(width)),
+          // Bounded for the same reason as [_ConnectedLibrary]'s, and with
+          // more cause: this one is a name the *far end* sent us, so nothing
+          // on this device has ever had a say in how long it is.
+          Text(
+            result?.name ?? payload.deviceName,
+            style: AppType.displayFor(width),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
           if (result != null && result.trackCount > 0) ...[
             const SizedBox(height: AppSpace.sm),
             Text(

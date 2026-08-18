@@ -19,9 +19,10 @@ import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_input.dart';
 import '../../core/widgets/app_page.dart';
-import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
+import '../../core/widgets/common.dart' hide SectionHeader;
 import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
+import '../import/import_music_screen.dart';
 import '../library/like_actions.dart';
 import '../library/track_list_view.dart';
 import '../player/play_actions.dart';
@@ -987,9 +988,11 @@ class _FilterButton extends StatelessWidget {
       button: true,
       label: narrowed ? 'Filters, some applied' : 'Filters',
       excludeSemantics: true,
-      child: GestureDetector(
+      child: Pressable(
         onTap: onTap,
-        behavior: HitTestBehavior.opaque,
+        // Round, because the wash is drawn over a square target holding one
+        // 20pt glyph and a six-point rectangle round a glyph reads as a bug.
+        borderRadius: AppRadii.allPill,
         child: SizedBox(
           width: AppSizes.minTouchTarget,
           height: AppSizes.minTouchTarget,
@@ -1067,15 +1070,20 @@ class _ChipBar<T> extends StatelessWidget {
             selected: active,
             label: label,
             excludeSemantics: true,
-            child: GestureDetector(
+            // A chip's own fill is opaque once it is selected, so it takes the
+            // compression rather than the wash, and the selection click rather
+            // than the navigation tap — see [Pressable].
+            child: Pressable(
               onTap: () => onSelect(item),
-              behavior: HitTestBehavior.opaque,
+              overlay: false,
+              pressedScale: Pressable.cardScale,
+              haptic: PressHaptic.toggle,
               child: AnimatedContainer(
                 duration: AppMotion.of(context, AppMotion.fast),
                 alignment: Alignment.center,
                 padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
                 decoration: BoxDecoration(
-                  color: active ? music.surfaceRaised : const Color(0x00000000),
+                  color: active ? music.surfaceRaised : Colors.transparent,
                   borderRadius: AppRadii.allPill,
                   border: Border.all(
                     color: active ? music.dividerStrong : music.divider,
@@ -1260,9 +1268,26 @@ class _Browse extends StatelessWidget {
           sliver: SliverToBoxAdapter(
             child: Column(
               children: [
+                // First of the three, and deliberately so. The other two ask
+                // for something the person may not have — a computer running
+                // Swayve on this Wi-Fi, an account with a service a plugin
+                // covers — and this one asks only for music they are already
+                // carrying. It is also the only row here that cannot fail: no
+                // pairing to complete, no network, no permission to refuse.
+                //
+                // It appears in the introduction as well, and the two are the
+                // same flow. Somebody who skipped the introduction, or who
+                // chose "I'll do this later" and came back a week on, has to
+                // find it, and Explore is where the app already says the
+                // sentence "find more music" out loud.
+                SourceActionRow(
+                  icon: Icons.smartphone_rounded,
+                  label: 'Music on this phone',
+                  onTap: () => openImportMusic(context),
+                ),
                 SourceActionRow(
                   icon: Icons.add_rounded,
-                  label: 'Connect a computer',
+                  label: LibraryWords.connect,
                   onTap: () => AppNavigator.openPairing(context),
                 ),
                 SourceActionRow(
@@ -1453,44 +1478,42 @@ class _LibrariesSummaryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final music = context.music;
     final standing =
-        '${pluralize(reachableCount, 'library', 'libraries')} connected';
+        '${pluralize(reachableCount, LibraryWords.noun, LibraryWords.nounPlural)}'
+        ' connected';
 
     return Semantics(
       button: true,
-      label: 'Libraries, $standing',
+      label: '${LibraryWords.libraries}, $standing',
       onTap: () => AppNavigator.openLibraries(context),
       excludeSemantics: true,
-      child: GestureDetector(
+      child: Pressable(
         onTap: () => AppNavigator.openLibraries(context),
-        behavior: HitTestBehavior.opaque,
+        padding: const EdgeInsets.all(AppSpace.xs),
         child: ConstrainedBox(
           constraints: const BoxConstraints(
             minHeight: AppSizes.minTouchTarget,
           ),
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpace.xs),
-            child: Row(
-              children: [
-                Icon(Icons.hub_outlined, size: 20, color: music.textSecondary),
-                const SizedBox(width: AppSpace.sm),
-                Expanded(
-                  child: Text(
-                    'Libraries',
-                    style: AppType.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+          child: Row(
+            children: [
+              Icon(Icons.hub_outlined, size: 20, color: music.textSecondary),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(
+                child: Text(
+                  LibraryWords.libraries,
+                  style: AppType.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(width: AppSpace.sm),
-                Text(
-                  standing,
-                  style: AppType.metadata.copyWith(color: music.textSecondary),
-                ),
-                const SizedBox(width: AppSpace.xxs),
-                Icon(Icons.chevron_right_rounded,
-                    size: 20, color: music.textDisabled),
-              ],
-            ),
+              ),
+              const SizedBox(width: AppSpace.sm),
+              Text(
+                standing,
+                style: AppType.metadata.copyWith(color: music.textSecondary),
+              ),
+              const SizedBox(width: AppSpace.xxs),
+              Icon(Icons.chevron_right_rounded,
+                  size: 20, color: music.textDisabled),
+            ],
           ),
         ),
       ),
@@ -1518,35 +1541,32 @@ class _GenreRow extends StatelessWidget {
       label: '$label, ${pluralize(count, 'song')}',
       onTap: () => AppNavigator.openGenre(context, label),
       excludeSemantics: true,
-      child: GestureDetector(
+      child: Pressable(
         onTap: () => AppNavigator.openGenre(context, label),
-        behavior: HitTestBehavior.opaque,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
         child: ConstrainedBox(
           constraints: const BoxConstraints(
             minHeight: AppSizes.minTouchTarget,
           ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    label,
-                    style: AppType.body,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: AppType.body,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(width: AppSpace.sm),
-                Text(
-                  '$count',
-                  style: AppType.monoSmall.copyWith(color: music.textSecondary),
-                ),
-                const SizedBox(width: AppSpace.xs),
-                Icon(Icons.chevron_right_rounded,
-                    size: 18, color: music.textDisabled),
-              ],
-            ),
+              ),
+              const SizedBox(width: AppSpace.sm),
+              Text(
+                '$count',
+                style: AppType.monoSmall.copyWith(color: music.textSecondary),
+              ),
+              const SizedBox(width: AppSpace.xs),
+              Icon(Icons.chevron_right_rounded,
+                  size: 18, color: music.textDisabled),
+            ],
           ),
         ),
       ),
@@ -1636,9 +1656,8 @@ class _RecentSearches extends StatelessWidget {
                 button: true,
                 label: 'Search for $term',
                 excludeSemantics: true,
-                child: GestureDetector(
+                child: Pressable(
                   onTap: () => onSelect(term),
-                  behavior: HitTestBehavior.opaque,
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(
                       minHeight: AppSizes.minTouchTarget,

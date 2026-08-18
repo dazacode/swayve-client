@@ -2,6 +2,8 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/diagnostics/log.dart';
+import '../../core/diagnostics/log_event.dart';
 import '../../core/models/installed_plugin.dart';
 import '../../core/plugins/plugin_bundle.dart';
 import '../../core/plugins/plugin_manager.dart';
@@ -9,7 +11,7 @@ import '../../core/plugins/plugin_repository.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
-import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
+import '../../core/widgets/common.dart' hide SectionHeader;
 import '../../design/design.dart';
 import 'settings_kit.dart';
 
@@ -201,11 +203,23 @@ Future<void> importPlugin(BuildContext context) async {
         ),
       ],
     );
-  } catch (error) {
+  } catch (error, stack) {
+    // `PlatformException(channel-error, …)` is what this used to put in front
+    // of somebody. The picker belongs to the platform rather than to this app,
+    // and nobody chose it, so the sentence is about what they were trying to
+    // do and the way round it.
+    Log.error(
+      LogSubsystem.ui,
+      'File picker would not open',
+      data: {'for': 'plugin bundle'},
+      error: error,
+      stack: stack,
+    );
     if (!context.mounted) return;
     showAppMessage(
       context,
-      'Could not open the file picker: $error',
+      "This phone wouldn't open its file browser. Try again, or add a plugin "
+          'from a link instead.',
       isError: true,
     );
     return;

@@ -9,6 +9,8 @@ import 'package:shelf_router/shelf_router.dart';
 import '../../core/app_info.dart';
 import '../../core/audio/sync_profile.dart';
 import '../../core/database/app_database.dart';
+import '../../core/diagnostics/log.dart';
+import '../../core/diagnostics/log_event.dart';
 import '../../core/models/device.dart';
 import '../../core/models/invite.dart';
 import '../../core/models/track.dart';
@@ -766,13 +768,42 @@ class LibraryServer {
         headers: {'content-type': 'application/json; charset=utf-8'},
       );
 
+  /// The last thing between an unhandled failure here and a phone somewhere
+  /// else.
+  ///
+  /// It used to put `'$error'` on the wire, which meant a Dart exception's
+  /// `toString` — a file path, a socket message, sometimes a stack fragment —
+  /// travelled off this computer to whatever the phone did with it, while the
+  /// only copy of the actual failure vanished with the request. Both halves of
+  /// that were the wrong way round.
+  ///
+  /// Now the exception goes to the log, where it can be read with its stack and
+  /// the route that produced it, and the phone is sent something it can act on:
+  /// a stable `error` code for anything that wants to branch, and a `detail`
+  /// written for a person to read. The route is included in the log and not in
+  /// the response, because the phone already knows what it asked for and this
+  /// computer is the only place the answer lives.
   Middleware _errorMiddleware() => (Handler inner) {
         return (Request request) async {
           try {
             return await inner(request);
-          } catch (error) {
+          } catch (error, stack) {
+            Log.error(
+              LogSubsystem.network,
+              'Request failed on this computer',
+              data: {
+                'method': request.method,
+                'route': '/${request.url.path}',
+              },
+              error: error,
+              stack: stack,
+            );
             return Response.internalServerError(
-              body: jsonEncode({'error': 'server_error', 'detail': '$error'}),
+              body: jsonEncode({
+                'error': 'server_error',
+                'detail': 'This computer could not finish that request. It is '
+                    'still running, so trying again usually works.',
+              }),
               headers: {'content-type': 'application/json; charset=utf-8'},
             );
           }

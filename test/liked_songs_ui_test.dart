@@ -203,9 +203,17 @@ void main() {
 
       expect(find.text('NOTHING\nLIKED YET.'), findsOneWidget);
       expect(
-        find.text('Songs you heart are kept here, newest first.'),
+        find.text(
+          'Songs you heart are kept here, newest first. Press the heart on '
+          'any song — in a list, or in the player — and it lands here.',
+        ),
         findsOneWidget,
       );
+      // And the way out. The page used to name the gesture and offer nothing,
+      // which on a phone with no music yet is a description handed to somebody
+      // who cannot act on it. The role is the computer's here, so the label is
+      // the computer's.
+      expect(find.text('Find my music'), findsOneWidget);
       // No song rows, and no play button over an empty queue.
       expect(find.text('Squabble Up'), findsNothing);
       expect(find.byType(PlayButton), findsNothing);

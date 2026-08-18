@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
+import '../../core/diagnostics/log.dart';
+import '../../core/diagnostics/log_event.dart';
 import '../theme/music_theme.dart';
 import '../theme/poster_palette.dart';
 import '../tokens/app_space.dart';
@@ -79,28 +81,74 @@ class MusicArtwork extends StatelessWidget {
     final source = path;
     if (source == null || source.isEmpty) return _Placeholder(size: size, label: label);
 
-    // Decode to the size actually drawn, in both axes.
+    // Decode inside a box the size actually drawn, keeping the proportions.
     //
-    // A 3000×3000 cover decoded for a 44pt row costs about 36MB of image cache
-    // for something occupying 44 points of screen. Capping both axes is what
-    // keeps a 700-album grid inside a sane memory budget; capping only the
-    // width leaves the height to be inferred and gets it wrong for any cover
-    // that isn't perfectly square.
+    // The memory half of this is unchanged and was always right: a 3000×3000
+    // cover decoded for a 44pt row costs about 36MB of image cache for
+    // something occupying 44 points of screen, and bounding the decode is what
+    // keeps a 700-album grid inside a sane budget.
+    //
+    // How the bound was applied is what was wrong, and it is worth stating
+    // because the comment that stood here argued for it. Handing both
+    // `cacheWidth` and `cacheHeight` to an [Image] builds a [ResizeImage] at
+    // its default [ResizeImagePolicy.exact], which produces a bitmap of
+    // exactly those dimensions "regardless of whether it matches the source
+    // image's intrinsic aspect ratio" — its own documentation likens the
+    // result to `BoxFit.fill`. So every cover that was not already square was
+    // squashed *during the decode*, and the [BoxFit.cover] below it had a
+    // square bitmap in hand and nothing left to crop. The worst of it was
+    // [ArtworkShape.artist]: a portrait from Wikipedia or fanart is never
+    // square, so faces came out visibly stretched inside their circles.
+    //
+    // [ResizeImagePolicy.fit] reads the same two numbers as a bounding box —
+    // the long edge lands on `target`, the short edge keeps its proportion —
+    // so no decoded bitmap is larger than the old one and cropping goes back
+    // to being the widget's job, which is the only level that can see the
+    // square it has to fill.
     final ratio = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
     final target = (size * ratio).round();
 
-    return Image.file(
-      File(source),
+    return Image(
+      image: ResizeImage(
+        FileImage(File(source)),
+        width: target,
+        height: target,
+        policy: ResizeImagePolicy.fit,
+      ),
       width: size,
       height: size,
       fit: BoxFit.cover,
       filterQuality: FilterQuality.medium,
-      cacheWidth: target,
-      cacheHeight: target,
       // Without this, changing tracks blanks the artwork for a frame before the
       // next one decodes, which reads as a flicker in the mini player.
       gaplessPlayback: true,
-      errorBuilder: (_, _, _) => _Placeholder(size: size, label: label),
+      errorBuilder: (_, error, _) {
+        _reportUnreadable(source, error);
+        return _Placeholder(size: size, label: label);
+      },
+    );
+  }
+
+  /// Files this component has already complained about.
+  ///
+  /// A cover that will not decode is drawn as a placeholder and forgotten,
+  /// which is right on screen and useless in a bug report: "my artwork is
+  /// missing" is a question the log should be able to answer. What it must not
+  /// do is answer it a thousand times — an error builder runs per failed
+  /// resolution, so a shelf of unreadable covers scrolling past would push
+  /// everything else in the ring out of it. One line per file, and a ceiling
+  /// on the set so that a pathological library cannot grow it without end.
+  static final Set<String> _reportedUnreadable = <String>{};
+  static const int _reportCeiling = 200;
+
+  static void _reportUnreadable(String source, Object error) {
+    if (_reportedUnreadable.length >= _reportCeiling) return;
+    if (!_reportedUnreadable.add(source)) return;
+    Log.warn(
+      LogSubsystem.artwork,
+      'Artwork could not be decoded',
+      data: {'path': source},
+      error: error,
     );
   }
 }

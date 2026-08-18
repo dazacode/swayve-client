@@ -42,7 +42,7 @@ MUSIC FIRST           artwork is content, not decoration
 | `AppSpace` | `xxs 4` `xs 8` `sm 12` `md 16` `lg 24` `xl 32` `xxl 48` `xxxl 64` |
 | `AppRadii` | `small 6` `medium 10` `large 14` `pill`, plus `allSmall` `allMedium` `allLarge` `allPill` `topLarge` |
 | `AppMotion` | `instant 100` `fast 160` `standard 220` `expressive 320`; `curve` `entrance` `exit`; **`AppMotion.of(context, d)`** honours reduce-motion |
-| `AppSizes` | `sidebarWidth 232` `sidebarCollapsed 72` `playerBarHeight 96` `miniPlayerHeight 74` `miniPlayerArtwork 52` `tabBarHeight 56` `rowArtwork 44` `gridMinTile 168` `maxProseWidth 680` `minTouchTarget 44` |
+| `AppSizes` | `sidebarWidth 232` `sidebarCollapsed 72` `playerBarHeight 96` `miniPlayerHeight 56` `miniPlayerArtwork 40` `tabBarHeight 56` `rowArtwork 44` `gridMinTile 168` `maxProseWidth 680` `minTouchTarget 44` |
 | `HeroArtwork` | `disc` `cover` `portrait` `feature` — the `(floor:, ceiling:)` clamp for the one oversized image on a poster screen |
 | `Layout` / `Breakpoint` | `compact` `medium` `expanded` `wide` `ultrawide`; `Layout.of(context)`, `Layout.gutter()`, `Layout.gridColumns(w)`, `Layout.maxContentWidth()` |
 | `context.music` | `MusicTheme` — every `GroundPalette` slot, plus `accent` `accentHover` `accentPressed` `accentWash` `onAccent` `accentField` `onAccentField` `playerSurface` `playerBorder` `nowPlaying` `onDevice` `syncing` `offline` `lossless` `rowHover` `rowSelected`. **This is where a widget reads colour.** |
@@ -116,6 +116,11 @@ TransportButton(icon:, onPressed:, semanticLabel:, active:, badge:, tooltip:)
 ProgressLine(value:, height:, color:)
 
 EmptyState(headline: 'NOTHING\nHERE YET.', message:, actionLabel:, onAction:, tone:)
+
+Pressable(onTap:, onLongPress:, onSecondaryTap:, child:)      // rows, headings
+Pressable.builder(builder: (ctx, state) => …)                 // when the content moves with the state
+Pressable(overlay: false, pressedScale: Pressable.cardScale)  // tiles, cards, chips
+PressHaptic.tap | .toggle | .none
 ```
 
 ---
@@ -622,7 +627,16 @@ Composition rules for this register:
     state is spoken as well as drawn. Half-filled means part of a record is
     liked, and pressing it fills in the rest rather than clearing it. A control
     revealed only on hover does not exist on a phone.
-14. **The phone lists what the phone can play.** Music on this device and music
+14. **Everything pressable answers the press.** A hover state is not feedback
+    on a phone — `_hovered` can never become true there — so every row, tile,
+    chip, card and tappable heading goes through `Pressable`, which draws
+    `hoverOverlay` under a pointer, `pressOverlay` under a finger, and fires a
+    haptic on the tap. Anything drawn on opaque artwork takes
+    `pressedScale: Pressable.cardScale` instead, because a wash behind a cover
+    is a wash nobody sees. A `GestureDetector` inside a `MouseRegion` with an
+    `AnimatedContainer` driven only by `_hovered` is the shape this replaced;
+    do not write another one.
+15. **The phone lists what the phone can play.** Music on this device and music
     on a connected device are both listed; music on a device that is not
     connected is not, unless "Show hidden tracks" is on. When it is on, those
     rows are `dimmed` — one step quieter in the same ink, never a caution
@@ -632,11 +646,19 @@ Composition rules for this register:
 
 ## Consumer vocabulary
 
+The words are held in code, not agreed by convention: `Availability` in
+`design/components/status_label.dart` for where a track lives, and
+`LibraryWords` in `core/models/music_library.dart` for a library and for the
+one flow that connects one. A screen that writes the string itself is a screen
+that will drift — *Connect a computer*, *Connect Library*, *Scan QR code* and
+*Connect* were four names for one destination before that class existed.
+
 | Say | Never say |
 |---|---|
 | On device / On PC / Syncing / Available / Offline | cached, remote, LAN, node, HTTP |
 | Streaming / Not available | proxied, 404, stream unavailable |
 | Like / Liked / Some songs liked | favourite, save, add to collection |
+| Connect a library / Libraries / Not connected | connect a computer, connect to your PC, pair, not paired, source |
 | Reconnect to Studio PC | host unreachable, ECONNREFUSED |
 | Your PC · Connected · Library up to date | server running on 192.168.1.20:45777 |
 | Syncing / 12 new · 8 of 12 | GET /tracks 206 Partial Content |

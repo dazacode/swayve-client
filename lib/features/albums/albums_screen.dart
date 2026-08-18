@@ -1,15 +1,19 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
 import '../../core/models/collections.dart';
+import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/touch.dart';
 import '../../core/widgets/app_page.dart';
 import '../../design/design.dart';
 import '../library/like_actions.dart';
 import '../player/play_actions.dart';
+import '../setup/setup_screen.dart';
 
 /// Every album, laid out as a spread rather than as a grid.
 ///
@@ -38,11 +42,16 @@ class AlbumsScreen extends StatelessWidget {
     final gutter = Layout.gutter(Layout.of(context));
 
     if (albums.isEmpty) {
-      const empty = EmptyState(
+      // A stranger reaches this before any music exists, so it is a
+      // first-session screen rather than an edge case. The old copy explained
+      // where albums come from and then stopped, which left somebody holding a
+      // fact and no way to act on it.
+      final empty = NoMusicYet(
         headline: 'NO ALBUMS\nYET.',
-        message: "Albums are grouped automatically from your songs' tags.",
+        message: 'Albums group themselves out of your songs, so a record '
+            'appears here as soon as its music does. None has arrived yet.',
       );
-      return embedded ? empty : const SafeArea(child: empty);
+      return embedded ? empty : SafeArea(child: empty);
     }
 
     final view = CustomScrollView(
@@ -77,6 +86,55 @@ class AlbumsScreen extends StatelessWidget {
     );
 
     return embedded ? view : SafeArea(bottom: false, child: view);
+  }
+}
+
+/// What a derived listing says when the library behind it is empty.
+///
+/// Albums and artists are not collections anybody fills. Both are grouped out
+/// of the songs already in the library, which means the only thing that can be
+/// done about an empty one is to go and get some music — and that is the
+/// sentence these two screens were missing. Shared between them for the same
+/// reason [EditorialGrid] is: they are meant to read as a pair, and two copies
+/// of one sentence drift apart.
+///
+/// ## Why the action depends on the role
+///
+/// "Where does music come from" has two genuinely different answers here, and
+/// neither works on the other machine. A phone reaches music through Explore,
+/// which needs nothing paired and nothing installed; a computer reaches it by
+/// being pointed at its own disks, which is what the setup flow does. Sending
+/// somebody to a phone tab from a Windows window would select whichever sidebar
+/// destination happened to share that index, and offering a disk sweep on a
+/// phone would offer something the phone cannot do. So the role picks, exactly
+/// as it does for Home's own empty state.
+class NoMusicYet extends StatelessWidget {
+  const NoMusicYet({
+    required this.headline,
+    required this.message,
+    super.key,
+  });
+
+  /// Stacked across lines by the copy itself, house style.
+  final String headline;
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDesktop = context.read<AppRole>().isDesktop;
+
+    return EmptyState(
+      headline: headline,
+      message: message,
+      // The computer's wording is Home's, deliberately word for word: the two
+      // pages are offering the same errand and a person who has read one of
+      // them should recognise the other.
+      actionLabel: isDesktop ? 'Find my music' : 'Find music',
+      onAction: isDesktop
+          ? () => unawaited(openSetup(context))
+          : () => ShellNavigation.goToTab(ShellNavigation.exploreTab),
+    );
   }
 }
 

@@ -674,50 +674,50 @@ class _CollectionRow extends StatelessWidget {
       // and it takes the gesture detector's own action with it.
       onTap: onTap,
       excludeSemantics: true,
-      child: GestureDetector(
+      // A press is drawn as well as felt — see [Pressable]. This row is one of
+      // the four things on the phone's Library screen, and it answered a finger
+      // with nothing until the next screen pushed.
+      child: Pressable(
         onTap: onTap,
-        behavior: HitTestBehavior.opaque,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpace.xs,
-            vertical: AppSpace.xs,
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: _tile,
-                height: _tile,
-                decoration: BoxDecoration(
-                  color: music.surfaceRaised,
-                  borderRadius: ArtworkShape.collection.radius(_tile),
-                ),
-                child: Icon(icon, size: 20, color: music.textPrimary),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.xs,
+          vertical: AppSpace.xs,
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: _tile,
+              height: _tile,
+              decoration: BoxDecoration(
+                color: music.surfaceRaised,
+                borderRadius: ArtworkShape.collection.radius(_tile),
               ),
-              const SizedBox(width: AppSpace.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      style: AppType.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      subtitle,
-                      style: AppType.metadata
-                          .copyWith(color: music.textSecondary),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
+              child: Icon(icon, size: 20, color: music.textPrimary),
+            ),
+            const SizedBox(width: AppSpace.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    style: AppType.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    subtitle,
+                    style: AppType.metadata
+                        .copyWith(color: music.textSecondary),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
               ),
-              Icon(AppIcons.forward, size: 20, color: music.textDisabled),
-            ],
-          ),
+            ),
+            Icon(AppIcons.forward, size: 20, color: music.textDisabled),
+          ],
         ),
       ),
     );

@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
+import '../../core/models/music_library.dart';
 import '../../core/models/sync_status.dart';
 import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
@@ -27,18 +28,18 @@ class SyncStatusChip extends StatelessWidget {
       button: true,
       label: 'Sync — $label',
       excludeSemantics: true,
-      child: GestureDetector(
+      // The one permanent control in the phone's header, and until now the
+      // only thing that happened when it was pressed was the screen it pushed.
+      // See [Pressable].
+      child: Pressable(
         onTap: () => AppNavigator.openSync(context),
-        behavior: HitTestBehavior.opaque,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
         child: ConstrainedBox(
           constraints:
               const BoxConstraints(minHeight: AppSizes.minTouchTarget),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
-            child: Center(
-              widthFactor: 1,
-              child: StatusLabel(label, tone: tone),
-            ),
+          child: Center(
+            widthFactor: 1,
+            child: StatusLabel(label, tone: tone),
           ),
         ),
       ),
@@ -51,7 +52,9 @@ class SyncStatusChip extends StatelessWidget {
   /// counts that do appear — "8 of 12", "12 new" — are songs, which is the
   /// only unit anybody using this has asked for.
   (String, StatusTone) _describe(MobileController mobile) {
-    if (!mobile.isPaired) return ('Connect', StatusTone.active);
+    if (!mobile.isPaired) {
+      return (LibraryWords.connectShort, StatusTone.active);
+    }
 
     final sync = mobile.syncStatus;
     if (sync.phase == SyncPhase.downloading) {
@@ -64,7 +67,7 @@ class SyncStatusChip extends StatelessWidget {
     return switch (mobile.link) {
       LinkState.searching => ('Looking', StatusTone.neutral),
       LinkState.offline => (Availability.offline, StatusTone.neutral),
-      LinkState.unpaired => ('Connect', StatusTone.active),
+      LinkState.unpaired => (LibraryWords.connectShort, StatusTone.active),
       LinkState.incompatible => ('Update needed', StatusTone.caution),
       LinkState.connected => mobile.pendingCount > 0
           ? ('${mobile.pendingCount} new', StatusTone.active)

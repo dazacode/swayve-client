@@ -36,7 +36,7 @@ import '../../app/theme/platform.dart';
 import '../../core/search/search_model.dart';
 import '../../core/utils/haptics.dart';
 import '../../core/widgets/adaptive.dart';
-import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
+import '../../core/widgets/common.dart' hide SectionHeader;
 import '../../design/design.dart';
 
 /// Presents the filter sheet, in whichever shell the platform expects one in.
@@ -157,12 +157,14 @@ class _CupertinoShell extends StatelessWidget {
                     Expanded(
                       child: Text(
                         'Filters',
-                        style: AppType.section.copyWith(fontSize: 20),
+                        // `copyWith(fontSize: 20)` on a token that is already
+                        // 20 — the same style, written twice.
+                        style: AppType.section,
                       ),
                     ),
-                    GestureDetector(
+                    Pressable(
                       onTap: () => Navigator.of(context).maybePop(),
-                      behavior: HitTestBehavior.opaque,
+                      borderRadius: AppRadii.allPill,
                       child: SizedBox(
                         height: AppSizes.minTouchTarget,
                         child: Center(
@@ -583,14 +585,15 @@ class _SourceRow extends StatelessWidget {
       selected: selected,
       label: note == null ? source.name : '${source.name}, $note',
       excludeSemantics: true,
-      child: GestureDetector(
+      // Ticking a source on or off is a selection, so it clicks rather than
+      // taps — see [Pressable].
+      child: Pressable(
         onTap: live ? onTap : null,
-        behavior: HitTestBehavior.opaque,
+        haptic: PressHaptic.toggle,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
-            child: Row(
+          child: Row(
             children: [
               // Present or absent rather than a box that fills, which is the
               // list idiom on both platforms once a row is this wide — and it
@@ -628,7 +631,6 @@ class _SourceRow extends StatelessWidget {
                 ),
               ],
             ],
-            ),
           ),
         ),
       ),
@@ -652,23 +654,20 @@ class _MenuRow extends StatelessWidget {
       button: true,
       label: value,
       excludeSemantics: true,
-      child: GestureDetector(
+      child: Pressable(
         onTap: onTap,
-        behavior: HitTestBehavior.opaque,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
-            child: Row(
-              children: [
-                Expanded(child: Text(value, style: AppType.body)),
-                Icon(
-                  Icons.expand_more_rounded,
-                  size: 20,
-                  color: music.textDisabled,
-                ),
-              ],
-            ),
+          child: Row(
+            children: [
+              Expanded(child: Text(value, style: AppType.body)),
+              Icon(
+                Icons.expand_more_rounded,
+                size: 20,
+                color: music.textDisabled,
+              ),
+            ],
           ),
         ),
       ),
@@ -690,15 +689,15 @@ class _TextAction extends StatelessWidget {
       button: true,
       label: label,
       excludeSemantics: true,
-      child: GestureDetector(
+      child: Pressable(
         onTap: onTap,
-        behavior: HitTestBehavior.opaque,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
-          child: Text(
-            label.toUpperCase(),
-            style: AppType.utility.copyWith(color: context.music.textSecondary),
-          ),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.xxs,
+          vertical: AppSpace.xs,
+        ),
+        child: Text(
+          label.toUpperCase(),
+          style: AppType.utility.copyWith(color: context.music.textSecondary),
         ),
       ),
     );

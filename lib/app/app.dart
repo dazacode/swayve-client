@@ -20,14 +20,16 @@ import '../core/services/player_controller.dart';
 import '../core/services/sound_controller.dart';
 import '../core/services/theme_controller.dart';
 import '../core/services/window_frame.dart';
-// The old `EmptyState` is on its way out — the design system's version is
-// typographic rather than icon-led. Hidden rather than removed because the
-// screens that still use it haven't been migrated yet.
-import '../core/widgets/common.dart' hide EmptyState;
+import '../core/diagnostics/log.dart';
+import '../core/diagnostics/log_event.dart';
+import '../core/widgets/common.dart';
 import '../design/design.dart';
 import '../desktop/desktop_controller.dart';
 import '../desktop/metadata/artist_service.dart';
 import '../desktop/metadata/metadata_service.dart';
+import '../features/import/import_music_screen.dart';
+import '../features/onboarding/intro_flow.dart';
+import '../features/settings/plugins_settings_screen.dart' show addPlugin;
 import '../features/settings/title_display_controller.dart';
 import '../main.dart' show applySystemBarsForGround;
 import '../mobile/mobile_controller.dart';
@@ -533,6 +535,23 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
   /// sync into a paused one.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Logged before the early return, and for every role, because the lifecycle
+    // is the one thing that explains a log with a hole in it. A tester who says
+    // "it stopped syncing" and a log that shows `paused` thirty seconds earlier
+    // is a solved problem; the same log without this line is an hour of
+    // guessing. `inactive` is included — a call banner and the app switcher
+    // both produce it, and both are things people do while music is playing.
+    Log.debug(LogSubsystem.app, 'Lifecycle', data: {'state': state.name});
+
+    // Anything buffered is written on the way out. A phone that is about to be
+    // suspended, killed by the system, or force-quit by somebody who thinks the
+    // app has hung is precisely the phone whose last few seconds of log matter
+    // most, and the two-second flush timer is not guaranteed to have run.
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      unawaited(Log.flush());
+    }
+
     if (!widget.role.isMobile || !mounted) return;
     final mobile = context.read<MobileController>();
 
@@ -579,9 +598,34 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
       } else {
         await context.read<MobileController>().init();
       }
-    } catch (error) {
+    } catch (error, stack) {
+      // The app is up; one of its two halves is not. That distinction is the
+      // whole of what the person needs, and it is not what the exception says.
+      //
+      // This branch is reached by a sync engine that could not open its
+      // outbox, a server socket already taken, a library folder that has gone
+      // — all of which arrive as text nobody outside this repository can read.
+      // The sentence below says the one true thing that is also actionable:
+      // everything already on this device still plays, so nothing is lost by
+      // carrying on. The exception itself goes where exceptions go.
+      Log.error(
+        LogSubsystem.app,
+        'Controller failed to start',
+        data: {'role': widget.role.name},
+        error: error,
+        stack: stack,
+      );
       if (!mounted) return;
-      showAppMessage(context, 'Startup problem: $error', isError: true);
+      showAppMessage(
+        context,
+        widget.role.isDesktop
+            ? "Swayve couldn't finish starting up. Your library is still here, "
+                'but sharing it may not work until you reopen the app.'
+            : "Swayve couldn't finish starting up. Anything already on this "
+                'phone still plays; connecting to a computer may not work '
+                'until you reopen the app.',
+        isError: true,
+      );
     }
 
     await Future.wait([ready, pluginsReady]);
@@ -600,7 +644,51 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
     // exactly the kind of once-ever oddity nobody would think to look for.
     await Future<void>.delayed(SplashGate.exitDuration);
     if (!mounted) return;
+
+    await _introduceTheApp();
+    if (!mounted) return;
+
     await _offerTheListeningTest(sound);
+  }
+
+  /// The first launch of an install, and the only one that gets an
+  /// explanation.
+  ///
+  /// Placed here, after the splash has finished dissolving, for the reason the
+  /// delay above already exists: [SplashGate] holds an [AbsorbPointer] over the
+  /// whole screen while it is on, so a route pushed underneath it is a screen
+  /// nobody can tap. It is also the right *narrative* position — the mark
+  /// assembles itself, the ground travels from blue to magenta, and the first
+  /// page of the introduction opens out of the same blue. The two read as one
+  /// arrival rather than as an animation followed by a form.
+  ///
+  /// Before the listening test, which is documented as deliberately not for a
+  /// brand-new install and bails on an empty library anyway — so on the one
+  /// launch where both could fire, the ordering costs nothing and the
+  /// introduction wins.
+  ///
+  /// Awaited, and that is the whole of the "never hold the app hostage" rule
+  /// as it appears in this file: the future completes when somebody *leaves*
+  /// the introduction, by any route — skipping, choosing a source, or the back
+  /// gesture — and never waits on the pairing, plugin or import flow they may
+  /// have opened from it. Backing out of pairing lands in the working app, not
+  /// at the start of an introduction they have already been through.
+  Future<void> _introduceTheApp() async {
+    if (!widget.role.isMobile) return;
+    final database = context.read<AppDatabase>();
+    if (!introNeeded(database)) return;
+
+    Log.info(LogSubsystem.ui, 'First-launch introduction shown');
+    await showIntro(
+      context,
+      // Closures rather than tearoffs, and the reason is load-bearing: the
+      // introduction pops itself before opening a destination, so a context
+      // handed out from inside the flow would be dead by the time the
+      // destination used it. These capture this one, which outlives it.
+      onImportFromPhone: () => openImportMusic(context),
+      onConnectComputer: () => AppNavigator.openPairing(context),
+      onExplorePlugins: () => addPlugin(context),
+    );
   }
 
   /// Offers the listening test once, on the first launch where it could
@@ -632,9 +720,26 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
 /// Shown when the app can't start at all — a broken database or an
 /// inaccessible storage directory.
 class StartupErrorApp extends StatelessWidget {
-  const StartupErrorApp({required this.message, super.key});
+  const StartupErrorApp({super.key});
 
-  final String message;
+  /// What somebody holding the phone is told.
+  ///
+  /// It used to be the exception. That was honest and useless in equal
+  /// measure: `FileSystemException: Cannot open file, path = '…' (OS Error:
+  /// No space left on device)` names the fault precisely and answers none of
+  /// the three questions the person actually has — what happened, whether
+  /// their music is gone, and what to try. The exception is not lost; it goes
+  /// to the crash file, which is what the Diagnostics export reads and what
+  /// gets handed to a developer.
+  ///
+  /// The last sentence is the one that has to be here rather than in a log. If
+  /// somebody's answer to a broken app is to reinstall it, they should know
+  /// before they do it that reinstalling is what takes the library with it.
+  static const _message =
+      "Swayve couldn't open its library on this device. Closing it completely "
+      'and opening it again usually fixes this. If it keeps happening, '
+      'reinstalling will clear what is stored here — including any music '
+      'already on this device.';
 
   @override
   Widget build(BuildContext context) {
@@ -648,9 +753,9 @@ class StartupErrorApp extends StatelessWidget {
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       home: Scaffold(
-        body: EmptyState(
+        body: const EmptyState(
           headline: "Couldn't\nstart.",
-          message: message,
+          message: _message,
           tone: EmptyTone.error,
         ),
       ),

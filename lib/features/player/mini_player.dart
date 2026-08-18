@@ -6,7 +6,9 @@ import '../../core/models/track.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/haptics.dart';
 import '../../core/utils/touch.dart';
+import '../../core/widgets/common.dart' show showAppMessage;
 import '../../design/design.dart';
+import 'play_actions.dart' show playRequestInFlight;
 
 /// The floating player card above the phone's tab bar.
 ///
@@ -81,7 +83,10 @@ class MiniPlayer extends StatelessWidget {
     // re-decode the artwork.
     final track = context.select<PlayerController, Track?>((p) => p.current);
 
-    return AnimatedSize(
+    // Held in a local so the announcer can be wrapped around it without
+    // re-indenting the card, and so the two read as what they are: one visible
+    // object and one listener that draws nothing.
+    final card = AnimatedSize(
       duration: AppMotion.of(context, AppMotion.standard),
       curve: AppMotion.curve,
       alignment: Alignment.bottomCenter,
@@ -213,15 +218,26 @@ class MiniPlayer extends StatelessWidget {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
-                                  Text(
-                                    track.artist,
-                                    style: AppType.metadata.copyWith(
-                                      color: music.onAccentField
-                                          .withValues(alpha: _secondaryInk),
+                                  // Only when there is one. An untagged file —
+                                  // which is most of what a person's own music
+                                  // turns out to be — has an empty artist, and
+                                  // an empty string still occupies a full line
+                                  // of type: the column centres a two-line
+                                  // block, and the title it is centring sits
+                                  // visibly above the middle of the card with
+                                  // a band of nothing under it. Dropping the
+                                  // line lets the one piece of information
+                                  // there is centre itself.
+                                  if (track.artist.isNotEmpty)
+                                    Text(
+                                      track.artist,
+                                      style: AppType.metadata.copyWith(
+                                        color: music.onAccentField
+                                            .withValues(alpha: _secondaryInk),
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
                                 ],
                               ),
                             ),
@@ -254,7 +270,94 @@ class MiniPlayer extends StatelessWidget {
               ),
             ),
     );
+
+    return _FailureAnnouncer(child: card);
   }
+}
+
+/// Says out loud what the player quietly gave up on.
+///
+/// ## Why a listener has to live here of all places
+///
+/// [PlayerController.lastError] is written from three or four places and read
+/// from one: the Now Playing screen, which prints it under the transport. That
+/// is the right home for it while somebody is looking at the player, and it is
+/// no home at all for the case that matters most — a source that expires or an
+/// engine that gives up while the person is two tabs away reading a list. The
+/// audio stops, and the only explanation for it is on a screen nobody is on.
+///
+/// So the announcement needs a listener that is mounted whenever the app is,
+/// and on a phone that is this card: the shell keeps it in the tree at all
+/// times, empty and zero-height when nothing is playing. It draws nothing
+/// itself and adds no box to the layout — it returns its child untouched — so
+/// the only thing it costs is the subscription.
+///
+/// ## What it deliberately does not say
+///
+/// Nothing while the player is open, because the poster is already printing
+/// the same sentence under the transport and a snack bar over the top of it is
+/// the same news twice. Nothing while a press of play is in flight either: see
+/// [playRequestInFlight], where the press reports its own outcome because it
+/// is the one that knows somebody is waiting on it.
+///
+/// The desktop has no equivalent of this yet and its transport strip does not
+/// read `lastError` — a gap worth closing there, in that shell's own terms.
+class _FailureAnnouncer extends StatefulWidget {
+  const _FailureAnnouncer({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_FailureAnnouncer> createState() => _FailureAnnouncerState();
+}
+
+class _FailureAnnouncerState extends State<_FailureAnnouncer> {
+  PlayerController? _player;
+
+  /// The message this listener has already dealt with — whether by saying it
+  /// or by deciding somebody else was saying it. Held so that the several
+  /// notifications one failure produces are announced once, and so that the
+  /// first build does not announce a failure that happened before the card
+  /// existed.
+  String? _handled;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final player = context.read<PlayerController>();
+    if (identical(player, _player)) return;
+    _player?.removeListener(_onPlayerChanged);
+    _player = player..addListener(_onPlayerChanged);
+    _handled = player.lastError;
+  }
+
+  @override
+  void dispose() {
+    _player?.removeListener(_onPlayerChanged);
+    super.dispose();
+  }
+
+  void _onPlayerChanged() {
+    final message = _player?.lastError;
+    if (message == _handled) return;
+    _handled = message;
+    if (message == null) return;
+    if (playRequestInFlight) return;
+
+    // After the frame rather than inside it. A controller notifies from
+    // wherever the failure happened — a stream callback, a `catch` in a load —
+    // and one of those places is inside a build, where asking a
+    // `ScaffoldMessenger` to show something raises rather than shows it. A
+    // frame's delay is nothing next to a message that never appears.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (AppNavigator.isNowPlayingOpen) return;
+      showAppMessage(context, message, isError: true);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// The card, and the cover inside it.

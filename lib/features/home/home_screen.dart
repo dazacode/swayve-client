@@ -6,11 +6,13 @@ import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
 import '../../app/shell/nav_destination.dart';
+import '../../core/models/music_library.dart';
 import '../../core/models/track.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
+import '../../core/utils/touch.dart';
 import '../../core/widgets/app_page.dart';
 import '../../design/design.dart';
 import '../../desktop/desktop_controller.dart';
@@ -244,7 +246,11 @@ class _Greeting extends StatelessWidget {
       children: [
         Text(
           _greeting(),
-          style: AppType.heading.copyWith(fontSize: 34, letterSpacing: -1.0),
+          // The page-title step, not a size hand-tuned between it and
+          // [AppType.display]. 34 with -1.0 tracking existed only here, which
+          // meant the one screen everybody lands on first was the one screen
+          // set off the scale.
+          style: AppType.heading,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
@@ -268,18 +274,11 @@ class _Greeting extends StatelessWidget {
 /// The chevron is part of the title rather than a "See all" at the other end of
 /// the row: at this size the heading *is* the link, and a second affordance
 /// eight hundred pixels away is a second thing to find.
-class _ShelfTitle extends StatefulWidget {
+class _ShelfTitle extends StatelessWidget {
   const _ShelfTitle({required this.title, required this.onTap});
 
   final String title;
   final VoidCallback onTap;
-
-  @override
-  State<_ShelfTitle> createState() => _ShelfTitleState();
-}
-
-class _ShelfTitleState extends State<_ShelfTitle> {
-  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
@@ -288,7 +287,7 @@ class _ShelfTitleState extends State<_ShelfTitle> {
       child: Semantics(
         button: true,
         header: true,
-        label: widget.title,
+        label: title,
         // The node carries the tap itself. Excluding the children is what
         // stops the heading reading as a word followed by a stray chevron —
         // but exclusion is not "hide the labels and keep the behaviour":
@@ -302,30 +301,37 @@ class _ShelfTitleState extends State<_ShelfTitle> {
         // the action onto another, which reads as two controls. `_NavItem` in
         // the desktop sidebar settled this the same way, and every other
         // annotated control on this page follows it.
-        onTap: widget.onTap,
+        onTap: onTap,
         excludeSemantics: true,
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          onEnter: (_) => setState(() => _hovered = true),
-          onExit: (_) => setState(() => _hovered = false),
-          child: GestureDetector(
-            onTap: widget.onTap,
-            behavior: HitTestBehavior.opaque,
+        // A heading that is also the link to the whole shelf, so it answers a
+        // press like everything else that can be pressed — see [Pressable].
+        // No horizontal padding inside the wash: the heading's left edge lines
+        // up with the first tile of the shelf underneath it, and eight points
+        // of inset here would put the two out of register on every section of
+        // the page.
+        child: Pressable.builder(
+          onTap: onTap,
+          builder: (context, state) => ConstrainedBox(
+            // The heading is about 26 points of type with nothing round it,
+            // which is under the floor on every platform this runs on. Stated
+            // through [AppTouch.minTarget] so the desktop keeps the 32 a cursor
+            // needs and a touchscreen gets the 44 or 48 a thumb does.
+            constraints: BoxConstraints(minHeight: AppTouch.minTarget),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  widget.title,
-                  style: AppType.section.copyWith(fontSize: 22),
-                ),
+                // [AppType.section] is the token for exactly this — "a run of
+                // content: Recently added, Albums". The 22 written over it was
+                // a size that exists nowhere else in the product.
+                Text(title, style: AppType.section),
                 AnimatedSlide(
-                  offset: _hovered ? const Offset(0.18, 0) : Offset.zero,
+                  offset: state.active ? const Offset(0.18, 0) : Offset.zero,
                   duration: AppMotion.of(context, AppMotion.fast),
                   curve: AppMotion.curve,
                   child: Icon(
                     Icons.chevron_right_rounded,
                     size: 24,
-                    color: _hovered
+                    color: state.active
                         ? context.music.textPrimary
                         : context.music.textSecondary,
                   ),
@@ -437,77 +443,77 @@ class _FeatureCard extends StatelessWidget {
       // trade for its own overflow button.
       onTap: () => AppNavigator.openNowPlaying(context),
       excludeSemantics: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          onTap: () => AppNavigator.openNowPlaying(context),
-          behavior: HitTestBehavior.opaque,
-          child: SizedBox(
-            width: width,
-            child: ClipRRect(
-              borderRadius: AppRadii.allMedium,
-              child: PosterField(
-                artworkPath: track.artworkPath,
-                seed: track.albumKey,
-                child: Stack(
-                  children: [
-                    Positioned(
-                      // Off the top-right corner, cropped by the card. Sized so
-                      // the lower third stays clean field: the caption is set
-                      // *on* the record's colour, and a title running over the
-                      // black of the disc is the one place this composition can
-                      // become unreadable.
-                      top: -width * 0.06,
-                      right: -width * 0.11,
-                      child: VinylDisc(
-                        size: width * 0.62,
-                        label: track.album,
-                        artworkPath: track.artworkPath,
-                        spinning: isPlaying,
+      // Compression rather than a wash — a card is a filled poster field with
+      // nothing behind it for one to be seen on. See [Pressable].
+      child: Pressable(
+        onTap: () => AppNavigator.openNowPlaying(context),
+        overlay: false,
+        pressedScale: Pressable.cardScale,
+        child: SizedBox(
+          width: width,
+          child: ClipRRect(
+            borderRadius: AppRadii.allMedium,
+            child: PosterField(
+              artworkPath: track.artworkPath,
+              seed: track.albumKey,
+              child: Stack(
+                children: [
+                  Positioned(
+                    // Off the top-right corner, cropped by the card. Sized so
+                    // the lower third stays clean field: the caption is set
+                    // *on* the record's colour, and a title running over the
+                    // black of the disc is the one place this composition can
+                    // become unreadable.
+                    top: -width * 0.06,
+                    right: -width * 0.11,
+                    child: VinylDisc(
+                      size: width * 0.62,
+                      label: track.album,
+                      artworkPath: track.artworkPath,
+                      spinning: isPlaying,
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: Padding(
+                      padding: const EdgeInsets.all(AppSpace.sm),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Expanded(child: _FeatureCardCaption(track: track)),
+                              const SizedBox(width: AppSpace.xs),
+                              // Always present, unlike the cover tiles'
+                              // hover control. This card is the one piece of
+                              // emphasis on the shelf and the only thing on it
+                              // set on a field of its own; a play button that
+                              // has to be discovered by hovering would leave
+                              // the composition with a hole in the corner
+                              // where its one control belongs.
+                              _FieldPlay(
+                                isPlaying: isPlaying,
+                                onPressed: () {
+                                  if (isCurrent) {
+                                    player.togglePlayPause();
+                                    return;
+                                  }
+                                  playAndShow(
+                                    context,
+                                    queue,
+                                    startIndex: 0,
+                                    queueTitle: 'Recently played',
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
-                    Positioned.fill(
-                      child: Padding(
-                        padding: const EdgeInsets.all(AppSpace.sm),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Expanded(child: _FeatureCardCaption(track: track)),
-                                const SizedBox(width: AppSpace.xs),
-                                // Always present, unlike the cover tiles'
-                                // hover control. This card is the one piece of
-                                // emphasis on the shelf and the only thing on it
-                                // set on a field of its own; a play button that
-                                // has to be discovered by hovering would leave
-                                // the composition with a hole in the corner
-                                // where its one control belongs.
-                                _FieldPlay(
-                                  isPlaying: isPlaying,
-                                  onPressed: () {
-                                    if (isCurrent) {
-                                      player.togglePlayPause();
-                                      return;
-                                    }
-                                    playAndShow(
-                                      context,
-                                      queue,
-                                      startIndex: 0,
-                                      queueTitle: 'Recently played',
-                                    );
-                                  },
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -597,19 +603,21 @@ class _FieldPlay extends StatelessWidget {
       // card it is, deliberately, and [_FeatureCard] explains why.)
       onTap: onPressed,
       excludeSemantics: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          onTap: onPressed,
-          child: Container(
-            width: _size,
-            height: _size,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: ink),
-            child: Icon(
-              isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              size: 22,
-              color: field,
-            ),
+      // An ink-filled disc, so there is nothing behind it a wash could show
+      // through. It compresses on press, which is what every other play control
+      // in the product does — this one was the exception.
+      child: Pressable(
+        onTap: onPressed,
+        overlay: false,
+        pressedScale: Pressable.cardScale,
+        child: Container(
+          width: _size,
+          height: _size,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: ink),
+          child: Icon(
+            isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            size: 22,
+            color: field,
           ),
         ),
       ),
@@ -618,7 +626,7 @@ class _FieldPlay extends StatelessWidget {
 }
 
 /// One song on the shelf: its cover, its name, its artist.
-class _CoverTile extends StatefulWidget {
+class _CoverTile extends StatelessWidget {
   const _CoverTile({
     required this.track,
     required this.queue,
@@ -631,17 +639,21 @@ class _CoverTile extends StatefulWidget {
   final int index;
   final double size;
 
-  @override
-  State<_CoverTile> createState() => _CoverTileState();
-}
-
-class _CoverTileState extends State<_CoverTile> {
-  bool _hovered = false;
+  /// The pointer target, a step up so a play glyph reads over artwork — the
+  /// same figure [AlbumTile]'s own hover control is drawn at, and for the same
+  /// reason: this affordance only ever exists under a mouse.
+  static const double _hoverPlaySize = AppTouch.pointerTarget + AppSpace.xxs;
 
   @override
   Widget build(BuildContext context) {
-    final track = widget.track;
     final music = context.music;
+
+    void play() => playAndShow(
+          context,
+          queue,
+          startIndex: index,
+          queueTitle: 'Recently played',
+        );
 
     return Semantics(
       button: true,
@@ -654,68 +666,58 @@ class _CoverTileState extends State<_CoverTile> {
       // of its own, so the whole tile is a single target and a pointer landing
       // anywhere on it starts the song. The circle is the affordance drawn for
       // a mouse, and the label above already says what pressing does.
-      onTap: () => playAndShow(
-        context,
-        widget.queue,
-        startIndex: widget.index,
-        queueTitle: 'Recently played',
-      ),
+      onTap: play,
       excludeSemantics: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          onTap: () => playAndShow(
-            context,
-            widget.queue,
-            startIndex: widget.index,
-            queueTitle: 'Recently played',
-          ),
-          behavior: HitTestBehavior.opaque,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Stack(
-                children: [
-                  MusicArtwork(
-                    size: widget.size,
-                    shape: ArtworkShape.album,
-                    path: track.artworkPath,
-                    label: track.album,
-                  ),
-                  Positioned(
-                    right: AppSpace.xs,
-                    bottom: AppSpace.xs,
-                    child: AnimatedSlide(
-                      offset: _hovered ? Offset.zero : const Offset(0, 0.25),
+      // Compression, not a wash: the tile is a full-bleed cover. See
+      // [Pressable], and [AlbumTile], which is the same object in the design
+      // system and takes the same treatment.
+      child: Pressable.builder(
+        onTap: play,
+        overlay: false,
+        pressedScale: Pressable.cardScale,
+        builder: (context, state) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Stack(
+              children: [
+                MusicArtwork(
+                  size: size,
+                  shape: ArtworkShape.album,
+                  path: track.artworkPath,
+                  label: track.album,
+                ),
+                Positioned(
+                  right: AppSpace.xs,
+                  bottom: AppSpace.xs,
+                  child: AnimatedSlide(
+                    offset:
+                        state.hovered ? Offset.zero : const Offset(0, 0.25),
+                    duration: AppMotion.of(context, AppMotion.fast),
+                    curve: AppMotion.curve,
+                    child: AnimatedOpacity(
+                      opacity: state.hovered ? 1 : 0,
                       duration: AppMotion.of(context, AppMotion.fast),
-                      curve: AppMotion.curve,
-                      child: AnimatedOpacity(
-                        opacity: _hovered ? 1 : 0,
-                        duration: AppMotion.of(context, AppMotion.fast),
-                        child: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: music.accentField,
-                          ),
-                          child: Icon(
-                            Icons.play_arrow_rounded,
-                            size: 22,
-                            color: music.onAccentField,
-                          ),
+                      child: Container(
+                        width: _hoverPlaySize,
+                        height: _hoverPlaySize,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: music.accentField,
+                        ),
+                        child: Icon(
+                          Icons.play_arrow_rounded,
+                          size: 22,
+                          color: music.onAccentField,
                         ),
                       ),
                     ),
                   ),
-                ],
-              ),
-              MediaTileLabel(title: track.title, subtitle: track.artist),
-            ],
-          ),
+                ),
+              ],
+            ),
+            MediaTileLabel(title: track.title, subtitle: track.artist),
+          ],
         ),
       ),
     );
@@ -842,8 +844,6 @@ class _TableRow extends StatefulWidget {
 }
 
 class _TableRowState extends State<_TableRow> {
-  bool _hovered = false;
-
   static const _artwork = 36.0;
 
   @override
@@ -886,11 +886,11 @@ class _TableRowState extends State<_TableRow> {
                       Expanded(
                         child: Text(
                           track.title,
-                          style: AppType.body.copyWith(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                            color: titleColor,
-                          ),
+                          // [AppType.title] is the song-title token every other
+                          // list in the product sets a song with. This was
+                          // `body` with a size and a weight written over it,
+                          // which is a fourth voice invented for one table.
+                          style: AppType.title.copyWith(color: titleColor),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -951,64 +951,54 @@ class _TableRowState extends State<_TableRow> {
       ),
     );
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        onSecondaryTap: () => showTrackActions(context, track),
-        behavior: HitTestBehavior.opaque,
-        // The row's semantics are [song]'s. Left in, this detector would add a
-        // second tappable node with no label around the labelled one.
-        excludeFromSemantics: true,
-        child: AnimatedContainer(
-          duration: AppMotion.of(context, AppMotion.instant),
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpace.xs,
-            vertical: AppSpace.xs,
+    return Pressable.builder(
+      onTap: widget.onTap,
+      onSecondaryTap: () => showTrackActions(context, track),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpace.xs,
+        vertical: AppSpace.xs,
+      ),
+      // The table's own hover is a surface step rather than the ground's white
+      // film — a dense grid of rows reads better lifted onto a surface than
+      // washed — so the press step is stated against the same ramp, one value
+      // further from the canvas.
+      hoverColor: music.surfaceRaised,
+      pressColor: music.dividerStrong,
+      builder: (context, state) => Row(
+        children: [
+          Expanded(child: song),
+          // Always drawn, unlike the overflow beside it. The overflow is a
+          // pointer affordance for a menu the row's own right-click already
+          // reaches; the heart is the state itself, and state that only
+          // appears under the pointer is state nobody can see.
+          SizedBox(
+            width: _likeWidth,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: TrackLikeButton(track: track),
+            ),
           ),
-          decoration: BoxDecoration(
-            color: _hovered ? music.surfaceRaised : const Color(0x00000000),
-            borderRadius: AppRadii.allSmall,
-          ),
-          child: Row(
-            children: [
-              Expanded(child: song),
-              // Always drawn, unlike the overflow beside it. The overflow is a
-              // pointer affordance for a menu the row's own right-click already
-              // reaches; the heart is the state itself, and state that only
-              // appears under the pointer is state nobody can see.
-              SizedBox(
-                width: _likeWidth,
+          SizedBox(
+            width: _moreWidth,
+            child: AnimatedOpacity(
+              opacity: state.hovered ? 1 : 0,
+              duration: AppMotion.of(context, AppMotion.instant),
+              child: IgnorePointer(
+                ignoring: !state.hovered,
                 child: Align(
                   alignment: Alignment.centerRight,
-                  child: TrackLikeButton(track: track),
-                ),
-              ),
-              SizedBox(
-                width: _moreWidth,
-                child: AnimatedOpacity(
-                  opacity: _hovered ? 1 : 0,
-                  duration: AppMotion.of(context, AppMotion.instant),
-                  child: IgnorePointer(
-                    ignoring: !_hovered,
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: TransportButton(
-                        icon: Icons.more_horiz_rounded,
-                        semanticLabel: 'More actions for ${track.title}',
-                        size: 32,
-                        iconSize: 18,
-                        onPressed: () => showTrackActions(context, track),
-                      ),
-                    ),
+                  child: TransportButton(
+                    icon: Icons.more_horiz_rounded,
+                    semanticLabel: 'More actions for ${track.title}',
+                    size: 32,
+                    iconSize: 18,
+                    onPressed: () => showTrackActions(context, track),
                   ),
                 ),
               ),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -1364,7 +1354,7 @@ class _MobileMasthead extends StatelessWidget {
     // and whether the phone counts as one is a product question that was being
     // answered four different ways on four screens until that getter settled
     // it.
-    final sources = context.select<MobileController, int>(
+    final libraries = context.select<MobileController, int>(
       (mobile) => mobile.reachableLibraryCount,
     );
 
@@ -1382,13 +1372,13 @@ class _MobileMasthead extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        // Only drawn when there is something to compare. One source is this
-        // phone on its own, and "1 SOURCE" under a greeting is not a
+        // Only drawn when there is something to compare. One library is this
+        // phone on its own, and "1 LIBRARY" under a greeting is not a
         // description, it is a reminder of something somebody has not done —
         // the same mistake the sync chip was making in the corner above, in
         // smaller type. Where there really is more than one, saying so is a
         // fact about their setup and the row has somewhere to go.
-        if (sources > 1) _SourcesLine(count: sources),
+        if (libraries > 1) _LibrariesLine(count: libraries),
       ],
     );
   }
@@ -1403,18 +1393,20 @@ class _MobileMasthead extends StatelessWidget {
 /// child underneath it: exclusion returns before visiting the subtree, so a
 /// button annotated here with its action left below is a button no screen
 /// reader can press.
-class _SourcesLine extends StatelessWidget {
-  const _SourcesLine({required this.count});
+class _LibrariesLine extends StatelessWidget {
+  const _LibrariesLine({required this.count});
 
   final int count;
 
   @override
   Widget build(BuildContext context) {
-    // [pluralize] rather than an `s` written on the end of the word here. It is
-    // the same helper every other counted noun in the product is set with, and
-    // the case that matters is the one this row is only drawn just past —
-    // "2 sources" is the first thing it ever says.
-    final label = pluralize(count, 'source');
+    // The noun is *library*, from [LibraryWords], and not "source".
+    //
+    // This line counted "3 SOURCES" and opened a screen headed "Libraries" —
+    // two names for one set of things, about two centimetres apart, and the
+    // first pair of words a new person reads on this page. [pluralize] carries
+    // both halves because English does not make this plural by adding an s.
+    final label = pluralize(count, LibraryWords.noun, LibraryWords.nounPlural);
 
     return Semantics(
       button: true,
@@ -1425,35 +1417,30 @@ class _SourcesLine extends StatelessWidget {
       // drawn form of "this goes somewhere" and needs no second reading.
       onTap: () => AppNavigator.openLibraries(context),
       excludeSemantics: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          onTap: () => AppNavigator.openLibraries(context),
-          behavior: HitTestBehavior.opaque,
-          child: Padding(
-            // Padding inside the target rather than a [SizedBox] above it. The
-            // line is small uppercase type about ten points tall and a finger
-            // is not, so the space between it and the greeting is part of what
-            // can be pressed. A gap drawn as a sibling looks identical and
-            // swallows every tap that lands in it.
-            padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
-            child: Row(
-              children: [
-                // The figure reads as part of the words rather than as
-                // [UtilityLabel]'s slash-and-number. "3 / SOURCES" is an
-                // inventory line, which is the register this masthead has just
-                // spent two paragraphs getting out of; "3 SOURCES" is a
-                // sentence about somebody's setup that happens to start with a
-                // number.
-                Expanded(child: UtilityLabel(label)),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 18,
-                  color: context.music.textSecondary,
-                ),
-              ],
+      child: Pressable(
+        onTap: () => AppNavigator.openLibraries(context),
+        // Padding inside the target rather than a [SizedBox] above it. The
+        // line is small uppercase type about ten points tall and a finger
+        // is not, so the space between it and the greeting is part of what
+        // can be pressed. A gap drawn as a sibling looks identical and
+        // swallows every tap that lands in it — and now that the target is
+        // washed on press, it is also the part that lights up.
+        padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
+        child: Row(
+          children: [
+            // The figure reads as part of the words rather than as
+            // [UtilityLabel]'s slash-and-number. "3 / LIBRARIES" is an
+            // inventory line, which is the register this masthead has just
+            // spent two paragraphs getting out of; "3 LIBRARIES" is a
+            // sentence about somebody's setup that happens to start with a
+            // number.
+            Expanded(child: UtilityLabel(label)),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
+              color: context.music.textSecondary,
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -1654,88 +1641,90 @@ class _RecordCard extends StatelessWidget {
       // folding away the play control costs and why it is paid.
       onTap: open,
       excludeSemantics: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          onTap: open,
-          behavior: HitTestBehavior.opaque,
-          child: SizedBox(
-            width: width,
-            child: PosterField(
-              artworkPath: track.artworkPath,
-              seed: track.albumKey,
-              // The card is a bounded poster, so it takes the hairline. On the
-              // light ground a yellow record's field meets the near-white page
-              // at about 1.3:1 and the card has no edge at all without it; see
-              // [PosterField.bounded] for the whole argument.
-              bounded: true,
-              borderRadius: AppRadii.allLarge,
-              child: Stack(
-                children: [
-                  if (feature)
-                    Positioned(
-                      // Off the top-right corner and cropped by the card, the
-                      // way the desktop's feature card crops its disc: a record
-                      // part-way out of its sleeve rather than a picture of a
-                      // record. Sized so the lower third stays clean field —
-                      // the caption is set on the record's colour, and a title
-                      // running over the black of the disc is the one place
-                      // this composition can become unreadable.
-                      top: -width * 0.06,
-                      right: -width * 0.14,
-                      child: VinylDisc(
-                        size: width * 0.80,
-                        label: track.album,
-                        artworkPath: track.artworkPath,
-                        spinning: isPlaying,
-                      ),
-                    )
-                  else
-                    Positioned(
-                      top: _inset,
-                      left: _inset,
-                      child: MusicArtwork(
-                        size: cover,
-                        shape: ArtworkShape.album,
-                        path: track.artworkPath,
-                        label: track.album,
-                      ),
-                    ),
+      // A card is a filled poster field, so a wash drawn behind it would be
+      // hidden by the record's own colour. It compresses instead — see
+      // [Pressable.cardScale], which is the same three percent every button in
+      // the product already takes.
+      child: Pressable(
+        onTap: open,
+        overlay: false,
+        pressedScale: Pressable.cardScale,
+        child: SizedBox(
+          width: width,
+          child: PosterField(
+            artworkPath: track.artworkPath,
+            seed: track.albumKey,
+            // The card is a bounded poster, so it takes the hairline. On the
+            // light ground a yellow record's field meets the near-white page
+            // at about 1.3:1 and the card has no edge at all without it; see
+            // [PosterField.bounded] for the whole argument.
+            bounded: true,
+            borderRadius: AppRadii.allLarge,
+            child: Stack(
+              children: [
+                if (feature)
                   Positioned(
+                    // Off the top-right corner and cropped by the card, the
+                    // way the desktop's feature card crops its disc: a record
+                    // part-way out of its sleeve rather than a picture of a
+                    // record. Sized so the lower third stays clean field —
+                    // the caption is set on the record's colour, and a title
+                    // running over the black of the disc is the one place
+                    // this composition can become unreadable.
+                    top: -width * 0.06,
+                    right: -width * 0.14,
+                    child: VinylDisc(
+                      size: width * 0.80,
+                      label: track.album,
+                      artworkPath: track.artworkPath,
+                      spinning: isPlaying,
+                    ),
+                  )
+                else
+                  Positioned(
+                    top: _inset,
                     left: _inset,
-                    right: _inset,
-                    bottom: _inset,
-                    child: _RecordCaption(
-                      track: track,
-                      isPlaying: isPlaying,
-                      onPressed: () {
-                        if (isCurrent) {
-                          context.read<PlayerController>().togglePlayPause();
-                          return;
-                        }
-                        start();
-                      },
+                    child: MusicArtwork(
+                      size: cover,
+                      shape: ArtworkShape.album,
+                      path: track.artworkPath,
+                      label: track.album,
                     ),
                   ),
-                  if (feature)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: _FeatureProgress(
-                        isCurrent: isCurrent,
-                        resumeFrom: track.lastPosition,
-                        // The track's own tagged length, not the player's. The
-                        // player's `duration` belongs to whatever is loaded,
-                        // which on a card that is *not* the live track is a
-                        // different song — dividing this song's abandoned
-                        // position by that one's length draws a fraction of
-                        // nothing.
-                        length: track.duration,
-                      ),
+                Positioned(
+                  left: _inset,
+                  right: _inset,
+                  bottom: _inset,
+                  child: _RecordCaption(
+                    track: track,
+                    isPlaying: isPlaying,
+                    onPressed: () {
+                      if (isCurrent) {
+                        context.read<PlayerController>().togglePlayPause();
+                        return;
+                      }
+                      start();
+                    },
+                  ),
+                ),
+                if (feature)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: _FeatureProgress(
+                      isCurrent: isCurrent,
+                      resumeFrom: track.lastPosition,
+                      // The track's own tagged length, not the player's. The
+                      // player's `duration` belongs to whatever is loaded,
+                      // which on a card that is *not* the live track is a
+                      // different song — dividing this song's abandoned
+                      // position by that one's length draws a fraction of
+                      // nothing.
+                      length: track.duration,
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
           ),
         ),
@@ -2035,49 +2024,49 @@ class _SongCardRow extends StatelessWidget {
               label: joinParts([track.title, track.artist], separator: ', '),
               onTap: play,
               excludeSemantics: true,
-              child: MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: GestureDetector(
-                  onTap: play,
-                  onSecondaryTap: () => showTrackActions(context, track),
-                  behavior: HitTestBehavior.opaque,
-                  child: Row(
-                    children: [
-                      MusicArtwork(
-                        size: AppSizes.rowArtwork,
-                        shape: ArtworkShape.album,
-                        path: track.artworkPath,
-                        label: track.album,
-                      ),
-                      const SizedBox(width: AppSpace.sm),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              track.title,
-                              style: AppType.title.copyWith(
-                                color: isCurrent
-                                    ? music.nowPlaying
-                                    : music.textPrimary,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+              // The row half of the card answers a press, like every other
+              // song row in the product — see [Pressable]. Only the song is
+              // wrapped: the heart and the overflow beside it are their own
+              // controls with their own feedback.
+              child: Pressable(
+                onTap: play,
+                onSecondaryTap: () => showTrackActions(context, track),
+                child: Row(
+                  children: [
+                    MusicArtwork(
+                      size: AppSizes.rowArtwork,
+                      shape: ArtworkShape.album,
+                      path: track.artworkPath,
+                      label: track.album,
+                    ),
+                    const SizedBox(width: AppSpace.sm),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            track.title,
+                            style: AppType.title.copyWith(
+                              color: isCurrent
+                                  ? music.nowPlaying
+                                  : music.textPrimary,
                             ),
-                            Text(
-                              track.artist,
-                              style: AppType.metadata.copyWith(
-                                color: music.textSecondary,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            track.artist,
+                            style: AppType.metadata.copyWith(
+                              color: music.textSecondary,
                             ),
-                          ],
-                        ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -2259,37 +2248,38 @@ class _DigCard extends StatelessWidget {
       // the children takes the action with it.
       onTap: open,
       excludeSemantics: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          onTap: open,
-          behavior: HitTestBehavior.opaque,
-          child: SizedBox(
-            width: width,
-            child: PosterField(
-              artworkPath: album.artworkPath,
-              seed: album.key,
-              // Bounded, like the shelf cards and for the same reason: on the
-              // light ground a pale record's field meets the page at about
-              // 1.3:1 and the card has no edge at all without the hairline.
-              bounded: true,
-              borderRadius: AppRadii.allLarge,
-              child: Padding(
-                padding: const EdgeInsets.all(_inset),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    MusicArtwork(
-                      size: width - _inset * 2,
-                      shape: ArtworkShape.album,
-                      path: album.artworkPath,
-                      label: album.displayName,
-                    ),
-                    const SizedBox(height: _inset),
-                    _DigCaption(pick: pick),
-                  ],
-                ),
+      // The same compression [_RecordCard] takes, because it is the same
+      // object: a filled poster field, with nothing behind it for a wash to be
+      // seen on.
+      child: Pressable(
+        onTap: open,
+        overlay: false,
+        pressedScale: Pressable.cardScale,
+        child: SizedBox(
+          width: width,
+          child: PosterField(
+            artworkPath: album.artworkPath,
+            seed: album.key,
+            // Bounded, like the shelf cards and for the same reason: on the
+            // light ground a pale record's field meets the page at about
+            // 1.3:1 and the card has no edge at all without the hairline.
+            bounded: true,
+            borderRadius: AppRadii.allLarge,
+            child: Padding(
+              padding: const EdgeInsets.all(_inset),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  MusicArtwork(
+                    size: width - _inset * 2,
+                    shape: ArtworkShape.album,
+                    path: album.artworkPath,
+                    label: album.displayName,
+                  ),
+                  const SizedBox(height: _inset),
+                  _DigCaption(pick: pick),
+                ],
               ),
             ),
           ),

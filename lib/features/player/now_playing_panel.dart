@@ -92,7 +92,9 @@ class _PanelHeader extends StatelessWidget {
           Expanded(
             child: Text(
               title,
-              style: AppType.title.copyWith(fontSize: 15),
+              // [AppType.title] whole. The 15 written over it was one point off
+              // the token and existed nowhere else.
+              style: AppType.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -206,18 +208,18 @@ class _Cover extends StatelessWidget {
       // desktop sidebar settled this the same way.
       onTap: () => AppNavigator.openNowPlaying(context),
       excludeSemantics: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          onTap: () => AppNavigator.openNowPlaying(context),
-          behavior: HitTestBehavior.opaque,
-          child: LayoutBuilder(
-            builder: (context, constraints) => MusicArtwork(
-              size: constraints.maxWidth,
-              shape: ArtworkShape.album,
-              path: track.artworkPath,
-              label: track.album,
-            ),
+      // A cover fills its box, so there is nothing behind it a wash could be
+      // seen on — it compresses instead. See [Pressable].
+      child: Pressable(
+        onTap: () => AppNavigator.openNowPlaying(context),
+        overlay: false,
+        pressedScale: Pressable.cardScale,
+        child: LayoutBuilder(
+          builder: (context, constraints) => MusicArtwork(
+            size: constraints.maxWidth,
+            shape: ArtworkShape.album,
+            path: track.artworkPath,
+            label: track.album,
           ),
         ),
       ),
@@ -239,7 +241,10 @@ class _Headline extends StatelessWidget {
       children: [
         Text(
           track.title,
-          style: AppType.heading.copyWith(fontSize: 22),
+          // [AppType.section], not `heading` cut down to 22. This panel is
+          // 320 points wide, which is what the 28pt heading was being shrunk
+          // to fit — and 20 is the step the scale already has for it.
+          style: AppType.section,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
@@ -250,56 +255,47 @@ class _Headline extends StatelessWidget {
   }
 }
 
-class _ArtistLink extends StatefulWidget {
+class _ArtistLink extends StatelessWidget {
   const _ArtistLink({required this.track});
 
   final Track track;
 
   @override
-  State<_ArtistLink> createState() => _ArtistLinkState();
-}
-
-class _ArtistLinkState extends State<_ArtistLink> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
-    final artist = _artistOf(context, widget.track);
+    final artist = _artistOf(context, track);
     final music = context.music;
 
-    final label = Text(
-      widget.track.artist,
-      style: AppType.body.copyWith(
-        color: _hovered ? music.textPrimary : music.textSecondary,
-        decoration: _hovered ? TextDecoration.underline : null,
-        decorationColor: music.textPrimary,
-      ),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    );
+    Widget label({required bool lifted}) => Text(
+          track.artist,
+          style: AppType.body.copyWith(
+            color: lifted ? music.textPrimary : music.textSecondary,
+            decoration: lifted ? TextDecoration.underline : null,
+            decorationColor: music.textPrimary,
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        );
 
     // Nothing to go to — a track whose artist has no other songs in the
     // library shouldn't offer a link that lands nowhere.
-    if (artist == null) return label;
+    if (artist == null) return label(lifted: false);
 
     return Semantics(
       button: true,
-      label: joinParts(['Go to artist', widget.track.artist], separator: ', '),
+      label: joinParts(['Go to artist', track.artist], separator: ', '),
       // The node carries the tap itself — see [_Cover]. Excluding the child
       // text keeps the artist from being read once as a label and once as a
       // line of prose, and it also drops the gesture detector's action, so the
       // action has to be restated here.
       onTap: () => AppNavigator.openArtist(context, artist),
       excludeSemantics: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          onTap: () => AppNavigator.openArtist(context, artist),
-          behavior: HitTestBehavior.opaque,
-          child: label,
-        ),
+      // The underline used to arrive on hover alone, which on a touchscreen
+      // meant it never arrived. [PressState.active] is the same appearance
+      // under either input.
+      child: Pressable.builder(
+        onTap: () => AppNavigator.openArtist(context, artist),
+        overlay: false,
+        builder: (context, state) => label(lifted: state.active),
       ),
     );
   }
@@ -347,7 +343,7 @@ class _AboutTheArtist extends StatelessWidget {
                   children: [
                     Text(
                       artist.name,
-                      style: AppType.title.copyWith(fontSize: 15),
+                      style: AppType.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),

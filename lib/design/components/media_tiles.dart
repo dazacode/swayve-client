@@ -2,17 +2,19 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/collections.dart';
 import '../../core/utils/formatting.dart';
+import '../../core/utils/touch.dart';
 import '../theme/music_theme.dart';
 import '../tokens/app_motion.dart';
 import '../tokens/app_space.dart';
 import 'music_artwork.dart';
+import 'pressable.dart';
 
 /// An album, as a tile in a grid or a shelf.
 ///
 /// Artwork first and artwork large: the cover is the content, and the label
 /// under it is a caption. No card, no border, no shadow — the tile is the image
 /// and two lines of type sitting on the canvas.
-class AlbumTile extends StatefulWidget {
+class AlbumTile extends StatelessWidget {
   const AlbumTile({
     required this.album,
     required this.onTap,
@@ -41,15 +43,28 @@ class AlbumTile extends StatefulWidget {
   final double? width;
 
   @override
-  State<AlbumTile> createState() => _AlbumTileState();
-}
-
-class _AlbumTileState extends State<AlbumTile> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
-    final album = widget.album;
+    // A cover, a caption, and one press state shared by both — see [Pressable].
+    //
+    // The tile is drawn inside the builder rather than beside it because the
+    // hover play button is a function of the interaction, and it used to be the
+    // *only* thing this tile changed when it was touched. On a phone, where a
+    // hover cannot happen and [onPlay] is therefore not passed at all, pressing
+    // an album drew nothing whatsoever until the next screen arrived.
+    return Pressable.builder(
+      onTap: onTap,
+      // No wash: this control is a full-bleed piece of artwork, and a film
+      // drawn behind an opaque cover is feedback nobody can see. A tile
+      // compresses instead, which is the one form of press this design already
+      // had — see [Pressable.cardScale].
+      overlay: false,
+      pressedScale: Pressable.cardScale,
+      builder: (context, state) => _build(context, state),
+    );
+  }
+
+  Widget _build(BuildContext context, PressState state) {
+    final album = this.album;
 
     // Two semantic nodes rather than one, and only because of the heart.
     //
@@ -68,7 +83,7 @@ class _AlbumTileState extends State<AlbumTile> {
     final tile = Semantics(
       button: true,
       label: joinParts([album.displayName, album.artist], separator: ', '),
-      onTap: widget.onTap,
+      onTap: onTap,
       excludeSemantics: true,
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -81,13 +96,13 @@ class _AlbumTileState extends State<AlbumTile> {
                 path: album.artworkPath,
                 label: album.displayName,
               ),
-              if (widget.onPlay != null)
+              if (onPlay != null)
                 Positioned(
                   right: AppSpace.xs,
                   bottom: AppSpace.xs,
                   child: _HoverPlay(
-                    visible: _hovered,
-                    onPressed: widget.onPlay!,
+                    visible: state.hovered,
+                    onPressed: onPlay!,
                   ),
                 ),
             ],
@@ -122,39 +137,26 @@ class _AlbumTileState extends State<AlbumTile> {
       ),
     );
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        behavior: HitTestBehavior.opaque,
-        // The tile's semantics are the node above. Left in, this detector would
-        // add a second tappable node with no label wrapped around the labelled
-        // one — the same trade [MusicTrackRow] makes.
-        excludeFromSemantics: true,
-        child: SizedBox(
-          width: widget.width,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              tile,
-              if (widget.like == null)
-                caption
-              else
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    // Expanded, so a long album title ellipses rather than
-                    // pushing the heart off the edge of the tile.
-                    Expanded(child: caption),
-                    widget.like!,
-                  ],
-                ),
-            ],
-          ),
-        ),
+    return SizedBox(
+      width: width,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          tile,
+          if (like == null)
+            caption
+          else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                // Expanded, so a long album title ellipses rather than
+                // pushing the heart off the edge of the tile.
+                Expanded(child: caption),
+                like!,
+              ],
+            ),
+        ],
       ),
     );
   }
@@ -183,35 +185,37 @@ class ArtistTile extends StatelessWidget {
       button: true,
       label: artist.name,
       excludeSemantics: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          onTap: onTap,
-          behavior: HitTestBehavior.opaque,
-          child: SizedBox(
-            width: width,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                LayoutBuilder(
-                  builder: (context, constraints) => MusicArtwork(
-                    size: constraints.maxWidth,
-                    shape: ArtworkShape.artist,
-                    path: artist.artworkPath,
-                    label: artist.name,
-                  ),
+      // The same compression [AlbumTile] takes, and for the same reason: a
+      // circular portrait is opaque artwork, so there is nothing behind it for
+      // a wash to be seen on. This tile had no feedback of any kind before —
+      // not even the hover the album tile at least gave a pointer.
+      child: Pressable(
+        onTap: onTap,
+        overlay: false,
+        pressedScale: Pressable.cardScale,
+        child: SizedBox(
+          width: width,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              LayoutBuilder(
+                builder: (context, constraints) => MusicArtwork(
+                  size: constraints.maxWidth,
+                  shape: ArtworkShape.artist,
+                  path: artist.artworkPath,
+                  label: artist.name,
                 ),
-                MediaTileLabel(
-                  title: artist.name,
-                  subtitle: _countLabel,
-                  centered: true,
-                  // Shelf walks, grid holds still — see [AlbumTile], where the
-                  // same question is asked and argued.
-                  scrolling: MediaShelf.encloses(context),
-                ),
-              ],
-            ),
+              ),
+              MediaTileLabel(
+                title: artist.name,
+                subtitle: _countLabel,
+                centered: true,
+                // Shelf walks, grid holds still — see [AlbumTile], where the
+                // same question is asked and argued.
+                scrolling: MediaShelf.encloses(context),
+              ),
+            ],
           ),
         ),
       ),
@@ -236,6 +240,10 @@ class _HoverPlay extends StatelessWidget {
   final bool visible;
   final VoidCallback onPressed;
 
+  /// A step above [AppTouch.pointerTarget] — big enough to carry a play glyph
+  /// legibly over artwork, small enough not to cover the cover.
+  static const double _hoverPlaySize = AppTouch.pointerTarget + AppSpace.xxs;
+
   @override
   Widget build(BuildContext context) {
     return AnimatedSlide(
@@ -254,8 +262,13 @@ class _HoverPlay extends StatelessWidget {
             child: GestureDetector(
               onTap: onPressed,
               child: Container(
-                width: 36,
-                height: 36,
+                // Between the 32 a pointer needs to aim at and the 44 a thumb
+                // does, because this control only ever exists under a pointer —
+                // it is revealed by a hover, and a phone has none. Stated
+                // through the token rather than as the number 36 so it moves if
+                // the pointer floor ever does.
+                width: _hoverPlaySize,
+                height: _hoverPlaySize,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: context.music.accentField,

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
 import '../../core/app_info.dart';
+import '../../core/models/music_library.dart';
 import '../../core/plugins/plugin_manager.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
@@ -17,6 +18,7 @@ import '../../mobile/mobile_controller.dart';
 import 'about_settings_screen.dart';
 import 'appearance_settings_screen.dart';
 import 'conversion_settings_screen.dart';
+import 'diagnostics_screen.dart';
 import 'library_settings_screen.dart';
 import 'lookup_settings_screen.dart';
 import 'plugins_settings_screen.dart';
@@ -93,7 +95,7 @@ class _MobileSettingsRoot extends StatelessWidget {
     };
 
     final libraryValue = !mobile.isPaired
-        ? 'Not connected'
+        ? LibraryWords.notConnected
         : mobile.devices.length > 1
             ? '${mobile.connectedCount} of ${mobile.devices.length}'
             : mobile.server!.name;
@@ -151,6 +153,31 @@ class _MobileSettingsRoot extends StatelessWidget {
               label: 'Library & Sync',
               value: libraryValue,
               onTap: () => AppNavigator.openLibrarySync(context),
+            ),
+          ],
+        ),
+        // Its own group, under its own heading, and both of those are the
+        // point. A diagnostics page filed under About would be a technical
+        // curiosity somebody finds by accident; filed under **Beta** it is a
+        // label that says what this build is and why the row exists — which is
+        // the one thing a tester needs to understand without being told.
+        //
+        // The heading also carries an expiry date of a kind. When the app
+        // stops being a beta this group is what comes out, and having it stand
+        // apart means removing it is deleting a block rather than unpicking a
+        // row from the middle of a list somebody has learned the shape of.
+        AdaptiveSettingsGroup(
+          header: 'Beta',
+          rows: [
+            SettingsNavRow(
+              icon: Icons.monitor_heart_rounded,
+              iconSeed: AppColors.caution,
+              label: 'Diagnostics',
+              // The build, not a count or a state. Somebody reporting a
+              // problem is going to be asked "which build?" and this is the
+              // row that answers it before they have even opened the screen.
+              value: '$kAppVersion ($kBuildNumber)',
+              onTap: () => AppNavigator.openDiagnostics(context),
             ),
           ],
         ),
@@ -249,6 +276,16 @@ class _DesktopSettingsBodyState extends State<_DesktopSettingsBody> {
       ),
     ],
     [
+      // Last group on the computer as well, and beside About rather than in a
+      // group of its own: the desktop sidebar already separates its groups
+      // with space, so a one-row group here would read as a gap for the sake
+      // of a gap. The phone's version carries a "Beta" heading because a flat
+      // list has no other way to say it.
+      _DesktopCategory(
+        label: 'Diagnostics',
+        icon: Icons.monitor_heart_rounded,
+        builder: (_) => const DiagnosticsScreen(embedded: true),
+      ),
       _DesktopCategory(
         label: 'About',
         icon: Icons.info_rounded,

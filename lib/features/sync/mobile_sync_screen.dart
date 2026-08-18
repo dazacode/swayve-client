@@ -16,7 +16,7 @@ import '../../core/utils/external_url.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_page.dart';
-import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
+import '../../core/widgets/common.dart' hide SectionHeader;
 import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
 import '../../mobile/sync/sync_run.dart';
@@ -62,7 +62,17 @@ class _MobileSyncScreenState extends State<MobileSyncScreen> {
         ),
         body: mobile.isPaired
             ? ListView(
-                padding: const EdgeInsets.only(bottom: AppSpace.xxl),
+                // The shell's own clearance, not a fixed 48.
+                //
+                // This screen is pushed *inside* the tab navigator, so the mini
+                // player and the tab bar are still on screen underneath it —
+                // about 150 points of chrome that `MobileShell` publishes as
+                // `MediaQuery.padding.bottom`. A hardcoded `AppSpace.xxl` left
+                // the last hundred points of the Advanced drawer permanently
+                // behind the player card, on the one screen somebody opens
+                // *because* something is wrong. Every other in-shell scroller
+                // in the app already reads it — see [listBottomPadding].
+                padding: listBottomPadding(context),
                 children: [
                   _ComputerHeader(mobile: mobile),
                   const SizedBox(height: AppSpace.xl),
@@ -90,7 +100,11 @@ class _MobileSyncScreenState extends State<MobileSyncScreen> {
                 message: 'Open Swayve on the computer holding the music and '
                     'choose "Pair phone". Scan the code it shows with this '
                     'phone. Both need to be on the same Wi‑Fi.',
-                actionLabel: 'Scan QR code',
+                // Named for the destination rather than for the
+                // mechanism. "Scan QR code" is the fifth name this one flow
+                // was offered under, and it is the only one that describes an
+                // instrument instead of an outcome — see [LibraryWords].
+                actionLabel: LibraryWords.connect,
                 onAction: _pair,
               ),
       ),
@@ -213,7 +227,7 @@ class _ComputerHeader extends StatelessWidget {
       LinkState.searching => ('Looking for it', StatusTone.neutral),
       LinkState.incompatible => ('Update needed', StatusTone.caution),
       LinkState.offline => (Availability.offline, StatusTone.neutral),
-      LinkState.unpaired => ('Not paired', StatusTone.neutral),
+      LinkState.unpaired => (LibraryWords.notConnected, StatusTone.neutral),
     };
 
     return Column(
@@ -881,99 +895,99 @@ class _DeviceRow extends StatelessWidget {
           '${lastConnected == null ? '' : ', $lastConnected'}'
           '${isActive ? ', syncing with this one' : ''}',
       excludeSemantics: true,
-      child: GestureDetector(
+      child: Pressable(
         onTap: () => _open(context),
-        behavior: HitTestBehavior.opaque,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
-          child: Row(
-            children: [
-              Icon(
-                LibraryRow.iconFor(library),
-                size: 20,
-                color: library.isReachable
-                    ? music.textPrimary
-                    : music.textDisabled,
-              ),
-              const SizedBox(width: AppSpace.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            device.name,
-                            style: AppType.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.xxs,
+          vertical: AppSpace.sm,
+        ),
+        child: Row(
+          children: [
+            Icon(
+              LibraryRow.iconFor(library),
+              size: 20,
+              color: library.isReachable
+                  ? music.textPrimary
+                  : music.textDisabled,
+            ),
+            const SizedBox(width: AppSpace.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          device.name,
+                          style: AppType.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      // The mark for "this is the one the panels above are
+                      // about". A word rather than a dot: a second coloured
+                      // dot beside the status one would be two marks in the
+                      // same row meaning different things.
+                      if (isActive) ...[
+                        const SizedBox(width: AppSpace.xs),
+                        Text(
+                          'Syncing',
+                          style: AppType.caption.copyWith(
+                            color: music.textDisabled,
                           ),
                         ),
-                        // The mark for "this is the one the panels above are
-                        // about". A word rather than a dot: a second coloured
-                        // dot beside the status one would be two marks in the
-                        // same row meaning different things.
-                        if (isActive) ...[
-                          const SizedBox(width: AppSpace.xs),
-                          Text(
-                            'Syncing',
-                            style: AppType.caption.copyWith(
-                              color: music.textDisabled,
-                            ),
-                          ),
-                        ],
-                        // The mark that keeps this list truthful. This screen
-                        // lists every pairing including the hidden ones, so
-                        // without a word here a hidden library would look
-                        // exactly like one that is simply not turning up in
-                        // Explore for reasons nobody could name.
-                        //
-                        // A step brighter than the "Syncing" mark beside it,
-                        // and deliberately so: which library the sync panels
-                        // describe is a detail of this screen, where being
-                        // hidden changes what every other screen shows.
-                        if (library.hidden) ...[
-                          const SizedBox(width: AppSpace.xs),
-                          Text(
-                            'Hidden',
-                            style: AppType.caption.copyWith(
-                              color: music.textSecondary,
-                            ),
-                          ),
-                        ],
                       ],
-                    ),
+                      // The mark that keeps this list truthful. This screen
+                      // lists every pairing including the hidden ones, so
+                      // without a word here a hidden library would look
+                      // exactly like one that is simply not turning up in
+                      // Explore for reasons nobody could name.
+                      //
+                      // A step brighter than the "Syncing" mark beside it,
+                      // and deliberately so: which library the sync panels
+                      // describe is a detail of this screen, where being
+                      // hidden changes what every other screen shows.
+                      if (library.hidden) ...[
+                        const SizedBox(width: AppSpace.xs),
+                        Text(
+                          'Hidden',
+                          style: AppType.caption.copyWith(
+                            color: music.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: AppSpace.xxs),
+                  StatusLabel(label, tone: tone),
+                  if (lastConnected != null) ...[
                     const SizedBox(height: AppSpace.xxs),
-                    StatusLabel(label, tone: tone),
-                    if (lastConnected != null) ...[
-                      const SizedBox(height: AppSpace.xxs),
-                      Text(
-                        lastConnected,
-                        style: AppType.caption.copyWith(
-                          color: music.textDisabled,
-                        ),
+                    Text(
+                      lastConnected,
+                      style: AppType.caption.copyWith(
+                        color: music.textDisabled,
                       ),
-                    ],
-                    // A step louder than the timestamp above it. What a library
-                    // will not let you do changes what the rest of the app can
-                    // offer for its music, so it is not a footnote.
-                    if (grantNote != null) ...[
-                      const SizedBox(height: AppSpace.xxs),
-                      Text(
-                        grantNote,
-                        style: AppType.caption.copyWith(
-                          color: music.textSecondary,
-                        ),
-                      ),
-                    ],
+                    ),
                   ],
-                ),
+                  // A step louder than the timestamp above it. What a library
+                  // will not let you do changes what the rest of the app can
+                  // offer for its music, so it is not a footnote.
+                  if (grantNote != null) ...[
+                    const SizedBox(height: AppSpace.xxs),
+                    Text(
+                      grantNote,
+                      style: AppType.caption.copyWith(
+                        color: music.textSecondary,
+                      ),
+                    ),
+                  ],
+                ],
               ),
-              Icon(AppIcons.forward, size: 20, color: music.textDisabled),
-            ],
-          ),
+            ),
+            Icon(AppIcons.forward, size: 20, color: music.textDisabled),
+          ],
         ),
       ),
     );

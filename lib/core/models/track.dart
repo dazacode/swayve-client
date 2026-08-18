@@ -590,10 +590,29 @@ class Track {
     return Track(
       id: json['id']! as String,
       hash: json['hash']! as String,
-      title: (json['title'] as String?) ?? 'Unknown title',
-      artist: (json['artist'] as String?) ?? 'Unknown artist',
-      albumArtist: (json['albumArtist'] as String?) ?? 'Unknown artist',
-      album: (json['album'] as String?) ?? 'Unknown album',
+      // Title case, matching what the scanner writes on the computer these
+      // arrive from (`_unknownArtist` in `desktop/scanner/metadata_extractor
+      // .dart`) and what the vault names a folder. They used to be sentence
+      // case here and title case there, which is a difference that survives
+      // into the library: `albumKey` and `artistKey` both lower-case before
+      // they compare, so the two spellings group together correctly and then
+      // display as whichever row happened to be read first. One library, two
+      // spellings of the same non-answer, appearing at random.
+      //
+      // These only fire for a field the wire omitted entirely — a current
+      // server always sends all four — so this is a floor under an older or
+      // partial peer rather than the usual path. The usual path is the
+      // scanner's, and the honest fix for both is the one `plugin_track_mapper`
+      // already makes: parse to empty and let `groupIntoArtists` drop the song
+      // from the artist list rather than filing it under a person called
+      // Unknown. That is a change to what the *scanner* writes and to the four
+      // desktop features that key off the literal, which is more than Beta 1
+      // should take on; aligning the spelling costs nothing and removes the
+      // visible half of the problem.
+      title: (json['title'] as String?) ?? 'Unknown Title',
+      artist: (json['artist'] as String?) ?? 'Unknown Artist',
+      albumArtist: (json['albumArtist'] as String?) ?? 'Unknown Artist',
+      album: (json['album'] as String?) ?? 'Unknown Album',
       trackNumber: json['trackNumber'] as int?,
       discNumber: json['discNumber'] as int?,
       year: json['year'] as int?,

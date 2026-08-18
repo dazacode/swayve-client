@@ -59,6 +59,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../../core/app_info.dart';
+import '../../core/diagnostics/log.dart';
+import '../../core/diagnostics/log_event.dart';
 
 /// One candidate article, as the search index ranked it.
 ///
@@ -416,8 +418,16 @@ class WikipediaClient {
           );
         }
         if (response.statusCode != 200) {
+          // The number belongs in a diagnostics export, not in front of
+          // somebody looking up an artist. The sentence is written to sit
+          // beside the two below it, which already say this well.
+          Log.warn(
+            LogSubsystem.metadata,
+            'Wikipedia answered with an unexpected status',
+            data: {'status': response.statusCode},
+          );
           throw WikipediaException(
-            'Wikipedia answered ${response.statusCode}.',
+            'Wikipedia could not answer that just now. Try again in a moment.',
           );
         }
 
@@ -433,7 +443,17 @@ class WikipediaClient {
           'Could not reach Wikipedia. Check this computer is online.',
         );
       } on HttpException catch (error) {
-        throw WikipediaException(error.message);
+        // dart:io writes `HttpException.message` for whoever is debugging the
+        // socket. What it means to a person is the same thing the
+        // SocketException branch above means, so it says the same thing.
+        Log.warn(
+          LogSubsystem.metadata,
+          'Wikipedia connection failed',
+          error: error,
+        );
+        throw WikipediaException(
+          'Could not reach Wikipedia. Check this computer is online.',
+        );
       } on FormatException {
         throw WikipediaException('Wikipedia sent something unreadable.');
       }

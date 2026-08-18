@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/database/app_database.dart';
+import '../../core/diagnostics/log.dart';
+import '../../core/diagnostics/log_event.dart';
 import '../../core/models/intake.dart';
 import '../../desktop/desktop_controller.dart';
 import '../../desktop/intake/intake_service.dart';
@@ -209,10 +211,20 @@ class SetupController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _onSweepError(Object error) {
+  void _onSweepError(Object error, StackTrace stack) {
     _sweeping = false;
     _hasSwept = true;
-    _error = 'Could not finish looking: $error';
+    // The sweep having stopped early does not make what it already found
+    // useless, and the sentence says so rather than reading as a dead end: the
+    // list on screen is real, and adding the rest by hand still works.
+    Log.error(
+      LogSubsystem.scanner,
+      'Sweep for music folders failed',
+      error: error,
+      stack: stack,
+    );
+    _error = 'The search for music on this computer stopped early. What it '
+        'found is listed below, and you can add any folder it missed.';
     notifyListeners();
   }
 
@@ -260,8 +272,15 @@ class SetupController extends ChangeNotifier {
     final String? picked;
     try {
       picked = await getDirectoryPath(confirmButtonText: 'Add this folder');
-    } catch (error) {
-      _error = 'Could not open the folder picker: $error';
+    } catch (error, stack) {
+      Log.error(
+        LogSubsystem.ui,
+        'Folder picker would not open',
+        data: {'for': 'add a music folder'},
+        error: error,
+        stack: stack,
+      );
+      _error = "This computer wouldn't open its folder browser. Try again.";
       notifyListeners();
       return;
     }
@@ -285,8 +304,15 @@ class SetupController extends ChangeNotifier {
         files++;
         bytes += entity.statSync().size;
       }
-    } catch (error) {
-      _error = 'Could not read that folder: $error';
+    } catch (error, stack) {
+      Log.error(
+        LogSubsystem.scanner,
+        'Could not walk a chosen folder',
+        error: error,
+        stack: stack,
+      );
+      _error = "That folder couldn't be read. Pick another one, or check "
+          'this computer still has access to it.';
       notifyListeners();
       return;
     }
@@ -329,8 +355,15 @@ class SetupController extends ChangeNotifier {
       _plan = await intake.plan(chosen, sandboxPath: sandbox);
       _mode = null;
       _stage = SetupStage.consent;
-    } catch (error) {
-      _error = 'Could not work out what this would involve: $error';
+    } catch (error, stack) {
+      Log.error(
+        LogSubsystem.storage,
+        'Intake planning failed',
+        error: error,
+        stack: stack,
+      );
+      _error = "Swayve couldn't work out what bringing these folders in "
+          'would take. Try again, or leave one of them out.';
     }
     notifyListeners();
   }
@@ -348,8 +381,15 @@ class SetupController extends ChangeNotifier {
         confirmButtonText: 'Keep my library here',
         initialDirectory: _plan?.sandboxPath,
       );
-    } catch (error) {
-      _error = 'Could not open the folder picker: $error';
+    } catch (error, stack) {
+      Log.error(
+        LogSubsystem.ui,
+        'Folder picker would not open',
+        data: {'for': 'choose where the library lives'},
+        error: error,
+        stack: stack,
+      );
+      _error = "This computer wouldn't open its folder browser. Try again.";
       notifyListeners();
       return;
     }
@@ -361,8 +401,15 @@ class SetupController extends ChangeNotifier {
       // with 300 GB free; re-applying it to one with 12 GB would be treating
       // an answer to a different question as consent to this one.
       _mode = null;
-    } catch (error) {
-      _error = 'Could not measure that folder: $error';
+    } catch (error, stack) {
+      Log.error(
+        LogSubsystem.storage,
+        'Re-planning against a new destination failed',
+        error: error,
+        stack: stack,
+      );
+      _error = "That folder couldn't be used for your library. Pick another "
+          'one.';
     }
     notifyListeners();
   }

@@ -33,6 +33,8 @@ import 'package:http/http.dart' as http;
 import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
 
 import '../database/app_database.dart';
+import '../diagnostics/log.dart';
+import '../diagnostics/log_event.dart';
 import '../models/installed_plugin.dart';
 import '../models/music_library.dart';
 import '../models/track.dart';
@@ -63,8 +65,12 @@ class PluginFailure {
 
   final String pluginName;
 
-  /// Already a plain sentence: `SwayvePluginException.message` is written to
-  /// be read, and anything else is reduced to one before it gets here.
+  /// Already a plain sentence, written by the host rather than by the plugin.
+  ///
+  /// The SDK's own `message` field never reaches here: it is developer prose
+  /// by contract, and this string goes on screen. See
+  /// `PluginCatalog._describe` for how a failure's stable `code` becomes copy
+  /// and where the developer's version of the same failure is written down.
   final String message;
 }
 
@@ -571,7 +577,12 @@ class PluginCatalog extends ChangeNotifier {
         failure: PluginFailure(
           pluginId: entry.plugin.id,
           pluginName: entry.plugin.name,
-          message: _describe(error, entry.plugin.name),
+          message: _describe(
+            error,
+            entry.plugin.name,
+            pluginId: entry.plugin.id,
+            operation: 'search',
+          ),
         ),
       );
     }
@@ -874,7 +885,12 @@ class PluginCatalog extends ChangeNotifier {
       failure = PluginFailure(
         pluginId: entry.plugin.id,
         pluginName: entry.plugin.name,
-        message: _describe(error, entry.plugin.name),
+        message: _describe(
+          error,
+          entry.plugin.name,
+          pluginId: entry.plugin.id,
+          operation: 'browse',
+        ),
       );
     }
 
@@ -993,7 +1009,12 @@ class PluginCatalog extends ChangeNotifier {
       failure = PluginFailure(
         pluginId: entry.plugin.id,
         pluginName: entry.plugin.name,
-        message: _describe(error, entry.plugin.name),
+        message: _describe(
+          error,
+          entry.plugin.name,
+          pluginId: entry.plugin.id,
+          operation: 'album',
+        ),
       );
     }
 
@@ -1170,7 +1191,12 @@ class PluginCatalog extends ChangeNotifier {
       failure = PluginFailure(
         pluginId: entry.plugin.id,
         pluginName: entry.plugin.name,
-        message: _describe(error, entry.plugin.name),
+        message: _describe(
+          error,
+          entry.plugin.name,
+          pluginId: entry.plugin.id,
+          operation: 'artist activity',
+        ),
       );
     }
 
@@ -1359,12 +1385,73 @@ class PluginCatalog extends ChangeNotifier {
     }
   }
 
-  /// Whatever went wrong, as one sentence somebody can read.
-  String _describe(Object error, String pluginName) => switch (error) {
-    SwayvePluginException(:final message) => message,
-    TimeoutException() => '$pluginName took too long to answer.',
-    _ => '$pluginName could not be reached.',
-  };
+  /// Whatever went wrong, as one sentence somebody can read — and the same
+  /// failure, in full, in the log.
+  ///
+  /// ## Why the plugin's own words are not used
+  ///
+  /// `SwayvePluginException.message` is written by whoever wrote the plugin,
+  /// for whoever debugs it. The SDK says so in as many words: *"this is not a
+  /// user-facing string: the host is responsible for turning a failure into
+  /// user-readable copy"*. Passing it through put developer prose on the
+  /// Explore search note and, at hero scale, across a whole library page —
+  /// `SwayveAlbum.releaseDate: expected an ISO-8601 date but got '0000-00-00'`
+  /// is a true sentence and a useless one to somebody who wanted to hear a
+  /// song. What the host switches on instead is [SwayvePluginException.code],
+  /// which the SDK ships on every subtype precisely so that a host can write
+  /// its own copy per failure kind and keep it stable across plugins.
+  ///
+  /// The unrecognised-code arm is deliberately the malformed-response
+  /// sentence rather than a generic one. A code this host has never heard of
+  /// means a plugin built against a newer SDK than this app, which from the
+  /// reader's side is indistinguishable from a plugin talking nonsense: in
+  /// both cases something arrived that Swayve could not read.
+  ///
+  /// Everything the plugin actually said goes to the log at the same moment,
+  /// tagged with the plugin and the call that failed, so the sentence taken
+  /// off the screen is still on the record.
+  String _describe(
+    Object error,
+    String pluginName, {
+    required String pluginId,
+    required String operation,
+  }) {
+    final code = error is SwayvePluginException ? error.code : null;
+
+    Log.warn(
+      LogSubsystem.plugin,
+      'Plugin call failed',
+      data: {
+        'plugin': pluginId,
+        'operation': operation,
+        'code': ?code,
+      },
+      error: error,
+    );
+
+    return switch (code) {
+      'plugin_unavailable' => "$pluginName isn't answering right now. "
+          'Try again in a moment.',
+      'plugin_timeout' => '$pluginName took too long to answer. '
+          'Try again in a moment.',
+      'plugin_cancelled' => '$pluginName was still looking when this stopped.',
+      'plugin_auth_required' =>
+        'Sign in to $pluginName to see what it has.',
+      'plugin_rate_limited' => '$pluginName is asking Swayve to slow down. '
+          'Give it a minute and try again.',
+      'plugin_unsupported' => "$pluginName doesn't offer this.",
+      'permission_denied' => "$pluginName isn't allowed to do this.",
+      'incompatible_api' => '$pluginName needs a newer version of Swayve.',
+      // Both the SDK's own malformed-response code and anything this host has
+      // not heard of. See the doc comment above.
+      _ when code != null => '$pluginName sent something Swayve could not read.',
+      _ => switch (error) {
+        TimeoutException() => '$pluginName took too long to answer. '
+            'Try again in a moment.',
+        _ => '$pluginName could not be reached.',
+      },
+    };
+  }
 
   @override
   void dispose() {

@@ -167,7 +167,8 @@ void main() {
       expect(library.allTracks.single.title, 'Survivor');
     });
 
-    test('the failure is named, in the plugin\'s own words', () async {
+    test('the failure is named, in the host\'s words rather than the '
+        "plugin's", () async {
       installFakePlugin(db, id: alpha, name: 'Alpha');
       await start(<String, FakePlugin Function()>{
         alpha: () => FakePlugin(
@@ -180,7 +181,12 @@ void main() {
       final outcome = await catalog.search('song');
 
       expect(outcome.failures.single.pluginName, 'Alpha');
-      expect(outcome.failures.single.message, 'Alpha is down.');
+      expect(
+        outcome.failures.single.message,
+        "Alpha isn't answering right now. Try again in a moment.",
+        reason: 'The SDK documents its own message as developer-facing — the '
+            'host writes the copy, keyed off the stable code.',
+      );
       expect(
         outcome.partial,
         isTrue,
@@ -200,7 +206,10 @@ void main() {
       final outcome = await catalog.search('song');
 
       expect(outcome.failures, hasLength(1));
-      expect(outcome.failures.single.message, contains('Alpha'));
+      expect(
+        outcome.failures.single.message,
+        'Alpha could not be reached.',
+      );
     });
 
     test('a plugin claiming partial results says so', () async {
@@ -477,8 +486,7 @@ void main() {
       );
     });
 
-    test('a failure is kept in the plugin\'s own words, and can be retried',
-        () async {
+    test('a failure is written for a reader, and can be retried', () async {
       installFakePlugin(db, id: alpha, name: 'Alpha');
       final browse = FakeCatalogProvider(
         pages: <List<SwayveTrack>>[
@@ -492,7 +500,10 @@ void main() {
 
       await catalog.browse(alpha);
 
-      expect(catalog.browseFailure(alpha)!.message, 'Alpha is down.');
+      expect(
+        catalog.browseFailure(alpha)!.message,
+        "Alpha isn't answering right now. Try again in a moment.",
+      );
       expect(catalog.browseFailure(alpha)!.pluginName, 'Alpha');
 
       browse.failure = null;
@@ -687,7 +698,7 @@ void main() {
 
       await catalog.openAlbum('swayve://$alpha/MPREb_1');
       expect(catalog.albumFailure('swayve://$alpha/MPREb_1')!.message,
-          'Alpha is down.');
+          "Alpha isn't answering right now. Try again in a moment.");
 
       browse.failure = null;
       await catalog.openAlbum('swayve://$alpha/MPREb_1');
@@ -862,7 +873,7 @@ void main() {
       await catalog.openArtistActivity(artistId(alpha));
       expect(
         catalog.artistActivityFailure(artistId(alpha))!.message,
-        'Alpha is down.',
+        "Alpha isn't answering right now. Try again in a moment.",
       );
 
       activity.failure = null;

@@ -357,7 +357,7 @@ class MusicLibrary {
       LinkState.searching => 'Looking for it',
       LinkState.incompatible => 'Update needed',
       LinkState.offline => 'Offline',
-      LinkState.unpaired => 'Not connected',
+      LinkState.unpaired => LibraryWords.notConnected,
     };
   }
 
@@ -383,6 +383,68 @@ class MusicLibrary {
       hidden: hidden ?? this.hidden,
     );
   }
+}
+
+/// The words the product uses for a library, and for connecting one.
+///
+/// Fixed here for the same reason [Availability] fixes the words for where a
+/// track lives: one state, one sentence, everywhere. Before this, the single
+/// flow a new user cannot skip was offered under five different names —
+/// "Connect a computer" on Explore and in the libraries list, "Connect a
+/// library" from an unplayable track and from Settings, "Connect Library" as
+/// the pairing screen's own title, "Connect" in the phone's status chip and
+/// "Scan QR code" on the sync screen — all of them arriving at the same place.
+/// Five names for one destination reads as five destinations, and a person who
+/// has already declined one of them does not recognise the next.
+///
+/// **"Connect a computer" was also a decision this codebase had already made
+/// and reversed.** [PairingScreen]'s own doc records retiring "Connect to your
+/// PC" on the grounds that a library is whatever holds the music — the machine
+/// in the next room, a box under the stairs, somebody else's laptop for an
+/// afternoon — and that nothing may assume the far end belongs to the person
+/// holding the phone. "A computer" walks most of that back, and to a stranger
+/// being handed the beta it reads as *this app needs a PC I do not have*.
+///
+/// So the noun is **library** and the flow is **[connect]**. Kept in `core`
+/// beside [LinkState] rather than beside [Availability] in the design system,
+/// because [MusicLibrary.statusLabel] — which is where "Not connected" is said
+/// — is a model getter, and `core` is the layer `design` depends on rather than
+/// the other way round.
+abstract final class LibraryWords {
+  /// The one name for the flow that adds a source of music.
+  ///
+  /// Used as a row on Explore and in the libraries list, as the pairing
+  /// screen's title, as the action on the sync screen's empty state, and as a
+  /// menu action from a song whose library is away.
+  static const connect = 'Connect a library';
+
+  /// The same flow where only a verb fits — the phone's status chip, which is
+  /// a dot and a word in the corner of a page header and would need most of
+  /// that header to say the whole phrase. Derived from [connect] rather than
+  /// invented beside it: it is the same sentence with the object dropped
+  /// because the surrounding chrome already supplies it.
+  static const connectShort = 'Connect';
+
+  /// The screen that lists them, and the word Home uses to point at it.
+  ///
+  /// Home used to count "SOURCES" and send people to a screen headed
+  /// "Libraries", which is two names for one set of things about two
+  /// centimetres apart.
+  static const libraries = 'Libraries';
+
+  /// The noun, for [pluralize]. English does not get the plural right by
+  /// adding an s, so both halves are stated.
+  static const noun = 'library';
+  static const nounPlural = 'libraries';
+
+  /// Nothing has been connected yet.
+  ///
+  /// Never "Not paired". Pairing is the mechanism; connecting is what a person
+  /// did, and the two words were being used for the same [LinkState] on two
+  /// screens one tap apart.
+  static const notConnected = 'Not connected';
+
+  const LibraryWords._();
 }
 
 /// How long access to a shared library lasts, as a person chooses it.

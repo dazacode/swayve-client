@@ -13,7 +13,7 @@ import '../../core/utils/haptics.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
-import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
+import '../../core/widgets/common.dart' hide SectionHeader;
 import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
 import '../settings/plugins_settings_screen.dart' show addPlugin;
@@ -103,7 +103,7 @@ class LibrariesScreen extends StatelessWidget {
                   children: [
                     SourceActionRow(
                       icon: Icons.add_rounded,
-                      label: 'Connect a computer',
+                      label: LibraryWords.connect,
                       onTap: () => AppNavigator.openPairing(context),
                     ),
                     SourceActionRow(
@@ -313,90 +313,87 @@ class LibraryRow extends StatelessWidget {
               ): () => _menu(context),
             },
       excludeSemantics: true,
-      child: GestureDetector(
+      child: Pressable(
         onTap: onTap,
         onLongPress: onHide == null ? null : () => _menu(context),
-        behavior: HitTestBehavior.opaque,
+        padding: const EdgeInsets.all(AppSpace.xs),
         child: ConstrainedBox(
           constraints: const BoxConstraints(
             minHeight: AppSizes.minTouchTarget,
           ),
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpace.xs),
-            child: Row(
-              children: [
-                Container(
-                  width: _tile,
-                  height: _tile,
-                  decoration: BoxDecoration(
-                    color: music.surfaceRaised,
-                    borderRadius: ArtworkShape.collection.radius(_tile),
-                  ),
-                  child: Icon(
-                    iconFor(library),
-                    size: 20,
-                    // Full-strength ink for a library that can serve music, and
-                    // the disabled step for one that cannot — the same
-                    // distinction the word beside it is making, said twice so
-                    // that neither is carrying it alone.
-                    color: library.isReachable
-                        ? music.textPrimary
-                        : music.textDisabled,
-                  ),
+          child: Row(
+            children: [
+              Container(
+                width: _tile,
+                height: _tile,
+                decoration: BoxDecoration(
+                  color: music.surfaceRaised,
+                  borderRadius: ArtworkShape.collection.radius(_tile),
                 ),
-                const SizedBox(width: AppSpace.sm),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        library.name,
-                        style: AppType.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: AppSpace.xxs),
-                      Row(
-                        children: [
+                child: Icon(
+                  iconFor(library),
+                  size: 20,
+                  // Full-strength ink for a library that can serve music, and
+                  // the disabled step for one that cannot — the same
+                  // distinction the word beside it is making, said twice so
+                  // that neither is carrying it alone.
+                  color: library.isReachable
+                      ? music.textPrimary
+                      : music.textDisabled,
+                ),
+              ),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      library.name,
+                      style: AppType.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: AppSpace.xxs),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: StatusLabel(
+                            library.statusLabel,
+                            tone: toneFor(library),
+                          ),
+                        ),
+                        // Written out rather than hoisted into a bool: the
+                        // null check has to be in the condition itself for
+                        // [seen] to be readable inside the branch.
+                        if (!library.isReachable && seen != null) ...[
+                          const SizedBox(width: AppSpace.xs),
                           Flexible(
-                            child: StatusLabel(
-                              library.statusLabel,
-                              tone: toneFor(library),
+                            child: Text(
+                              '· Last connected '
+                              '${formatRelativeTime(seen).toLowerCase()}',
+                              style: AppType.caption.copyWith(
+                                color: music.textDisabled,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          // Written out rather than hoisted into a bool: the
-                          // null check has to be in the condition itself for
-                          // [seen] to be readable inside the branch.
-                          if (!library.isReachable && seen != null) ...[
-                            const SizedBox(width: AppSpace.xs),
-                            Flexible(
-                              child: Text(
-                                '· Last connected '
-                                '${formatRelativeTime(seen).toLowerCase()}',
-                                style: AppType.caption.copyWith(
-                                  color: music.textDisabled,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
                         ],
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
+                  ],
                 ),
-                const SizedBox(width: AppSpace.sm),
-                Text(
-                  count,
-                  style: AppType.metadata.copyWith(color: music.textSecondary),
-                ),
-                const SizedBox(width: AppSpace.xxs),
-                Icon(Icons.chevron_right_rounded,
-                    size: 20, color: music.textDisabled),
-              ],
-            ),
+              ),
+              const SizedBox(width: AppSpace.sm),
+              Text(
+                count,
+                style: AppType.metadata.copyWith(color: music.textSecondary),
+              ),
+              const SizedBox(width: AppSpace.xxs),
+              Icon(Icons.chevron_right_rounded,
+                  size: 20, color: music.textDisabled),
+            ],
           ),
         ),
       ),
@@ -562,23 +559,20 @@ class _HiddenLibraryRow extends StatelessWidget {
       ),
     );
 
-    return GestureDetector(
+    // The row's semantics are [body]'s, and [Pressable] excludes its own by
+    // default — left in, this detector would wrap the labelled node in a second
+    // tappable one with nothing to say.
+    return Pressable(
       onTap: onOpen,
-      behavior: HitTestBehavior.opaque,
-      // The row's semantics are [body]'s. Left in, this detector would wrap the
-      // labelled node in a second tappable one with nothing to say.
-      excludeFromSemantics: true,
+      padding: const EdgeInsets.all(AppSpace.xs),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpace.xs),
-          child: Row(
-            children: [
-              Expanded(child: body),
-              const SizedBox(width: AppSpace.xxs),
-              _ShowButton(library: library, onPressed: onShow),
-            ],
-          ),
+        child: Row(
+          children: [
+            Expanded(child: body),
+            const SizedBox(width: AppSpace.xxs),
+            _ShowButton(library: library, onPressed: onShow),
+          ],
         ),
       ),
     );
@@ -614,10 +608,12 @@ class _ShowButton extends StatelessWidget {
       label: 'Show ${library.name}',
       excludeSemantics: true,
       // No haptic here. [showLibrary] answers in the hand itself, and two of
-      // them for one press is a stutter rather than an acknowledgement.
-      child: GestureDetector(
+      // them for one press is a stutter rather than an acknowledgement — which
+      // is what [PressHaptic.none] exists to say.
+      child: Pressable(
         onTap: onPressed,
-        behavior: HitTestBehavior.opaque,
+        haptic: PressHaptic.none,
+        borderRadius: AppRadii.allPill,
         child: ConstrainedBox(
           constraints: const BoxConstraints(
             minWidth: AppSizes.minTouchTarget,
@@ -758,37 +754,37 @@ class SourceActionRow extends StatelessWidget {
       label: label,
       onTap: onTap,
       excludeSemantics: true,
-      child: GestureDetector(
+      // The one row on either screen that *makes* something, and until now the
+      // only feedback it gave was the screen that eventually appeared over it.
+      // See [Pressable].
+      child: Pressable(
         onTap: onTap,
-        behavior: HitTestBehavior.opaque,
+        padding: const EdgeInsets.all(AppSpace.xs),
         child: ConstrainedBox(
           constraints: const BoxConstraints(
             minHeight: AppSizes.minTouchTarget,
           ),
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpace.xs),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: _tile,
-                  height: _tile,
-                  child: Icon(
-                    icon,
-                    size: 22,
-                    color: music.accent,
-                  ),
+          child: Row(
+            children: [
+              SizedBox(
+                width: _tile,
+                height: _tile,
+                child: Icon(
+                  icon,
+                  size: 22,
+                  color: music.accent,
                 ),
-                const SizedBox(width: AppSpace.sm),
-                Expanded(
-                  child: Text(
-                    label,
-                    style: AppType.title.copyWith(color: music.accent),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+              ),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(
+                child: Text(
+                  label,
+                  style: AppType.title.copyWith(color: music.accent),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

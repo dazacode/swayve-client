@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import '../core/app_info.dart';
 import '../core/audio/sync_profile.dart';
 import '../core/database/app_database.dart';
+import '../core/diagnostics/log.dart';
+import '../core/diagnostics/log_event.dart';
 import '../core/models/device.dart';
 import '../core/models/invite.dart';
 import '../core/models/music_library.dart';
@@ -1124,13 +1126,33 @@ class MobileController extends ChangeNotifier {
       // leave. Whatever happens next is the next screen's business.
       notifyListeners();
       return true;
-    } on LibraryClientException catch (error) {
+    } on LibraryClientException catch (error, stack) {
+      // The sentence is already written for a reader; the exception behind it
+      // is not, and this is the last place it exists.
+      Log.error(
+        LogSubsystem.network,
+        'Pairing rejected',
+        data: {'kind': error.kind.name, 'status': ?error.status},
+        error: error,
+        stack: stack,
+      );
       _error = error.userMessage;
       _busy = false;
       notifyListeners();
       return false;
-    } catch (error) {
-      _error = 'Pairing failed: $error';
+    } catch (error, stack) {
+      // Anything that is not a [LibraryClientException] got here without
+      // passing the client's own translation, so there is nothing written for
+      // a reader to fall back on. Saying what it cost is the honest answer;
+      // the exception itself goes on the record at the same moment.
+      Log.error(
+        LogSubsystem.network,
+        'Pairing failed outside the client',
+        error: error,
+        stack: stack,
+      );
+      _error = "That computer couldn't be paired with. Check the code and "
+          'try again.';
       _busy = false;
       notifyListeners();
       return false;
@@ -1207,13 +1229,26 @@ class MobileController extends ChangeNotifier {
       _busy = false;
       notifyListeners();
       return true;
-    } on LibraryClientException catch (error) {
+    } on LibraryClientException catch (error, stack) {
+      Log.error(
+        LogSubsystem.network,
+        'Invite refused',
+        data: {'kind': error.kind.name, 'status': ?error.status},
+        error: error,
+        stack: stack,
+      );
       _error = error.userMessage;
       _busy = false;
       notifyListeners();
       return false;
-    } catch (error) {
-      _error = 'Connecting failed: $error';
+    } catch (error, stack) {
+      Log.error(
+        LogSubsystem.network,
+        'Invite redemption failed outside the client',
+        error: error,
+        stack: stack,
+      );
+      _error = "That library couldn't be connected to. Try the invite again.";
       _busy = false;
       notifyListeners();
       return false;
@@ -1605,11 +1640,28 @@ class MobileController extends ChangeNotifier {
         await _downloadAcross(missing);
         return;
       }
-    } on LibraryClientException catch (error) {
+    } on LibraryClientException catch (error, stack) {
+      Log.error(
+        LogSubsystem.sync,
+        'Library read refused',
+        data: {'kind': error.kind.name, 'status': ?error.status},
+        error: error,
+        stack: stack,
+      );
       _error = error.userMessage;
       _sync = SyncStatus(phase: SyncPhase.failed, message: error.userMessage);
-    } catch (error) {
-      _error = 'Could not read the library: $error';
+    } catch (error, stack) {
+      // This sentence lands in two places at once — the sync status line and
+      // the "last problem" row — so it has to read as a standalone fact about
+      // the library rather than as the tail of a sentence about an exception.
+      Log.error(
+        LogSubsystem.sync,
+        'Library read failed outside the client',
+        error: error,
+        stack: stack,
+      );
+      _error = "That library's music list couldn't be read. Try again in a "
+          'moment.';
       _sync = SyncStatus(phase: SyncPhase.failed, message: _error);
     } finally {
       _busy = false;

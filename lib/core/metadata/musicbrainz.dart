@@ -34,6 +34,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../app_info.dart';
+import '../diagnostics/log.dart';
+import '../diagnostics/log_event.dart';
 import '../utils/formatting.dart';
 
 /// One release as MusicBrainz describes it.
@@ -400,8 +402,18 @@ class MusicBrainzClient {
           );
         }
         if (response.statusCode != 200) {
+          // The number said nothing to the person who pressed "Find match" and
+          // everything to whoever has to work out why it stopped matching, so
+          // it goes to the log and the sentence stays in the voice of the two
+          // branches below it.
+          Log.warn(
+            LogSubsystem.metadata,
+            'MusicBrainz answered with an unexpected status',
+            data: {'status': response.statusCode},
+          );
           throw MusicBrainzException(
-            'MusicBrainz answered ${response.statusCode}.',
+            'MusicBrainz could not answer that just now. Try again in a '
+            'moment.',
           );
         }
 
@@ -417,7 +429,18 @@ class MusicBrainzClient {
           'Could not reach MusicBrainz. Check this computer is online.',
         );
       } on HttpException catch (error) {
-        throw MusicBrainzException(error.message);
+        // `HttpException.message` is written by dart:io for a developer —
+        // "Connection closed before full header was received" and its
+        // relatives. The condition it describes is the one the SocketException
+        // branch above already has a sentence for, so it borrows it.
+        Log.warn(
+          LogSubsystem.metadata,
+          'MusicBrainz connection failed',
+          error: error,
+        );
+        throw MusicBrainzException(
+          'Could not reach MusicBrainz. Check this computer is online.',
+        );
       } on FormatException {
         throw MusicBrainzException('MusicBrainz sent something unreadable.');
       }

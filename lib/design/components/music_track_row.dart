@@ -11,6 +11,7 @@ import '../tokens/app_space.dart';
 import '../tokens/app_type.dart';
 import 'like_button.dart';
 import 'music_artwork.dart';
+import 'pressable.dart';
 import 'status_label.dart';
 
 /// One song, in a list.
@@ -165,8 +166,6 @@ class MusicTrackRow extends StatefulWidget {
 }
 
 class _MusicTrackRowState extends State<MusicTrackRow> {
-  bool _hovered = false;
-
   /// How far a row has to travel before a swipe counts as asked for.
   ///
   /// Under Flutter's own 0.4 default, because neither of these actions is
@@ -282,7 +281,10 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
     // the overflow button did not exist to it at all. The controls are now
     // siblings of this node rather than descendants of it, which is the only
     // arrangement in which each of them can speak.
-    final body = Semantics(
+    // Built per interaction state rather than once, because the index column
+    // inside it turns into a play glyph under a pointer. [Pressable] owns both
+    // states now, so the one thing that reads them is handed them.
+    Widget body(bool hovered) => Semantics(
       button: widget.onTap != null,
       selected: widget.isCurrent,
       // The state is spoken as well as drawn. A reader who is told "Squabble
@@ -314,6 +316,7 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
         children: [
           if (widget.index != null)
             _leadingIndex(
+              hovered: hovered,
               number: primary,
               idle: faint,
               current: current,
@@ -412,120 +415,116 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
       ),
     );
 
-    final row = MouseRegion(
-      cursor: widget.onTap == null
-          ? SystemMouseCursors.basic
-          : SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        onSecondaryTap: widget.onContextMenu,
-        onLongPress: widget.onMore,
-        behavior: HitTestBehavior.opaque,
-        // The row's semantics are [body]'s, above. Left in, this detector would
-        // add a second tappable node with no label wrapped around the labelled
-        // one, and a reader would be told there are two buttons here.
-        excludeFromSemantics: true,
-        child: AnimatedContainer(
-          duration: AppMotion.of(context, AppMotion.instant),
-          decoration: BoxDecoration(
-            // The canvas hover is a white wash, which on a light poster field
-            // is invisible and on a yellow one is a pale smear. Inside a
-            // poster the row lifts with its own ink instead.
-            color: !_hovered
-                ? const Color(0x00000000)
-                : poster == null
-                    ? music.rowHover
-                    : poster.ink.withValues(alpha: 0.08),
-            borderRadius: AppRadii.allSmall,
-          ),
-          padding: EdgeInsets.symmetric(
-            horizontal: AppSpace.xs,
-            vertical: _verticalPad,
-          ),
-          child: Row(
-            children: [
-              Expanded(child: body),
+    // Hover *and* press, from the one primitive the whole product now uses.
+    //
+    // This was a `MouseRegion` over a `GestureDetector` over an
+    // `AnimatedContainer` whose colour was driven by a `_hovered` bool and by
+    // nothing else — which is to say that on the device most of this app's
+    // listening happens on, tapping a song drew nothing at all until the audio
+    // engine got round to making a sound, and people tapped it again. The press
+    // state is the fix and [Pressable] is where it lives, because the same
+    // omission was repeated at fifty-odd other rows, tiles and headings.
+    final row = Pressable.builder(
+      onTap: widget.onTap,
+      onSecondaryTap: widget.onContextMenu,
+      onLongPress: widget.onMore,
+      // The tap that starts a song is now confirmed physically, as the heart
+      // and the overflow menu beside it already were. A phone player is used
+      // without being looked at, and the row was the one control in it that
+      // said nothing back.
+      padding: EdgeInsets.symmetric(
+        horizontal: AppSpace.xs,
+        vertical: _verticalPad,
+      ),
+      // The canvas washes are white films, which on a light poster field are
+      // invisible and on a yellow one are a pale smear. Inside a poster the row
+      // lifts with the field's own ink instead, at the same two strengths the
+      // ground's own overlays step through.
+      hoverColor: poster?.ink.withValues(alpha: 0.08),
+      pressColor: poster?.ink.withValues(alpha: 0.16),
+      builder: (context, state) => Row(
+        children: [
+          Expanded(child: body(state.hovered)),
 
-              // Outside [body], and that is the whole point of it being here
-              // rather than in the row above.
-              //
-              // The trailing slot is where a song's *state* lives — on this
-              // phone, streaming, coming down now, or on a library that is
-              // asleep — and on the phone it is also where the download button
-              // lives. Inside `body` it was a descendant of an
-              // `excludeSemantics` node, so every one of those words was
-              // dropped and the button did not exist to assistive technology
-              // at all: the one control in the row that a screen reader could
-              // neither hear nor press. The like and overflow buttons were
-              // moved out for exactly this reason and this slot was left
-              // behind, which is the kind of omission that only shows up when
-              // something asks the row what it says out loud.
-              if (widget.trailing != null) ...[
-                const SizedBox(width: AppSpace.sm),
-                widget.trailing!,
-              ],
+          // Outside [body], and that is the whole point of it being here
+          // rather than in the row above.
+          //
+          // The trailing slot is where a song's *state* lives — on this
+          // phone, streaming, coming down now, or on a library that is
+          // asleep — and on the phone it is also where the download button
+          // lives. Inside `body` it was a descendant of an
+          // `excludeSemantics` node, so every one of those words was
+          // dropped and the button did not exist to assistive technology
+          // at all: the one control in the row that a screen reader could
+          // neither hear nor press. The like and overflow buttons were
+          // moved out for exactly this reason and this slot was left
+          // behind, which is the kind of omission that only shows up when
+          // something asks the row what it says out loud.
+          if (widget.trailing != null) ...[
+            const SizedBox(width: AppSpace.sm),
+            widget.trailing!,
+          ],
 
-              // The heart sits between the song and the overflow, and that
-              // order is the argument for having it at all. To its left is what
-              // the song *is*; to its right is everything that can be done to
-              // it. A like is neither: it is the one thing a person says about
-              // a song, so it stands at the boundary — the last piece of the
-              // record, and the first of the controls.
-              if (widget.onToggleLike != null) ...[
-                const SizedBox(width: AppSpace.xxs),
-                LikeButton.track(
-                  liked: widget.liked,
-                  onPressed: widget.onToggleLike!,
-                  semanticLabel: 'Like',
-                  // Full-strength ink filled, the stepped-back ink hollow — the
-                  // same pair the row already uses for its title and its artist
-                  // line, and never the accent. The accent means "this is the
-                  // live thing" and belongs to the record that is playing; a
-                  // like is a fact about a song that holds whether or not it is
-                  // playing, and painting it accent would put two unrelated
-                  // meanings on one colour.
-                  color: primary,
-                  dimColor: secondary,
-                ),
-              ],
+          // The heart sits between the song and the overflow, and that
+          // order is the argument for having it at all. To its left is what
+          // the song *is*; to its right is everything that can be done to
+          // it. A like is neither: it is the one thing a person says about
+          // a song, so it stands at the boundary — the last piece of the
+          // record, and the first of the controls.
+          if (widget.onToggleLike != null) ...[
+            const SizedBox(width: AppSpace.xxs),
+            LikeButton.track(
+              liked: widget.liked,
+              onPressed: widget.onToggleLike!,
+              semanticLabel: 'Like',
+              // Full-strength ink filled, the stepped-back ink hollow — the
+              // same pair the row already uses for its title and its artist
+              // line, and never the accent. The accent means "this is the
+              // live thing" and belongs to the record that is playing; a
+              // like is a fact about a song that holds whether or not it is
+              // playing, and painting it accent would put two unrelated
+              // meanings on one colour.
+              color: primary,
+              dimColor: secondary,
+            ),
+          ],
 
-              // A pointer control, and only a pointer control.
-              //
-              // Its visibility used to read `_hovered || !_hasPointer(context)`
-              // — an affordance revealed by a hover, plus an escape hatch for
-              // devices that cannot hover. On a phone `_hovered` can never
-              // become true, so the whole expression collapsed to "always
-              // shown" and the row carried a permanently lit ellipsis whose
-              // stated reason was a hover test it could never pass. Now that
-              // the row grows its controls to 48 on Android, keeping it would
-              // have meant four trailing targets — sync, duration, heart,
-              // ellipsis — eating about 160 points of a 390 point screen, to
-              // reach a menu the swipe and the long press both already open.
-              //
-              // So on a phone it is not drawn, and the gesture is the
-              // affordance. That is the one real cost of this change: a swipe
-              // is invisible until it is discovered. It is paid down by the
-              // long press this row has always had, by the spoken action on the
-              // body node above, and by the fact that everything urgent in that
-              // menu — like, download — has a target on the row already.
-              //
-              // The desktop expression is left exactly as it was, including the
-              // `!_hasPointer` half, which still does real work there: a
-              // Windows window dragged narrower than 600 points keeps its
-              // ellipses on rather than losing them to a heuristic.
-              if (widget.onMore != null && !AppTouch.isPhone) ...[
-                const SizedBox(width: AppSpace.xxs),
-                _MoreButton(
-                  onPressed: widget.onMore!,
-                  color: secondary,
-                  visible: _hovered || !_hasPointer(context),
-                ),
-              ],
-            ],
-          ),
-        ),
+          // A pointer control, and only a pointer control.
+          //
+          // Its visibility used to read `hovered || !_hasPointer(context)`
+          // — an affordance revealed by a hover, plus an escape hatch for
+          // devices that cannot hover. On a phone a hover can never
+          // happen, so the whole expression collapsed to "always
+          // shown" and the row carried a permanently lit ellipsis whose
+          // stated reason was a hover test it could never pass. That
+          // observation is also what this row's press state came out of:
+          // the same sentence was true of the row's own background, and
+          // there it was not paid down by anything at all. Now that
+          // the row grows its controls to 48 on Android, keeping it would
+          // have meant four trailing targets — sync, duration, heart,
+          // ellipsis — eating about 160 points of a 390 point screen, to
+          // reach a menu the swipe and the long press both already open.
+          //
+          // So on a phone it is not drawn, and the gesture is the
+          // affordance. That is the one real cost of this change: a swipe
+          // is invisible until it is discovered. It is paid down by the
+          // long press this row has always had, by the spoken action on the
+          // body node above, and by the fact that everything urgent in that
+          // menu — like, download — has a target on the row already.
+          //
+          // The desktop expression is left exactly as it was, including the
+          // `!_hasPointer` half, which still does real work there: a
+          // Windows window dragged narrower than 600 points keeps its
+          // ellipses on rather than losing them to a heuristic.
+          if (widget.onMore != null && !AppTouch.isPhone) ...[
+            const SizedBox(width: AppSpace.xxs),
+            _MoreButton(
+              onPressed: widget.onMore!,
+              color: secondary,
+              visible: state.hovered || !_hasPointer(context),
+            ),
+          ],
+        ],
       ),
     );
 
@@ -627,11 +626,12 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
   /// the width it costs: without it, starting a track on the desktop means
   /// finding a row's overflow menu.
   Widget _leadingIndex({
+    required bool hovered,
     required Color number,
     required Color idle,
     required Color current,
   }) {
-    final showPlay = _hovered && widget.onTap != null;
+    final showPlay = hovered && widget.onTap != null;
 
     return SizedBox(
       width: 28,

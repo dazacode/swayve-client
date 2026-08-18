@@ -88,77 +88,19 @@ class SheetGrabber extends StatelessWidget {
   }
 }
 
-/// Friendly empty / error state with an optional call to action.
-class EmptyState extends StatelessWidget {
-  const EmptyState({
-    required this.icon,
-    required this.title,
-    this.message,
-    this.actionLabel,
-    this.onAction,
-    this.tone = EmptyStateTone.neutral,
-    super.key,
-  });
-
-  final IconData icon;
-  final String title;
-  final String? message;
-  final String? actionLabel;
-  final VoidCallback? onAction;
-  final EmptyStateTone tone;
-
-  @override
-  Widget build(BuildContext context) {
-    final music = context.music;
-    final accent = switch (tone) {
-      EmptyStateTone.neutral => music.textDisabled,
-      EmptyStateTone.warning => music.caution,
-      EmptyStateTone.error => music.negative,
-    };
-
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 380),
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.xl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 72,
-                height: 72,
-                decoration: BoxDecoration(
-                  color: music.surface,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: music.divider),
-                ),
-                child: Icon(icon, size: 30, color: accent),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              Text(title,
-                  style: AppText.titleMd
-                      .copyWith(color: context.music.textPrimary),
-                  textAlign: TextAlign.center),
-              if (message != null) ...[
-                const SizedBox(height: AppSpacing.sm),
-                Text(message!,
-                    style: AppText.bodySm
-                        .copyWith(color: context.music.textSecondary),
-                    textAlign: TextAlign.center),
-              ],
-              if (actionLabel != null && onAction != null) ...[
-                const SizedBox(height: AppSpacing.xl),
-                AppButton(label: actionLabel!, onPressed: onAction),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-enum EmptyStateTone { neutral, warning, error }
+// An `EmptyState` used to live here: an icon in a circle, a centred title, an
+// optional line under it. It had no call sites left — every one of the
+// twenty-two files importing this one wrote `hide EmptyState` to get it out of
+// the way of `lib/design/components/empty_state.dart`, which is the one the
+// product actually draws. A widget that every importer has to actively refuse
+// is not dormant, it is a trap: the next person to type `EmptyState` and accept
+// the first import offered would have shipped a centred icon into a product
+// whose empty states are hero-scale type on bare canvas, and nothing would have
+// failed to tell them. It is deleted rather than deprecated for the same
+// reason — a deprecation is still importable.
+//
+// `EmptyStateTone` went with it, since it existed only to colour that icon. The
+// design system's own `EmptyTone` is the live one.
 
 /// Small status chip: "Downloaded", "3 new", "Offline".
 class StatusPill extends StatelessWidget {

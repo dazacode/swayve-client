@@ -14,6 +14,8 @@ import 'package:flutter/foundation.dart';
 import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
 
 import '../database/app_database.dart';
+import '../diagnostics/log.dart';
+import '../diagnostics/log_event.dart';
 import '../models/installed_plugin.dart';
 import '../services/app_paths.dart';
 import 'compiled_plugins.dart';
@@ -474,7 +476,7 @@ class PluginManager extends ChangeNotifier {
       await plugin.initialize(context);
     } catch (error) {
       context.dispose();
-      _error = 'Could not start $name: ${_describeError(error)}';
+      _error = _describeStartFailure(error, name, id: id);
       return false;
     }
 
@@ -500,8 +502,46 @@ class PluginManager extends ChangeNotifier {
     context?.dispose();
   }
 
-  String _describeError(Object error) =>
-      error is SwayvePluginException ? error.message : error.toString();
+  /// Why a plugin would not start, said to the person who just switched it on.
+  ///
+  /// This used to be `error.message` for an SDK failure and `error.toString()`
+  /// for anything else, appended to `'Could not start <name>: '`. Both halves
+  /// were wrong for the place it is shown. `SwayvePluginException.message` is
+  /// documented by the SDK as developer-facing — the host is what turns a
+  /// failure into copy — and `toString()` on anything else puts a class name
+  /// on a settings screen. What is switched on here instead is the stable
+  /// [SwayvePluginException.code], which exists for exactly this and is the
+  /// same thing `PluginCatalog` reads when a running plugin fails a call.
+  ///
+  /// Every branch logs the failure whole, because a plugin that will not start
+  /// is the single hardest thing to diagnose from a bug report: the person who
+  /// hit it has nothing to describe beyond a switch that flicked back.
+  String _describeStartFailure(
+    Object error,
+    String name, {
+    required String id,
+  }) {
+    final code = error is SwayvePluginException ? error.code : null;
+
+    Log.error(
+      LogSubsystem.plugin,
+      'Plugin failed to start',
+      data: {'plugin': id, 'code': ?code},
+      error: error,
+    );
+
+    return switch (code) {
+      'plugin_auth_required' => 'Sign in to $name before switching it on.',
+      'incompatible_api' => '$name needs a newer version of Swayve.',
+      'permission_denied' =>
+        "$name asked for something it isn't allowed to do, so it was left "
+            'off.',
+      'plugin_unavailable' || 'plugin_timeout' =>
+        "$name didn't answer when it started up. Try switching it on again.",
+      _ => "$name couldn't be started. Try switching it on again, or remove "
+          'it and add it back.',
+    };
+  }
 
   @override
   void dispose() {

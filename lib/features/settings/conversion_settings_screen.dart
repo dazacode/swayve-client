@@ -5,7 +5,7 @@ import '../../core/utils/formatting.dart';
 import '../../core/widgets/app_page.dart';
 // For [showAppMessage] — hiding its own `EmptyState`/`SectionHeader`, which
 // are older duplicates of the ones `design/design.dart` already provides.
-import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
+import '../../core/widgets/common.dart' hide SectionHeader;
 import '../../design/design.dart';
 import '../../desktop/desktop_controller.dart';
 import 'settings_kit.dart';

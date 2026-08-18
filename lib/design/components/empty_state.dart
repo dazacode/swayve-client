@@ -68,6 +68,19 @@ class EmptyState extends StatelessWidget {
               Text(
                 headline.toUpperCase(),
                 style: AppType.heroFor(width).copyWith(color: accent),
+                // Bounded, because [headline] is not always a literal. Most
+                // callers write their own two stacked words; a few interpolate
+                // a library's name into it, and a library's default name is the
+                // machine's own hostname — so an unbounded hero can be handed
+                // `DESKTOP-9J4KQ2M` and set it at 44px weight 900 for as many
+                // lines as it takes, pushing the sentence and the action that
+                // explain the screen off the bottom of it.
+                //
+                // Three lines rather than two: every literal headline in the
+                // app is written as two, so three is slack for a large text
+                // scale rather than a limit any of them will meet.
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
               ),
               const SizedBox(height: AppSpace.md),
               Text(

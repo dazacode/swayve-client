@@ -13,7 +13,7 @@ import '../../core/utils/formatting.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
-import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
+import '../../core/widgets/common.dart' hide SectionHeader;
 import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
 import '../library/like_actions.dart';
@@ -596,9 +596,14 @@ class _PluginStanding extends StatelessWidget {
     if (failure != null) {
       return EmptyState(
         headline: "${library.name.toUpperCase()}\nDIDN'T ANSWER.",
-        // The plugin's own sentence. `PluginFailure.message` is written to be
-        // read by a person, and replacing it with a generic one here would
-        // throw away the only part of this that says *what* went wrong.
+        // Written by the host, not by the plugin. `PluginFailure.message` used
+        // to be the SDK's own `SwayvePluginException.message` forwarded
+        // straight through, which the SDK documents as developer text — so
+        // this page could headline a library's name over a sentence about an
+        // ISO-8601 date. `PluginCatalog._describe` now keys off the
+        // exception's stable `code` and writes the sentence itself, and the
+        // developer text goes to the log. Nothing needs replacing here any
+        // more; what arrives is already meant for a reader.
         message: failure,
         tone: EmptyTone.warning,
         actionLabel: 'Try again',
@@ -610,13 +615,21 @@ class _PluginStanding extends StatelessWidget {
     // answers questions is a real and ordinary shape — it has no front page to
     // send — so the page says where its songs do come from instead of implying
     // something is broken.
+    //
+    // The second sentence used to describe the SDK's `publishes` flag out loud
+    // — "answers searches rather than publishing a front page" — which is a
+    // fact about the plugin contract handed to somebody who came here to listen
+    // to music. What they need is the difference in how this library is used:
+    // it is a place you ask, not a place you wander. That is the same fact said
+    // as an instruction, and it costs nobody a mental model of the host.
     return EmptyState(
       headline: standing.publishes ? 'NOTHING\nTO SHOW.' : 'SEARCH\nTO BEGIN.',
       message: standing.publishes
           ? '${library.name} is connected but published nothing to browse just '
               'now. Search in Explore and what it finds will appear here.'
-          : '${library.name} answers searches rather than publishing a front '
-              'page. Search in Explore and what it finds will appear here.',
+          : '${library.name} is searched rather than browsed. Look for an '
+              'artist, an album or a song in Explore, and whatever it finds '
+              'will be listed here.',
     );
   }
 }

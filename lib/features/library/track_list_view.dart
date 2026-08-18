@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
+import '../../core/models/music_library.dart';
 import '../../core/models/track.dart';
 import '../../core/models/track_availability.dart';
 import '../../core/services/app_role.dart';
@@ -12,7 +13,7 @@ import '../../core/utils/haptics.dart';
 import '../../core/utils/touch.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_page.dart';
-import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
+import '../../core/widgets/common.dart' hide SectionHeader;
 import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
 import '../player/play_actions.dart';
@@ -731,7 +732,7 @@ Future<void> showUnavailableTrack(
           },
         ),
       AdaptiveAction(
-        label: device == null ? 'Connect a library' : 'Your libraries',
+        label: device == null ? LibraryWords.connect : 'Your libraries',
         subtitle: device == null
             ? 'Connect the library this music is kept in.'
             : null,

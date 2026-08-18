@@ -6,7 +6,8 @@ import '../../core/models/collections.dart';
 import '../../core/services/library_store.dart';
 import '../../core/widgets/app_page.dart';
 import '../../design/design.dart';
-import '../albums/albums_screen.dart' show EditorialGrid, EditorialMasthead;
+import '../albums/albums_screen.dart'
+    show EditorialGrid, EditorialMasthead, NoMusicYet;
 
 /// Every artist, as a spread of circles at different sizes.
 ///
@@ -31,11 +32,14 @@ class ArtistsScreen extends StatelessWidget {
     final gutter = Layout.gutter(Layout.of(context));
 
     if (artists.isEmpty) {
-      const empty = EmptyState(
+      // The same first-session screen as the albums listing, and it carries
+      // the same offer for the same reason — see [NoMusicYet].
+      final empty = NoMusicYet(
         headline: 'NO ARTISTS\nYET.',
-        message: "Artists are grouped automatically from your songs' tags.",
+        message: 'Artists group themselves out of your songs, so somebody '
+            'appears here as soon as their music does. Nobody has arrived yet.',
       );
-      return embedded ? empty : const SafeArea(child: empty);
+      return embedded ? empty : SafeArea(child: empty);
     }
 
     final view = CustomScrollView(

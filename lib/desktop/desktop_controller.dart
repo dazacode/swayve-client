@@ -7,6 +7,8 @@ import 'package:path/path.dart' as p;
 
 import '../core/app_info.dart';
 import '../core/database/app_database.dart';
+import '../core/diagnostics/log.dart';
+import '../core/diagnostics/log_event.dart';
 import '../core/models/device.dart';
 import '../core/models/intake.dart';
 import '../core/models/invite.dart';
@@ -65,7 +67,12 @@ class DesktopController extends ChangeNotifier {
     _discovery = DiscoveryResponder(statusProvider: _currentStatus);
     _watcher = FolderWatcher(
       onChanged: () => rescan(reason: ScanReason.watcher),
-      onError: (error) => _setWarning(_describe(error)),
+      onError: (error) => _setWarning(
+        _describe(error),
+        subsystem: LogSubsystem.scanner,
+        note: 'Folder watcher stopped',
+        error: error,
+      ),
     );
     intake = IntakeService(db: _db);
     intake.addListener(notifyListeners);
@@ -217,7 +224,13 @@ class DesktopController extends ChangeNotifier {
       } catch (error) {
         // Sharing the UDP port fails if another instance is up; pairing by QR
         // still works, so this is a warning rather than an error.
-        _setWarning('Device discovery unavailable: ${_describe(error)}');
+        _setWarning(
+          'Device discovery unavailable: ${_describe(error)}',
+          subsystem: LogSubsystem.network,
+          note: 'Discovery responder could not start',
+          data: {'port': _serverPort},
+          error: error,
+        );
       }
     }
     notifyListeners();
@@ -246,7 +259,12 @@ class DesktopController extends ChangeNotifier {
         initialDirectory: _musicFolder,
       );
     } catch (error) {
-      _setWarning('Could not open the folder picker: ${_describe(error)}');
+      _setWarning(
+        'Could not open the folder picker: ${_describe(error)}',
+        subsystem: LogSubsystem.storage,
+        note: 'Folder picker could not be opened',
+        error: error,
+      );
       return;
     }
     if (selected == null) return;
@@ -255,7 +273,12 @@ class DesktopController extends ChangeNotifier {
 
   Future<void> setMusicFolder(String path) async {
     if (!Directory(path).existsSync()) {
-      _setWarning('That folder no longer exists.');
+      _setWarning(
+        'That folder no longer exists.',
+        subsystem: LogSubsystem.storage,
+        note: 'Music folder is gone',
+        data: {'folder': path},
+      );
       return;
     }
 
@@ -297,6 +320,10 @@ class DesktopController extends ChangeNotifier {
         _setWarning(
           'Could not create ${p.basename(path)}: '
           '${error.osError?.message ?? error.message}',
+          subsystem: LogSubsystem.storage,
+          note: 'Library folder could not be created',
+          data: {'folder': path},
+          error: error,
         );
         return;
       }
@@ -362,7 +389,12 @@ class DesktopController extends ChangeNotifier {
   }) async {
     final sandbox = _musicFolder;
     if (sandbox == null) {
-      _setWarning('Choose where your library should live first.');
+      _setWarning(
+        'Choose where your library should live first.',
+        subsystem: LogSubsystem.storage,
+        note: 'Intake asked for before a library folder was chosen',
+        data: {'places': places.length},
+      );
       return null;
     }
 
@@ -376,7 +408,13 @@ class DesktopController extends ChangeNotifier {
       if (batch != null) await _rescanAfterIntake(batch.id);
       return batch;
     } catch (error) {
-      _setWarning('Could not bring your music in: ${_describe(error)}');
+      _setWarning(
+        'Could not bring your music in: ${_describe(error)}',
+        subsystem: LogSubsystem.storage,
+        note: 'Intake failed',
+        data: {'places': places.length, 'mode': mode.name},
+        error: error,
+      );
       return null;
     } finally {
       _watcher.resume();
@@ -394,8 +432,13 @@ class DesktopController extends ChangeNotifier {
       await intake.resume(unfinished.id, sandboxPath: sandbox);
       await _rescanAfterIntake(unfinished.id);
     } catch (error) {
-      _setWarning('Could not finish bringing your music in: '
-          '${_describe(error)}');
+      _setWarning(
+        'Could not finish bringing your music in: ${_describe(error)}',
+        subsystem: LogSubsystem.storage,
+        note: 'Interrupted intake could not be resumed',
+        data: {'batch': unfinished.id},
+        error: error,
+      );
     } finally {
       _watcher.resume();
     }
@@ -510,14 +553,53 @@ class DesktopController extends ChangeNotifier {
       _issues = result.issues;
       _lastScanAt = DateTime.now();
 
+      // The other half of the swallowing. [issues] is the per-file record of
+      // everything the scan walked past — an unreadable file, a tag it could
+      // not parse — and like [warning] it is a field nothing on screen reads.
+      // A person does not need a list of forty filenames, so this is a log
+      // fact rather than an interface one: the count is what says whether a
+      // library is quietly half the size it should be, and the distinct
+      // reasons are what say why without turning one scan into forty lines.
+      if (result.issues.isNotEmpty) {
+        final reasons = <String, int>{};
+        for (final issue in result.issues) {
+          reasons[issue.reason] = (reasons[issue.reason] ?? 0) + 1;
+        }
+        Log.warn(
+          LogSubsystem.scanner,
+          'Files the scan could not take',
+          data: {
+            'files': result.issues.length,
+            'read': result.upserts.length,
+            // Nested rather than spread into the top level: a reason is a
+            // string the scanner chose, and one of them landing on a key this
+            // map already uses would silently overwrite a count.
+            'reasons': reasons,
+          },
+        );
+      }
+
       if (result.upserts.isNotEmpty || removedIds.isNotEmpty) {
         _bumpLibraryVersion();
         _library.reload();
       }
     } on FileSystemException catch (error) {
-      _setWarning('Music folder unavailable: ${error.osError?.message ?? error.message}');
+      _setWarning(
+        'Music folder unavailable: '
+        '${error.osError?.message ?? error.message}',
+        subsystem: LogSubsystem.scanner,
+        note: 'Music folder could not be read',
+        data: {'folder': folder, 'reason': reason.name},
+        error: error,
+      );
     } catch (error) {
-      _setWarning('Scan failed: ${_describe(error)}');
+      _setWarning(
+        'Scan failed: ${_describe(error)}',
+        subsystem: LogSubsystem.scanner,
+        note: 'Scan failed',
+        data: {'folder': folder, 'reason': reason.name},
+        error: error,
+      );
     } finally {
       _stopProgressTicker();
       _isScanning = false;
@@ -676,7 +758,36 @@ class DesktopController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _setWarning(String message) {
+  /// The one way this controller says something went wrong.
+  ///
+  /// Every caught failure on the computer lands here, and until Beta 1 that was
+  /// the end of it: [warning] is a string no widget has ever read, so nine
+  /// distinct failures — a watcher that died, discovery that could not bind, a
+  /// folder picker that would not open, a sandbox that could not be created,
+  /// two intake runs, and both ways a scan can fail — were caught, described in
+  /// a full sentence, and then dropped on the floor. The machine that owns
+  /// everybody's music was the quietest part of the product.
+  ///
+  /// So this now writes to both audiences at once, which is the rule the
+  /// diagnostics work is built on: [message] is what a person would be shown,
+  /// and [note] is one clause for whoever reads the log afterwards, with the
+  /// exception itself attached rather than flattened into prose. They are
+  /// separate parameters because they are genuinely different sentences — the
+  /// person needs to know what to do, the developer needs to know what threw —
+  /// and a single string cannot be both without being poor at one of them.
+  ///
+  /// [warning] is deliberately still set. Routing these into the log is the
+  /// honest minimum for a beta, not a substitute for surfacing them; whatever
+  /// eventually reads this field gets the same nine failures it always should
+  /// have had, and now they survive the app being closed as well.
+  void _setWarning(
+    String message, {
+    required LogSubsystem subsystem,
+    required String note,
+    Object? error,
+    Map<String, Object?>? data,
+  }) {
+    Log.warn(subsystem, note, data: data, error: error);
     _warning = message;
     notifyListeners();
   }

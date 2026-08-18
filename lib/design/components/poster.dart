@@ -5,7 +5,9 @@ import 'package:flutter/widgets.dart';
 import '../theme/poster_palette.dart';
 import '../theme/music_theme.dart';
 import '../tokens/app_motion.dart';
+import '../tokens/app_space.dart';
 import '../tokens/app_type.dart';
+import 'pressable.dart';
 
 /// A region that takes its entire colour from the record it is showing.
 ///
@@ -457,15 +459,21 @@ class PosterTabs extends StatelessWidget {
       child: Row(
         children: [
           for (var i = 0; i < labels.length; i++) ...[
-            if (i > 0) const SizedBox(width: 20),
+            if (i > 0) const SizedBox(width: AppSpace.lg),
             Semantics(
               button: true,
               selected: i == index,
               label: labels[i],
               excludeSemantics: true,
-              child: GestureDetector(
+              // A masthead tab sits on a poster field, so there is no wash it
+              // could be seen through — it compresses instead, and clicks
+              // rather than taps, because choosing a tab is a selection. See
+              // [Pressable].
+              child: Pressable(
                 onTap: () => onChanged(i),
-                behavior: HitTestBehavior.opaque,
+                overlay: false,
+                pressedScale: Pressable.cardScale,
+                haptic: PressHaptic.toggle,
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,

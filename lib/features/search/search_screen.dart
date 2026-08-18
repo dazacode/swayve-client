@@ -8,6 +8,7 @@ import '../../core/database/app_database.dart';
 import '../../core/models/track.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
+import '../../core/utils/touch.dart';
 import '../../core/widgets/app_input.dart';
 import '../../core/widgets/app_page.dart';
 import '../../design/design.dart';
@@ -251,13 +252,19 @@ class _FilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The row height for a pill control, same as `SettingsChip`'s own
-    // `minHeight: AppSpace.xl` — not a new number, the existing one for this
-    // exact shape (§8's pill-carries-meaning case) read as a fixed height
-    // instead of a constraint, because this row scrolls horizontally rather
-    // than stacking.
+    // The full touch minimum, not the 32 a pill wants to be.
+    //
+    // This row was set to `AppSpace.xl` on the reasoning that it is the same
+    // figure `SettingsChip` uses for the same shape. The pass that grew the
+    // browse chips on Explore and the section chips on Songs to
+    // [AppTouch.minTarget] left a comment at both — *a 32pt pill is exactly the
+    // size of target a thumb misses* — and did not reach this one. Search is
+    // the screen somebody uses one-handed while walking.
+    //
+    // [AppTouch.minTarget] rather than a constant, so the desktop keeps the 32
+    // a cursor needs and only a touchscreen pays the extra twelve points.
     return SizedBox(
-      height: AppSpace.xl,
+      height: AppTouch.minTarget,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: _Filter.values.length,
@@ -272,33 +279,31 @@ class _FilterBar extends StatelessWidget {
             selected: active,
             label: filter.label,
             excludeSemantics: true,
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: GestureDetector(
-                onTap: () => onSelect(filter),
-                behavior: HitTestBehavior.opaque,
-                child: AnimatedContainer(
-                  duration: AppMotion.of(context, AppMotion.fast),
-                  alignment: Alignment.center,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: AppSpace.md),
-                  decoration: BoxDecoration(
-                    color: active
-                        ? music.surfaceRaised
-                        : const Color(0x00000000),
-                    borderRadius: AppRadii.allPill,
-                    border: Border.all(
-                      color:
-                          active ? music.dividerStrong : music.divider,
-                    ),
+            // The chip's own fill is opaque when it is selected, so a wash
+            // drawn behind it would only be visible on the unselected ones.
+            // A chip compresses instead — see [Pressable.cardScale] — and it
+            // clicks, because choosing a filter is a selection rather than a
+            // navigation.
+            child: Pressable(
+              onTap: () => onSelect(filter),
+              overlay: false,
+              pressedScale: Pressable.cardScale,
+              haptic: PressHaptic.toggle,
+              child: AnimatedContainer(
+                duration: AppMotion.of(context, AppMotion.fast),
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
+                decoration: BoxDecoration(
+                  color: active ? music.surfaceRaised : Colors.transparent,
+                  borderRadius: AppRadii.allPill,
+                  border: Border.all(
+                    color: active ? music.dividerStrong : music.divider,
                   ),
-                  child: Text(
-                    filter.label,
-                    style: AppType.control.copyWith(
-                      color: active
-                          ? music.textPrimary
-                          : music.textSecondary,
-                    ),
+                ),
+                child: Text(
+                  filter.label,
+                  style: AppType.control.copyWith(
+                    color: active ? music.textPrimary : music.textSecondary,
                   ),
                 ),
               ),
@@ -466,38 +471,34 @@ class _RecentSearches extends StatelessWidget {
                 button: true,
                 label: 'Search for $term',
                 excludeSemantics: true,
-                child: MouseRegion(
-                  cursor: SystemMouseCursors.click,
-                  child: GestureDetector(
-                    onTap: () => onSelect(term),
-                    behavior: HitTestBehavior.opaque,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        minHeight: AppSizes.minTouchTarget,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.history_rounded,
-                            size: 18,
-                            color: context.music.textDisabled,
+                child: Pressable(
+                  onTap: () => onSelect(term),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: AppSizes.minTouchTarget,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.history_rounded,
+                          size: 18,
+                          color: context.music.textDisabled,
+                        ),
+                        const SizedBox(width: AppSpace.sm),
+                        Expanded(
+                          child: Text(
+                            term,
+                            style: AppType.body,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          const SizedBox(width: AppSpace.sm),
-                          Expanded(
-                            child: Text(
-                              term,
-                              style: AppType.body,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          Icon(
-                            Icons.north_west_rounded,
-                            size: 16,
-                            color: context.music.textDisabled,
-                          ),
-                        ],
-                      ),
+                        ),
+                        Icon(
+                          Icons.north_west_rounded,
+                          size: 16,
+                          color: context.music.textDisabled,
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -514,7 +515,7 @@ class _RecentSearches extends StatelessWidget {
 ///
 /// The shape of the image is what says which one it is, so there is no type
 /// label on the row (§5).
-class _ResultRow extends StatefulWidget {
+class _ResultRow extends StatelessWidget {
   const _ResultRow({
     required this.title,
     required this.subtitle,
@@ -537,13 +538,6 @@ class _ResultRow extends StatefulWidget {
   final Widget? like;
 
   @override
-  State<_ResultRow> createState() => _ResultRowState();
-}
-
-class _ResultRowState extends State<_ResultRow> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
     final music = context.music;
 
@@ -555,16 +549,16 @@ class _ResultRowState extends State<_ResultRow> {
     // it, which is the arrangement [MusicTrackRow] already uses.
     final body = Semantics(
       button: true,
-      label: '${widget.title}, ${widget.subtitle}',
-      onTap: widget.onTap,
+      label: '$title, $subtitle',
+      onTap: onTap,
       excludeSemantics: true,
       child: Row(
         children: [
           MusicArtwork(
             size: AppSizes.rowArtwork,
-            shape: widget.shape,
-            path: widget.artworkPath,
-            label: widget.title,
+            shape: shape,
+            path: artworkPath,
+            label: title,
           ),
           const SizedBox(width: AppSpace.sm),
           Expanded(
@@ -573,13 +567,13 @@ class _ResultRowState extends State<_ResultRow> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  widget.title,
+                  title,
                   style: AppType.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 Text(
-                  widget.subtitle,
+                  subtitle,
                   // The second line of a result row is what it belongs to, not
                   // what was searched for, so it takes the secondary step
                   // rather than inheriting the primary ink the title above it
@@ -597,41 +591,28 @@ class _ResultRowState extends State<_ResultRow> {
       ),
     );
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        behavior: HitTestBehavior.opaque,
-        // The row's semantics are [body]'s. Left in, this detector would add a
-        // second tappable node with no label wrapped around the labelled one.
-        excludeFromSemantics: true,
-        child: AnimatedContainer(
-          duration: AppMotion.of(context, AppMotion.instant),
-          decoration: BoxDecoration(
-            color: _hovered ? music.rowHover : const Color(0x00000000),
-            borderRadius: AppRadii.allSmall,
+    // Hover on the desktop and a press everywhere — see [Pressable]. This row
+    // is the whole of a search result, and it used to answer a finger with
+    // nothing at all while the screen behind it was still resolving.
+    return Pressable(
+      onTap: onTap,
+      padding: const EdgeInsets.all(AppSpace.xs),
+      child: Row(
+        children: [
+          Expanded(child: body),
+          if (like != null) ...[
+            const SizedBox(width: AppSpace.xxs),
+            like!,
+          ],
+          // Kept even beside the heart: it is what says the row opens
+          // something, and a row whose only trailing mark is a control
+          // reads as a control rather than as a destination.
+          Icon(
+            Icons.chevron_right_rounded,
+            size: 20,
+            color: music.textDisabled,
           ),
-          padding: const EdgeInsets.all(AppSpace.xs),
-          child: Row(
-            children: [
-              Expanded(child: body),
-              if (widget.like != null) ...[
-                const SizedBox(width: AppSpace.xxs),
-                widget.like!,
-              ],
-              // Kept even beside the heart: it is what says the row opens
-              // something, and a row whose only trailing mark is a control
-              // reads as a control rather than as a destination.
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 20,
-                color: music.textDisabled,
-              ),
-            ],
-          ),
-        ),
+        ],
       ),
     );
   }

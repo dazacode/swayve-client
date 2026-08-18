@@ -4,6 +4,7 @@ import '../theme/music_theme.dart';
 import '../tokens/app_motion.dart';
 import '../tokens/app_space.dart';
 import '../tokens/app_type.dart';
+import 'pressable.dart';
 
 /// The place technical detail is allowed to live.
 ///
@@ -56,35 +57,38 @@ class AdvancedDisclosureState extends State<AdvancedDisclosure> {
           expanded: _open,
           label: widget.label,
           excludeSemantics: true,
-          child: MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: GestureDetector(
-              onTap: () => setState(() => _open = !_open),
-              behavior: HitTestBehavior.opaque,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    AnimatedRotation(
-                      turns: _open ? 0.25 : 0,
-                      duration: AppMotion.of(context, AppMotion.fast),
-                      curve: AppMotion.curve,
-                      child: Icon(
-                        Icons.chevron_right_rounded,
-                        size: 16,
-                        color: context.music.textDisabled,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpace.xxs),
-                    Text(
-                      widget.label.toUpperCase(),
-                      style: AppType.utility
-                          .copyWith(color: context.music.textSecondary),
-                    ),
-                  ],
+          // A row of eleven-point uppercase type is the smallest thing in the
+          // product anybody is asked to press, so it is also the one that most
+          // needs to answer — see [Pressable]. The toggle clicks rather than
+          // taps: opening a drawer is a state somebody set, not a place they
+          // went.
+          child: Pressable(
+            onTap: () => setState(() => _open = !_open),
+            haptic: PressHaptic.toggle,
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpace.xxs,
+              vertical: AppSpace.xs,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedRotation(
+                  turns: _open ? 0.25 : 0,
+                  duration: AppMotion.of(context, AppMotion.fast),
+                  curve: AppMotion.curve,
+                  child: Icon(
+                    Icons.chevron_right_rounded,
+                    size: 16,
+                    color: context.music.textDisabled,
+                  ),
                 ),
-              ),
+                const SizedBox(width: AppSpace.xxs),
+                Text(
+                  widget.label.toUpperCase(),
+                  style: AppType.utility
+                      .copyWith(color: context.music.textSecondary),
+                ),
+              ],
             ),
           ),
         ),
@@ -132,6 +136,16 @@ class DetailRow extends StatelessWidget {
   final String value;
   final Widget? trailing;
 
+  /// The width of the label column, so that a run of these lines up into a
+  /// table rather than reading as a stack of sentences.
+  ///
+  /// Two of the largest spacing step rather than the 132 that used to be
+  /// written here. The exact figure does not matter — what matters is that
+  /// every one of these rows agrees on it and that it is expressible in the
+  /// scale, so that a widened column is a change to one token multiple rather
+  /// than to a number somebody measured off a screenshot once.
+  static const double _labelColumn = AppSpace.xxxl * 2;
+
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -140,7 +154,7 @@ class DetailRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 132,
+            width: _labelColumn,
             child: Text(
               label,
               style: AppType.metadata

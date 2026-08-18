@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
+import '../../core/models/music_library.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/sync_activity.dart';
 import '../../core/utils/formatting.dart';
@@ -12,7 +13,7 @@ import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
 // For [showAppMessage] — hiding its own `EmptyState`/`SectionHeader`, which
 // are older duplicates of the ones `design/design.dart` already provides.
-import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
+import '../../core/widgets/common.dart' hide SectionHeader;
 import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
 import 'settings_kit.dart';
@@ -197,7 +198,8 @@ class _SyncSection extends StatelessWidget {
           ],
           SettingsActions([
             SettingsAction(
-              label: mobile.isPaired ? 'Your libraries' : 'Connect a library',
+              label:
+                  mobile.isPaired ? 'Your libraries' : LibraryWords.connect,
               onPressed: () => AppNavigator.openSync(context),
             ),
             // Moved from the old settings root's "Remove" section, where it sat

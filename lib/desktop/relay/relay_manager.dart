@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/database/app_database.dart';
+import '../../core/diagnostics/log.dart';
+import '../../core/diagnostics/log_event.dart';
 import '../../core/services/app_paths.dart';
 import 'cloudflared_binary.dart';
 
@@ -42,8 +44,37 @@ class RelayStatus {
   /// Set only once [state] is [RelayState.running].
   final String? publicUrl;
 
-  /// Set only once [state] is [RelayState.failed].
+  /// Why it is not running, as a sentence for the person at this computer.
+  ///
+  /// Set only once [state] is [RelayState.failed]. This is shown verbatim on
+  /// the Sharing screen, which is why nothing that reaches it is allowed to
+  /// be an exception's `toString`, an exit code, or the name of the program
+  /// this feature happens to run underneath. None of those three are things
+  /// somebody chose to install or can do anything about; the matching detail
+  /// goes to the log instead, at the moment the status is set.
   final String? error;
+}
+
+/// A relay failure that already knows how to explain itself.
+///
+/// The two places that give up on a tunnel used to `throw Exception(...)`,
+/// and [RelayManager.start] caught it and put `'$error'` on screen — which
+/// rendered the literal word `Exception: ` in front of a developer's
+/// sentence, on the Sharing screen, in a product that has an error style. The
+/// exception now carries the two halves separately: [message] is what the
+/// screen gets, [detail] is what the log gets, and neither is asked to do the
+/// other's job.
+class _RelayFailure implements Exception {
+  const _RelayFailure(this.message, this.detail);
+
+  /// A sentence for the Sharing screen.
+  final String message;
+
+  /// What actually happened, for the log.
+  final String detail;
+
+  @override
+  String toString() => detail;
 }
 
 /// Runs cloudflared as a subprocess so a Library Card's invite can be
@@ -104,11 +135,25 @@ class RelayManager extends ChangeNotifier {
       overridePath: _db.getSetting(SettingKeys.relayCloudflaredPath),
     );
     if (!lookup.isAvailable) {
+      // `CloudflaredLookup.message` names the program, a PowerShell script and
+      // Windows Security. Every one of those is true and none of them is the
+      // person's business: they turned on a switch called off-Wi-Fi sharing,
+      // and what they need to know is that it cannot start here. The whole
+      // sentence, plus whatever the lookup saw, goes to the log so that the
+      // one person who *can* act on it — whoever reads a diagnostics export —
+      // still gets it in full.
+      Log.error(
+        LogSubsystem.network,
+        'Relay binary unavailable',
+        data: {'problem': '${lookup.problem}', 'detail': lookup.detail},
+        error: lookup.message,
+      );
       _setStatus(
         RelayStatus(
           state: RelayState.failed,
           mode: mode,
-          error: lookup.message,
+          error: 'This computer cannot share outside this Wi‑Fi network. '
+              'Everything on this network still works as it did.',
         ),
       );
       return;
@@ -122,9 +167,26 @@ class RelayManager extends ChangeNotifier {
       } else {
         await _runNamedTunnel(lookup.binary!.path, port);
       }
-    } catch (error) {
+    } catch (error, stack) {
+      Log.error(
+        LogSubsystem.network,
+        'Relay failed to start',
+        data: {'mode': mode.name},
+        error: error,
+        stack: stack,
+      );
       _setStatus(
-        RelayStatus(state: RelayState.failed, mode: mode, error: '$error'),
+        RelayStatus(
+          state: RelayState.failed,
+          mode: mode,
+          // A [_RelayFailure] has already been written for a reader. Anything
+          // else is a genuine surprise, and the honest thing to say about a
+          // surprise is what it cost rather than what it was.
+          error: error is _RelayFailure
+              ? error.message
+              : 'Off‑Wi‑Fi sharing did not start. Try again, or leave it off '
+                  'and share on this network.',
+        ),
       );
     }
   }
@@ -162,11 +224,21 @@ class RelayManager extends ChangeNotifier {
     // would otherwise overwrite with a false alarm.
     if (_process == null) return;
     _process = null;
+    // The exit code and the program that produced it are the log's business.
+    // Nobody at this computer asked for cloudflared, chose it, or can read an
+    // exit status; what they can act on is that sharing is off and can be
+    // switched back on.
+    Log.error(
+      LogSubsystem.network,
+      'Relay process exited unexpectedly',
+      data: {'exit': code, 'mode': '${_status.mode?.name}'},
+    );
     _setStatus(
       RelayStatus(
         state: RelayState.failed,
         mode: _status.mode,
-        error: 'cloudflared stopped unexpectedly (exit $code).',
+        error: 'Off‑Wi‑Fi sharing stopped on its own. Turn it back on to keep '
+            'invites working from anywhere.',
       ),
     );
   }
@@ -209,7 +281,11 @@ class RelayManager extends ChangeNotifier {
       process.kill(ProcessSignal.sigkill);
       await _stderrSub?.cancel();
       _stderrSub = null;
-      throw Exception('cloudflared did not report a tunnel address in time.');
+      throw const _RelayFailure(
+        'Sharing outside this Wi‑Fi network did not come up in time. Check '
+            "this computer's internet connection and try again.",
+        'cloudflared did not report a tunnel address within 20 seconds.',
+      );
     }
 
     _process = process;
@@ -345,7 +421,11 @@ class RelayManager extends ChangeNotifier {
       SettingKeys.relayNamedCredentialsPath,
     );
     if (tunnelId == null || hostname == null || credentialsPath == null) {
-      throw Exception('No named tunnel has been set up yet.');
+      throw const _RelayFailure(
+        'This library has no permanent address set up yet. Share with a '
+            'temporary one instead, or finish setting one up.',
+        'Named tunnel requested with no id, hostname or credentials stored.',
+      );
     }
 
     // Rewritten on every start rather than trusted from last time — the port

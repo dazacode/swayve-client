@@ -7,8 +7,12 @@ import 'package:just_audio_background/just_audio_background.dart';
 import 'package:sound_engine/sound_engine.dart';
 
 import 'app/app.dart';
+import 'core/app_info.dart';
 import 'core/audio/launch_sting.dart';
 import 'core/database/app_database.dart';
+import 'core/diagnostics/crash_reporter.dart';
+import 'core/diagnostics/log.dart';
+import 'core/diagnostics/log_event.dart';
 import 'core/plugins/plugin_catalog.dart';
 import 'core/plugins/plugin_downloader.dart';
 import 'core/plugins/plugin_manager.dart';
@@ -27,8 +31,31 @@ import 'desktop/desktop_controller.dart';
 import 'desktop/metadata/metadata_service.dart';
 import 'mobile/mobile_controller.dart';
 
-Future<void> main() async {
+/// The process, and the net underneath it.
+///
+/// Everything the app does happens inside one guarded zone, which is the only
+/// place an uncaught *asynchronous* error can be seen at all. A `Future` that
+/// fails with nobody awaiting it does not reach [FlutterError.onError] and does
+/// not reach the `try` below — without this it reaches nothing, and a beta
+/// tester's crash is a report that says "it closed" and no more.
+///
+/// The zone is the outermost thing in the process on purpose. Installing it
+/// after `ensureInitialized`, or around `runApp` alone, would leave the window
+/// of startup where the most interesting failures actually live — opening the
+/// database, resolving storage, waking the audio stack — outside the net.
+void main() {
+  runZonedGuarded(_run, (error, stack) => CrashReporter.report(error, stack));
+}
+
+Future<void> _run() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Before anything that can fail, and before any storage exists to write to.
+  // [CrashReporter] holds what it catches in memory until [Log.attachFile]
+  // gives it somewhere to put it, which is exactly the ordering a crash during
+  // bootstrap needs: the failure most worth recording is the one that happens
+  // before the app has finished becoming able to record anything.
+  CrashReporter.install();
 
   // The design-system catalogue, for looking at every component at once
   // without walking the application to find them:
@@ -119,12 +146,62 @@ Future<void> main() async {
         androidNotificationChannelId: 'dev.seanmusic.music_sync.playback',
         androidNotificationChannelName: 'Playback',
         androidNotificationOngoing: true,
+        // Named rather than left to default, and the default is the reason.
+        // Unset, this is `mipmap/ic_launcher` — the full-colour launcher
+        // bitmap — and Android draws a status icon from its alpha channel
+        // alone, so an opaque PNG arrives as a solid white square. The sync
+        // notification has always passed a proper monochrome vector and looked
+        // right; playback is the notification every listener sees constantly
+        // and was the one getting the blob.
+        androidNotificationIcon: 'drawable/ic_stat_playback',
         preloadArtwork: true,
+        // Preloading without a ceiling is how a phone runs out of memory
+        // holding a picture nobody is looking at. A 3000×3000 embedded cover —
+        // ordinary in a FLAC rip — decodes to roughly 36MB, kept alive for the
+        // lock screen and the notification for as long as the song plays. The
+        // lock screen is a few hundred points across; 512 is already generous
+        // for it, and it is the difference between a beta tester's older
+        // Android phone playing an album and killing the app halfway through.
+        artDownscaleWidth: 512,
+        artDownscaleHeight: 512,
       );
     }
 
     final paths = await AppPaths.init(role);
+
+    // The log gets somewhere to live as early as there is anywhere at all —
+    // the line after storage resolves, and before the database is opened. That
+    // ordering is the point: opening the database is the first thing in this
+    // function that touches a file somebody else's disk might refuse, and a
+    // logger attached afterwards would be a logger that cannot record the one
+    // failure it was most needed for.
+    //
+    // Never awaited for its own sake and never allowed to matter: attaching
+    // cannot throw, and a directory that refuses to be written to simply
+    // leaves the in-memory ring running — the Diagnostics screen still has the
+    // session, and only the part that survives a relaunch is lost.
+    await Log.attachFile(paths.root);
+
     final database = AppDatabase.open(paths.databaseFile);
+    Log.info(LogSubsystem.database, 'Library database opened');
+
+    // Read once, here, rather than watched: the level a log is written at has
+    // to be decided before the first event, and a switch that only took effect
+    // on the events after somebody flipped it is a switch that cannot be used
+    // to investigate what already happened. The Diagnostics screen sets the
+    // static directly as well, so turning it on is live for everything after
+    // the tap and this line is only about what the *next* launch starts as.
+    Log.verbose = database.getBoolSetting(SettingKeys.verboseLogging);
+
+    Log.info(
+      LogSubsystem.app,
+      'Application launched',
+      data: {
+        'build': kBuildLabel,
+        'role': role.name,
+        'platform': Platform.operatingSystem,
+      },
+    );
 
     // The splash's sting, decoded now so that the first frame can simply play
     // it. Started here rather than from the widget that fires it because the
@@ -237,8 +314,26 @@ Future<void> main() async {
       ),
     );
   } catch (error, stackTrace) {
-    debugPrint('Fatal startup error: $error\n$stackTrace');
-    runApp(StartupErrorApp(message: '$error'));
+    // Recorded twice, deliberately, because the two records answer different
+    // questions. [CrashReporter] files it where a relaunch can still find it —
+    // a startup that fails is a startup nobody can open Diagnostics after — and
+    // [Log.fatal] puts it in the session's own stream so that the *next* thing
+    // to read the log sees it in sequence with whatever got as far as running.
+    CrashReporter.report(error, stackTrace, origin: 'startup');
+    Log.fatal(
+      LogSubsystem.app,
+      'Startup failed',
+      error: error,
+      stack: stackTrace,
+    );
+    await Log.flush();
+
+    // What reaches the screen is not what reaches the log. `$error` here is a
+    // `FileSystemException` or a `SqliteException` — true, and no use at all to
+    // somebody holding a phone — so [StartupErrorApp] is given the one sentence
+    // that describes what they can do about it, and the exception stays in the
+    // file the Diagnostics export reads.
+    runApp(const StartupErrorApp());
   }
 }
 

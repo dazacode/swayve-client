@@ -188,18 +188,23 @@ class _EqualizerSection extends StatelessWidget {
     return SettingsSection(
       title: 'Equaliser',
       rows: [
-        SettingsSwitchRow(
-          title: 'Equaliser',
-          // The engine's own account of itself, rather than a name: whether it
-          // runs the whole chain and at what precision are things the platform
-          // reports, and a screen that printed "64-bit" from a version check in
-          // Dart would be flattering a half-finished port.
-          subtitle: sound.hasEngine
-              ? 'Ten bands, run by ${sound.engine.detail}.'
-              : null,
-          value: sound.enabled && sound.hasEngine,
-          onChanged: sound.hasEngine ? sound.setEnabled : (_) {},
-        ),
+        if (sound.hasEngine)
+          SettingsSwitchRow(
+            title: 'Equaliser',
+            // The engine's own account of itself, rather than a name: whether
+            // it runs the whole chain and at what precision are things the
+            // platform reports, and a screen that printed "64-bit" from a
+            // version check in Dart would be flattering a half-finished port.
+            subtitle: 'Ten bands, run by ${sound.engine.detail}.',
+            value: sound.enabled,
+            onChanged: sound.setEnabled,
+          )
+        else
+          _LockedSwitchRow(
+            title: 'Equaliser',
+            reason: 'There is no audio effect for ${_platformName()} in this '
+                'build, so there is nothing for this to switch on.',
+          ),
       ],
       footer: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -309,8 +314,71 @@ class _EqualizerSection extends StatelessWidget {
     );
   }
 
-  String _platformName() =>
-      defaultTargetPlatform == TargetPlatform.windows ? 'Windows' : 'this device';
+}
+
+/// What to call the machine this is running on, in a sentence about a missing
+/// effect. Top-level rather than a method on one section, because two sections
+/// now have to name it and a second copy would be a second answer.
+String _platformName() =>
+    defaultTargetPlatform == TargetPlatform.windows ? 'Windows' : 'this device';
+
+/// A switch that is off because it cannot be anything else, and the sentence
+/// saying why.
+///
+/// [SettingsSwitchRow] takes a non-nullable `onChanged`, so the two rows on
+/// this screen with nothing to change were handing it `(_) {}`. That is not a
+/// disabled control — it is a live one that accepts the press, animates the
+/// thumb the whole way across and then snaps it back, which reads as *the app
+/// rejected my setting* rather than as *this setting is not available*. It is
+/// also the only kind of disabled control the brief singles out: one that
+/// never says why.
+///
+/// So the row is drawn at the ground's disabled ink, cannot be reached by a
+/// pointer or a finger, is announced as disabled, and carries the reason where
+/// its subtitle would have been — because the reason *is* what somebody wants
+/// from the row at that moment.
+///
+/// A local widget rather than a flag on [SettingsSwitchRow] because that lives
+/// in the settings kit and this screen is the only one in the product with a
+/// control that can genuinely be unavailable. The day a second one appears,
+/// this belongs there with a nullable `onChanged` behind it.
+class _LockedSwitchRow extends StatelessWidget {
+  const _LockedSwitchRow({required this.title, required this.reason});
+
+  final String title;
+
+  /// One sentence, in the same voice as any other subtitle on the screen.
+  final String reason;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      enabled: false,
+      child: IgnorePointer(
+        // Both halves are needed. [IgnorePointer] is what stops the thumb
+        // travelling; the opacity is what says so before anybody tries.
+        child: Opacity(
+          opacity: _disabledOpacity,
+          child: SettingsSwitchRow(
+            title: title,
+            subtitle: reason,
+            value: false,
+            // Never called — nothing above can deliver a gesture to it.
+            onChanged: (_) {},
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// How far back a control that cannot be operated steps.
+  ///
+  /// The ground has a `textDisabled` ink for type, and no equivalent for a
+  /// platform switch — a `CupertinoSwitch` and a Material `Switch` both draw
+  /// their own track and thumb. Stepping the whole row back is the one
+  /// treatment that reaches both halves of it, and it lands the label at very
+  /// nearly the contrast `textDisabled` holds on either ground.
+  static const double _disabledOpacity = 0.45;
 }
 
 /// The stages either side of the ten bands.
@@ -354,14 +422,30 @@ class _ChainSection extends StatelessWidget {
         ],
       ),
       rows: [
-        SettingsSwitchRow(
-          title: 'Safety limiter',
-          subtitle: 'Last in the chain, and it should never engage. It is here '
-              'for the peak the headroom did not predict — a master already '
-              'mixed to the top of the scale, under a band somebody lifted.',
-          value: chain.limiter,
-          onChanged: sound.isProcessing ? sound.setLimiter : (_) {},
-        ),
+        if (sound.isProcessing)
+          SettingsSwitchRow(
+            title: 'Safety limiter',
+            subtitle:
+                'Last in the chain, and it should never engage. It is here '
+                'for the peak the headroom did not predict — a master already '
+                'mixed to the top of the scale, under a band somebody lifted.',
+            value: chain.limiter,
+            onChanged: sound.setLimiter,
+          )
+        else
+          _LockedSwitchRow(
+            title: 'Safety limiter',
+            // Two different reasons reach this row, and they are not the same
+            // problem: one is a build with no effect in it at all, the other
+            // is a chain somebody has switched off. Saying "unavailable" for
+            // both would leave the second one looking broken when it is one
+            // switch away from working.
+            reason: sound.hasEngine
+                ? 'The equaliser above is off, so nothing in the chain is in '
+                    'the path — including this.'
+                : 'There is no audio effect for ${_platformName()} in this '
+                    'build, so nothing in the chain is in the path.',
+          ),
         SettingsRow(
           label: 'What reaches the hardware',
           trailing: StatusLabel(

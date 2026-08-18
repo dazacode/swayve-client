@@ -7,13 +7,14 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/models/music_library.dart';
 import '../../core/models/invite.dart';
 import '../../core/networking/protocol.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_page.dart';
-import '../../core/widgets/common.dart' hide EmptyState, SectionHeader;
+import '../../core/widgets/common.dart' hide SectionHeader;
 import '../../design/design.dart';
 import '../../desktop/desktop_controller.dart';
 
@@ -154,7 +155,10 @@ class _LibraryCardScreenState extends State<LibraryCardScreen> {
                       : () => _copyInvite(
                           '$libraryName — ${library.trackCount} tracks, '
                           '${library.albumCount} albums. Open Swayve → '
-                          'Connect Library → Enter Code: '
+                          // Read by somebody who has the app open in front of
+                          // them and is looking for the words on screen, so it
+                          // has to be the words on screen — see [LibraryWords].
+                          '${LibraryWords.connect} → Enter Code: '
                           '${invite.shortCode}',
                         ),
                   child: const Text('Copy Invite'),

@@ -2477,5 +2477,38 @@ abstract final class SettingKeys {
   static const accentSource = 'accent_source';
   static const accentColor = 'accent_color';
 
+  /// Whether somebody has been through the first-launch introduction.
+  ///
+  /// Absent means "never seen it", which is the only reading that can be taken
+  /// from a missing row — and deliberately *not* inferred from anything else.
+  /// An upgrading install has a library, a pairing and possibly a plugin, and
+  /// would sail past an introduction it has never been shown; a fresh install
+  /// with a library restored from a backup has the same shape. The question
+  /// "has this person been introduced to the app" has one honest answer and it
+  /// is this row.
+  ///
+  /// Written the moment the flow is left, however it is left. Skipping is an
+  /// answer: an introduction that returns tomorrow because somebody chose
+  /// "I'll do this later" is not an introduction, it is a nag.
+  static const introDone = 'intro_done';
+
+  /// Which introduction they saw, so a later one can be offered again.
+  ///
+  /// Stored beside [introDone] rather than folded into it because the two
+  /// answer different questions. A build that adds a whole new source type has
+  /// something to say to somebody who was introduced before it existed, and
+  /// the alternative — clearing [introDone] on upgrade — cannot tell that
+  /// person apart from a stranger.
+  static const introVersion = 'intro_version';
+
+  /// Whether the log keeps [LogLevel.debug] events.
+  ///
+  /// Off by default, and the only thing in the diagnostics feature that is a
+  /// preference at all. Debug events are the ones written on the assumption
+  /// nobody is reading — a position poll, a frame decision — and a beta tester
+  /// carrying them for a week would be carrying a log rotated past every event
+  /// worth having.
+  static const verboseLogging = 'verbose_logging';
+
   const SettingKeys._();
 }

@@ -330,12 +330,19 @@ class _ResponseCurve extends StatelessWidget {
   final double sampleRate;
   final int? highlighted;
 
+  /// How tall the response plot is drawn.
+  ///
+  /// Off the spacing scale rather than the 116 that was written here: tall
+  /// enough that a shelf at ±12 dB is a visible slope and not a twitch, short
+  /// enough that the ten sliders under it are still on screen with it.
+  static const double _plotHeight = AppSpace.xxxl + AppSpace.xxl;
+
   @override
   Widget build(BuildContext context) {
     final music = context.music;
 
     return Container(
-      height: 116,
+      height: _plotHeight,
       width: double.infinity,
       // A plot well rather than a card: one surface value away from the canvas,
       // a hairline, and nothing else. It is holding a measurement, not

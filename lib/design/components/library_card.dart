@@ -74,14 +74,21 @@ class LibraryShareCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // The wordmark, set exactly as the desktop rail sets it —
-              // Geist Black, -1.1 tracking — because that is the whole of
-              // this product's wordmark and inventing a second treatment for
-              // it here would be a second identity, not a variant of one.
+              // The wordmark: Geist Black at -1.1 tracking, which is the
+              // whole of this product's wordmark — inventing a second
+              // treatment for it here would be a second identity rather than
+              // a variant of one.
+              //
+              // Set on [AppType.section] itself rather than on section with a
+              // 22 written over it. The size was the one part of this that was
+              // not coming from the scale, and a wordmark two points off the
+              // nearest step is not a decision anybody made — it is a number
+              // that was measured once. The desktop rail still writes its own
+              // 22 for the same six letters and should come to this the next
+              // time that file is open.
               Text(
                 'SWAYVE',
                 style: AppType.section.copyWith(
-                  fontSize: 22,
                   fontWeight: FontWeight.w900,
                   letterSpacing: -1.1,
                 ),

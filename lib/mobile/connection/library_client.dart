@@ -6,6 +6,8 @@ import 'dart:typed_data';
 import '../../core/app_info.dart';
 import '../../core/audio/audio_quality.dart';
 import '../../core/audio/sync_profile.dart';
+import '../../core/diagnostics/log.dart';
+import '../../core/diagnostics/log_event.dart';
 import '../../core/models/artist_profile.dart';
 import '../../core/models/device.dart';
 import '../../core/models/invite.dart';
@@ -47,13 +49,37 @@ enum ClientErrorKind {
 }
 
 class LibraryClientException implements Exception {
-  LibraryClientException(this.kind, this.message);
+  LibraryClientException(this.kind, this.message, {this.status, String? shown})
+      : _shown = shown;
 
   final ClientErrorKind kind;
   final String message;
 
+  /// Copy that fits this one failure better than its kind's does.
+  ///
+  /// [ClientErrorKind.unauthorized] is the case that needs it. Its standing
+  /// sentence — *connect again* — is right for a pairing that used to work
+  /// and has been revoked, and wrong for the very first attempt, where
+  /// nothing has been connected yet and the honest answer is that the code
+  /// was mistyped or has aged out. Both are 401s. Rather than split the kind
+  /// in two, the site that knows which one it is says so.
+  final String? _shown;
+
+  /// The HTTP status this failure came from, when it came from one.
+  ///
+  /// Carried for diagnostics and for nobody else. [message] and [userMessage]
+  /// used to spell the number out — `Pairing failed (HTTP 502).` was a real
+  /// sentence a tester could be shown — on the reasoning that some detail beat
+  /// none. It is the wrong detail: a person cannot do anything differently for
+  /// a 502 than for a 500, and the number turns a moment of "my phone won't
+  /// connect" into a moment of "this app is broken in a way I can't describe".
+  /// So the status lives here, goes into the log beside every one of these,
+  /// and reaches a bug report through [toString] — while the screen gets a
+  /// sentence about the library instead.
+  final int? status;
+
   /// A sentence suitable for showing directly in the interface.
-  String get userMessage => switch (kind) {
+  String get userMessage => _shown ?? switch (kind) {
         // "Library", not "your computer". These sentences are shown on the
         // phone about a machine that is not necessarily the phone owner's — it
         // may be a home server or somebody else's library — and the caller
@@ -79,7 +105,9 @@ class LibraryClientException implements Exception {
       };
 
   @override
-  String toString() => 'LibraryClientException($kind): $message';
+  String toString() => status == null
+      ? 'LibraryClientException($kind): $message'
+      : 'LibraryClientException($kind, status $status): $message';
 }
 
 /// A track as advertised by the computer.
@@ -281,6 +309,79 @@ class LibraryClient {
     return null;
   }
 
+  /// The failure for a status this client was not expecting, written for the
+  /// person holding the phone — and the status itself, written to the log.
+  ///
+  /// ## Why every one of these used to print a number
+  ///
+  /// Each of the six call sites grew its own `'… failed (HTTP $status).'`,
+  /// and the comment on the last of them already conceded the problem: an
+  /// HTTP number is something "nobody can act on". The reason they survived
+  /// anyway is that one number stood in for half a dozen genuinely different
+  /// situations, and no single sentence covered all of them. So this sorts
+  /// them out instead. A pairing the library no longer accepts, something it
+  /// will not hand over, a library too busy or too slow to answer, and a
+  /// library falling over on its own are four different things to be told,
+  /// and only the last two leave "try again" as sensible advice.
+  ///
+  /// [attempt] is a log word for what was being done. [refusal] is the
+  /// caller's own sentence for the residual case — the library answered, the
+  /// answer was no, and only the caller knows what it was asking for. When
+  /// the library sent prose of its own it wins over both, because the desktop
+  /// half of this protocol writes its refusals for a person to read.
+  ///
+  /// Statuses with an existing meaning to the caller — 426, and the 401 / 403
+  /// / 404 arms several callers already handle themselves — never reach here.
+  static LibraryClientException _statusFailure(
+    int status, {
+    required String attempt,
+    required String refusal,
+    String? body,
+  }) {
+    final served = body == null ? null : _messageFrom(body);
+
+    Log.warn(
+      LogSubsystem.network,
+      'Library answered with an unexpected status',
+      data: {'attempt': attempt, 'status': status},
+    );
+
+    return switch (status) {
+      401 => LibraryClientException(
+          ClientErrorKind.unauthorized,
+          served ?? 'The library did not accept this phone.',
+          status: status,
+        ),
+      403 => LibraryClientException(
+          ClientErrorKind.notPermitted,
+          served ?? 'That library does not allow this.',
+          status: status,
+        ),
+      408 || 504 => LibraryClientException(
+          ClientErrorKind.server,
+          'That library took too long to answer. Try again in a moment.',
+          status: status,
+        ),
+      429 => LibraryClientException(
+          ClientErrorKind.server,
+          'That library is busy right now. Give it a minute and try again.',
+          status: status,
+        ),
+      >= 500 => LibraryClientException(
+          ClientErrorKind.server,
+          served ??
+              'That library is having trouble of its own. Try again in a '
+                  'moment.',
+          status: status,
+        ),
+      _ => LibraryClientException(
+          ClientErrorKind.server,
+          served ?? refusal,
+          status: status,
+        ),
+    };
+  }
+
   /// Reads a 426 body into an exception carrying the server's own wording.
   static LibraryClientException _upgradeRequired(String body) {
     var message = 'The app on that library needs a newer version of this '
@@ -331,15 +432,24 @@ class LibraryClient {
         throw _upgradeRequired(body);
       }
       if (response.statusCode == 401) {
+        // Said as its own sentence rather than left to the kind's: nothing has
+        // been connected yet, so "connect again" would be advice about a
+        // relationship that never existed.
         throw LibraryClientException(
           ClientErrorKind.unauthorized,
-          'That pairing code is wrong or has expired.',
+          'The library rejected the pairing code.',
+          status: 401,
+          shown: 'That code is wrong or has expired. Ask the computer for a '
+              'fresh one.',
         );
       }
       if (response.statusCode != 200) {
-        throw LibraryClientException(
-          ClientErrorKind.server,
-          'Pairing failed (HTTP ${response.statusCode}).',
+        throw _statusFailure(
+          response.statusCode,
+          attempt: 'pair',
+          body: body,
+          refusal: 'That library would not pair with this phone. Ask it for a '
+              'fresh code and try again.',
         );
       }
 
@@ -382,9 +492,11 @@ class LibraryClient {
         throw _upgradeRequired(body);
       }
       if (response.statusCode != 200) {
-        throw LibraryClientException(
-          ClientErrorKind.server,
-          'Could not reach that invite (HTTP ${response.statusCode}).',
+        throw _statusFailure(
+          response.statusCode,
+          attempt: 'invite preview',
+          body: body,
+          refusal: 'That invite is no longer good. Ask for a new one.',
         );
       }
 
@@ -429,15 +541,23 @@ class LibraryClient {
         throw _upgradeRequired(body);
       }
       if (response.statusCode == 401) {
+        // Same reason as the pairing-code 401 above: an invite that has been
+        // used or has aged out is not a phone that has been forgotten, and
+        // "connect again" is the wrong thing to ask for.
         throw LibraryClientException(
           ClientErrorKind.unauthorized,
-          'This invite is no longer valid.',
+          'The library rejected the invite.',
+          status: 401,
+          shown: 'That invite has already been used or has expired. Ask for a '
+              'new one.',
         );
       }
       if (response.statusCode != 200) {
-        throw LibraryClientException(
-          ClientErrorKind.server,
-          'Connecting failed (HTTP ${response.statusCode}).',
+        throw _statusFailure(
+          response.statusCode,
+          attempt: 'invite redeem',
+          body: body,
+          refusal: 'That invite did not get this phone in. Ask for a new one.',
         );
       }
 
@@ -616,9 +736,10 @@ class LibraryClient {
         case kUpgradeRequiredStatus:
           throw _upgradeRequired(body);
         case 401:
-          throw LibraryClientException(
-            ClientErrorKind.unauthorized,
-            'Pairing rejected.',
+          throw _statusFailure(
+            401,
+            attempt: 'like',
+            refusal: 'That library no longer recognises this phone.',
           );
         case 404:
           // Either the route or the song is missing. Both mean the same thing
@@ -627,10 +748,12 @@ class LibraryClient {
           // computer this phone syncs music with perfectly well.
           return false;
         default:
-          throw LibraryClientException(
-            ClientErrorKind.server,
-            _messageFrom(body) ??
-                'Could not save that (HTTP ${response.statusCode}).',
+          throw _statusFailure(
+            response.statusCode,
+            attempt: 'like',
+            body: body,
+            refusal: 'That library did not keep the change. Your phone still '
+                'has it.',
           );
       }
     } on SocketException catch (error) {
@@ -816,9 +939,10 @@ class LibraryClient {
           );
         case 401:
           await response.drain<void>();
-          throw LibraryClientException(
-            ClientErrorKind.unauthorized,
-            'Pairing rejected.',
+          throw _statusFailure(
+            401,
+            attempt: 'download',
+            refusal: 'That library no longer recognises this phone.',
           );
         case kForbiddenStatus:
           final refusal = await response.transform(utf8.decoder).join();
@@ -836,10 +960,12 @@ class LibraryClient {
           );
         default:
           final body = await response.transform(utf8.decoder).join();
-          throw LibraryClientException(
-            ClientErrorKind.server,
-            _messageFrom(body) ??
-                'Transfer failed (HTTP ${response.statusCode}).',
+          throw _statusFailure(
+            response.statusCode,
+            attempt: 'download',
+            body: body,
+            refusal: "That library wouldn't send this song. Try again, or "
+                'try another song from it.',
           );
       }
 
@@ -980,9 +1106,10 @@ class LibraryClient {
         throw _upgradeRequired(body);
       }
       if (response.statusCode == 401) {
-        throw LibraryClientException(
-          ClientErrorKind.unauthorized,
-          'Pairing rejected.',
+        throw _statusFailure(
+          401,
+          attempt: 'request',
+          refusal: 'That library no longer recognises this phone.',
         );
       }
       if (response.statusCode == kForbiddenStatus) {
@@ -998,11 +1125,16 @@ class LibraryClient {
         );
       }
       if (response.statusCode != 200) {
-        // The server writes its failures for a person to read; prefer its
-        // sentence over an HTTP number nobody can act on.
-        throw LibraryClientException(
-          ClientErrorKind.server,
-          _messageFrom(body) ?? 'Request failed (HTTP ${response.statusCode}).',
+        // The server writes its failures for a person to read, so its sentence
+        // wins where it sent one. Where it did not, the fallback used to be
+        // the HTTP number this same comment called unactionable; it is now a
+        // sentence, and the number has moved to the log.
+        throw _statusFailure(
+          response.statusCode,
+          attempt: 'request',
+          body: body,
+          refusal: 'That library could not do that just now. Try again in a '
+              'moment.',
         );
       }
 
@@ -1024,7 +1156,19 @@ class LibraryClient {
       if (cancel?.isCancelled ?? false) throw const SyncCancelledException();
       throw LibraryClientException(ClientErrorKind.unreachable, error.message);
     } on FormatException catch (error) {
-      throw LibraryClientException(ClientErrorKind.server, error.message);
+      // `ClientErrorKind.server` shows its message verbatim, and dart:convert
+      // writes `FormatException.message` for whoever is reading the parser —
+      // "Unexpected character" said nothing about a library.
+      Log.warn(
+        LogSubsystem.network,
+        'Library sent a body that would not parse',
+        error: error,
+      );
+      throw LibraryClientException(
+        ClientErrorKind.server,
+        'That library sent something Swayve could not read. Try again in a '
+        'moment.',
+      );
     } finally {
       stopWatching();
     }

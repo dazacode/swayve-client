@@ -263,13 +263,21 @@ abstract final class AppMotion {
 }
 
 /// Fixed sizes for recurring chrome, so layouts agree with each other.
+///
+/// One value left, and it is only still here because `theme/responsive.dart`
+/// reads it. Everything else in this class was a *second* answer to a question
+/// `design/tokens/app_space.dart` also answers, and the two had drifted:
+/// `miniPlayerHeight` said 68 here and 56 there, `bottomNavHeight` said 60
+/// against a `tabBarHeight` of 56, `listArtwork` 48 against a `rowArtwork` of
+/// 44. Nothing outside this file read any of them — which is the only reason
+/// the phone's player card is not two different heights depending on which
+/// import a screen happened to have.
+///
+/// They are deleted rather than repointed. A constant that agrees with the real
+/// one is still a second place to look, and the next number to drift would have
+/// drifted silently again; the design system's [AppSizes] is the one that has
+/// the argument for each figure written next to it.
 abstract final class AppSizes {
-  static const desktopRailWidth = 244.0;
-  static const desktopRailCompact = 76.0;
-  static const miniPlayerHeight = 68.0;
-  static const desktopPlayerBarHeight = 84.0;
-  static const bottomNavHeight = 60.0;
-  static const listArtwork = 48.0;
   static const gridMinTileWidth = 172.0;
 
   const AppSizes._();
