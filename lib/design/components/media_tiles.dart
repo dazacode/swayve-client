@@ -103,7 +103,23 @@ class _AlbumTileState extends State<AlbumTile> {
       if (album.releaseType != ReleaseType.album) album.releaseType.label,
     ]);
     final caption = ExcludeSemantics(
-      child: MediaTileLabel(title: album.displayName, subtitle: subtitle),
+      // A caption that walks in a shelf and holds still in a grid, asked of the
+      // shelf itself rather than of any argument to this tile.
+      //
+      // The distinction is worth drawing — a shelf shows two and a half records
+      // at once and a wall of them shows a dozen, and twelve captions sliding
+      // at once is an aquarium rather than a page — but a tile cannot tell
+      // which it is in from anything it is handed. [width] looks like it would
+      // know, and its doc even says *fixed width for a shelf, null lets a grid
+      // decide*; [EditorialGrid] passes a measured column width to every tile
+      // in it, so that test answers "shelf" for the entire albums screen. The
+      // container is the only thing that actually knows, so the container is
+      // what gets asked.
+      child: MediaTileLabel(
+        title: album.displayName,
+        subtitle: subtitle,
+        scrolling: MediaShelf.encloses(context),
+      ),
     );
 
     return MouseRegion(
@@ -190,6 +206,9 @@ class ArtistTile extends StatelessWidget {
                   title: artist.name,
                   subtitle: _countLabel,
                   centered: true,
+                  // Shelf walks, grid holds still — see [AlbumTile], where the
+                  // same question is asked and argued.
+                  scrolling: MediaShelf.encloses(context),
                 ),
               ],
             ),
@@ -286,6 +305,18 @@ class MediaShelf extends StatelessWidget {
   /// tile at the edge.
   static const _visibleTiles = 2.3;
 
+  /// Whether [context] is inside a shelf.
+  ///
+  /// The one thing a tile cannot work out for itself. A tile is handed a width,
+  /// a record and a callback, and every one of those is the same in a shelf as
+  /// in a grid — so the question of how many other tiles are on screen beside
+  /// it can only be answered by whatever put them there.
+  ///
+  /// False off a shelf, which is the answer a grid wants and also the answer a
+  /// tile drawn on its own in the gallery wants.
+  static bool encloses(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_ShelfScope>() != null;
+
   @override
   Widget build(BuildContext context) {
     if (itemCount == 0) return const SizedBox.shrink();
@@ -304,19 +335,32 @@ class MediaShelf extends StatelessWidget {
 
         return SizedBox(
           height: height,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: padding,
-            itemCount: itemCount,
-            clipBehavior: Clip.none,
-            separatorBuilder: (_, _) => const SizedBox(width: AppSpace.sm),
-            itemBuilder: (context, index) => SizedBox(
-              width: itemWidth,
-              child: itemBuilder(context, index, itemWidth),
+          child: _ShelfScope(
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: padding,
+              itemCount: itemCount,
+              clipBehavior: Clip.none,
+              separatorBuilder: (_, _) => const SizedBox(width: AppSpace.sm),
+              itemBuilder: (context, index) => SizedBox(
+                width: itemWidth,
+                child: itemBuilder(context, index, itemWidth),
+              ),
             ),
           ),
         );
       },
     );
   }
+}
+
+/// The mark a [MediaShelf] leaves on everything inside it.
+///
+/// Carries nothing. Being there is the whole message, which is why it never
+/// notifies: a shelf does not stop being a shelf.
+class _ShelfScope extends InheritedWidget {
+  const _ShelfScope({required super.child});
+
+  @override
+  bool updateShouldNotify(_ShelfScope oldWidget) => false;
 }

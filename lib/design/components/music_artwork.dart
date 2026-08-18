@@ -6,6 +6,7 @@ import '../theme/music_theme.dart';
 import '../theme/poster_palette.dart';
 import '../tokens/app_space.dart';
 import '../tokens/app_type.dart';
+import 'scrolling_text.dart';
 
 /// Album, artist and collection artwork.
 ///
@@ -224,12 +225,31 @@ class MediaTileLabel extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.centered = false,
+    this.scrolling = true,
     super.key,
   });
 
   final String title;
   final String? subtitle;
   final bool centered;
+
+  /// Whether a caption too long for its tile walks itself past the edge.
+  ///
+  /// On by default, which is the opposite of the rule the song rows follow, and
+  /// the difference is density rather than inconsistency. A tile is between 132
+  /// and 188 points wide and its caption is the *only* place its name appears —
+  /// when the cover is a placeholder note glyph, the caption is the whole
+  /// identification — so at that width the majority of real titles are cut, and
+  /// a rule that only moved the one that happened to be playing would leave an
+  /// entire shelf permanently unreadable. That is the complaint this widget was
+  /// built for: *Five Little Ducks | Num…* and *yumeHolic - Loliless W…* were
+  /// both captions on Home's shelf, and neither was playing.
+  ///
+  /// A shelf shows two and a half tiles at a time and a wall of them shows a
+  /// dozen, so the tiles that are laid out in a grid pass false. See
+  /// [AlbumTile] for where that decision is actually taken — from the container
+  /// the tile is standing in, which is the only thing that knows.
+  final bool scrolling;
 
   /// The height this label occupies at a given text scale.
   ///
@@ -258,15 +278,14 @@ class MediaTileLabel extends StatelessWidget {
           centered ? CrossAxisAlignment.center : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
+        ScrollingText(
           title,
           style: AppType.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+          active: scrolling,
           textAlign: centered ? TextAlign.center : TextAlign.start,
         ),
         if (subtitle != null)
-          Text(
+          ScrollingText(
             subtitle!,
             // The poster's soft ink where there is one, and the ground's
             // secondary text colour where there is not. A tile label appears
@@ -276,8 +295,11 @@ class MediaTileLabel extends StatelessWidget {
             // put grey type on a record's field.
             style: AppType.metadata
                 .copyWith(color: PosterSurface.inkSoftOf(context)),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            // The second line moves on the same terms as the first. Holding the
+            // artist still under a title that walks would read as one of the
+            // two lines being broken rather than as restraint, and on a tile the
+            // artist is cut about as often as the record is.
+            active: scrolling,
             textAlign: centered ? TextAlign.center : TextAlign.start,
           ),
       ],
