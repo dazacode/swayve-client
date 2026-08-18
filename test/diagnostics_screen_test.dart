@@ -296,7 +296,16 @@ void main() {
       await tester.tap(find.text('Read it first'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Diagnostic report'), findsOneWidget);
+      // At least one, not exactly one, and the difference is a platform and
+      // not a looseness. [AppPage] uses a collapsing large title on Apple
+      // platforms, which renders the title *twice* — once at 32/900 in the
+      // header and once at 16/600 in the bar it collapses into — so a count of
+      // one here is an assertion that the test is running on Windows. It
+      // passed locally and failed on the macOS runner for exactly that reason.
+      //
+      // The count was never what this test is about. That the document itself
+      // is on screen is the next line, and that one stays exact.
+      expect(find.text('Diagnostic report'), findsAtLeastNWidgets(1));
       expect(
         find.textContaining('SWAYVE DIAGNOSTIC REPORT'),
         findsOneWidget,
