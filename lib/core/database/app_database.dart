@@ -24,7 +24,7 @@ class AppDatabase {
 
   final Database _db;
 
-  static const _schemaVersion = 17;
+  static const _schemaVersion = 18;
 
   static AppDatabase open(String path) {
     final db = sqlite3.open(path);
@@ -81,6 +81,9 @@ class AppDatabase {
         sync_state    TEXT NOT NULL DEFAULT 'remote',
         last_played   INTEGER,
         play_count    INTEGER NOT NULL DEFAULT 0,
+        skip_count       INTEGER NOT NULL DEFAULT 0,
+        completed_count  INTEGER NOT NULL DEFAULT 0,
+        last_position_ms INTEGER,
         codec         TEXT,
         sample_rate   INTEGER,
         bit_depth     INTEGER,
@@ -411,6 +414,37 @@ class AppDatabase {
       // Guarded for the reason spelled out at version 8.
       if (!_hasColumn('tracks', 'source_url')) {
         _db.execute('ALTER TABLE tracks ADD COLUMN source_url TEXT');
+      }
+    }
+
+    if (from < 18) {
+      // What actually happened when a song was played, beyond the fact that it
+      // started — see `Track.skipCount`, `Track.completedCount` and
+      // `Track.lastPosition`.
+      //
+      // Zero and null on every row already here, and nothing is backfilled from
+      // `play_count`. There is no honest way to split a history of plays into
+      // songs that were finished and songs that were left after four seconds,
+      // and inventing a split would be worse than starting empty: these figures
+      // exist to decide what to put in front of somebody, so a guess here is a
+      // shelf of recommendations built on a fiction. An empty count reads as
+      // "nothing observed yet", which is exactly true.
+      //
+      // Beside `play_count` rather than in a journal table of their own. What
+      // is wanted is the running total per song, not the history that produced
+      // it, and a table of one row per skip would be a table that grows without
+      // limit to answer a question three integers already answer.
+      //
+      // Guarded one at a time, for the reason spelled out at version 8.
+      for (final column in const [
+        'skip_count INTEGER NOT NULL DEFAULT 0',
+        'completed_count INTEGER NOT NULL DEFAULT 0',
+        'last_position_ms INTEGER',
+      ]) {
+        final name = column.split(' ').first;
+        if (!_hasColumn('tracks', name)) {
+          _db.execute('ALTER TABLE tracks ADD COLUMN $column');
+        }
       }
     }
   }
@@ -809,11 +843,12 @@ class AppDatabase {
         duration_ms, format, file_size, source_path, local_path, artwork_path,
         origin_device_id,
         date_added, last_modified, sync_state, last_played, play_count,
+        skip_count, completed_count, last_position_ms,
         codec, sample_rate, bit_depth, bitrate, channels,
         local_codec, local_sample_rate, local_bit_depth, local_bitrate,
         local_channels, local_profile, local_size,
         media_id, album_id, artist_media_id, source_url, explicit, is_video
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET
         hash = excluded.hash,
         title = excluded.title,
@@ -900,6 +935,16 @@ class AppDatabase {
         -- true, or a row mislabelled once could never be corrected.
         explicit = excluded.explicit,
         is_video = excluded.is_video
+        -- `last_played`, `play_count`, `skip_count`, `completed_count` and
+        -- `last_position_ms` are conspicuously not here, and that is the point.
+        -- They are written by the player, one increment at a time, and every
+        -- other caller upserting a row is describing a *file* — a scan, a
+        -- download landing, a search result being filed. Letting those writes
+        -- through would hand the row whatever the in-memory copy happened to be
+        -- holding, which for anything rebuilt from a wire payload or a plugin
+        -- answer is zero: a library refresh would quietly reset everybody's
+        -- listening history. The counts move through [markPlayed],
+        -- [markSkipped], [markCompleted] and [markPosition] and nowhere else.
     ''');
     try {
       _db.execute('BEGIN');
@@ -927,6 +972,9 @@ class AppDatabase {
           track.syncState.name,
           track.lastPlayed?.millisecondsSinceEpoch,
           track.playCount,
+          track.skipCount,
+          track.completedCount,
+          track.lastPosition?.inMilliseconds,
           track.spec.codec == AudioCodec.unknown ? null : track.spec.codec.name,
           track.spec.sampleRate,
           track.spec.bitDepth,
@@ -1614,6 +1662,39 @@ class AppDatabase {
         [when.millisecondsSinceEpoch, id],
       );
 
+  /// Counts a song that was left before it had really started.
+  ///
+  /// An increment computed by SQLite rather than a figure worked out in Dart
+  /// and written back, exactly as [markPlayed] does it. The player is not the
+  /// only writer of a row and it never holds the whole one — reading a count,
+  /// adding one and storing the result would lose any increment that landed in
+  /// between, and would need the row read back first for no reason.
+  void markSkipped(String id) => _db.execute(
+        'UPDATE tracks SET skip_count = skip_count + 1 WHERE id = ?',
+        [id],
+      );
+
+  /// Counts a song that was heard through to the end, and forgets where it was
+  /// left.
+  ///
+  /// One statement rather than an increment followed by a clear, because the
+  /// two are one fact: a song that finished has no resume point, and a process
+  /// that died between two statements would leave one saying otherwise.
+  void markCompleted(String id) => _db.execute(
+        'UPDATE tracks SET completed_count = completed_count + 1, '
+        'last_position_ms = NULL WHERE id = ?',
+        [id],
+      );
+
+  /// Remembers where a song was left, for the ones abandoned in the middle.
+  ///
+  /// Overwrites rather than accumulates: there is one place a song was last
+  /// left, and the newest answer is the only interesting one.
+  void markPosition(String id, Duration position) => _db.execute(
+        'UPDATE tracks SET last_position_ms = ? WHERE id = ?',
+        [position.inMilliseconds, id],
+      );
+
   int trackCount() =>
       _db.select('SELECT COUNT(*) AS c FROM tracks').first['c'] as int;
 
@@ -1929,6 +2010,17 @@ class AppDatabase {
             ? null
             : DateTime.fromMillisecondsSinceEpoch(row['last_played'] as int),
         playCount: row['play_count'] as int,
+        // Guarded like the columns above rather than read straight off the row:
+        // they arrived at schema 18, so a query written before they existed
+        // reads as "nothing observed yet" — which is what every row in an
+        // upgrading database is, and what the migration deliberately leaves
+        // them as.
+        skipCount: (_override(row, 'skip_count') as int?) ?? 0,
+        completedCount: (_override(row, 'completed_count') as int?) ?? 0,
+        lastPosition: switch (_override(row, 'last_position_ms')) {
+          final int ms => Duration(milliseconds: ms),
+          _ => null,
+        },
         spec: AudioSpec(
           codec: AudioCodec.fromName(row['codec'] as String?),
           sampleRate: row['sample_rate'] as int?,

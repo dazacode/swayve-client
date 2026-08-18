@@ -644,32 +644,113 @@ class LibraryStore extends ChangeNotifier {
   void toggleAlbumLiked(Album album) =>
       setAlbumLiked(album.key, albumLike(album).nextLiked);
 
+  /// Puts [edit]'s answer over this store's copies of [trackId], in place.
+  ///
+  /// The shape every listening-history method below is built on, and the whole
+  /// reason none of them is a `reload()`. Re-reading the table would hand
+  /// [tracks] a brand new list and regroup the albums, the artists and the
+  /// facets out of it — so every screen holding a cached search result or a
+  /// genre list would rebuild, for a change that moves one integer on one row.
+  /// These writes happen once a song, which is the most frequent write this app
+  /// makes; they have to cost nothing.
+  ///
+  /// Both lists are patched because [_tracks] is a list of its own even when
+  /// nothing is hidden — see [_rederive] — and the song being played can be one
+  /// the listings are currently keeping back.
+  ///
+  /// Returns the patched track, or null when the library has never heard of it.
+  /// That happens honestly: the player can be holding a plugin song that was
+  /// filed and then dropped by a refresh, and the row update has already been
+  /// made either way.
+  Track? _editInPlace(String trackId, Track Function(Track track) edit) {
+    Track? patched;
+    final all = _allTracks.indexWhere((t) => t.id == trackId);
+    if (all != -1) _allTracks[all] = patched = edit(_allTracks[all]);
+    final visible = _tracks.indexWhere((t) => t.id == trackId);
+    if (visible != -1) _tracks[visible] = patched = edit(_tracks[visible]);
+    return patched;
+  }
+
+  /// Republishes the liked list when the song just edited is on it.
+  ///
+  /// [_likedTracks] holds the very objects [_editInPlace] has just replaced, so
+  /// a liked song played or skipped now would otherwise go on showing the
+  /// figures it had before until something else reloaded the library. Only the
+  /// liked list is rebuilt, never the groupings: the albums and artists are
+  /// identity-stable on purpose and nothing here changes who is on them.
+  void _publish(Track patched) {
+    if (patched.liked) _rebuildLiked();
+    notifyListeners();
+  }
+
   /// Records a play so the home screen can show "Recently played".
   void registerPlay(String trackId) {
-    _db.markPlayed(trackId, DateTime.now());
-
     final at = DateTime.now();
-    var liked = false;
-    Track played(Track track) {
-      liked = track.liked;
-      return track.copyWith(lastPlayed: at, playCount: track.playCount + 1);
-    }
+    _db.markPlayed(trackId, at);
 
-    // Edited in place in both lists rather than re-derived, which is the whole
-    // reason this is not a `reload()`: a play must not replace the track list
-    // the library screen is watching, or every song started would rebuild and
-    // re-sort the library behind the player.
-    final all = _allTracks.indexWhere((t) => t.id == trackId);
-    if (all != -1) _allTracks[all] = played(_allTracks[all]);
-    final visible = _tracks.indexWhere((t) => t.id == trackId);
-    if (visible != -1) _tracks[visible] = played(_tracks[visible]);
-    if (all == -1 && visible == -1) return;
+    final patched = _editInPlace(
+      trackId,
+      (track) =>
+          track.copyWith(lastPlayed: at, playCount: track.playCount + 1),
+    );
+    if (patched == null) return;
+    _publish(patched);
+  }
 
-    // The liked list holds the same objects this just replaced, so a liked
-    // song played now would otherwise keep the count it had before until
-    // something else reloaded the library.
-    if (liked) _rebuildLiked();
-    notifyListeners();
+  /// Records that a song was left almost as soon as it started.
+  ///
+  /// A count rather than a judgement. Nothing here decides what a skip *means*
+  /// — whether it was the wrong song, the wrong moment or a phone in a pocket —
+  /// and nothing here decides how long a song has to run before it stops being
+  /// one. That threshold belongs to the thing watching the audio, which is
+  /// `PlayerController`; this only writes down what it was told.
+  void registerSkip(String trackId) {
+    _db.markSkipped(trackId);
+
+    final patched = _editInPlace(
+      trackId,
+      (track) => track.copyWith(skipCount: track.skipCount + 1),
+    );
+    if (patched == null) return;
+    _publish(patched);
+  }
+
+  /// Records that a song was heard to the end, and forgets where it was left.
+  ///
+  /// The two go together and neither is optional. A song that finished has
+  /// nowhere left to resume to, and a resume point that outlived its song would
+  /// drop somebody three minutes in the next time they pressed play on it — the
+  /// one thing a resume point exists to prevent.
+  void registerCompletion(String trackId) {
+    _db.markCompleted(trackId);
+
+    final patched = _editInPlace(
+      trackId,
+      (track) => track.copyWith(
+        completedCount: track.completedCount + 1,
+        clearLastPosition: true,
+      ),
+    );
+    if (patched == null) return;
+    _publish(patched);
+  }
+
+  /// Remembers where a song was abandoned, for the ones left in the middle.
+  ///
+  /// Written when the queue moves off a song rather than as it plays. A
+  /// position stream ticks several times a second and this both writes to the
+  /// database and notifies every listener in the app; doing it per tick would
+  /// be a library-wide rebuild five times a second for the whole length of
+  /// every song.
+  void registerResumePoint(String trackId, Duration position) {
+    _db.markPosition(trackId, position);
+
+    final patched = _editInPlace(
+      trackId,
+      (track) => track.copyWith(lastPosition: position),
+    );
+    if (patched == null) return;
+    _publish(patched);
   }
 }
 

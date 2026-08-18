@@ -54,6 +54,9 @@ class Track {
     this.syncState = SyncState.remote,
     this.lastPlayed,
     this.playCount = 0,
+    this.skipCount = 0,
+    this.completedCount = 0,
+    this.lastPosition,
     this.spec = AudioSpec.unknown,
     this.localSpec,
     this.localProfile,
@@ -127,6 +130,43 @@ class Track {
   final SyncState syncState;
   final DateTime? lastPlayed;
   final int playCount;
+
+  /// How many times this song was left before it had really started.
+  ///
+  /// Counted by the player when the queue moves on from a track that had run
+  /// less than a fifth of its length — see `PlayerController`, which is the
+  /// only thing that writes it and the only place the threshold is decided.
+  ///
+  /// Like [playCount] and [lastPlayed] and unlike [likedAt], this is a fact
+  /// about a *device* rather than about the song. Somebody who skips a record
+  /// past on a phone in the street is not saying anything about the same record
+  /// on the computer they play it through at home, and the two counts have no
+  /// business being reconciled into one. So it stays here and never crosses the
+  /// wire — see [toWireJson], which lists what does.
+  final int skipCount;
+
+  /// How many times this song was heard through to the end.
+  ///
+  /// The other half of [skipCount], and deliberately not `playCount - skipCount`:
+  /// most listening is neither, and a figure that pretended otherwise would
+  /// count every song somebody wandered away from halfway as a finished play.
+  ///
+  /// Device-local for the same reason [skipCount] is, and absent from
+  /// [toWireJson] for the same reason.
+  final int completedCount;
+
+  /// Where this song was left, when it was left part-way through.
+  ///
+  /// Null is the ordinary answer and it means something specific: nobody has
+  /// abandoned this song mid-way. A song that was skipped near its start has
+  /// nothing worth resuming, and one that was heard to the end has nowhere to
+  /// resume *to* — so `LibraryStore.registerCompletion` clears this as it
+  /// counts, rather than leaving a stale offset that would drop somebody back
+  /// three minutes into a song they already finished.
+  ///
+  /// Device-local for the same reason [skipCount] is: a position is a fact
+  /// about where one pair of ears got to, not about the recording.
+  final Duration? lastPosition;
 
   /// What the audio stream actually is — codec, sample rate, bit depth,
   /// bitrate — read from the file's own headers at scan time.
@@ -398,6 +438,9 @@ class Track {
     SyncState? syncState,
     DateTime? lastPlayed,
     int? playCount,
+    int? skipCount,
+    int? completedCount,
+    Duration? lastPosition,
     AudioSpec? spec,
     AudioSpec? localSpec,
     String? localProfile,
@@ -413,6 +456,7 @@ class Track {
     bool clearArtworkPath = false,
     bool clearLocalSpec = false,
     bool clearLiked = false,
+    bool clearLastPosition = false,
   }) {
     return Track(
       id: id ?? this.id,
@@ -437,6 +481,13 @@ class Track {
       syncState: syncState ?? this.syncState,
       lastPlayed: lastPlayed ?? this.lastPlayed,
       playCount: playCount ?? this.playCount,
+      skipCount: skipCount ?? this.skipCount,
+      completedCount: completedCount ?? this.completedCount,
+      // Finishing a song has to be expressible as "there is nowhere left to
+      // resume", and a null argument here already means "leave it alone" — the
+      // same problem [clearLiked] solves the same way, one field down.
+      lastPosition:
+          clearLastPosition ? null : (lastPosition ?? this.lastPosition),
       spec: spec ?? this.spec,
       localSpec: clearLocalSpec ? null : (localSpec ?? this.localSpec),
       localProfile: clearLocalSpec ? null : (localProfile ?? this.localProfile),
@@ -456,8 +507,9 @@ class Track {
 
   /// Wire format sent from the desktop to paired phones.
   ///
-  /// Device-local fields (paths, sync state, play counts) are deliberately
-  /// omitted: they mean different things on each device.
+  /// Device-local fields (paths, sync state, play counts, and the skip,
+  /// completion and resume figures beside them) are deliberately omitted: they
+  /// mean different things on each device.
   Map<String, Object?> toWireJson({required bool hasArtwork}) => {
         'id': id,
         'hash': hash,

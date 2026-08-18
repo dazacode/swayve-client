@@ -148,6 +148,9 @@ class PlayerController extends ChangeNotifier {
       if (_loading) return;
       if (index == null || index < 0 || index >= _queue.length) return;
       if (_index == index) return;
+      // Before [_index] moves, because what is being judged is the song this
+      // event is the end of rather than the one it is the start of.
+      _judgeOutgoing();
       _index = index;
       // A new song is on, crossfaded in or not — whichever it was, the fade
       // toward it is done, and the next one has its own boundary to arm.
@@ -162,6 +165,12 @@ class PlayerController extends ChangeNotifier {
 
     _stateSubscription = _player.playerStateStream.listen((state) {
       _lastPlayerState = state;
+      // The last song of a queue is the one boundary no index change follows,
+      // so without this the song somebody sat and listened to all the way to
+      // the end of an album would be the one song of that album never recorded
+      // as finished. [_judgeOutgoing] consumes what it reads, so a song that
+      // reached this and the index change together is still only judged once.
+      if (state.processingState == ProcessingState.completed) _judgeOutgoing();
       notifyListeners();
     });
 
@@ -181,7 +190,7 @@ class PlayerController extends ChangeNotifier {
     // the mini player and Now Playing can all be alive together — and a `map`
     // with a side effect in it would run the settle once per listener. One
     // subscription owned by the controller keeps the decision in one place.
-    _positionSubscription = _player.positionStream.listen(_settleSeek);
+    _positionSubscription = _player.positionStream.listen(_observePosition);
 
     // The engine is the only thing that knows how long the audio actually is.
     // Everything else in the app is repeating what a file's tags or a service's
@@ -397,6 +406,143 @@ class PlayerController extends ChangeNotifier {
     final total = duration;
     if (total <= Duration.zero || raw <= total) return _seekTarget ?? raw;
     return _seekTarget ?? total;
+  }
+
+  /// Settles any seek in flight, and remembers how far the song has got.
+  ///
+  /// Two jobs on one subscription deliberately. The note above
+  /// [_positionSubscription] explains why this object owns exactly one listener
+  /// on the position stream, and nothing about wanting to know where a song was
+  /// left changes that argument — a second subscription would be a second place
+  /// for the same decision to be made differently.
+  void _observePosition(Duration raw) {
+    _settleSeek(raw);
+
+    // Recorded only while the engine and this object agree about which song is
+    // playing, the same agreement [_recordDuration] insists on and for a
+    // sharper version of the same reason. At a handover the engine has already
+    // moved to the next item while [_index] has not, so the incoming song's
+    // first position — a few milliseconds — would be filed against the outgoing
+    // one. An album played end to end would then record twelve skips.
+    if (_loading || _player.currentIndex != _index) return;
+
+    // A final position event can arrive after the engine has already declared
+    // the item complete — the same late event [_maybeArmCrossfade] guards
+    // against. By then the song has been judged, and taking this would refill
+    // what judging emptied and leave it to be judged a second time at the next
+    // boundary.
+    if (_lastPlayerState?.processingState == ProcessingState.completed) return;
+
+    _observedTrack = current;
+    _observedPosition = raw;
+  }
+
+  /// The song the position stream is currently describing, and where it had got
+  /// to when it was last heard from.
+  ///
+  /// Held as a pair because neither half means anything alone: judging one song
+  /// against another's position is exactly how a record played to the end gets
+  /// written down as a skip. The [Track] itself rather than its id, so the
+  /// judgement can be made entirely out of what was observed — by the time it
+  /// happens the queue has moved on, and a lookup would be a lookup of the
+  /// wrong song.
+  Track? _observedTrack;
+  Duration? _observedPosition;
+
+  /// Below this fraction of a song, leaving is a skip rather than listening.
+  ///
+  /// A fifth, and a fraction rather than a number of seconds, because the same
+  /// twenty seconds is most of a punk single and the introduction of a Mahler
+  /// movement. The figure is deliberately generous: it has to sit past the
+  /// point where somebody is still deciding whether they want this song, and
+  /// past a false start where they meant to press something else, without
+  /// reaching into the stretch where a song was genuinely being listened to
+  /// before the phone rang.
+  static const _skippedUnder = 0.2;
+
+  /// Above this fraction, the song was heard rather than abandoned.
+  ///
+  /// Not 1.0, and not close to it. Almost nobody sits through an outro, and a
+  /// threshold that demanded the last note would record most finished songs as
+  /// abandoned in the last few seconds — the least informative moment there is.
+  /// Six-sevenths of the way through, a song has been heard.
+  static const _completedOver = 0.85;
+
+  /// How long the song being judged runs.
+  ///
+  /// Deliberately not the [duration] getter, which answers about whatever is
+  /// playing *now* — and by the moment a song is judged, that is the song after
+  /// it, whose length the engine is already reporting. So this asks the two
+  /// sources [duration] trusts most, in the same order, about a named track
+  /// instead of about the current one.
+  Duration _judgedLength(Track track) {
+    final stated = _resolved[track.id]?.duration;
+    if (stated != null && stated > Duration.zero) return stated;
+    return track.duration;
+  }
+
+  /// Where this song's own audio actually stops being heard.
+  ///
+  /// [crossfadeLength] short of the end whenever a crossfade is really going to
+  /// happen, because that is where the handover is: the next song is brought up
+  /// underneath this one and the position of this one stops there. Measured
+  /// against the raw length instead, the fraction a finished song reports
+  /// depends on how long the song is — a five-minute track that played out
+  /// reports 99%, a fifteen-second interlude that played out reports 87%, and a
+  /// twelve-second one reports 83% and is written down as unfinished. The
+  /// shorter the song the more certainly it would be misjudged, which is
+  /// backwards: a short song is the easiest kind to finish.
+  ///
+  /// Zero adjustment when crossfade is switched off or the platform has none,
+  /// so the arithmetic there is exactly what it would have been without any of
+  /// this. Never moved past the start either — a song shorter than the fade has
+  /// no earlier finish line to offer, and its own length is the honest answer.
+  Duration _finishLine(Duration total) {
+    if (!crossfadeSupported || !_crossfadeEnabled) return total;
+    final handover = total - crossfadeLength;
+    return handover > Duration.zero ? handover : total;
+  }
+
+  /// Decides what became of the song the queue has just left, and records it.
+  ///
+  /// Called from the two places a song can stop being the one playing: the
+  /// queue advancing, and the queue running out. Both go through here rather
+  /// than each writing its own answer, because the two would drift and the
+  /// figures they write are the same figures.
+  void _judgeOutgoing() {
+    final track = _observedTrack;
+    final reached = _observedPosition;
+    // Consumed rather than read, which is what makes this safe to call twice.
+    // It has to be: the last song of a queue reaches it through the state
+    // stream and every other song reaches it through the index stream, and a
+    // queue set to repeat reaches it through both at once.
+    _observedTrack = null;
+    _observedPosition = null;
+
+    // A song nothing ever reported a position for. That is a queue swapped out
+    // before its first tick, or a source that never started — and there is no
+    // observation to write down, only an assumption that it was skipped, which
+    // is the one thing worth not guessing at.
+    if (track == null || reached == null) return;
+
+    final total = _judgedLength(track);
+    // A length nobody knows. Every judgement below is a fraction of this, and a
+    // fraction of zero is not a small number — it would make every unmeasured
+    // song a completion, which is the shape that would then be recommended back
+    // to somebody as their favourite music.
+    if (total <= Duration.zero) return;
+
+    if (reached < total * _skippedUnder) {
+      _library.registerSkip(track.id);
+      return;
+    }
+    if (reached > _finishLine(total) * _completedOver) {
+      _library.registerCompletion(track.id);
+      return;
+    }
+    // Everything in between: not rejected, not finished, and the only one of
+    // the three where where they got to is worth keeping.
+    _library.registerResumePoint(track.id, reached);
   }
 
   /// Releases the target once the engine agrees, or once it has had long
@@ -1032,6 +1178,14 @@ class PlayerController extends ChangeNotifier {
     }
 
     await _player.seek(Duration.zero, index: index);
+    // Judged here rather than left to the index stream, which will report this
+    // move and find [_index] already equal to it and say nothing — see the
+    // early return in [_indexSubscription]. A song jumped away from is a song
+    // that was left, and it is the same departure as any other; without this it
+    // would be the one kind the history never sees. Done before [_index] moves,
+    // for the reason given there, and after the seek, so the position events in
+    // between are rejected as belonging to the incoming song.
+    _judgeOutgoing();
     _index = index;
     _registerPlay();
     unawaited(_resolveAhead());

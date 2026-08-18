@@ -19,12 +19,31 @@ import '../library/like_actions.dart';
 import '../library/track_list_view.dart';
 import '../player/play_actions.dart';
 import '../setup/setup_screen.dart';
-import '../sync/sync_status_chip.dart';
+import 'discovery.dart';
 
 /// The landing screen on both platforms.
 ///
-/// It answers "what's new and what was I listening to?" — nothing more. No
-/// recommendations, no discovery: this is a library the user already owns.
+/// It answers "what was I part-way through, and what's new?" — and on the
+/// phone, at the foot of the page and nowhere else, "is there something in
+/// here I have forgotten about?".
+///
+/// That third question is new, and it is worth being exact about how far it
+/// goes, because this comment used to say *no recommendations, no discovery:
+/// this is a library the user already owns*. The second half of that sentence
+/// is still the whole premise. Nothing on this page is fetched from a taste
+/// graph, nothing is inferred about what anybody likes, and no line of it
+/// claims the app understands what one record has to do with another. What the
+/// phone has grown is a single album, drawn from music already within reach,
+/// shown one at a time and carrying the name of the source it came from. A
+/// suggestion that can say *where* it came from is a different object from a
+/// recommendation that claims to know *why* you want it, and it was only ever
+/// the second that was being refused — see [_DigModule], which argues this out
+/// properly.
+///
+/// The desktop grows nothing. It has the room and still does not want it: a
+/// window showing twelve records and forty songs at once has already put the
+/// library in front of you, and forgetting what you own is a phone-sized
+/// problem.
 ///
 /// The two platforms compose it differently, and deliberately:
 ///
@@ -49,19 +68,25 @@ class HomeScreen extends StatelessWidget {
     final library = context.watch<LibraryStore>();
 
     if (library.isEmpty) {
+      // Nothing sits over the top of this any more. The sync chip that used to
+      // — see [_MobileHome], which holds the argument for why Home stopped
+      // carrying one at all — has gone from both branches of this screen.
+      //
+      // What has deliberately *not* gone is the empty state's own "Connect a
+      // library" action, and that is not the same offer wearing a different
+      // hat. A chip on a page full of music is an errand set beside the thing
+      // somebody came for; on a library holding nothing there is no music to
+      // set it beside, so connecting is not an interruption of the content, it
+      // is the content.
+      //
+      // The [Column] and its [Expanded] went with the chip. They existed only
+      // to stack one row above a full-height state, and with nothing left to
+      // stack the state is simply the child.
       return SafeArea(
         bottom: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (role.isMobile) const _HeaderActions(),
-            Expanded(
-              child: role.isDesktop
-                  ? const _DesktopEmptyState()
-                  : const _MobileEmptyState(),
-            ),
-          ],
-        ),
+        child: role.isDesktop
+            ? const _DesktopEmptyState()
+            : const _MobileEmptyState(),
       );
     }
 
@@ -993,58 +1018,44 @@ class _TableRowState extends State<_TableRow> {
 // Phone
 // ---------------------------------------------------------------------------
 
-/// Sync, in the corner of the screen the phone lands on.
-///
-/// It used to be sync *and* settings, because a phone with three tabs had
-/// nowhere else to put a way into settings and the corner of the landing screen
-/// was the least bad answer. Settings is a tab now, so the button has gone: a
-/// destination that is permanently on the tab bar does not also need a shortcut
-/// on one screen, and two ways in from two different registers is how a person
-/// ends up unsure whether they are the same place.
-///
-/// The reference this screen was rebuilt against has a notification bell and an
-/// avatar in this corner. Neither exists in this product — there is no account
-/// and nothing notifies — so rather than invent them the corner keeps the one
-/// piece of status a phone genuinely has, which is whether its library is
-/// current with the computer.
-class _HeaderActions extends StatelessWidget {
-  const _HeaderActions();
-
-  @override
-  Widget build(BuildContext context) {
-    final gutter = Layout.gutter(Layout.of(context));
-
-    return Padding(
-      padding: EdgeInsets.fromLTRB(gutter, AppSpace.xs, gutter - AppSpace.xs, 0),
-      child: const Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [SyncStatusChip()],
-      ),
-    );
-  }
-}
-
-/// Home on a phone: a greeting, the records you were just listening to, and the
-/// songs that have just arrived. Nothing else.
+/// Home on a phone: a greeting, the records you were part-way through, the
+/// songs that have just arrived, and one album to dig up. Nothing else.
 ///
 /// ## Why it stays this short
 ///
-/// Home answers one question — *what have I been listening to* — and it answers
-/// it about music from everywhere at once. A card on the shelf may be a file on
-/// this phone, a song streaming from a computer in the next room, or something
-/// from a library belonging to somebody else; none of that is written on the
-/// card, because none of it changes what the song is. Where music lives only
-/// becomes worth saying when it affects whether it will play, and the two
-/// screens that exist to say it — Library and Explore — are one tap away.
+/// The question this page opens on — *what have I been listening to* — is
+/// answered about music from everywhere at once. A card on the shelf may be a
+/// file on this phone, a song streaming from a computer in the next room, or
+/// something from a library belonging to somebody else; none of that is
+/// written on the card, because none of it changes what the song is. Where
+/// music lives only becomes worth saying when it affects whether it will play,
+/// and the two screens that exist to say it — Library and Explore — are one
+/// tap away.
+///
+/// The one place it *is* written down is the module at the foot of the page,
+/// and for the opposite reason: a record being offered rather than remembered
+/// has to account for itself, and "From Alex's Library" is the whole of that
+/// account. See [_DigModule].
 ///
 /// The temptation on a landing screen is to keep adding shelves to it, and this
-/// page has already had that argument twice. The recently-added *albums* shelf
-/// and the *artists* shelf were removed because a landing screen that lists
-/// everything the app contains is a table of contents; the sound engineer's
-/// promotional card was removed for a nearer reason still — it is a settings
-/// feature advertising itself on the screen somebody opened to listen to music,
-/// and the tuner has a tab of its own to be found on. What is left is a
-/// greeting, what you were playing, and what has just arrived.
+/// page has already had that argument three times. The recently-added *albums*
+/// shelf and the *artists* shelf were removed because a landing screen that
+/// lists everything the app contains is a table of contents; the sound
+/// engineer's promotional card was removed for a nearer reason still — it is a
+/// settings feature advertising itself on the screen somebody opened to listen
+/// to music, and the tuner has a tab of its own to be found on. The sync chip
+/// in the top corner went last and is the clearest case of the three: it was a
+/// piece of housekeeping status on the screen the app opens on, and a landing
+/// page whose first pixel is an unfinished chore teaches somebody that their
+/// app is incomplete. Connecting a source is an opportunity and is offered as
+/// one — on Library, twice, and from Settings — never as homework set at the
+/// top of Home.
+///
+/// The third module is not a fourth shelf, and the distinction is the reason it
+/// was allowed. A shelf lists a category, so adding one adds a category to the
+/// page; this shows exactly one album, so what it adds is a single record and a
+/// button to see a different one. The page is still a greeting, what you were
+/// playing, what has arrived, and one thing to try.
 ///
 /// This is also a rebuild, and it gives up a register the phone used to have.
 /// The
@@ -1085,9 +1096,32 @@ class _MobileHome extends StatelessWidget {
     // edits and on every skip, and only the identity of the current track
     // changes what this list contains.
     final current = context.select<PlayerController, Track?>((p) => p.current);
+
+    // Under the current song, a song somebody walked out on beats a song they
+    // sat through — which is the whole of what the heading above this shelf now
+    // promises.
+    //
+    // `recentlyPlayed` is ordered by `lastPlayed` and that ordering answers
+    // "what did I touch last", which is not the same question. A record played
+    // to the end an hour ago has nothing left to continue; one abandoned four
+    // minutes in yesterday is the thing a person opens the app to get back to,
+    // and under a date sort it sits behind the finished one with no way to tell
+    // them apart. `lastPosition` is exactly the distinction — see [Track], where
+    // it is null both for songs never left part-way and for songs heard right
+    // through — so the list is partitioned on it.
+    //
+    // A stable partition rather than lifting the single best candidate to the
+    // front. Hoisting one would put a resumable record on the feature card and
+    // then leave the rest of the shelf sorted by a rule the heading no longer
+    // describes, so the second card could be a finished album and the third
+    // another thing to continue. Partitioning keeps the recency order inside
+    // each half and makes the shelf read the way it is named all the way along.
+    final played =
+        library.recentlyPlayed.where((t) => t.id != current?.id).toList();
     final recent = <Track>[
       ?current,
-      ...library.recentlyPlayed.where((t) => t.id != current?.id),
+      ...played.where((t) => t.lastPosition != null),
+      ...played.where((t) => t.lastPosition == null),
     ].take(8).toList();
 
     // Four, because the card below draws exactly four rows and a card that
@@ -1095,12 +1129,55 @@ class _MobileHome extends StatelessWidget {
     // it can show.
     final newSongs = library.recentlyAdded.take(4).toList();
 
+    // Read, not watched, and computed here rather than inside the module.
+    //
+    // Watching [MobileController] from this build would rebuild the whole page
+    // on every notification of a sync, which is several a second; the picks are
+    // drawn from albums, and albums come from the store this screen already
+    // watches whole. What a `read` costs is that a library waking up does not
+    // re-rank the suggestion until something else rebuilds Home — which is the
+    // better failure of the two. A record that quietly swapped itself out while
+    // somebody was looking at it would be worse than one that waits, and
+    // "Shuffle another" is the way to move it deliberately.
+    //
+    // Computed on every rebuild of this page rather than cached: the ranking is
+    // a pass over the album list with a ceiling of twelve results, on a personal
+    // library, and a cache keyed on album identity would be a second thing to
+    // keep true for a saving nobody can perceive.
+    //
+    // `visibleLibraries` rather than `libraries`, and it is the pairing that
+    // matters: [LibraryStore.applyVisibility] already keeps a hidden library's
+    // songs out of the listings, so `library.albums` cannot offer one — and
+    // handing the hidden ones in anyway would only put their names in the map
+    // provenance is read from. The reverse mistake is the dangerous one. A
+    // record whose library is not in that map is labelled as this phone's, so a
+    // shorter list than the albums were derived from would have a suggestion
+    // claiming to be on a device that has never held it.
+    final mobile = context.read<MobileController>();
+    final digPicks = digCandidates(
+      albums: library.albums,
+      libraries: mobile.visibleLibraries,
+      now: DateTime.now(),
+    );
+
     return CustomScrollView(
       slivers: [
-        const SliverToBoxAdapter(child: _HeaderActions()),
+        // Nothing above the masthead. A sync chip used to sit up here in the
+        // corner, and it is gone for a product reason rather than a layout one:
+        // connecting a source is an opportunity, and the screen the app opens
+        // on must never leave somebody feeling their app is unfinished because
+        // they have not done a piece of setup. A status pill in the top corner
+        // of a landing page says exactly that, and it said it whether or not
+        // anything actually needed doing.
+        //
+        // Nothing became unreachable when it went. Sync is on the Library
+        // screen in two places — at the head of the screen and beside each
+        // connected source — and the sync settings screen routes to it as well.
+        // Those are where somebody stands when they are thinking about sources.
+        // Home is where they are thinking about music.
         SliverPadding(
           padding: EdgeInsets.fromLTRB(gutter, AppSpace.xs, gutter, 0),
-          sliver: SliverToBoxAdapter(child: _MobileMasthead(library: library)),
+          sliver: const SliverToBoxAdapter(child: _MobileMasthead()),
         ),
 
         if (recent.isNotEmpty) ...[
@@ -1115,7 +1192,17 @@ class _MobileHome extends StatelessWidget {
           // the other end of it, because the second one is honest about there
           // being no more to see. If a listening history ever gets a page, this
           // is where it points.
-          _header('Recently played', pad, null),
+          //
+          // "Continue listening" rather than "Recently played", and the shelf
+          // was reordered to earn it — see the partition above. The old heading
+          // was a log: it named a fact about the database and left the person
+          // to work out which of eight cards was the one they had walked away
+          // from. The new one is an offer, and an offer that turns out to
+          // restart a record from the top would be the interface telling a
+          // small lie, which is why [_RecordCard] resumes and why the feature
+          // card's progress line is drawn at the abandoned position rather than
+          // at zero.
+          _header('Continue listening', pad, null),
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.only(top: AppSpace.md),
@@ -1141,6 +1228,25 @@ class _MobileHome extends StatelessWidget {
           ),
         ],
 
+        // Last on the page, and hidden outright when there is nothing to
+        // suggest. No empty state and no "nothing to suggest yet": a module
+        // that appears in order to say it has nothing is a module that has
+        // taught somebody to scroll past it, and the two sections above are a
+        // complete page without it.
+        //
+        // No "See all" either, and that one is not an omission. There is no
+        // screen at the other end of this — the ranking is computed for this
+        // page and lives nowhere else — and a heading promising a list of
+        // suggestions would be promising the recommendation wall this module
+        // exists in order not to be.
+        if (digPicks.isNotEmpty) ...[
+          _header('Dig something up', pad, null),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(gutter, AppSpace.md, gutter, 0),
+            sliver: SliverToBoxAdapter(child: _DigModule(picks: digPicks)),
+          ),
+        ],
+
         SliverToBoxAdapter(
           child: SizedBox(height: listBottomPadding(context).bottom),
         ),
@@ -1153,15 +1259,17 @@ class _MobileHome extends StatelessWidget {
   ///
   /// No count beside the title, which every other [SectionHeader] on the phone
   /// carries. The number is honest on a section that shows everything it has —
-  /// "Artists / 84" — and a lie on these two, which show eight of twenty and
-  /// four of forty. "See all" is what says there is more, and it says it as a
-  /// place to go rather than as a figure to interpret.
+  /// "Artists / 84" — and a lie on the first two here, which show eight of
+  /// twenty and four of forty. "See all" is what says there is more, and it
+  /// says it as a place to go rather than as a figure to interpret. On the
+  /// third it would be worse than a lie: a figure over one deliberate
+  /// suggestion is the module quietly admitting it is a list.
   ///
-  /// [onAction] is nullable because one of the two sections has no destination:
-  /// see the call sites. Where there is one it is a *tab* rather than a pushed
-  /// screen — a tab is a place in this app, not a page, and pushing one would
-  /// leave two copies of it with two scroll positions (see
-  /// [ShellNavigation.goToTab]).
+  /// [onAction] is nullable because two of the three sections have no
+  /// destination: see the call sites, which each say why. Where there is one it
+  /// is a *tab* rather than a pushed screen — a tab is a place in this app, not
+  /// a page, and pushing one would leave two copies of it with two scroll
+  /// positions (see [ShellNavigation.goToTab]).
   static Widget _header(
     String title,
     EdgeInsets padding,
@@ -1185,14 +1293,14 @@ class _MobileHome extends StatelessWidget {
   }
 }
 
-/// The greeting, and the shape of the library under it.
+/// The greeting, and what it is being said across.
 ///
 /// An inversion of the reference, and worth naming as one. The reference sets a
 /// small grey line over a very large bold name — the account holder's. There is
 /// no account in this product and never will be, so rather than leave the
 /// largest type on the page saying nothing, the two lines swap jobs: the
-/// greeting takes the display size and the counts become the small quiet line
-/// underneath it.
+/// greeting takes the display size, and the small quiet line underneath says
+/// what the greeting is being said across.
 ///
 /// What that costs is the register the phone used to open in. This was a
 /// stacked, uppercased [BleedHeadline] — `GOOD` over `AFTERNOON.` at hero
@@ -1204,68 +1312,61 @@ class _MobileHome extends StatelessWidget {
 /// list of songs rather than one record at page scale. Keeping the cover on
 /// top of the shelf would have been the worst of both.
 ///
-/// Two counts rather than the desktop's three, and neither of them is the size
-/// of a computer's library any more.
+/// ## No counts, anywhere
 ///
-/// It used to read *SONGS / 1,284* beside *ON DEVICE / 37*, where the first
-/// number was every row the phone's mirror held — including songs on a machine
-/// that had been asleep for a week. That is a figure about a filing system.
-/// What a person standing at a bus stop wants to know is how much music they
-/// can play, and there are exactly two answers worth having: what is on this
-/// phone whatever happens, and what is within reach right now. The second moves
-/// as machines wake and sleep, which is a property of music kept on other
-/// computers rather than a fault to report — it goes up when you get home (§11).
+/// This line used to be two figures — *ON DEVICE / 0* beside *AVAILABLE NOW /
+/// 600* — and both have gone. Not moved somewhere cheaper, not folded into one:
+/// gone, and nothing counts anything here now.
+///
+/// A count is an inventory, and an inventory is something a person is invited
+/// to check. Six hundred is not the answer to any question somebody standing at
+/// a bus stop is actually asking, and the question it looks like an answer to —
+/// *is my music here?* — it answers badly, because a figure that moves as
+/// machines wake and sleep reads as a figure that is wrong rather than as one
+/// that changed. Worse on a phone holding nothing yet, where the honest number
+/// is zero and the top of Home opens on it. What is worth saying up here is not
+/// how much there is but where it is coming from: three sources means three
+/// places this greeting is being said across, which describes the shape of
+/// somebody's setup instead of scoring it.
+///
+/// Two things went with the figures, and both are correct losses.
+///
+/// The first is the *hidden libraries* sentence — "2 libraries hidden, and not
+/// counted in these figures". It was never a fact worth stating on Home in its
+/// own right; it was a reconciliation, there because "Available now" is counted
+/// with hidden libraries left out and a number that visibly drops when somebody
+/// hides something is read as a number that is broken. With no figure on this
+/// page there is nothing left to reconcile, and a disclaimer with nothing to
+/// disclaim is only a smaller, sadder line of type. What hiding does and does
+/// not do still belongs where somebody does the hiding, which is Explore.
+///
+/// The second is the selector this widget used to open with: a per-device
+/// signature of id, link, expiry and hidden flag for every paired machine,
+/// joined into a string and thrown away. It was buying something real. `select`
+/// re-runs its selector on *every* notification in order to compare the answer,
+/// and the obvious thing to have selected — `availableTrackCount` — walks the
+/// whole track table and asks the registry where each song stands, which is a
+/// full pass several times a second while a sync runs. The signature was the
+/// cheap stand-in for "has anything changed that could move that number". With
+/// no number to keep fresh, the whole apparatus collapses to selecting the one
+/// integer that is actually on screen, and keeping it would have been paying a
+/// per-device cost per notification to watch fields nothing draws.
 class _MobileMasthead extends StatelessWidget {
-  const _MobileMasthead({required this.library});
-
-  final LibraryStore library;
+  const _MobileMasthead();
 
   @override
   Widget build(BuildContext context) {
     // Phone only, and this widget is only built on the phone — see
     // [HomeScreen], which chooses between the two compositions on the role.
     //
-    // A signature rather than the figure itself, and subscribed for the
-    // comparison rather than for the value — which is why it goes nowhere.
-    //
-    // `select` re-runs its selector on *every* notification in order to compare
-    // the answer, so what it costs is the body and not the return type. This
-    // used to select `availableTrackCount`, which walks the whole track table
-    // and asks the registry where each song stands: a full pass per
-    // notification, and the controller notifies several times a second during a
-    // sync. What can actually move that number from this controller's side is
-    // which libraries are answering and whether their access has lapsed, so
-    // that is what is watched — a handful of strings off the devices table with
-    // no track table in it.
-    //
-    // The other half of the number — songs arriving on this phone — is the
-    // store's, and [HomeScreen] watches the store whole, so a download landing
-    // rebuilds this line through the parent and the figure below is re-read.
-    //
-    // `hidden` is the fourth term for the same reason the other three are
-    // there: hiding a library takes its songs out of "Available now", and
-    // hiding writes nothing but that flag — same id, same link, same expiry —
-    // so a signature without it would leave this line quoting a figure the
-    // controller had already stopped agreeing with.
-    final _ = context.select<MobileController, String>(
-      (mobile) => [
-        for (final device in mobile.devices)
-          '${device.id}/${mobile.linkFor(device.id).name}/'
-              '${device.grant.hasExpired()}/${device.hidden}',
-      ].join('|'),
+    // [MobileController.reachableLibraryCount] rather than a count assembled
+    // here: it is the connected libraries that are answering plus this phone,
+    // and whether the phone counts as one is a product question that was being
+    // answered four different ways on four screens until that getter settled
+    // it.
+    final sources = context.select<MobileController, int>(
+      (mobile) => mobile.reachableLibraryCount,
     );
-    // Read, not watched: the subscription above is what decides when this
-    // rebuilds, and the figures are derived from the same controller in the
-    // same frame.
-    //
-    // `hiddenLibraries` composes a fresh list on every call, which is exactly
-    // why it is read here and never selected — returned from a selector it
-    // would compare unequal to its own previous answer and rebuild this
-    // masthead on every notification of a sync. Read once per rebuild, beside
-    // a figure that already walks the whole track table, it costs nothing.
-    final mobile = context.read<MobileController>();
-    final available = mobile.availableTrackCount;
-    final hiddenLibraries = mobile.hiddenLibraries.length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1281,53 +1382,80 @@ class _MobileMasthead extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        const SizedBox(height: AppSpace.xs),
-        Wrap(
-          spacing: AppSpace.lg,
-          runSpacing: AppSpace.xxs,
-          children: [
-            // [Availability.onDevice] rather than the words "On device" written
-            // here. It is one figure — the songs this phone is holding — and it
-            // used to be labelled four different ways on four screens, which
-            // made one measurement look like four (§45).
-            UtilityLabel(
-              Availability.onDevice,
-              trailing: '${library.downloadedCount}',
-            ),
-            UtilityLabel('Available now', trailing: '$available'),
-          ],
-        ),
-        if (hiddenLibraries > 0) ...[
-          const SizedBox(height: AppSpace.xs),
-          // Why a figure on this page moved, said in the same words Explore
-          // says it in.
-          //
-          // "Available now" is counted with hidden libraries left out, which is
-          // the right way to count it — a library somebody has deliberately
-          // taken out of their lists is not part of what they are browsing. But
-          // it means the number visibly falls the moment one is hidden, and a
-          // number that drops with nothing to account for it is read as a
-          // number that is wrong rather than as a number that changed.
-          //
-          // One line, and only the reconciliation. What hiding does *not* do —
-          // the downloads stay, the likes stay, the library stays connected —
-          // belongs where somebody hides something, which is Explore; repeating
-          // it on every screen that happens to show a count would turn a quiet
-          // fact into a disclaimer nobody finishes reading.
-          //
-          // Neutral ink and no [StatusLabel]. A hidden library is a choice
-          // somebody made, not a state anything is in — it is never `caution`
-          // and never `negative`, and drawing it as either would say a library
-          // that is sitting there connected and serving audio had gone wrong.
-          Text(
-            '${pluralize(hiddenLibraries, 'library', 'libraries')} hidden, '
-            'and not counted in these figures.',
-            style: AppType.caption.copyWith(
-              color: context.music.textDisabled,
+        // Only drawn when there is something to compare. One source is this
+        // phone on its own, and "1 SOURCE" under a greeting is not a
+        // description, it is a reminder of something somebody has not done —
+        // the same mistake the sync chip was making in the corner above, in
+        // smaller type. Where there really is more than one, saying so is a
+        // fact about their setup and the row has somewhere to go.
+        if (sources > 1) _SourcesLine(count: sources),
+      ],
+    );
+  }
+}
+
+/// How many places the music is coming from, and the way in to them.
+///
+/// A widget of its own rather than a row built inline in the masthead, because
+/// it is a control and every control on this page is an annotated node that
+/// carries its own tap — see [_ShelfTitle], which sets out at length why the
+/// gesture has to sit on the [Semantics] node itself rather than only on the
+/// child underneath it: exclusion returns before visiting the subtree, so a
+/// button annotated here with its action left below is a button no screen
+/// reader can press.
+class _SourcesLine extends StatelessWidget {
+  const _SourcesLine({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    // [pluralize] rather than an `s` written on the end of the word here. It is
+    // the same helper every other counted noun in the product is set with, and
+    // the case that matters is the one this row is only drawn just past —
+    // "2 sources" is the first thing it ever says.
+    final label = pluralize(count, 'source');
+
+    return Semantics(
+      button: true,
+      label: label,
+      // The node carries the tap itself, and the children are excluded — see
+      // [_ShelfTitle]. Nothing is lost to the exclusion: underneath are a line
+      // of type saying what the label already says and a chevron, which is the
+      // drawn form of "this goes somewhere" and needs no second reading.
+      onTap: () => AppNavigator.openLibraries(context),
+      excludeSemantics: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: () => AppNavigator.openLibraries(context),
+          behavior: HitTestBehavior.opaque,
+          child: Padding(
+            // Padding inside the target rather than a [SizedBox] above it. The
+            // line is small uppercase type about ten points tall and a finger
+            // is not, so the space between it and the greeting is part of what
+            // can be pressed. A gap drawn as a sibling looks identical and
+            // swallows every tap that lands in it.
+            padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
+            child: Row(
+              children: [
+                // The figure reads as part of the words rather than as
+                // [UtilityLabel]'s slash-and-number. "3 / SOURCES" is an
+                // inventory line, which is the register this masthead has just
+                // spent two paragraphs getting out of; "3 SOURCES" is a
+                // sentence about somebody's setup that happens to start with a
+                // number.
+                Expanded(child: UtilityLabel(label)),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: context.music.textSecondary,
+                ),
+              ],
             ),
           ),
-        ],
-      ],
+        ),
+      ),
     );
   }
 }
@@ -1336,7 +1464,7 @@ class _MobileMasthead extends StatelessWidget {
 // The record shelf
 // ---------------------------------------------------------------------------
 
-/// What you were just listening to, as a run of tall cards.
+/// What you were part-way through, as a run of tall cards.
 ///
 /// Every card is a [PosterField] in its own record's colour, which is the same
 /// idea the desktop spends on one card and this spends on all of them. The
@@ -1406,9 +1534,15 @@ class _RecordShelf extends StatelessWidget {
 /// and [PosterSurface.inkOf] answers for anything that needs it explicitly.
 ///
 /// [feature] swaps the cover for a spinning disc and adds a progress line along
-/// the bottom edge. Only the first card gets it, and only the first card should:
-/// the line answers "how far through is this", which is a question with one
-/// answer on the whole shelf.
+/// the bottom edge. Only the first card gets it, and that reasoning has had to
+/// be rewritten: the line used to answer "how far through is this", which was a
+/// question with one answer on the whole shelf, because only the playing song
+/// had a position at all. Every card can answer it now — [Track.lastPosition]
+/// is a fact about each song rather than about the player — and it is still
+/// only drawn once. Eight rails under eight covers is a progress report on
+/// somebody's listening habits; one under the lead card is the shelf saying
+/// *here is the thing to pick back up*, which is what the heading over it
+/// promises.
 class _RecordCard extends StatelessWidget {
   const _RecordCard({
     required this.track,
@@ -1469,12 +1603,59 @@ class _RecordCard extends StatelessWidget {
     final isPlaying =
         isCurrent && context.select<PlayerController, bool>((p) => p.isPlaying);
 
-    void start() => playAndShow(
+    // Starting the song — from where it was left, when it was left somewhere.
+    //
+    // The ordinary case goes through [playAndShow], which is where "listen to
+    // this now" is defined for the whole product: it starts the queue and, on a
+    // phone, raises the player over it. The resume case cannot go through it.
+    // `playAndShow` takes a queue, an index and a title, and there is no way to
+    // say *and begin at 2:14* through that signature; `PlayerController.playAll`
+    // underneath has the same gap, handing the engine `initialPosition:
+    // Duration.zero` with nothing able to override it.
+    //
+    // Neither was edited to add one. A start position belongs in `playAll`,
+    // where every caller in the product would inherit it — the queue sheet, the
+    // album screen, a notification action — and that is a change to make
+    // deliberately rather than as a side effect of a shelf on Home. So the
+    // resume path is spelled out here instead: play, seek, raise the player.
+    //
+    // The two guards are `playAndShow`'s own, copied rather than shared. If
+    // nothing in the queue is playable no player is raised over the top of the
+    // message that explains why, and if the unplayable tracks were filtered out
+    // around the one asked for then something else is now playing and is not a
+    // song to seek three minutes into.
+    //
+    // What is *not* copied is the platform check, and that is safe here for a
+    // reason worth writing down: this card is only ever built on a phone —
+    // [_RecordShelf] belongs to [_MobileHome] — so raising the player is the
+    // branch `playAndShow` would have taken anyway. On the desktop it would be
+    // wrong, which is the clearest argument that a start position belongs in
+    // `playAll` rather than in a second copy of this a screen from now.
+    Future<void> begin() async {
+      final resume = track.lastPosition;
+      if (resume == null) {
+        await playAndShow(
           context,
           queue,
           startIndex: index,
-          queueTitle: 'Recently played',
+          queueTitle: 'Continue listening',
         );
+        return;
+      }
+
+      final player = context.read<PlayerController>();
+      await player.playAll(
+        queue,
+        startIndex: index,
+        queueTitle: 'Continue listening',
+      );
+      if (!context.mounted || player.current == null) return;
+      if (player.current!.id == track.id) await player.seek(resume);
+      if (!context.mounted) return;
+      await AppNavigator.openNowPlaying(context);
+    }
+
+    void start() => unawaited(begin());
 
     // The card and its control answer the same tap differently once the song is
     // already on. Pressing the card is "take me to this record", which is Now
@@ -1568,7 +1749,17 @@ class _RecordCard extends StatelessWidget {
                       left: 0,
                       right: 0,
                       bottom: 0,
-                      child: _FeatureProgress(isCurrent: isCurrent),
+                      child: _FeatureProgress(
+                        isCurrent: isCurrent,
+                        resumeFrom: track.lastPosition,
+                        // The track's own tagged length, not the player's. The
+                        // player's `duration` belongs to whatever is loaded,
+                        // which on a card that is *not* the live track is a
+                        // different song — dividing this song's abandoned
+                        // position by that one's length draws a fraction of
+                        // nothing.
+                        length: track.duration,
+                      ),
                     ),
                 ],
               ),
@@ -1645,8 +1836,8 @@ class _RecordCaption extends StatelessWidget {
   }
 }
 
-/// How far through the song you are, along the bottom edge of the one card
-/// that is playing.
+/// How far through the song you are, along the bottom edge of the first card
+/// on the shelf.
 ///
 /// Not [ProgressLine], which is the product's progress bar and paints its
 /// unfilled half in `surfaceRaised` — a colour belonging to the *page*. On a
@@ -1655,25 +1846,61 @@ class _RecordCaption extends StatelessWidget {
 /// filled part solid and the rest of it stepped a long way back, which is the
 /// same relationship at whatever colour the record turns out to be.
 ///
+/// ## Two positions, and which one this is
+///
+/// This doc used to record an ambiguity and settle it the safe way: when the
+/// card was merely the most recent thing played rather than the thing playing,
+/// the line drew at zero, because the only position anywhere in reach belonged
+/// to some other song and painting that here would have been a lie about this
+/// one. The rail was kept empty so a filled one would read as progress when it
+/// arrived.
+///
+/// [Track.lastPosition] is the position that was missing. It is this song's
+/// own — where it was left, cleared when it was heard to the end — so the card
+/// can now show where somebody actually stopped instead of a rail that is
+/// honest and useless. Zero is still what a song nobody abandoned draws, which
+/// is the same empty rail as before and means the same thing.
+///
 /// The [StreamBuilder] is the innermost thing on the card that rebuilds, so ten
 /// updates a second cost three pixels of line rather than a poster field, a disc
-/// and a caption.
+/// and a caption — and it is only subscribed to on the live card. A resume mark
+/// does not move until somebody plays the song, at which point [isCurrent] is
+/// true and the stream is there.
 class _FeatureProgress extends StatelessWidget {
-  const _FeatureProgress({required this.isCurrent});
+  const _FeatureProgress({
+    required this.isCurrent,
+    required this.resumeFrom,
+    required this.length,
+  });
 
-  /// False while the shelf's first card is merely the most recent thing played
-  /// rather than the thing playing. The line still draws — an empty rail at the
-  /// foot of the feature card is what makes the filled one legible as progress
-  /// when it arrives — but it draws at zero rather than at whatever position
-  /// some other song happens to be at.
+  /// Whether this card is the track under the needle. The live position is only
+  /// this song's position while it is.
   final bool isCurrent;
+
+  /// Where this song was left part-way through, or null if it never was — see
+  /// [Track.lastPosition], which is null both for a song nobody abandoned and
+  /// for one heard right the way through.
+  final Duration? resumeFrom;
+
+  /// This track's own length, for turning [resumeFrom] into a fraction.
+  final Duration length;
 
   static const _height = 3.0;
 
   @override
   Widget build(BuildContext context) {
-    final player = context.read<PlayerController>();
     final ink = PosterSurface.inkOf(context);
+
+    if (!isCurrent) {
+      final total = length.inMilliseconds;
+      final left = resumeFrom?.inMilliseconds ?? 0;
+      return _rail(
+        ink,
+        total <= 0 ? 0.0 : (left / total).clamp(0.0, 1.0).toDouble(),
+      );
+    }
+
+    final player = context.read<PlayerController>();
 
     return StreamBuilder<Duration>(
       stream: player.positionStream,
@@ -1683,25 +1910,30 @@ class _FeatureProgress extends StatelessWidget {
         // meanwhile.
         final total = player.duration.inMilliseconds;
         final position = snapshot.data?.inMilliseconds ?? 0;
-        final fraction = (!isCurrent || total <= 0)
-            ? 0.0
-            : (position / total).clamp(0.0, 1.0).toDouble();
+        final fraction =
+            total <= 0 ? 0.0 : (position / total).clamp(0.0, 1.0).toDouble();
 
-        return SizedBox(
-          height: _height,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              ColoredBox(color: ink.withValues(alpha: 0.22)),
-              FractionallySizedBox(
-                widthFactor: fraction,
-                alignment: Alignment.centerLeft,
-                child: ColoredBox(color: ink),
-              ),
-            ],
-          ),
-        );
+        return _rail(ink, fraction);
       },
+    );
+  }
+
+  /// The line itself, shared by both cases so the resumed mark and the playing
+  /// one cannot drift into two different-looking things.
+  Widget _rail(Color ink, double fraction) {
+    return SizedBox(
+      height: _height,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ColoredBox(color: ink.withValues(alpha: 0.22)),
+          FractionallySizedBox(
+            widthFactor: fraction,
+            alignment: Alignment.centerLeft,
+            child: ColoredBox(color: ink),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1713,15 +1945,20 @@ class _FeatureProgress extends StatelessWidget {
 /// The four newest songs, as one card of rows.
 ///
 /// The reference calls this section "For you" and fills it with
-/// recommendations. This product does not have any and is not going to: the
-/// sentence at the top of this file — *no recommendations, no discovery, this
-/// is a library the user already owns* — is a product decision, not a note
-/// about what has been built so far. A heading that promises a recommender over
-/// a list of the four most recently imported files is the interface telling a
-/// small lie about itself, and it is the kind that gets believed. So the
-/// composition is the reference's and the heading is honest: these are the
-/// songs that have just arrived, which together with the shelf above it is
-/// exactly the two questions Home says it answers.
+/// recommendations. This one is called "Recently added" and holds the four
+/// files that arrived most recently, which is what it actually is.
+///
+/// The sentence this used to cite — *no recommendations, no discovery, this is
+/// a library the user already owns* — has been rewritten at the top of the
+/// file now that the phone has grown [_DigModule], so the argument is restated
+/// here rather than quoted. It was never about keeping the page short. A
+/// heading that promises a recommender over a list sorted by import date is the
+/// interface telling a small lie about itself, and it is the kind that gets
+/// believed: somebody who reads "For you" over a record they already own goes
+/// away thinking the app knows something about their taste that it does not.
+/// The module at the foot of the page is allowed to suggest precisely because
+/// it never claims that — it says where its album came from and never why —
+/// and this section suggests nothing at all, so it says nothing at all.
 ///
 /// A [Column] rather than a sliver list, and that does not break the rule about
 /// lazy lists: the rule is about never building a `for` loop over *the library*,
@@ -1889,6 +2126,260 @@ class _SongCardRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Dig something up
+// ---------------------------------------------------------------------------
+
+/// One album, offered rather than listed, with the source it came from written
+/// under it.
+///
+/// ## What changed, since two comments on this page argue against this
+///
+/// The head of this file used to say *no recommendations, no discovery*, and
+/// [_SongCard] leans on the same sentence to explain why the section above is
+/// called "Recently added" instead of "For you". Both have been rewritten, and
+/// this is the argument they were rewritten around, because adding a module
+/// while quietly leaving comments in place that reject it would make the file
+/// lie about its own decisions.
+///
+/// What those comments were refusing is a machine that claims to know what
+/// somebody likes: a wall of covers under a heading like "Made for you" or
+/// "Because you listened to", implying a similarity model that does not exist
+/// and cannot be built from tags and play counts. None of that is here. There
+/// is no notion of one record resembling another anywhere in this product, and
+/// nothing in [digCandidates] pretends there is — it works from what has been
+/// sitting unplayed, and what has just come within reach, over music somebody
+/// can already reach.
+///
+/// Three things keep this on the right side of that line.
+///
+/// **One album, never a wall.** A grid of twelve suggestions is a claim to
+/// judgement — it says *these* twelve, ranked, and invites the reading that the
+/// app knows why. A single record is an offer that can be turned down with one
+/// tap, and "Shuffle another" is that tap.
+///
+/// **The provenance is mandatory.** "From Alex's Library" is the whole account
+/// this module gives of itself, and it is a fact rather than an inference:
+/// somebody's music is on a machine, and that machine is answering. It comes
+/// out of [DiscoveryPick] and is rendered exactly as it arrives — rewording it
+/// here is how a factual line turns into a claim, one screen at a time.
+///
+/// **The heading asks.** "Dig something up" is an invitation to go looking; it
+/// says nothing about what will be found and takes no credit for it. Every
+/// heading that would fit the same composition and claim otherwise — the daily
+/// mix, the made-for-you, the because-you-listened-to — is exactly the sentence
+/// this file has always refused, and the composition being smaller would not
+/// have made any of them true.
+///
+/// ## The walk, not a draw
+///
+/// "Shuffle another" is the wrong word for what it does, and it is the right
+/// word for what it means. It steps one place down a ranking that was computed
+/// once, so the second press always shows the third pick and the fourth press
+/// always the fifth. A genuine random draw would repeat itself within a handful
+/// of presses on a list of twelve — which reads as the button being broken —
+/// and it would also make the module non-reproducible, so nobody looking at a
+/// screenshot could ever say why that record was on it.
+class _DigModule extends StatefulWidget {
+  const _DigModule({required this.picks});
+
+  /// The ranking, best first. Never empty: [_MobileHome] draws neither this nor
+  /// its heading when [digCandidates] comes back with nothing, because a module
+  /// that appears in order to announce it has nothing to say is a module people
+  /// learn to scroll past.
+  final List<DiscoveryPick> picks;
+
+  @override
+  State<_DigModule> createState() => _DigModuleState();
+}
+
+class _DigModuleState extends State<_DigModule> {
+  /// How far down the ranking the shuffling has walked.
+  ///
+  /// It only ever goes up; the wrap happens where it is read, and there is a
+  /// reason to keep those apart. Storing an already-wrapped value would mean
+  /// holding an index against a list that is recomputed on every rebuild of
+  /// Home — one that can come back shorter, leaving the stored figure pointing
+  /// past the end of it. A step count is a fact about how many times somebody
+  /// pressed the button, which no rebuild can invalidate.
+  int _step = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final picks = widget.picks;
+    // The modulo lives here rather than in [_another] because the ranking is
+    // recomputed on every rebuild of Home and can come back shorter than it was
+    // — a library going away takes its albums with it. Wrapping at the point of
+    // use means a step that is now past the end lands somewhere real instead of
+    // throwing, which is the failure a stored index invites.
+    final pick = picks[_step % picks.length];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Wider than a shelf card and a long way short of the page. At the
+        // shelf's width it would read as a run of records that had lost its
+        // neighbours; at full bleed it would be the loudest thing on Home,
+        // which is the wrong emphasis for the last module on the page — the
+        // records somebody actually chose are above it.
+        final width = (constraints.maxWidth * 0.62).clamp(180.0, 260.0);
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _DigCard(pick: pick, width: width),
+            const SizedBox(height: AppSpace.md),
+            // Outlined rather than filled. A filled button is the accent colour
+            // and reads as the thing to do on the page; the thing to do here is
+            // listen to the record above it, and this is the way to decline.
+            OutlinedButton.icon(
+              onPressed: _another,
+              icon: const Icon(Icons.shuffle_rounded, size: 18),
+              label: const Text('Shuffle another'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void _another() => setState(() => _step++);
+}
+
+/// The suggestion itself: a poster field in the record's own colour, the cover
+/// inset into it, and three lines under that.
+///
+/// The same composition as [_RecordCard] one section up, deliberately. This is
+/// still a record on Home and there is no reason for it to be a different kind
+/// of object because of how it was chosen — a distinct treatment would be the
+/// page marking suggested music out as a separate class of thing, which is the
+/// opposite of the point.
+class _DigCard extends StatelessWidget {
+  const _DigCard({required this.pick, required this.width});
+
+  final DiscoveryPick pick;
+  final double width;
+
+  /// The inset the cover and the caption share, as on [_RecordCard].
+  static const _inset = AppSpace.sm;
+
+  @override
+  Widget build(BuildContext context) {
+    final album = pick.album;
+
+    void open() => AppNavigator.openAlbum(context, album);
+
+    return Semantics(
+      button: true,
+      // The provenance is in the label as well as on screen. It is the one line
+      // here that a sighted reader gets for free from the layout and a screen
+      // reader would otherwise lose entirely to the exclusion below.
+      label: joinParts(
+        [album.displayName, album.artist, pick.provenance],
+        separator: ', ',
+      ),
+      // The node carries the tap itself — see [_ShelfTitle] for why excluding
+      // the children takes the action with it.
+      onTap: open,
+      excludeSemantics: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: open,
+          behavior: HitTestBehavior.opaque,
+          child: SizedBox(
+            width: width,
+            child: PosterField(
+              artworkPath: album.artworkPath,
+              seed: album.key,
+              // Bounded, like the shelf cards and for the same reason: on the
+              // light ground a pale record's field meets the page at about
+              // 1.3:1 and the card has no edge at all without the hairline.
+              bounded: true,
+              borderRadius: AppRadii.allLarge,
+              child: Padding(
+                padding: const EdgeInsets.all(_inset),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    MusicArtwork(
+                      size: width - _inset * 2,
+                      shape: ArtworkShape.album,
+                      path: album.artworkPath,
+                      label: album.displayName,
+                    ),
+                    const SizedBox(height: _inset),
+                    _DigCaption(pick: pick),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The three lines on the field: the record, who made it, and where it is.
+///
+/// A widget of its own, and not for tidiness. [PosterSurface.inkOf] walks *up*
+/// the tree looking for a poster, so calling it from [_DigCard]'s own `build` —
+/// which is the `build` that creates the [PosterField] — searches from above
+/// that field, finds nothing, and falls back to the ground's `textPrimary`. On
+/// the dark ground that is invisible and on the light one it is black type on a
+/// yellow record, with no error thrown and no test to fail. [_RecordCaption]
+/// and [_FeatureCardCaption] both exist for exactly this reason and say so;
+/// this is the third time, which is a good sign that the trap is a property of
+/// the composition rather than a mistake somebody made once.
+class _DigCaption extends StatelessWidget {
+  const _DigCaption({required this.pick});
+
+  final DiscoveryPick pick;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          pick.album.displayName,
+          style: AppType.title.copyWith(color: PosterSurface.inkOf(context)),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        Text(
+          pick.album.artist,
+          style: AppType.metadata.copyWith(
+            color: PosterSurface.inkSoftOf(context),
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: AppSpace.xxs),
+        // Rendered exactly as it arrives — see [DiscoveryPick.provenance],
+        // which is written where the libraries are known and where "On this
+        // iPhone" can be told from "From YouTube". Reworded here it would drift
+        // from what the rest of the product calls the same sources.
+        //
+        // A caption rather than a [UtilityLabel]: uppercasing it would turn a
+        // half-sentence into a category heading, and the line is a small piece
+        // of prose about where a record came from.
+        Text(
+          pick.provenance,
+          style: AppType.caption.copyWith(
+            color: PosterSurface.inkSoftOf(context),
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ],
     );
   }
 }
