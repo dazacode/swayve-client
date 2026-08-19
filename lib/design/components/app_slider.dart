@@ -86,10 +86,22 @@ class _AppSliderState extends State<AppSlider> {
   /// the range, per keyboard press or accessibility increase/decrease.
   double get _step => _range == 0 ? 0 : _range * 0.05;
 
+  /// Where [_moveTo] last placed the thumb, so a plain tap — which never
+  /// fires the drag callbacks below — still has a value to hand
+  /// [onChangeEnd] once the finger lifts. Without this a tap moved the thumb
+  /// on screen and nothing else: [onChangeEnd] is the only callback that
+  /// ever reaches the player, so the seek this thumb is showing never
+  /// actually happened, and the display stays pinned to that spot forever —
+  /// every caller only clears its own drag value from inside
+  /// [onChangeEnd].
+  double? _lastMoved;
+
   void _moveTo(double dx, double width) {
     if (!_enabled || width <= 0) return;
     final fraction = (dx / width).clamp(0.0, 1.0);
-    widget.onChanged!(_clamped(widget.min + fraction * _range));
+    final value = _clamped(widget.min + fraction * _range);
+    _lastMoved = value;
+    widget.onChanged!(value);
   }
 
   @override
@@ -164,6 +176,14 @@ class _AppSliderState extends State<AppSlider> {
                 behavior: HitTestBehavior.opaque,
                 onTapDown: (details) =>
                     _moveTo(details.localPosition.dx, width),
+                // Wins the gesture arena over the drag callbacks below when
+                // the pointer never moves past the touch slop — a click that
+                // lands and lifts in place, which is most seek-bar taps.
+                onTapUp: _enabled
+                    ? (_) => widget.onChangeEnd?.call(
+                          _lastMoved ?? _clamped(widget.value),
+                        )
+                    : null,
                 onHorizontalDragStart: _enabled
                     ? (details) {
                         setState(() => _dragging = true);
