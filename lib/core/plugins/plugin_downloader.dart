@@ -246,12 +246,19 @@ class PluginDownloader {
   /// which is the one thing the permission model exists to prevent.
   static const _chunkBytes = 8 * 1024 * 1024;
 
-  /// Fetches [uri] into [target] and returns how many bytes landed.
+  /// How many times one range is asked for again after arriving short of its
+  /// own promise.
   ///
-  /// Streamed to disk rather than read into memory: an album track is a few
-  /// megabytes and a live set is a few hundred, and buffering the whole thing
-  /// to write it out again is the difference between a download and a crash on
-  /// an older phone.
+  /// Not a transport retry in the ordinary sense — the request already
+  /// succeeded with a `200`/`206` and a `Content-Length`. This is for when the
+  /// connection closes before that many bytes actually arrive, which Google's
+  /// video CDN in particular does under load: the stream ends cleanly, so
+  /// nothing throws, and a short read looks exactly like the range having run
+  /// past the end of the file. Three attempts is enough to ride out a bad
+  /// connection without turning a truly unavailable file into a long hang.
+  static const _rangeRetries = 3;
+
+  /// Fetches [uri] into [target] and returns how many bytes landed.
   ///
   /// Ranges are requested until the server stops sending. A server that
   /// ignores `Range` answers `200` with the whole body, which this handles by
@@ -263,43 +270,76 @@ class PluginDownloader {
     var written = 0;
     try {
       while (true) {
-        final request = http.Request('GET', uri);
-        // Exactly what the plugin gave, plus the range. The SDK promises the
-        // plugin's headers are sufficient on their own and that the host adds
-        // no credentials of its own — adding a user agent here "to be safe" is
-        // how a service that signed a URL for one client refuses to serve it
-        // to another.
-        request.headers
-          ..addAll(headers)
-          ..['range'] = 'bytes=$written-${written + _chunkBytes - 1}';
-
-        final response = await _http.send(request);
-        if (response.statusCode != 200 && response.statusCode != 206) {
-          // A range that starts past the end of the file. Only reachable when
-          // the total was an exact multiple of the chunk size, and it means
-          // the download is finished rather than that it failed.
-          if (response.statusCode == 416 && written > 0) break;
-          throw PluginDownloadException(
-            'The service refused the download (${response.statusCode}).',
-          );
-        }
-
-        var received = 0;
-        await for (final chunk in response.stream) {
-          sink.add(chunk);
-          received += chunk.length;
-        }
-        written += received;
+        final chunk = await _fetchRange(uri, headers, written);
+        if (chunk == null) break; // A range past the end of the file.
+        sink.add(chunk.bytes);
+        written += chunk.bytes.length;
 
         // Either the server sent everything it had, or it ignored the range
         // and sent the whole file. Both mean there is nothing left to ask for.
-        if (received < _chunkBytes || response.statusCode == 200) break;
+        if (chunk.bytes.length < _chunkBytes || chunk.wholeBody) break;
       }
       await sink.flush();
     } finally {
       await sink.close();
     }
     return written;
+  }
+
+  /// One range, starting at [from], retried while it arrives short of the
+  /// length the response itself declared.
+  ///
+  /// Returns `null` for a `416` past the file's end — reachable only when the
+  /// previous total was an exact multiple of the chunk size, meaning the
+  /// download is finished rather than failed. Buffered in memory rather than
+  /// streamed straight to disk: a short read has to be discarded and asked
+  /// for again rather than left half-written, and one range is bounded at
+  /// [_chunkBytes] regardless of how long the whole track runs.
+  Future<_RangeChunk?> _fetchRange(
+    Uri uri,
+    Map<String, String> headers,
+    int from,
+  ) async {
+    PluginDownloadException? lastFailure;
+    for (var attempt = 0; attempt <= _rangeRetries; attempt++) {
+      final request = http.Request('GET', uri);
+      // Exactly what the plugin gave, plus the range. The SDK promises the
+      // plugin's headers are sufficient on their own and that the host adds
+      // no credentials of its own — adding a user agent here "to be safe" is
+      // how a service that signed a URL for one client refuses to serve it
+      // to another.
+      request.headers
+        ..addAll(headers)
+        ..['range'] = 'bytes=$from-${from + _chunkBytes - 1}';
+
+      final response = await _http.send(request);
+      if (response.statusCode != 200 && response.statusCode != 206) {
+        if (response.statusCode == 416 && from > 0) return null;
+        throw PluginDownloadException(
+          'The service refused the download (${response.statusCode}).',
+        );
+      }
+
+      final bytes = <int>[];
+      await for (final part in response.stream) {
+        bytes.addAll(part);
+      }
+
+      // What this response promised for itself. A read short of that is the
+      // connection closing before it finished, not the file ending — a real
+      // end-of-file is the server saying so up front in `Content-Length`,
+      // not saying one thing and delivering less of it.
+      final expected = response.contentLength;
+      if (expected != null && bytes.length < expected) {
+        lastFailure = const PluginDownloadException(
+          'The download connection closed before it finished.',
+        );
+        continue;
+      }
+
+      return _RangeChunk(bytes, wholeBody: response.statusCode == 200);
+    }
+    throw lastFailure!;
   }
 
   /// The container extension a source's bytes should be filed under.
@@ -323,4 +363,15 @@ class PluginDownloader {
   }
 
   void dispose() => _http.close();
+}
+
+/// The bytes one range request produced, and whether it ignored the range.
+class _RangeChunk {
+  const _RangeChunk(this.bytes, {required this.wholeBody});
+
+  final List<int> bytes;
+
+  /// Whether the server answered `200` with the whole file rather than
+  /// honouring the range with a `206`.
+  final bool wholeBody;
 }

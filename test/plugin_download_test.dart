@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:music_sync/core/database/app_database.dart';
 import 'package:music_sync/core/models/track.dart';
 import 'package:music_sync/core/plugins/plugin_catalog.dart';
@@ -12,6 +14,34 @@ import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
 
 import 'support/fake_http.dart';
 import 'support/fake_plugin.dart';
+
+/// An HTTP client whose first answer to each range claims the whole body in
+/// `Content-Length` but delivers only a prefix of it before the stream ends —
+/// exactly what Google's video CDN does to a download under load, and
+/// indistinguishable from a genuine end-of-file by byte count alone.
+class _ConnectionDropsOnceClient extends http.BaseClient {
+  _ConnectionDropsOnceClient(this.fullBody);
+
+  final List<int> fullBody;
+
+  /// Every request made, in order.
+  final List<http.BaseRequest> requests = <http.BaseRequest>[];
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    requests.add(request);
+    final firstAttemptAtThisOffset =
+        requests.where((r) => r.url == request.url).length == 1;
+    final delivered =
+        firstAttemptAtThisOffset ? fullBody.sublist(0, 4) : fullBody;
+    return http.StreamedResponse(
+      Stream<List<int>>.fromIterable(<List<int>>[delivered]),
+      206,
+      contentLength: fullBody.length,
+      request: request,
+    );
+  }
+}
 
 /// Keeping a plugin's music, and refusing to when it was never offered.
 ///
@@ -274,6 +304,44 @@ void main() {
             'and the list offers a retry.',
       );
       expect(downloader.lastError, contains('403'));
+    });
+
+    test(
+        'a connection that drops mid-range is retried rather than treated '
+        'as the end of the file', () async {
+      final track = await start(
+        manifestAllows: true,
+        source: keepable('https://media.example/a.m4a'),
+      );
+      final fullBody = List<int>.generate(10, (i) => i);
+      final flaky = _ConnectionDropsOnceClient(fullBody);
+      downloader.dispose();
+      downloader = PluginDownloader(
+        catalog: catalog,
+        database: db,
+        library: library,
+        paths: paths,
+        httpClient: flaky,
+      );
+
+      final kept = await downloader.download(<Track>[track]);
+
+      expect(
+        kept,
+        1,
+        reason: 'The first answer under-delivered what its own '
+            'Content-Length promised — a dropped connection, not a short '
+            'file — so it must have been asked for again rather than '
+            'accepted as complete.',
+      );
+      final held = library.allTracks.firstWhere((Track t) => t.isPluginTrack);
+      expect(
+        File(held.localPath!).readAsBytesSync(),
+        fullBody,
+        reason: 'A file accepted as truncated plays back as audio followed '
+            'by silence for the rest of the stated song duration.',
+      );
+      expect(flaky.requests.length, 2);
     });
 
     test('an empty body is a failure, not a zero-byte song', () async {
