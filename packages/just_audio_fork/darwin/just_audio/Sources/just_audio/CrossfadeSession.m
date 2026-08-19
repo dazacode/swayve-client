@@ -96,7 +96,13 @@ static const NSTimeInterval kRecoveryRampInterval = 0.2;
     // mid-fade would need its own coordination, and a crossfade is short
     // enough that the setting cannot plausibly move under it.
     _baseVolume = baseVolume;
-    _startTime = CFAbsoluteTimeGetCurrent() - MAX(0, fadeElapsedMs) / 1000.0;
+    // Negative fadeElapsedMs means "don't start the audible ramp for this
+    // many more ms" — arming this session ahead of when the ramp should
+    // actually begin, so the incoming player has time to become ready and
+    // healthy while muted, rather than racing that readiness against the
+    // ramp itself. No longer clamped to zero: a future _startTime is exactly
+    // what an early arm needs.
+    _startTime = CFAbsoluteTimeGetCurrent() - fadeElapsedMs / 1000.0;
     _finished = NO;
     _rampDone = NO;
     _firstProgressTime = NAN;
@@ -235,6 +241,15 @@ static const NSTimeInterval kRecoveryRampInterval = 0.2;
         if (now - _startTime >= _durationSeconds) {
             [self abort];
         }
+        return;
+    }
+
+    if (now < _startTime) {
+        // Healthy and warmed up already, but arrived early — this session was
+        // armed [PlayerController.crossfadePrepareLead] ahead of when the
+        // audible ramp should actually start. Hold both players exactly where
+        // they already are rather than beginning the fade before its intended
+        // window, and check back next tick.
         return;
     }
 

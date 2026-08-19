@@ -1105,6 +1105,22 @@ class PlayerController extends ChangeNotifier {
   /// all that is left: whether songs run into each other, or don't.
   static const crossfadeLength = Duration(seconds: 2);
 
+  /// How long before track-end to start *preparing* the incoming source —
+  /// building and warming up the second native player — rather than how long
+  /// the audible fade itself runs.
+  ///
+  /// Every platform's crossfade session used to conflate the two: the incoming
+  /// `AVPlayer`/`ExoPlayer`/`MediaSourceAudioInputNode` was built at the exact
+  /// moment the fade was armed, so its own "become ready" latency ate directly
+  /// into [crossfadeLength]'s two seconds — audible as a stutter or an abrupt
+  /// jump even for a fully local file, since a fresh player object still needs
+  /// a moment to become ready regardless of where its bytes live. This gives it
+  /// several seconds of headroom to do that quietly, muted, before the audible
+  /// ramp is allowed to begin. Comfortably larger than the health-confirm
+  /// windows the native sessions already use to decide "this is really
+  /// flowing" (150-600ms) — a guess at a safe margin, not a measured constant.
+  static const crossfadePrepareLead = Duration(seconds: 5);
+
   Future<void> setCrossfadeEnabled(bool enabled) async {
     if (_crossfadeEnabled == enabled) return;
     _crossfadeEnabled = enabled;
@@ -1112,8 +1128,9 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Starts the native crossfade once the current track has [crossfadeLength]
-  /// or less left to run.
+  /// Arms the native crossfade once the current track has [crossfadePrepareLead]
+  /// or less left to run — early enough for the incoming source to be built
+  /// and warmed up quietly before the audible [crossfadeLength] ramp needs it.
   ///
   /// Watches [positionStream] rather than a timer armed once up front, because
   /// [duration] itself can still change underneath a playing song — a plugin's
@@ -1136,7 +1153,7 @@ class PlayerController extends ChangeNotifier {
     if (track == null || _crossfadeArmedFor == track.id) return;
 
     final remaining = duration - position;
-    if (remaining <= Duration.zero || remaining > crossfadeLength) return;
+    if (remaining <= Duration.zero || remaining > crossfadePrepareLead) return;
 
     // Repeat-all can point "next" back at the top of the queue rather than
     // the following index — the same wraparound the engine's own advance
