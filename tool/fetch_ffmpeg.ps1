@@ -38,7 +38,8 @@ if (-not (Test-Path $lockPath)) {
 }
 
 $lock = Get-Content -Raw -Path $lockPath | ConvertFrom-Json
-$target = Join-Path $vendorDir $lock.executable
+$entry = $lock.windows
+$target = Join-Path $vendorDir $entry.executable
 
 if ((Test-Path $target) -and -not $Force) {
     $existing = (Get-Item $target).Length / 1MB
@@ -54,7 +55,7 @@ New-Item -ItemType Directory -Path $work -Force | Out-Null
 try {
     $zip = Join-Path $work 'ffmpeg.zip'
 
-    Write-Host "Downloading $($lock.url)"
+    Write-Host "Downloading $($entry.url)"
     Write-Host "This is a ~100 MB archive; it runs once."
 
     # Invoke-WebRequest's progress bar makes the download several times slower
@@ -62,15 +63,15 @@ try {
     $previousProgress = $ProgressPreference
     $ProgressPreference = 'SilentlyContinue'
     try {
-        Invoke-WebRequest -Uri $lock.url -OutFile $zip -UseBasicParsing
+        Invoke-WebRequest -Uri $entry.url -OutFile $zip -UseBasicParsing
     } finally {
         $ProgressPreference = $previousProgress
     }
 
     $actual = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 
-    if ($lock.sha256) {
-        $expected = ([string]$lock.sha256).ToLowerInvariant()
+    if ($entry.sha256) {
+        $expected = ([string]$entry.sha256).ToLowerInvariant()
         if ($actual -ne $expected) {
             throw @"
 Checksum mismatch. The archive at that URL is not the one this repository pinned.
@@ -79,7 +80,7 @@ Checksum mismatch. The archive at that URL is not the one this repository pinned
   received  $actual
 
 Either the upstream 'latest' tag moved (BtbN republishes it), or something is
-wrong. If the move was expected, clear "sha256" in tool/ffmpeg.lock.json and run
+wrong. If the move was expected, clear "windows.sha256" in tool/ffmpeg.lock.json and run
 this again to re-pin.
 "@
         }
@@ -87,7 +88,7 @@ this again to re-pin.
     } else {
         # Nothing to check against yet. Record what arrived so that every other
         # machine, and every later run here, has something to be checked against.
-        $lock.sha256 = $actual
+        $entry.sha256 = $actual
         $lock | ConvertTo-Json -Depth 5 | Set-Content -Path $lockPath -Encoding utf8
         Write-Host "Pinned this download in tool/ffmpeg.lock.json:"
         Write-Host "  sha256 $actual"
@@ -98,10 +99,10 @@ this again to re-pin.
     $unpacked = Join-Path $work 'unpacked'
     Expand-Archive -Path $zip -DestinationPath $unpacked -Force
 
-    $binary = Get-ChildItem -Path $unpacked -Recurse -Filter $lock.executable |
+    $binary = Get-ChildItem -Path $unpacked -Recurse -Filter $entry.executable |
         Select-Object -First 1
     if (-not $binary) {
-        throw "The archive did not contain $($lock.executable)."
+        throw "The archive did not contain $($entry.executable)."
     }
 
     New-Item -ItemType Directory -Path $vendorDir -Force | Out-Null

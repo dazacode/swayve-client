@@ -24,7 +24,8 @@ import 'package:path/path.dart' as p;
 ///
 /// Skipped when no encoder is installed, which is a supported state for the
 /// app and therefore a supported state for its tests. Run
-/// `tool/fetch_ffmpeg.ps1` to make these run.
+/// `tool/fetch_ffmpeg.ps1` (Windows) or `tool/fetch_ffmpeg.sh` (Linux) to make
+/// these run.
 void main() {
   // Worked out before the tests are declared, so that a machine with no
   // encoder reports "skipped, and here is why" rather than a wall of failures
@@ -258,7 +259,13 @@ String? _encoderMissingReason() {
   final exeName = Platform.isWindows ? 'ffmpeg.exe' : 'ffmpeg';
   final candidates = <String>[
     p.join(p.dirname(Platform.resolvedExecutable), exeName),
-    p.join(Directory.current.path, 'windows', 'vendor', 'ffmpeg', exeName),
+    p.join(
+      Directory.current.path,
+      Platform.isWindows ? 'windows' : 'linux',
+      'vendor',
+      'ffmpeg',
+      exeName,
+    ),
     'ffmpeg',
   ];
 
@@ -273,7 +280,8 @@ String? _encoderMissingReason() {
     }
   }
 
-  return 'No ffmpeg found. Run tool/fetch_ffmpeg.ps1 to exercise the encoder.';
+  return 'No ffmpeg found. Run ${Platform.isWindows ? 'tool/fetch_ffmpeg.ps1' : 'tool/fetch_ffmpeg.sh'} '
+      'to exercise the encoder.';
 }
 
 /// A WAV file of a sine tone, written by hand so the test does not depend on
