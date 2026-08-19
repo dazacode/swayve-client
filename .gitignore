@@ -54,9 +54,11 @@ app.*.map.json
 packages/sound_engine/windows/test/*.exe
 packages/sound_engine/windows/test/*.obj
 
-# The encoder, fetched by tool/fetch_ffmpeg.ps1. Pinned by checksum in
-# tool/ffmpeg.lock.json, which is committed; the 100 MB binary is not.
+# The encoder, fetched by tool/fetch_ffmpeg.ps1 (Windows) or tool/fetch_ffmpeg.sh
+# (Linux). Pinned by checksum in tool/ffmpeg.lock.json, which is committed; the
+# 100 MB binary is not.
 /windows/vendor/ffmpeg/
+/linux/vendor/ffmpeg/
 
 # The plugin repository. github.com/dazacode/swayve-plugins is a SEPARATE git
 # repository with its own history, cloned here only so a development build can

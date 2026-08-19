@@ -125,14 +125,14 @@ the native window min-size/DPI floor.
 | Item | Bucket | Notes |
 |---|---|---|
 | CI | Needs Linux implementation | No `.github/` in this repo at all; IPA/APK builds are dispatched from the separate `swayve-ci` repo (`gh workflow run "Build iOS IPA" --repo dazacode/swayve-ci -f ref=main`; also a `build-android.yml`). A `build-linux.yml` needs to be added there from scratch — see Phase 9 plan. |
-| `tool/fetch_ffmpeg.ps1` + `tool/ffmpeg.lock.json` | Needs Linux implementation | Downloads a pinned BtbN LGPL Windows zip. BtbN also publishes `linux64-lgpl` static autobuilds from the same releases — a same-format lockfile entry plus a bash/Dart port of the fetch script covers this. |
+| `tool/fetch_ffmpeg.ps1` + `tool/ffmpeg.lock.json` | Done, Phase 6 | `tool/fetch_ffmpeg.sh` fetches the `linux64-lgpl` autobuild from the same BtbN release tag as the Windows entry; `ffmpeg.lock.json` is now keyed by platform (`windows`/`linux`) with both entries pinned by checksum. Vendoring is opt-in — see the FFmpeg bundling decision row below. |
 | `tool/fetch_cloudflared.ps1` + `tool/cloudflared.lock.json` | Needs Linux implementation | See §3. `sha256` is currently empty even for the Windows entry — worth pinning while adding the Linux entry. |
 | `tool/make_icons.ps1` | Not relevant on Linux | Dev-convenience only, depends on Edge/Chrome + ImageMagick on Windows; no Linux icon target needed at this stage. |
 | `tool/make_test_music.ps1` | Needs Linux implementation (low priority) | Pure wrapper around the `ffmpeg` CLI; trivially portable to bash, useful for Linux dev/test but not build-critical. |
 | `tool/screenshot.ps1`, `tool/ui_automation.ps1` | Not relevant on Linux | Raw Win32 P/Invoke for dev QA; a Linux equivalent (`grim`/`scrot`, X11/Wayland automation) would be a different tool, not a port, and isn't required for the beta. |
 | `tool/make_launch_sound.dart` | Already portable | Pure Dart, writes bytes directly. |
 | `lib/desktop/transcode/transcode_service.dart` | Already portable | Pure `Process.start`/`Process.run` invocation, no OS-specific logic beyond the exe name (already handled in `encoder.dart`). |
-| FFmpeg bundling decision | Needs Linux implementation (product decision, not blocker) | `encoder.dart`'s `_candidates()` already checks an override path, a path beside the executable, a vendored path, then bare PATH lookup — the app already fully supports "no encoder" as a valid state (falls back to sending originals). Lowest-risk option: rely on system `ffmpeg` via PATH first (works today with zero code changes), treat a bundled `linux/vendor/ffmpeg/` as a nice-to-have. |
+| FFmpeg bundling decision | Decided, Phase 6 | `encoder.dart`'s `_candidates()` now checks an override path, a path beside the executable, `linux/vendor/ffmpeg/ffmpeg` inside the checkout, then bare PATH lookup — same shape as Windows. **The default for Linux is system `ffmpeg` via PATH**; nothing bundles it into `flutter build linux`'s output. A vendored `linux/vendor/ffmpeg/` populated by `tool/fetch_ffmpeg.sh` is supported and checksum-pinned, but remains optional future work (a CMake install step to copy it beside the built binary, matching `windows/CMakeLists.txt`, has not been added) — not required for private beta, since the app already treats "no encoder found" as a supported state and falls back to sending original files. |
 | `windows/vendor` (ffmpeg, cloudflared) | Not relevant on Linux (as bundled binaries) | Both are bundled binaries, not system libraries — no apt/dnf/pacman documentation needed for these two specifically, the Linux answer is "bundle a linux-x64 static build the same way," per above. |
 | `sqlite3` native-assets build (per `BUILDING.md`) | Potential blocker | Compiled from source via Dart native-assets hooks, requiring a C++ toolchain. On Linux this needs `build-essential`/`gcc` documented as a system dependency for both dev machines and CI/packaging — genuinely new documentation, not vendoring. |
 | `pubspec.yaml` SDK constraints | Already portable | `sdk: ^3.12.2`, Flutter 3.44.6 pinned for iOS CI. No version constraint blocks `flutter config --enable-linux-desktop` (stable since Flutter 3.x). |
@@ -159,7 +159,8 @@ the native window min-size/DPI floor.
   lookups) — needs a Linux-native sweep strategy.
 - Cloudflared relay: hardcoded `.exe` name/path, `USERPROFILE`-only home dir, Windows-only fetch
   script/lockfile — Linux binaries exist upstream through the identical mechanism.
-- FFmpeg: same lockfile/fetch-script pattern extension, or rely on system FFmpeg (zero code change).
+- ~~FFmpeg~~ — resolved, Phase 6. See §6: system `ffmpeg` on PATH by default, `tool/fetch_ffmpeg.sh` +
+  a keyed `ffmpeg.lock.json` entry for whoever wants the optional vendored copy.
 - Native window min-size/DPI floor in the Win32 runner — needs a GTK equivalent once
   `linux/runner` is scaffolded.
 - No CI exists in this repo; a Linux build workflow needs to be added to `swayve-ci` from scratch.

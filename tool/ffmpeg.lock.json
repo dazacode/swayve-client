@@ -1,6 +1,6 @@
 {
   "_comment": [
-    "Which ffmpeg build the Windows app converts music with.",
+    "Which ffmpeg build each desktop platform converts music with.",
     "",
     "An LGPL build: it carries the native AAC encoder and none of the GPL-only",
     "pieces this app has no use for, so it can be redistributed alongside the",
@@ -8,18 +8,29 @@
     "the repository stays small and the binary stays traceable to a published",
     "release.",
     "",
-    "The URL points at a dated, immutable autobuild rather than BtbN's rolling",
-    "'latest' tag. 'latest' is republished nightly, which would mean the",
-    "checksum below stopped matching within days and every build started",
-    "failing on a dependency nobody changed. Pinning a date is what makes the",
-    "checksum a guarantee instead of an alarm clock.",
+    "Each platform's URL points at the same dated, immutable BtbN autobuild",
+    "tag rather than the rolling 'latest' tag -- 'latest' is republished",
+    "nightly, which would mean the checksum below stopped matching within",
+    "days and every build started failing on a dependency nobody changed.",
+    "Pinning a date is what makes the checksum a guarantee instead of an",
+    "alarm clock. Keeping 'windows' and 'linux' on the same autobuild tag",
+    "means both platforms convert with the same ffmpeg version.",
     "",
     "To move to a newer ffmpeg: pick a tag from",
-    "github.com/BtbN/FFmpeg-Builds/releases, put its win64-lgpl asset URL here,",
-    "clear sha256, and run tool/fetch_ffmpeg.ps1 -Force. It records the new",
-    "checksum, and every machine afterwards is checked against it."
+    "github.com/BtbN/FFmpeg-Builds/releases, put its win64-lgpl and",
+    "linux64-lgpl asset URLs here, clear both sha256 fields, then run",
+    "tool/fetch_ffmpeg.ps1 -Force and tool/fetch_ffmpeg.sh --force. Each",
+    "records its own checksum, and every machine afterwards is checked",
+    "against it."
   ],
-  "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-12-13-15/ffmpeg-n8.1.2-34-g9b6c8969e0-win64-lgpl-8.1.zip",
-  "sha256": "2c1363eaf5238c2bf6d1c4815b87fc305d161931ced08748fac634b6580e74e0",
-  "executable": "ffmpeg.exe"
+  "windows": {
+    "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-12-13-15/ffmpeg-n8.1.2-34-g9b6c8969e0-win64-lgpl-8.1.zip",
+    "sha256": "2c1363eaf5238c2bf6d1c4815b87fc305d161931ced08748fac634b6580e74e0",
+    "executable": "ffmpeg.exe"
+  },
+  "linux": {
+    "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-12-13-15/ffmpeg-n8.1.2-34-g9b6c8969e0-linux64-lgpl-8.1.tar.xz",
+    "sha256": "335150643f547f0b50a7878a27f3a55e1be84668bdb7652826fc58e2d8ae5544",
+    "executable": "ffmpeg"
+  }
 }
