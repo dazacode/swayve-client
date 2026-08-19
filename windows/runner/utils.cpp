@@ -41,6 +41,45 @@ std::vector<std::string> GetCommandLineArguments() {
   return command_line_arguments;
 }
 
+namespace {
+
+bool IsRemoteDesktopSession() {
+  return ::GetSystemMetrics(SM_REMOTESESSION) != 0;
+}
+
+// Documented escape hatch for a bad or outdated GPU driver that isn't caught
+// by the Remote Desktop check: `setx SWAYVE_FORCE_SOFTWARE_RENDERING 1` and
+// relaunch. Any value other than "0" or unset counts as opted in.
+bool HasForceSoftwareRenderingOverride() {
+  wchar_t value[8];
+  DWORD length = ::GetEnvironmentVariableW(
+      L"SWAYVE_FORCE_SOFTWARE_RENDERING", value, ARRAYSIZE(value));
+  return length > 0 && length < ARRAYSIZE(value) && value[0] != L'0';
+}
+
+}  // namespace
+
+bool EnableSoftwareRenderingIfNeeded() {
+  if (!IsRemoteDesktopSession() && !HasForceSoftwareRenderingOverride()) {
+    return false;
+  }
+
+  // These two variables are read once, by the engine itself, when it builds
+  // its own internal command line -- the same mechanism
+  // `flutter run --enable-software-rendering` uses against an
+  // already-built runner. Doing this proactively matters because a broken
+  // hardware path does not always fail loudly: D3D11 device creation can
+  // nominally succeed and still produce solid-colour fills with no text,
+  // icons or images, rather than an error ANGLE's own hardware/WARP
+  // fallback would catch.
+  ::SetEnvironmentVariableA("FLUTTER_ENGINE_SWITCHES", "1");
+  ::SetEnvironmentVariableA("FLUTTER_ENGINE_SWITCH_1",
+                            "enable-software-rendering=true");
+  ::OutputDebugStringW(
+      L"Swayve: forcing software rendering (remote session or override)\n");
+  return true;
+}
+
 std::string Utf8FromUtf16(const wchar_t* utf16_string) {
   if (utf16_string == nullptr) {
     return std::string();

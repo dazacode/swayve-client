@@ -17,7 +17,15 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
+  // Must run before the engine is created below.
+  bool software_rendering = EnableSoftwareRenderingIfNeeded();
+
   flutter::DartProject project(L"data");
+  if (software_rendering) {
+    // The engine rejects the combination of software rendering and
+    // Impeller outright, so Impeller has to step aside for it here.
+    project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
+  }
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
