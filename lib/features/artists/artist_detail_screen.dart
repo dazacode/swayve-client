@@ -41,6 +41,10 @@ import '../player/play_actions.dart';
 /// field, in the same ink. The Wikipedia and photographer credits are part of
 /// the terms the text and the picture are here under, so they are recoloured
 /// for the field and never dropped.
+/// How many picks this page asks [digCandidatesForArtist] for — see the call
+/// site below for why it is not that function's own three-pick default.
+const int _digWalkablePoolSize = 9;
+
 class ArtistDetailScreen extends StatefulWidget {
   const ArtistDetailScreen({required this.artistKey, super.key});
 
@@ -252,10 +256,19 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
     // library waking up mid-visit should not silently re-sort a shelf
     // somebody is looking at.
     final mobile = context.read<MobileController>();
+    // [_digWalkablePoolSize] rather than [digCandidatesForArtist]'s own
+    // three-pick default: that default is sized for the shelf's first
+    // screenful, and [DigModule]'s "Shuffle another" steps forward by its
+    // window size and wraps on `picks.length` — so a pool exactly as long as
+    // one window makes every step land back on `0 % picks.length`, and the
+    // button redraws the same three albums forever. An artist with a thinner
+    // discography than [_digWalkablePoolSize] still gets back only as many
+    // as actually clear the ranking floor; this only raises the ceiling.
     final digPicks = digCandidatesForArtist(
       albums: albums,
       libraries: mobile.visibleLibraries,
       now: DateTime.now(),
+      limit: _digWalkablePoolSize,
     );
     // Whether anything at all still follows the songs list — either this
     // artist's own dig shelf or, further down, their Reposts and Likes off

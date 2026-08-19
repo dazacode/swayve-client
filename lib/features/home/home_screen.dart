@@ -1065,6 +1065,17 @@ class _TableRowState extends State<_TableRow> {
 /// Library tab, both were the fourth and fifth thing on a page nobody scrolled
 /// that far down, and a landing screen that lists everything the app contains
 /// is a table of contents rather than a landing screen.
+/// How many picks Home asks [digCandidates] for, so [DigModule]'s "Shuffle
+/// another" has more than one window to walk into.
+///
+/// Three times [DigModule]'s own default `shelfSize` — enough for the three
+/// distinct presses its class doc describes ("picks four through six", "seven
+/// through nine") before the window wraps back to the start. Handing it a
+/// pool exactly as long as one window — which is what asking for
+/// `shelfSize: 3` here used to do — makes every step land back on
+/// `0 % picks.length`, and the button redraws the same three cards forever.
+const int _digWalkablePoolSize = 9;
+
 class _MobileHome extends StatelessWidget {
   const _MobileHome({required this.library});
 
@@ -1145,24 +1156,34 @@ class _MobileHome extends StatelessWidget {
     // shorter list than the albums were derived from would have a suggestion
     // claiming to be on a device that has never held it.
     //
-    // One call rather than two, and sized larger only when a fallback card is
-    // actually going to be drawn below. [digCandidates] ranks its whole pool
-    // once and returns the best `shelfSize` of it in order, and position zero
-    // of that ranking cannot move for a different `shelfSize` — the diversify
-    // pass inside it only ever swaps a *later* position for a same-tier
-    // alternative, never the first. So asking for one extra pick exactly when
-    // `newSongs` is empty, handing the first of them to the fallback card and
-    // the rest to the shelf further down the page, is free: it costs one more
-    // album already sitting inside `limit`'s pool, not a second ranking pass,
-    // and it is what makes it structurally impossible for the fallback card
-    // and the shelf to name the same record on the same render.
+    // One call rather than two, and sized for three walks of the shelf rather
+    // than for one screenful of it. [DigModule]'s own "Shuffle another" steps
+    // `_step` forward by its window size and wraps on `picks.length` — so a
+    // pool exactly as long as one window (three, or four with the fallback
+    // card) makes every step land back on `0 % picks.length`, and the button
+    // silently redraws the same three cards forever. [_digWalkablePoolSize]
+    // is sized for three distinct windows — the same "four through six, seven
+    // through nine" the module's own doc comment promises — and only one
+    // extra when a fallback card is actually going to be drawn below.
+    // [digCandidates] ranks its whole pool once and returns the best
+    // `shelfSize` of it in order, and position zero of that ranking cannot
+    // move for a different `shelfSize` — the diversify pass inside it only
+    // ever swaps a *later* position for a same-tier alternative, never the
+    // first. So asking for one extra pick exactly when `newSongs` is empty,
+    // handing the first of them to the fallback card and the rest to the
+    // shelf further down the page, is free: it costs a few more albums
+    // already sitting inside `limit`'s pool, not a second ranking pass, and
+    // it is what makes it structurally impossible for the fallback card and
+    // the shelf to name the same record on the same render.
     final mobile = context.read<MobileController>();
     final needsFallbackDig = newSongs.isEmpty;
     final digPool = digCandidates(
       albums: library.albums,
       libraries: mobile.visibleLibraries,
       now: DateTime.now(),
-      shelfSize: needsFallbackDig ? 4 : 3,
+      shelfSize: needsFallbackDig
+          ? _digWalkablePoolSize + 1
+          : _digWalkablePoolSize,
     );
     // Null once the pool itself is empty — a thin library clears neither
     // [minimumAlbumsToDig] nor [_baselineScore] — which is what keeps the
