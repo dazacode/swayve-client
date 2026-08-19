@@ -306,8 +306,14 @@ class RelayManager extends ChangeNotifier {
 
   // ---------------------------------------------------------- named tunnel
 
-  String get _cloudflaredHome =>
-      p.join(Platform.environment['USERPROFILE'] ?? '', '.cloudflared');
+  // cloudflared itself resolves its home directory this way — `%USERPROFILE%`
+  // on Windows, `$HOME` everywhere else — so a signed-in `cert.pem` from a
+  // real `cloudflared tunnel login` run lands where this looks for it on
+  // either platform.
+  String get _cloudflaredHome => p.join(
+    Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'] ?? '',
+    '.cloudflared',
+  );
 
   String get _certPath => p.join(_cloudflaredHome, 'cert.pem');
 

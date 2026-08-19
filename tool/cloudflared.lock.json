@@ -1,26 +1,45 @@
 {
   "_comment": [
-    "Which cloudflared build the Windows app relays off-Wi-Fi invites through.",
+    "Which cloudflared build each desktop app relays off-Wi-Fi invites through.",
     "",
     "cloudflared is Apache-2.0 and redistributable. It is fetched rather than",
-    "committed, for the same reason ffmpeg is — a ~40 MB executable does not",
-    "belong in a git history, and a download from a published release is",
+    "committed, for the same reason ffmpeg is — a multi-ten-MB executable does",
+    "not belong in a git history, and a download from a published release is",
     "something anyone can verify.",
     "",
-    "Unlike ffmpeg's archive, a cloudflared release publishes the Windows",
-    "binary as a bare .exe, so there is no zip to unpack.",
+    "Unlike ffmpeg's archive, a cloudflared release publishes each platform's",
+    "binary as a bare executable, so there is no zip to unpack.",
+    "",
+    "One entry per platform, keyed by the same name `Platform.isWindows` /",
+    "`Platform.isLinux` branches use elsewhere in this codebase. Every entry",
+    "has the same shape: `version` is the upstream release tag, `url` is that",
+    "release's asset for this platform, `executable` is the filename",
+    "tool/fetch_cloudflared.{ps1,sh} writes it as, and `sha256` is what gets",
+    "checked after every download.",
     "",
     "The URL points at a dated release rather than a 'latest' redirect, for the",
     "same reason ffmpeg's lock does: a moving target would make the checksum",
     "below an alarm clock instead of a guarantee.",
     "",
     "To move to a newer cloudflared: pick a tag from",
-    "github.com/cloudflare/cloudflared/releases, put its",
-    "cloudflared-windows-amd64.exe asset URL here, clear sha256, and run",
-    "tool/fetch_cloudflared.ps1 -Force. It records the new checksum, and every",
-    "machine afterwards is checked against it."
+    "github.com/cloudflare/cloudflared/releases, update `version` and `url`",
+    "for whichever platform entries you're touching, clear that entry's",
+    "`sha256`, and run tool/fetch_cloudflared.ps1 -Force (Windows) or",
+    "tool/fetch_cloudflared.sh --force (Linux). Each records its own new",
+    "checksum, and every machine afterwards is checked against it. The two",
+    "platforms are pinned independently — moving one does not require moving",
+    "the other in the same commit."
   ],
-  "url": "https://github.com/cloudflare/cloudflared/releases/download/2025.2.1/cloudflared-windows-amd64.exe",
-  "sha256": "",
-  "executable": "cloudflared.exe"
+  "windows": {
+    "version": "2025.2.1",
+    "url": "https://github.com/cloudflare/cloudflared/releases/download/2025.2.1/cloudflared-windows-amd64.exe",
+    "sha256": "c5479e3ad7a78ba21b1bc56ed2742df2da74bf28612c34c7a7a8a98edc6682f2",
+    "executable": "cloudflared.exe"
+  },
+  "linux": {
+    "version": "2025.2.1",
+    "url": "https://github.com/cloudflare/cloudflared/releases/download/2025.2.1/cloudflared-linux-amd64",
+    "sha256": "afdfadd1ef552e66bffc35246fe30a9bd578356d2d386de95585ccfc432472b8",
+    "executable": "cloudflared"
+  }
 }
