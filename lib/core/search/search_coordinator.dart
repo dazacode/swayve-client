@@ -381,7 +381,22 @@ class SearchCoordinator extends ChangeNotifier {
       songs: songs,
       videos: videos,
       albums: wants(SearchContentType.albums)
-          ? _collectBy(resolved, (t) => t.albumKey)
+          ? _collectBy(
+              // A track naming no release at all is not a record with the
+              // empty string as its title — it is a single, or a video, with
+              // nothing to open. `Track.albumKey` still has to return
+              // something for it (grouping cannot fail; see its own
+              // comment), but that something is a key of its own rather than
+              // a real release, and listing it here would offer a tap that
+              // leads to a page holding the one song already sitting in the
+              // Songs section above it.
+              [
+                for (final r in resolved)
+                  if (r.best.album.trim().isNotEmpty || r.best.albumId != null)
+                    r,
+              ],
+              (t) => t.albumKey,
+            )
           : const [],
       artists: wants(SearchContentType.artists)
           ? _collectBy(resolved, (t) => t.artistKey)

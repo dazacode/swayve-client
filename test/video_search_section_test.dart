@@ -17,6 +17,7 @@ void main() {
     required String title,
     String album = 'A Record',
     bool isVideo = false,
+    String? mediaId,
   }) => Track(
     id: id,
     hash: 'hash-$id',
@@ -24,6 +25,7 @@ void main() {
     artist: 'Aster Vale',
     albumArtist: 'Aster Vale',
     album: album,
+    mediaId: mediaId,
     duration: const Duration(minutes: 3),
     format: 'm4a',
     fileSize: 0,
@@ -183,5 +185,61 @@ void main() {
       reason: 'The album ceiling went with the others, and for the same '
           'reason.',
     );
+  });
+
+  group('an upload naming no release', () {
+    test('is not offered as an album to open', () {
+      db.upsertTracks([
+        song(
+          'pv1',
+          title: 'Nightdrive (Official Video)',
+          album: '',
+          isVideo: true,
+          mediaId: 'swayve://plugin/pv1',
+        ),
+      ]);
+      library.reload();
+
+      final results = library.search('nightdrive');
+
+      expect(
+        results.albums,
+        isEmpty,
+        reason: 'A search result offering to open "the album" of a video '
+            'that named no release is a tap that lands on the exact song '
+            'already sitting in the results above it.',
+      );
+    });
+
+    test('two unrelated uploads by the same artist stay two albums', () {
+      db.upsertTracks([
+        song(
+          'pv1',
+          title: 'First Upload',
+          album: '',
+          isVideo: true,
+          mediaId: 'swayve://plugin/pv1',
+        ),
+        song(
+          'pv2',
+          title: 'Second Upload',
+          album: '',
+          isVideo: true,
+          mediaId: 'swayve://plugin/pv2',
+        ),
+      ]);
+      library.reload();
+
+      expect(
+        library.albums.map((a) => a.tracks.map((t) => t.id).toList()),
+        containsAll(<List<String>>[
+          ['pv1'],
+          ['pv2'],
+        ]),
+        reason: 'Neither upload named a release, so grouping them by artist '
+            'alone would fold two unrelated uploads into one album, and '
+            'opening either would open both.',
+      );
+    });
   });
 }

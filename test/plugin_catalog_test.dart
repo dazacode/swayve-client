@@ -809,6 +809,55 @@ void main() {
     });
   });
 
+  group('a track naming no release groups under nothing shared', () {
+    test('two unrelated singles by the same artist stay two albums',
+        () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(
+          search: FakeSearchProvider(
+            tracks: <SwayveTrack>[
+              fakePluginTrack(
+                pluginId: alpha,
+                value: 'one',
+                title: 'A Video Upload',
+                artist: 'Aster Vale',
+                album: null,
+                kind: SwayveTrackKind.video,
+              ),
+              fakePluginTrack(
+                pluginId: alpha,
+                value: 'two',
+                title: 'A Different Video',
+                artist: 'Aster Vale',
+                album: null,
+                kind: SwayveTrackKind.video,
+              ),
+            ],
+          ),
+        ),
+      });
+
+      await catalog.search('aster vale');
+
+      expect(
+        library.albums,
+        hasLength(2),
+        reason: 'Neither video named a release, so `Track.albumKey` cannot '
+            'tell them apart by anything the source said — grouping them '
+            'under the artist alone would fold every unrelated upload this '
+            'artist has ever had turn up in a search into one "album", and '
+            'opening it would open both.',
+      );
+      expect(
+        library.albumByKey(Track.albumKeyForTrack(
+          SwayveMediaId(alpha, 'one').uri,
+        ))?.tracks.map((t) => t.title),
+        <String>['A Video Upload'],
+      );
+    });
+  });
+
   group('opening an artist\'s activity asks their own plugin for it', () {
     String artistId(String pluginId) => SwayveMediaId(pluginId, 'artist-1').uri;
 

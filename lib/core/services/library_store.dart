@@ -509,8 +509,15 @@ class LibraryStore extends ChangeNotifier {
     final videos = matched.where((t) => t.isVideo).toList();
     // A record is its name and who made it, joined for the same reason a song's
     // three fields are: "kanye graduation" is one of them and one of the other.
-    final albums =
-        _albums.where((a) => matches('${a.name} ${a.artist}')).toList();
+    //
+    // An unnamed group is excluded here specifically — not from `_albums`
+    // itself, which the Albums grid still shows it in — because a search
+    // result offering to open "the album" of a single with no album is a tap
+    // that lands on a page holding the exact song already sitting in the
+    // results above it.
+    final albums = _albums
+        .where((a) => !a.isUnnamed && matches('${a.name} ${a.artist}'))
+        .toList();
     final artists = _artists.where((a) => matches(a.name)).toList();
 
     return SearchResults(

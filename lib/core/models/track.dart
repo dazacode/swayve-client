@@ -405,11 +405,33 @@ class Track {
   /// so, that is what is used.
   String get albumKey {
     final id = albumId;
-    return id == null ? albumKeyFor(albumArtist, album) : albumKeyForId(id);
+    if (id != null) return albumKeyForId(id);
+    // A plugin track that names no release has nothing to group by — and
+    // unlike a local scan's "Unknown Album", where the same missing-album
+    // placeholder really does mean "whatever this device holds with no album
+    // tag" for a bounded, known set of files, a plugin track arrives one
+    // search result at a time into a table that keeps every track any query
+    // has ever surfaced. The artist-and-title key would fold every such
+    // track from that artist — every video upload, every un-albumed single,
+    // from every search anybody has ever run — into one key, so opening any
+    // one of them would open a shelf of unrelated songs rather than the one
+    // that was tapped. Each gets a key of its own instead.
+    if (isPluginTrack && album.trim().isEmpty) return albumKeyForTrack(this.id);
+    return albumKeyFor(albumArtist, album);
   }
 
   static String albumKeyFor(String albumArtist, String album) =>
       '${albumArtist.trim().toLowerCase()} ${album.trim().toLowerCase()}';
+
+  /// The grouping key for a plugin track that named no release at all.
+  ///
+  /// Unique to [trackId] rather than shared with anything, so a track with
+  /// nothing to group by never merges with another track that also has
+  /// nothing to group by. See [albumKey].
+  static String albumKeyForTrack(String trackId) => '$soloAlbumKeyPrefix$trackId';
+
+  /// What an [albumKey] built from [albumKeyForTrack] starts with.
+  static const soloAlbumKeyPrefix = 'single:';
 
   /// The grouping key for a release the source identified by [albumId].
   ///
