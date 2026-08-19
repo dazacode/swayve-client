@@ -129,6 +129,43 @@ void main() {
     });
   });
 
+  group('the field answers to the ground', () {
+    // A saturated red is the shape of the "it too bright" complaint this
+    // guards against: the field must never reach the old 92% ceiling, on
+    // either ground, and dark and light must not land on the same field.
+    final tint = HSLColor.fromAHSL(1, 8, 0.6, 0.3).toColor();
+
+    test('neither ground pushes the field back to the old ceiling', () {
+      for (final brightness in Brightness.values) {
+        final poster = PosterPalette.fromTint(tint, brightness: brightness);
+        final saturation = HSLColor.fromColor(poster.field).saturation;
+        expect(saturation, lessThanOrEqualTo(0.55), reason: '$brightness');
+      }
+    });
+
+    test('dark and light lean the field in different directions', () {
+      final dark = PosterPalette.fromTint(tint, brightness: Brightness.dark);
+      final light = PosterPalette.fromTint(tint, brightness: Brightness.light);
+      expect(dark.field, isNot(light.field));
+    });
+
+    test('every hue still clears the body floor on both grounds', () {
+      for (final hue in hues) {
+        for (final brightness in Brightness.values) {
+          final poster = PosterPalette.fromTint(
+            HSLColor.fromAHSL(1, hue, 0.5, 0.3).toColor(),
+            brightness: brightness,
+          );
+          expect(
+            contrastRatio(poster.ink, poster.field),
+            greaterThanOrEqualTo(4.6),
+            reason: 'hue $hue, $brightness',
+          );
+        }
+      }
+    });
+  });
+
   group('the cross-fade stays legible the whole way across', () {
     // The worst pair there is: one field wants black type, the other white, so
     // the ink has to flip somewhere in the middle.
@@ -140,8 +177,11 @@ void main() {
     );
 
     test('the two ends genuinely take different inks', () {
-      expect(pale.ink, isNot(deep.ink),
-          reason: 'the fixture is only meaningful across an ink flip');
+      expect(
+        pale.ink,
+        isNot(deep.ink),
+        reason: 'the fixture is only meaningful across an ink flip',
+      );
     });
 
     test('ink never falls under the non-text floor mid-fade', () {

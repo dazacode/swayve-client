@@ -529,7 +529,12 @@ class _Tab extends StatelessWidget {
               ),
           ],
         ),
-        const SizedBox(height: AppSpace.xxs),
+        // xs rather than the xxs this held before beta feedback called the
+        // block above it "too compact": the tab bar has 8-12pt of headroom
+        // under its 56pt height (see the arithmetic on `_TabBar.row`), so
+        // there is room to let the label breathe without the tab needing to
+        // grow.
+        const SizedBox(height: AppSpace.xs),
         Text(
           destination.label,
           style: AppType.caption.copyWith(

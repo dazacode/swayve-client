@@ -97,8 +97,15 @@ class PosterPalette {
   /// This is what a release with no artwork gets — never [neutral] — so a
   /// song with a missing cover still reads as *that song's* colour rather
   /// than as an inert grey box indistinguishable from every other one.
-  static PosterPalette seeded(String seed, {bool highContrast = false}) =>
-      fromTint(ArtworkPalette.seedColor(seed), highContrast: highContrast);
+  static PosterPalette seeded(
+    String seed, {
+    bool highContrast = false,
+    Brightness brightness = Brightness.dark,
+  }) => fromTint(
+    ArtworkPalette.seedColor(seed),
+    highContrast: highContrast,
+    brightness: brightness,
+  );
 
   /// Builds a poster from a tint produced by [ArtworkPalette].
   ///
@@ -115,7 +122,23 @@ class PosterPalette {
   /// white or black with a cast of the record's colour left in it. Somebody
   /// who asked their operating system for high contrast did not ask for the
   /// yellow.
-  static PosterPalette fromTint(Color? tint, {bool highContrast = false}) {
+  ///
+  /// [brightness] gives the ground a small, independent say in the starting
+  /// point, on top of the shared saturation ceiling below. Beta feedback on a
+  /// saturated red cover was blunt — "it too bright... can you darken the
+  /// colour a bit" — and the old ceiling (a field pushed to as much as 92%
+  /// saturation regardless of what produced it) earned that complaint on its
+  /// own; that part is fixed for both grounds. The lean on top of it is
+  /// smaller and answers a different question: a field this saturated is
+  /// louder sitting on a near-black canvas than on a white one, so dark pulls
+  /// a touch darker and light a touch lighter, before the legibility walk
+  /// below has its say. Neither push is large enough to change which hue a
+  /// person would name.
+  static PosterPalette fromTint(
+    Color? tint, {
+    bool highContrast = false,
+    Brightness brightness = Brightness.dark,
+  }) {
     if (tint == null) return neutral;
 
     final hsl = HSLColor.fromColor(tint);
@@ -129,18 +152,32 @@ class PosterPalette {
     // which is correct for a wash and far too quiet for a field. The hue is the
     // part worth keeping; saturation and lightness are re-decided here.
     //
-    // Lightness is pushed to the middle rather than made bright: a field at 55%
-    // takes black type cleanly, and one at 75% starts to look like a pastel,
-    // which is a different design language altogether.
+    // The old multiplier (1.5, clamped to 62-92%) meant almost every cover with
+    // any real colour in it landed at or near the 92% ceiling. A first pass at
+    // 1.25/40-68% was checked against the actual complaint — a saturated red
+    // Playboi Carti cover on Now Playing — and still measured 68% saturation
+    // on screen: still a loud, fully-formed red filling the page. No boost and
+    // a lower ceiling (32-52%) is what it took to visibly calm that specific
+    // cover down while still reading as "red" rather than as a wash.
+    final lean = brightness == Brightness.dark
+        ? -_darkLightnessLean
+        : _lightLightnessLean;
+    final lightness = (_lightnessFor(hsl.hue) + lean).clamp(0.30, 0.75);
+
     final field = _legibleField(
       hsl.hue,
-      (hsl.saturation * 1.5).clamp(0.62, 0.92),
-      _lightnessFor(hsl.hue),
+      hsl.saturation.clamp(0.32, 0.52),
+      lightness,
       highContrast: highContrast,
     );
 
     return _fromField(field, highContrast: highContrast);
   }
+
+  /// How far dark and light pull the starting lightness away from
+  /// [_lightnessFor]'s answer, before the legibility walk. See [fromTint].
+  static const _darkLightnessLean = 0.09;
+  static const _lightLightnessLean = 0.06;
 
   /// Derives the three inks for a field that has already been settled.
   ///
@@ -207,10 +244,15 @@ class PosterPalette {
   ///
   /// Synchronous and null when nothing has been computed yet, so a screen can
   /// paint the right field on its first frame when returning to it.
-  static PosterPalette? cached(String? artworkPath,
-      {bool highContrast = false}) {
+  static PosterPalette? cached(
+    String? artworkPath, {
+    bool highContrast = false,
+    Brightness brightness = Brightness.dark,
+  }) {
     final tint = ArtworkPalette.cached(artworkPath);
-    return tint == null ? null : fromTint(tint, highContrast: highContrast);
+    return tint == null
+        ? null
+        : fromTint(tint, highContrast: highContrast, brightness: brightness);
   }
 
   /// Resolves the poster for [artworkPath], decoding the cover if this is the
@@ -220,10 +262,14 @@ class PosterPalette {
   /// [ArtworkPalette]'s own fallback — rather than answering [neutral]. A
   /// missing cover is not the same fact as a genuinely monochrome one, and
   /// only the latter should read as grey.
-  static Future<PosterPalette> resolve(String? artworkPath,
-      {String seed = '', bool highContrast = false}) async {
+  static Future<PosterPalette> resolve(
+    String? artworkPath, {
+    String seed = '',
+    bool highContrast = false,
+    Brightness brightness = Brightness.dark,
+  }) async {
     final tint = await ArtworkPalette.resolve(artworkPath, seed: seed);
-    return fromTint(tint, highContrast: highContrast);
+    return fromTint(tint, highContrast: highContrast, brightness: brightness);
   }
 
   /// The two inks, and the only two.
@@ -294,10 +340,8 @@ class PosterPalette {
   }
 
   /// The contrast [field] offers whichever ink suits it better.
-  static double _bestContrast(Color field) => math.max(
-        contrastRatio(_inkDark, field),
-        contrastRatio(_inkLight, field),
-      );
+  static double _bestContrast(Color field) =>
+      math.max(contrastRatio(_inkDark, field), contrastRatio(_inkLight, field));
 
   /// How light the field should be, by hue.
   ///
@@ -324,9 +368,9 @@ class PosterPalette {
   /// lightness test happily puts white on it.
   static Color _inkFor(Color background) =>
       contrastRatio(_inkDark, background) >=
-              contrastRatio(_inkLight, background)
-          ? _inkDark
-          : _inkLight;
+          contrastRatio(_inkLight, background)
+      ? _inkDark
+      : _inkLight;
 
   @override
   bool operator ==(Object other) =>
@@ -347,18 +391,13 @@ class PosterPalette {
 /// and threading three colours through every constructor is how one widget ends
 /// up drawing white text on a yellow field.
 class PosterSurface extends InheritedWidget {
-  const PosterSurface({
-    required this.palette,
-    required super.child,
-    super.key,
-  });
+  const PosterSurface({required this.palette, required super.child, super.key});
 
   final PosterPalette palette;
 
   /// The enclosing poster, or null on an ordinary dark page.
-  static PosterPalette? maybeOf(BuildContext context) => context
-      .dependOnInheritedWidgetOfExactType<PosterSurface>()
-      ?.palette;
+  static PosterPalette? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<PosterSurface>()?.palette;
 
   /// The ink to draw with here — the poster's, or the ground's ordinary text
   /// colour when this isn't inside one.
