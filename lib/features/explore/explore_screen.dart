@@ -46,14 +46,19 @@ import 'unified_results_view.dart';
 /// [LibrariesScreen] — and the rest of the screen is spent on music: search,
 /// a way to add a new source, and shelves of things to listen to. Some of
 /// those shelves are this phone's own (recently added, artists, genres);
-/// others are a plugin's own published chart, fetched through
-/// [PluginCatalog.browse] — a fact the *plugin* already publishes rather than
-/// anything this app computes about a person, which is what keeps this
-/// screen free of the algorithmic-recommendation kind of "discovery". A
-/// library is a library whether it is a computer, a friend's shelf or a
-/// plugin's catalogue, so every one of those shelves is generated from
-/// whichever libraries happen to be installed — nothing here is written
-/// about a particular plugin by name.
+/// others are two of a plugin's own published feeds, its real new-releases
+/// feed and its real popular/trending feed, fetched fresh through
+/// [PluginCatalog.newReleaseTrackIds] and [PluginCatalog.trendingTrackIds] —
+/// facts the *plugin* already publishes rather than anything this app
+/// computes about a person, which is what keeps this screen free of the
+/// algorithmic-recommendation kind of "discovery". Neither shelf is ever
+/// built from a plugin's whole local library, which also holds whatever a
+/// search on that plugin has turned up — that stays search's own, temporary
+/// result, never promoted onto a shelf meant to be curated. A library is a
+/// library whether it is a computer, a friend's shelf or a plugin's
+/// catalogue, so every one of those shelves is generated from whichever
+/// libraries happen to be installed — nothing here is written about a
+/// particular plugin by name.
 ///
 /// ## Why the search here is not the desktop's Search screen
 ///
@@ -1205,22 +1210,41 @@ class _Browse extends StatelessWidget {
     );
     final artists =
         context.select<LibraryStore, List<Artist>>((store) => store.artists);
-    // The full album list, only for the plugin shelves below — [recent] is a
-    // capped, pre-sorted twenty and cannot answer "everything from this one
-    // plugin".
-    final albums =
-        context.select<LibraryStore, List<Album>>((store) => store.albums);
+
+    // Watched rather than selected: this is the one place the two plugin
+    // shelves below actually change, and [PluginCatalog] notifies every time
+    // a browse finishes on any plugin, not only this widget's own.
+    final catalog = context.watch<PluginCatalog>();
+    final store = context.read<LibraryStore>();
+
+    // Turns a plugin's own ranked track ids into the albums they belong to,
+    // in that same order, each album kept only at its first appearance. Never
+    // `store.albums` filtered by origin — that list is every track a plugin
+    // has ever surfaced, search included, and these two shelves are meant to
+    // show only what the plugin itself just published as new or trending.
+    List<Album> albumsFor(List<String> trackIds) {
+      final albums = <Album>[];
+      final seen = <String>{};
+      for (final id in trackIds) {
+        final track = store.trackById(id);
+        if (track == null) continue;
+        final album = store.albumByKey(track.albumKey);
+        if (album == null || !seen.add(album.key)) continue;
+        albums.add(album);
+      }
+      return albums;
+    }
 
     // Composed once and then indexed by id, rather than filtered afresh for
     // the count, the shelf and the "is there anything here" check each shelf
     // below makes.
-    final pluginAlbums = {
+    final pluginNewAlbums = {
       for (final library in browsablePlugins)
-        library.id: albums
-            .where((album) => album.tracks.any(
-                  (track) => track.originDeviceId == library.id,
-                ))
-            .toList(),
+        library.id: albumsFor(catalog.newReleaseTrackIds(library.id)),
+    };
+    final pluginTrendingAlbums = {
+      for (final library in browsablePlugins)
+        library.id: albumsFor(catalog.trendingTrackIds(library.id)),
     };
 
     // Only the chips that have something behind them.
@@ -1413,20 +1437,23 @@ class _Browse extends StatelessWidget {
             ),
           ),
         ],
-        // One shelf per plugin that publishes a catalogue — a service's own
-        // popular chart (or its natural order, when it has no chart), asked
-        // for exactly as it is and never re-ranked by anything this app
-        // computes. See [PluginCatalog.browse].
-        for (final library in browsablePlugins)
+        // Two shelves per plugin that publishes a catalogue — the service's
+        // own real new-releases feed and its own real popular/trending feed
+        // (or its natural order, when it has no chart), each asked for
+        // exactly as it is and never re-ranked or merged with anything this
+        // app computes, including anything a search on that plugin ever
+        // turned up. See [PluginCatalog.newReleaseTrackIds] and
+        // [PluginCatalog.trendingTrackIds].
+        for (final library in browsablePlugins) ...[
           if (shows(_BrowseSection.plugin(library)) &&
-              (pluginAlbums[library.id]?.isNotEmpty ?? false)) ...[
+              (pluginNewAlbums[library.id]?.isNotEmpty ?? false)) ...[
             _sectionGap,
             SliverPadding(
               padding: headerPadding,
               sliver: SliverToBoxAdapter(
                 child: SectionHeader(
                   title: 'New from ${library.name}',
-                  count: pluginAlbums[library.id]!.length,
+                  count: pluginNewAlbums[library.id]!.length,
                   actionLabel: 'See all',
                   onAction: () =>
                       AppNavigator.openLibraryDetail(context, library),
@@ -1436,10 +1463,10 @@ class _Browse extends StatelessWidget {
             ),
             SliverToBoxAdapter(
               child: MediaShelf(
-                itemCount: pluginAlbums[library.id]!.length,
+                itemCount: pluginNewAlbums[library.id]!.length,
                 padding: EdgeInsets.symmetric(horizontal: gutter),
                 itemBuilder: (context, index, width) {
-                  final album = pluginAlbums[library.id]![index];
+                  final album = pluginNewAlbums[library.id]![index];
                   return AlbumTile(
                     album: album,
                     width: width,
@@ -1450,6 +1477,39 @@ class _Browse extends StatelessWidget {
               ),
             ),
           ],
+          if (shows(_BrowseSection.plugin(library)) &&
+              (pluginTrendingAlbums[library.id]?.isNotEmpty ?? false)) ...[
+            _sectionGap,
+            SliverPadding(
+              padding: headerPadding,
+              sliver: SliverToBoxAdapter(
+                child: SectionHeader(
+                  title: 'Trending on ${library.name}',
+                  count: pluginTrendingAlbums[library.id]!.length,
+                  actionLabel: 'See all',
+                  onAction: () =>
+                      AppNavigator.openLibraryDetail(context, library),
+                  expressive: false,
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: MediaShelf(
+                itemCount: pluginTrendingAlbums[library.id]!.length,
+                padding: EdgeInsets.symmetric(horizontal: gutter),
+                itemBuilder: (context, index, width) {
+                  final album = pluginTrendingAlbums[library.id]![index];
+                  return AlbumTile(
+                    album: album,
+                    width: width,
+                    onTap: () => AppNavigator.openAlbum(context, album),
+                    like: AlbumLikeButton(album: album),
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
         SliverToBoxAdapter(
           child: SizedBox(height: listBottomPadding(context).bottom),
         ),
