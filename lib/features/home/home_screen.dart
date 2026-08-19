@@ -21,6 +21,7 @@ import '../library/like_actions.dart';
 import '../library/track_list_view.dart';
 import '../player/play_actions.dart';
 import '../setup/setup_screen.dart';
+import 'dig_module.dart';
 import 'discovery.dart';
 
 /// The landing screen on both platforms.
@@ -1143,12 +1144,36 @@ class _MobileHome extends StatelessWidget {
     // record whose library is not in that map is labelled as this phone's, so a
     // shorter list than the albums were derived from would have a suggestion
     // claiming to be on a device that has never held it.
+    //
+    // One call rather than two, and sized larger only when a fallback card is
+    // actually going to be drawn below. [digCandidates] ranks its whole pool
+    // once and returns the best `shelfSize` of it in order, and position zero
+    // of that ranking cannot move for a different `shelfSize` — the diversify
+    // pass inside it only ever swaps a *later* position for a same-tier
+    // alternative, never the first. So asking for one extra pick exactly when
+    // `newSongs` is empty, handing the first of them to the fallback card and
+    // the rest to the shelf further down the page, is free: it costs one more
+    // album already sitting inside `limit`'s pool, not a second ranking pass,
+    // and it is what makes it structurally impossible for the fallback card
+    // and the shelf to name the same record on the same render.
     final mobile = context.read<MobileController>();
-    final digPicks = digCandidates(
+    final needsFallbackDig = newSongs.isEmpty;
+    final digPool = digCandidates(
       albums: library.albums,
       libraries: mobile.visibleLibraries,
       now: DateTime.now(),
+      shelfSize: needsFallbackDig ? 4 : 3,
     );
+    // Null once the pool itself is empty — a thin library clears neither
+    // [minimumAlbumsToDig] nor [_baselineScore] — which is what keeps the
+    // fallback section from drawing a heading over nothing. See the call site
+    // below.
+    final digFallbackPick =
+        needsFallbackDig && digPool.isNotEmpty ? digPool.first : null;
+    // The shelf's own picks: everything but the one already promised to the
+    // fallback card, or the whole pool unchanged when there is no fallback
+    // card to feed.
+    final digPicks = needsFallbackDig ? digPool.skip(1).toList() : digPool;
 
     return CustomScrollView(
       slivers: [
@@ -1216,6 +1241,40 @@ class _MobileHome extends StatelessWidget {
             padding: EdgeInsets.fromLTRB(gutter, AppSpace.md, gutter, 0),
             sliver: SliverToBoxAdapter(child: _SongCard(tracks: newSongs)),
           ),
+        ] else if (digFallbackPick != null) ...[
+          // Nothing has arrived recently, so the section that would have said
+          // so is replaced rather than left to vanish outright. A page that
+          // drops straight from "Continue listening" to "Dig something up"
+          // reads as thin in exactly the spot a newer library is most likely
+          // to be thin, and a single offered record is a better answer to an
+          // empty "what's new" than no answer at all.
+          //
+          // "Something to dig up" rather than the heading further down the
+          // page, on purpose: both can be showing at once — see
+          // `digFallbackPick`'s own comment for how the two are kept from
+          // ever naming the same record — and two headings reading "Dig
+          // something up" in one scroll would look like a mistake rather than
+          // two honest, separate offers. It keeps the same vocabulary and the
+          // same rule the module further down argues for at length: it asks,
+          // it does not claim, and there is nothing behind it pretending to
+          // be "recently added" in disguise — the caption on the card still
+          // says exactly where the record came from.
+          //
+          // No "See all", for the same reason the module further down has
+          // none: there is no list behind a single suggested record, only the
+          // one album this render happened to surface.
+          //
+          // [_FallbackDigCard], not [DigModule]: this is one record standing
+          // in for an empty shelf, not a shelf of its own, and a "Shuffle
+          // another" button here would be a control for stepping a window of
+          // one card, which has nothing to step to.
+          _header('Something to dig up', pad, null),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(gutter, AppSpace.md, gutter, 0),
+            sliver: SliverToBoxAdapter(
+              child: _FallbackDigCard(pick: digFallbackPick),
+            ),
+          ),
         ],
 
         // Last on the page, and hidden outright when there is nothing to
@@ -1233,7 +1292,7 @@ class _MobileHome extends StatelessWidget {
           _header('Dig something up', pad, null),
           SliverPadding(
             padding: EdgeInsets.fromLTRB(gutter, AppSpace.md, gutter, 0),
-            sliver: SliverToBoxAdapter(child: _DigModule(picks: digPicks)),
+            sliver: SliverToBoxAdapter(child: DigModule(picks: digPicks)),
           ),
         ],
 
@@ -2093,256 +2152,44 @@ class _SongCardRow extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Dig something up
+// The fallback dig card
 // ---------------------------------------------------------------------------
 
-/// One album, offered rather than listed, with the source it came from written
-/// under it.
+/// The one record offered in place of "Recently added" when there is nothing
+/// recently added to show.
 ///
-/// ## What changed, since two comments on this page argue against this
+/// A single [DigCard] rather than a [DigModule]. [DigModule] is a shelf: a row
+/// of cards with a "Shuffle another" button that steps a whole window along a
+/// ranking, and that apparatus exists to let several picks sit side by side
+/// and be turned down together. A record standing in for one missing section
+/// is not that — it is one album, in the one slot a list of new songs would
+/// otherwise have occupied — and reaching for the shelf widget here would mean
+/// explaining a shuffle control with a window of one card and nothing further
+/// along the ranking for it to step to.
 ///
-/// The head of this file used to say *no recommendations, no discovery*, and
-/// [_SongCard] leans on the same sentence to explain why the section above is
-/// called "Recently added" instead of "For you". Both have been rewritten, and
-/// this is the argument they were rewritten around, because adding a module
-/// while quietly leaving comments in place that reject it would make the file
-/// lie about its own decisions.
-///
-/// What those comments were refusing is a machine that claims to know what
-/// somebody likes: a wall of covers under a heading like "Made for you" or
-/// "Because you listened to", implying a similarity model that does not exist
-/// and cannot be built from tags and play counts. None of that is here. There
-/// is no notion of one record resembling another anywhere in this product, and
-/// nothing in [digCandidates] pretends there is — it works from what has been
-/// sitting unplayed, and what has just come within reach, over music somebody
-/// can already reach.
-///
-/// Three things keep this on the right side of that line.
-///
-/// **One album, never a wall.** A grid of twelve suggestions is a claim to
-/// judgement — it says *these* twelve, ranked, and invites the reading that the
-/// app knows why. A single record is an offer that can be turned down with one
-/// tap, and "Shuffle another" is that tap.
-///
-/// **The provenance is mandatory.** "From Alex's Library" is the whole account
-/// this module gives of itself, and it is a fact rather than an inference:
-/// somebody's music is on a machine, and that machine is answering. It comes
-/// out of [DiscoveryPick] and is rendered exactly as it arrives — rewording it
-/// here is how a factual line turns into a claim, one screen at a time.
-///
-/// **The heading asks.** "Dig something up" is an invitation to go looking; it
-/// says nothing about what will be found and takes no credit for it. Every
-/// heading that would fit the same composition and claim otherwise — the daily
-/// mix, the made-for-you, the because-you-listened-to — is exactly the sentence
-/// this file has always refused, and the composition being smaller would not
-/// have made any of them true.
-///
-/// ## The walk, not a draw
-///
-/// "Shuffle another" is the wrong word for what it does, and it is the right
-/// word for what it means. It steps one place down a ranking that was computed
-/// once, so the second press always shows the third pick and the fourth press
-/// always the fifth. A genuine random draw would repeat itself within a handful
-/// of presses on a list of twelve — which reads as the button being broken —
-/// and it would also make the module non-reproducible, so nobody looking at a
-/// screenshot could ever say why that record was on it.
-class _DigModule extends StatefulWidget {
-  const _DigModule({required this.picks});
+/// Sized the way [DigModule] sizes its own cards — clamped between 140 and
+/// [AppSizes.gridMinTile] — so a record standing in for "Recently added" reads
+/// as the same kind of object as one sitting in the row further down the page,
+/// not a size invented for this one slot. Left-aligned rather than stretched
+/// to the width of the phone: [DigCard] is a square cover with a caption under
+/// it, and stretching that square edge to edge would make the cover the
+/// largest piece of artwork on the page for no reason better than filling a
+/// slot four rows of songs used to occupy.
+class _FallbackDigCard extends StatelessWidget {
+  const _FallbackDigCard({required this.pick});
 
-  /// The ranking, best first. Never empty: [_MobileHome] draws neither this nor
-  /// its heading when [digCandidates] comes back with nothing, because a module
-  /// that appears in order to announce it has nothing to say is a module people
-  /// learn to scroll past.
-  final List<DiscoveryPick> picks;
-
-  @override
-  State<_DigModule> createState() => _DigModuleState();
-}
-
-class _DigModuleState extends State<_DigModule> {
-  /// How far down the ranking the shuffling has walked.
-  ///
-  /// It only ever goes up; the wrap happens where it is read, and there is a
-  /// reason to keep those apart. Storing an already-wrapped value would mean
-  /// holding an index against a list that is recomputed on every rebuild of
-  /// Home — one that can come back shorter, leaving the stored figure pointing
-  /// past the end of it. A step count is a fact about how many times somebody
-  /// pressed the button, which no rebuild can invalidate.
-  int _step = 0;
+  final DiscoveryPick pick;
 
   @override
   Widget build(BuildContext context) {
-    final picks = widget.picks;
-    // The modulo lives here rather than in [_another] because the ranking is
-    // recomputed on every rebuild of Home and can come back shorter than it was
-    // — a library going away takes its albums with it. Wrapping at the point of
-    // use means a step that is now past the end lands somewhere real instead of
-    // throwing, which is the failure a stored index invites.
-    final pick = picks[_step % picks.length];
-
     return LayoutBuilder(
       builder: (context, constraints) {
-        // Wider than a shelf card and a long way short of the page. At the
-        // shelf's width it would read as a run of records that had lost its
-        // neighbours; at full bleed it would be the loudest thing on Home,
-        // which is the wrong emphasis for the last module on the page — the
-        // records somebody actually chose are above it.
-        final width = (constraints.maxWidth * 0.62).clamp(180.0, 260.0);
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _DigCard(pick: pick, width: width),
-            const SizedBox(height: AppSpace.md),
-            // Outlined rather than filled. A filled button is the accent colour
-            // and reads as the thing to do on the page; the thing to do here is
-            // listen to the record above it, and this is the way to decline.
-            OutlinedButton.icon(
-              onPressed: _another,
-              icon: const Icon(Icons.shuffle_rounded, size: 18),
-              label: const Text('Shuffle another'),
-            ),
-          ],
+        final width = constraints.maxWidth.clamp(140.0, AppSizes.gridMinTile);
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: DigCard(pick: pick, width: width),
         );
       },
-    );
-  }
-
-  void _another() => setState(() => _step++);
-}
-
-/// The suggestion itself: a poster field in the record's own colour, the cover
-/// inset into it, and three lines under that.
-///
-/// The same composition as [_RecordCard] one section up, deliberately. This is
-/// still a record on Home and there is no reason for it to be a different kind
-/// of object because of how it was chosen — a distinct treatment would be the
-/// page marking suggested music out as a separate class of thing, which is the
-/// opposite of the point.
-class _DigCard extends StatelessWidget {
-  const _DigCard({required this.pick, required this.width});
-
-  final DiscoveryPick pick;
-  final double width;
-
-  /// The inset the cover and the caption share, as on [_RecordCard].
-  static const _inset = AppSpace.sm;
-
-  @override
-  Widget build(BuildContext context) {
-    final album = pick.album;
-
-    void open() => AppNavigator.openAlbum(context, album);
-
-    return Semantics(
-      button: true,
-      // The provenance is in the label as well as on screen. It is the one line
-      // here that a sighted reader gets for free from the layout and a screen
-      // reader would otherwise lose entirely to the exclusion below.
-      label: joinParts(
-        [album.displayName, album.artist, pick.provenance],
-        separator: ', ',
-      ),
-      // The node carries the tap itself — see [_ShelfTitle] for why excluding
-      // the children takes the action with it.
-      onTap: open,
-      excludeSemantics: true,
-      // The same compression [_RecordCard] takes, because it is the same
-      // object: a filled poster field, with nothing behind it for a wash to be
-      // seen on.
-      child: Pressable(
-        onTap: open,
-        overlay: false,
-        pressedScale: Pressable.cardScale,
-        child: SizedBox(
-          width: width,
-          child: PosterField(
-            artworkPath: album.artworkPath,
-            seed: album.key,
-            // Bounded, like the shelf cards and for the same reason: on the
-            // light ground a pale record's field meets the page at about
-            // 1.3:1 and the card has no edge at all without the hairline.
-            bounded: true,
-            borderRadius: AppRadii.allLarge,
-            child: Padding(
-              padding: const EdgeInsets.all(_inset),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  MusicArtwork(
-                    size: width - _inset * 2,
-                    shape: ArtworkShape.album,
-                    path: album.artworkPath,
-                    label: album.displayName,
-                  ),
-                  const SizedBox(height: _inset),
-                  _DigCaption(pick: pick),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The three lines on the field: the record, who made it, and where it is.
-///
-/// A widget of its own, and not for tidiness. [PosterSurface.inkOf] walks *up*
-/// the tree looking for a poster, so calling it from [_DigCard]'s own `build` —
-/// which is the `build` that creates the [PosterField] — searches from above
-/// that field, finds nothing, and falls back to the ground's `textPrimary`. On
-/// the dark ground that is invisible and on the light one it is black type on a
-/// yellow record, with no error thrown and no test to fail. [_RecordCaption]
-/// and [_FeatureCardCaption] both exist for exactly this reason and say so;
-/// this is the third time, which is a good sign that the trap is a property of
-/// the composition rather than a mistake somebody made once.
-class _DigCaption extends StatelessWidget {
-  const _DigCaption({required this.pick});
-
-  final DiscoveryPick pick;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          pick.album.displayName,
-          style: AppType.title.copyWith(color: PosterSurface.inkOf(context)),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        Text(
-          pick.album.artist,
-          style: AppType.metadata.copyWith(
-            color: PosterSurface.inkSoftOf(context),
-          ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        const SizedBox(height: AppSpace.xxs),
-        // Rendered exactly as it arrives — see [DiscoveryPick.provenance],
-        // which is written where the libraries are known and where "On this
-        // iPhone" can be told from "From YouTube". Reworded here it would drift
-        // from what the rest of the product calls the same sources.
-        //
-        // A caption rather than a [UtilityLabel]: uppercasing it would turn a
-        // half-sentence into a category heading, and the line is a small piece
-        // of prose about where a record came from.
-        Text(
-          pick.provenance,
-          style: AppType.caption.copyWith(
-            color: PosterSurface.inkSoftOf(context),
-          ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ],
     );
   }
 }

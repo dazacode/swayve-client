@@ -25,6 +25,8 @@ void main() {
     bool liked = false,
     DateTime? lastPlayed,
     String? origin,
+    String? genre,
+    int? year,
   }) {
     return Track(
       id: id,
@@ -46,6 +48,8 @@ void main() {
       completedCount: completions,
       lastPlayed: lastPlayed,
       likedAt: liked ? DateTime(2026) : null,
+      genre: genre,
+      year: year,
     );
   }
 
@@ -66,6 +70,8 @@ void main() {
     DateTime? added,
     DateTime? lastPlayed,
     List<String?> origins = const [null],
+    String? genre,
+    int? year,
   }) {
     final when = added ?? DateTime(2024);
     return Album(
@@ -86,6 +92,52 @@ void main() {
             liked: i < likes,
             lastPlayed: i == 0 ? lastPlayed : null,
             origin: origins[i],
+            genre: genre,
+            year: year,
+          ),
+      ],
+    );
+  }
+
+  /// An album with a play count set individually per track, for the tests
+  /// that need to control exactly how many tracks are played versus untouched
+  /// rather than only how many total plays the album has.
+  ///
+  /// [playsPerTrack] fixes both the track count and each track's play count;
+  /// a track only gets a [lastPlayed] stamp when it has actually been played,
+  /// same as a real library would report.
+  Album multiTrackAlbum(
+    String name, {
+    required String artist,
+    required List<int> playsPerTrack,
+    DateTime? added,
+    DateTime? lastPlayed,
+    int completions = 0,
+    int skips = 0,
+    int likes = 0,
+    String? genre,
+    int? year,
+  }) {
+    final when = added ?? DateTime(2024);
+    return Album(
+      key: Track.albumKeyFor(artist, name),
+      name: name,
+      artist: artist,
+      tracks: [
+        for (var i = 0; i < playsPerTrack.length; i++)
+          song(
+            '$name-$i',
+            album: name,
+            artist: artist,
+            added: when,
+            index: i,
+            plays: playsPerTrack[i],
+            skips: i == 0 ? skips : 0,
+            completions: i == 0 ? completions : 0,
+            liked: i < likes,
+            lastPlayed: playsPerTrack[i] > 0 ? lastPlayed : null,
+            genre: genre,
+            year: year,
           ),
       ],
     );
@@ -127,8 +179,13 @@ void main() {
   );
   final libraries = [thisPhone, alexsLibrary, youtube];
 
-  List<String> keysOf(List<DiscoveryPick> picks) =>
-      [for (final pick in picks) pick.album.key];
+  List<String> keysOf(List<DiscoveryPick> picks) => [
+        for (final pick in picks)
+          switch (pick) {
+            AlbumPick(:final album) => album.key,
+            TrackPick(:final album) => album.key,
+          },
+      ];
 
   group('the shelf holds still', () {
     test('two calls on the same day return the same order', () {
@@ -261,17 +318,48 @@ void main() {
           greaterThan(keysOf(picks).indexOf(heard.key)));
     });
 
-    test('limit is honoured, and asking for nothing gets nothing', () {
+    test(
+        'shelfSize governs how many picks come back, and asking for none gets '
+        'none', () {
       final albums = filler(plays: 3);
       final now = DateTime(2026, 8, 17);
 
       expect(
-        digCandidates(albums: albums, libraries: libraries, now: now, limit: 5),
+        digCandidates(
+          albums: albums,
+          libraries: libraries,
+          now: now,
+          shelfSize: 5,
+        ),
         hasLength(5),
       );
       expect(
-        digCandidates(albums: albums, libraries: libraries, now: now, limit: 0),
+        digCandidates(
+          albums: albums,
+          libraries: libraries,
+          now: now,
+          shelfSize: 0,
+        ),
         isEmpty,
+      );
+    });
+
+    test('limit caps the ranking pool independently of shelfSize', () {
+      // A pool of four candidates asked for a shelf of six: there is nowhere
+      // near enough ranked to fill it, so the shelf comes back short rather
+      // than reaching past the pool it was drawn from.
+      final albums = filler(plays: 3);
+      final now = DateTime(2026, 8, 17);
+
+      expect(
+        digCandidates(
+          albums: albums,
+          libraries: libraries,
+          now: now,
+          limit: 4,
+          shelfSize: 6,
+        ),
+        hasLength(4),
       );
     });
   });
@@ -403,6 +491,364 @@ void main() {
           held('Halved', const ['device-alex', 'device-alex', null, null]),
         ),
         'On this iPhone',
+      );
+    });
+  });
+
+  group('a weak, mostly-unplayed record surfaces a track instead of an album',
+      () {
+    final now = DateTime(2026, 8, 17);
+
+    test('a record that only clears baseline through the density term names '
+        'its first unplayed track', () {
+      // Two plays and four skips give this just enough affinity to clear the
+      // baseline once the density term is added, and nowhere near enough
+      // without it — see the calibration note below for the exact numbers.
+      final album = multiTrackAlbum(
+        'Half Explored',
+        artist: 'Stalled Act',
+        playsPerTrack: const [1, 2, 0, 0, 0],
+        skips: 4,
+        added: DateTime(2020, 1, 1),
+      );
+
+      final picks = digCandidates(
+        albums: [...filler(), album],
+        libraries: libraries,
+        now: now,
+      );
+
+      expect(picks, hasLength(1));
+      final pick = picks.single;
+      expect(pick, isA<TrackPick>());
+      // Track index 2 is the first by disc-then-track order with a zero play
+      // count — indices 0 and 1 are the two played tracks.
+      expect((pick as TrackPick).track.id, album.tracks[2].id);
+      expect(pick.album.key, album.key);
+    });
+
+    test('an otherwise-strong record with plenty unplayed still surfaces the '
+        'whole album', () {
+      // Fifteen and ten plays on the first two tracks alone clear the
+      // baseline on affinity terms before the density term is ever added, so
+      // however much of the rest sits untouched, this is not the "only
+      // reason it qualifies" case.
+      final album = multiTrackAlbum(
+        'Deep Cuts Wait',
+        artist: 'Strong Act',
+        playsPerTrack: const [15, 10, 0, 0, 0, 0, 0],
+        completions: 10,
+        likes: 1,
+        added: DateTime(2026, 2, 1),
+      );
+
+      final picks = digCandidates(
+        albums: [...filler(), album],
+        libraries: libraries,
+        now: now,
+      );
+
+      expect(picks, hasLength(1));
+      expect(picks.single, isA<AlbumPick>());
+    });
+
+    test('the unplayed-fraction threshold is inclusive at one half', () {
+      // Two played tracks, two unplayed: exactly the boundary
+      // [_trackPickUnplayedFractionThreshold] draws the line at, on the same
+      // weak-affinity calibration as the first test in this group.
+      final atThreshold = multiTrackAlbum(
+        'Even Split',
+        artist: 'Stalled Act Two',
+        playsPerTrack: const [1, 2, 0, 0],
+        skips: 4,
+        added: DateTime(2020, 1, 1),
+      );
+
+      final picks = digCandidates(
+        albums: [...filler(), atThreshold],
+        libraries: libraries,
+        now: now,
+      );
+
+      expect(picks, hasLength(1));
+      expect(picks.single, isA<TrackPick>());
+    });
+
+    test('just under one half unplayed is still an album, whatever else is '
+        'true', () {
+      // One unplayed track out of three is a third, short of the half the
+      // threshold requires — and on the same strong-affinity setup as the
+      // "otherwise-strong" test above, so there is no ambiguity about which
+      // rule is deciding the outcome.
+      final belowThreshold = multiTrackAlbum(
+        'Two Thirds In',
+        artist: 'Strong Act Two',
+        playsPerTrack: const [15, 10, 0],
+        completions: 10,
+        likes: 1,
+        added: DateTime(2026, 2, 1),
+      );
+
+      final picks = digCandidates(
+        albums: [...filler(), belowThreshold],
+        libraries: libraries,
+        now: now,
+      );
+
+      expect(picks, hasLength(1));
+      expect(picks.single, isA<AlbumPick>());
+    });
+  });
+
+  group('the genre/era gap favours a corner of the library left quiet', () {
+    test('a genre nothing has touched outranks one played moments ago, all '
+        'else equal', () {
+      final now = DateTime(2026, 8, 17);
+
+      // A separate, otherwise-unremarkable record that keeps the "jazz"
+      // bucket's most recent play pinned to right now, without being the
+      // record under test itself — so the jazz record below is penalised by
+      // the bucket, not by its own play history.
+      final jazzWitness = record(
+        'Kept The Bucket Warm',
+        artist: 'Witness Act',
+        plays: 1,
+        added: DateTime(2020, 1, 1),
+        lastPlayed: now,
+        genre: 'Jazz',
+      );
+
+      // Identical plays, completions, likes and arrival date to the jazz
+      // record below — the only difference between the two is which genre
+      // bucket they fall in, and only one of those buckets has ever been
+      // played.
+      final ambient = record(
+        'Ambient Space',
+        artist: 'Ambient Act',
+        plays: 10,
+        completions: 8,
+        likes: 2,
+        added: DateTime(2026, 2, 1),
+        genre: 'Ambient',
+      );
+      final jazz = record(
+        'Jazz Return',
+        artist: 'Jazz Act',
+        plays: 10,
+        completions: 8,
+        likes: 2,
+        added: DateTime(2026, 2, 1),
+        genre: 'Jazz',
+      );
+
+      final picks = digCandidates(
+        albums: [...filler(), jazzWitness, ambient, jazz],
+        libraries: libraries,
+        now: now,
+      );
+
+      // The witness record never clears baseline on its own (one play, just
+      // played, deep in repetition penalty) — only the two genre-tied
+      // records do, and the untouched genre comes first.
+      expect(keysOf(picks), [ambient.key, jazz.key]);
+    });
+  });
+
+  group('source variety on near-ties', () {
+    Album tieAlbum(String name, String artist, {String? origin}) => record(
+          name,
+          artist: artist,
+          plays: 15,
+          completions: 10,
+          likes: 1,
+          added: DateTime(2026, 1, 1),
+          origins: [origin],
+        );
+
+    test('a back-to-back repeat is swapped out when a near-tied alternative '
+        'from a different source exists', () {
+      final phoneOne = tieAlbum('Tied One', 'Tied Artist One');
+      final phoneTwo = tieAlbum('Tied Two', 'Tied Artist Two');
+      final alex =
+          tieAlbum('Tied Three', 'Tied Artist Three', origin: 'device-alex');
+
+      final picks = digCandidates(
+        albums: [...filler(), phoneOne, phoneTwo, alex],
+        libraries: libraries,
+        now: DateTime(2026, 8, 17),
+        shelfSize: 2,
+      );
+
+      // Whichever two of the three near-tied records rank highest, the
+      // near-tie pass never leaves the Alex's-Library record out and never
+      // leaves both slots reading "On this iPhone" — nothing is dropped,
+      // and the repeat is broken.
+      expect(picks, hasLength(2));
+      expect(picks[0].provenance, isNot(picks[1].provenance));
+      expect(keysOf(picks), contains(alex.key));
+    });
+
+    test('nothing is reordered when every near-tied candidate shares the '
+        'same source', () {
+      final phoneA = tieAlbum('Same Source A', 'Same Artist A');
+      final phoneB = tieAlbum('Same Source B', 'Same Artist B');
+      final phoneC = tieAlbum('Same Source C', 'Same Artist C');
+      final albums = [...filler(), phoneA, phoneB, phoneC];
+      final now = DateTime(2026, 8, 17);
+
+      final picks = digCandidates(
+        albums: albums,
+        libraries: libraries,
+        now: now,
+        shelfSize: 2,
+      );
+
+      // No alternative source exists to swap in, so both slots are still
+      // filled — nothing gets dropped just because they repeat — and a
+      // second call agrees exactly with the first.
+      expect(picks, hasLength(2));
+      expect(picks[0].provenance, 'On this iPhone');
+      expect(picks[1].provenance, 'On this iPhone');
+      expect(
+        keysOf(
+          digCandidates(
+            albums: albums,
+            libraries: libraries,
+            now: now,
+            shelfSize: 2,
+          ),
+        ),
+        keysOf(picks),
+      );
+    });
+  });
+
+  group('digCandidatesForArtist has its own, smaller floor', () {
+    final now = DateTime(2026, 8, 17);
+
+    Album playedAlbum(String name) => record(
+          name,
+          artist: 'Solo Act',
+          plays: 12,
+          completions: 9,
+          likes: 1,
+          added: DateTime(2026, 2),
+        );
+
+    Album albumWithUnplayedTrack(String name) => record(
+          name,
+          artist: 'Solo Act',
+          plays: 12,
+          completions: 9,
+          likes: 1,
+          added: DateTime(2026, 2),
+          origins: const [null, null],
+        );
+
+    test('one album, however well it scores, is below the floor', () {
+      expect(
+        digCandidatesForArtist(
+          albums: [albumWithUnplayedTrack('Solo Debut')],
+          libraries: libraries,
+          now: now,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('two albums with nothing left unplayed is still below the floor',
+        () {
+      expect(
+        digCandidatesForArtist(
+          albums: [playedAlbum('Solo One'), playedAlbum('Solo Two')],
+          libraries: libraries,
+          now: now,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('two albums, one still holding an unplayed track, clears the floor',
+        () {
+      expect(
+        digCandidatesForArtist(
+          albums: [
+            playedAlbum('Solo One'),
+            albumWithUnplayedTrack('Solo Two'),
+          ],
+          libraries: libraries,
+          now: now,
+        ),
+        isNotEmpty,
+      );
+    });
+  });
+
+  group('determinism survives all of the above', () {
+    test('two identical calls exercising every new code path at once agree '
+        'exactly', () {
+      final now = DateTime(2026, 8, 17);
+      final weak = multiTrackAlbum(
+        'Determinism Weak',
+        artist: 'Determinism Weak Act',
+        playsPerTrack: const [1, 2, 0, 0, 0],
+        skips: 4,
+        added: DateTime(2020, 1, 1),
+      );
+      final jazzWitness = record(
+        'Determinism Witness',
+        artist: 'Determinism Witness Act',
+        plays: 1,
+        added: DateTime(2020, 1, 1),
+        lastPlayed: now,
+        genre: 'Jazz',
+      );
+      final jazz = record(
+        'Determinism Jazz',
+        artist: 'Determinism Jazz Act',
+        plays: 10,
+        completions: 8,
+        likes: 2,
+        added: DateTime(2026, 2, 1),
+        genre: 'Jazz',
+      );
+      final ambient = record(
+        'Determinism Ambient',
+        artist: 'Determinism Ambient Act',
+        plays: 10,
+        completions: 8,
+        likes: 2,
+        added: DateTime(2026, 2, 1),
+        genre: 'Ambient',
+      );
+      final tiedAlex = record(
+        'Determinism Tied',
+        artist: 'Determinism Tied Act',
+        plays: 15,
+        completions: 10,
+        likes: 1,
+        added: DateTime(2026, 1, 1),
+        origins: const ['device-alex'],
+      );
+      final albums = [
+        ...filler(),
+        weak,
+        jazzWitness,
+        jazz,
+        ambient,
+        tiedAlex,
+      ];
+
+      final first =
+          digCandidates(albums: albums, libraries: libraries, now: now);
+      final second =
+          digCandidates(albums: albums, libraries: libraries, now: now);
+
+      expect(keysOf(first), keysOf(second));
+      expect(first.map((p) => p.provenance), second.map((p) => p.provenance));
+      expect(
+        first.map((p) => p.runtimeType),
+        second.map((p) => p.runtimeType),
       );
     });
   });

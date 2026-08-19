@@ -22,6 +22,8 @@ import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
 import '../albums/album_detail_screen.dart'
     show PosterBackButton, PosterGlyphButton, PosterPlayDisc, PosterTextAction;
+import '../home/dig_module.dart';
+import '../home/discovery.dart' show digCandidatesForArtist;
 import '../library/like_actions.dart';
 import '../library/track_list_view.dart';
 import '../player/play_actions.dart';
@@ -244,6 +246,24 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
     final gutter = Layout.gutter(Layout.of(context));
     final headingPadding = EdgeInsets.symmetric(horizontal: gutter);
 
+    // Read rather than watched, for the same reason Home reads it before
+    // ranking its own shelf: this is a pass over the albums already grouped
+    // above, not a value that needs to track a sync chip's every tick, and a
+    // library waking up mid-visit should not silently re-sort a shelf
+    // somebody is looking at.
+    final mobile = context.read<MobileController>();
+    final digPicks = digCandidatesForArtist(
+      albums: albums,
+      libraries: mobile.visibleLibraries,
+      now: DateTime.now(),
+    );
+    // Whether anything at all still follows the songs list — either this
+    // artist's own dig shelf or, further down, their Reposts and Likes off
+    // whatever plugin credits them — decides how much air the songs list
+    // ends on. See the padding below.
+    final somethingFollowsSongs =
+        digPicks.isNotEmpty || _pluginArtistMediaId != null;
+
     return PosterScaffold(
       artworkPath: artist.artworkPath,
       seed: artist.key,
@@ -298,15 +318,54 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
               AppSpace.md,
               gutter - AppSpace.xs,
               // Bottom padding moves to whichever sliver actually ends the
-              // page now that the activity sections can follow Songs — see
-              // the trailing `SliverToBoxAdapter` below.
-              _pluginArtistMediaId == null ? listBottomPadding(context).bottom : AppSpace.xxl,
+              // page now that the dig shelf and the activity sections can
+              // both follow Songs — see [somethingFollowsSongs] above and the
+              // trailing `SliverToBoxAdapter` below.
+              somethingFollowsSongs
+                  ? AppSpace.xxl
+                  : listBottomPadding(context).bottom,
             ),
             sliver: TrackListSliver(
               tracks: artist.tracks,
               queueTitle: artist.name,
             ),
           ),
+
+          // Scoped to this one artist's own records — [digCandidatesForArtist]
+          // never looks past the albums grouped above — and placed here,
+          // beside Albums and Songs, because it is still a fact about the
+          // same catalogue those two sections just laid out. Reposts and
+          // Likes below are a different kind of shelf: what this artist did
+          // somewhere else. This one stays on their own field.
+          //
+          // Hidden outright when the discography cannot clear its own floor
+          // ([minimumArtistAlbumsToDig]) rather than drawn with nothing under
+          // it — the same rule Home holds its own shelf to, for the same
+          // reason: a heading over a gap teaches people to scroll past it.
+          // No "See all" either; there is no page at the other end of a
+          // ranking computed for this visit.
+          if (digPicks.isNotEmpty) ...[
+            SliverPadding(
+              padding: headingPadding,
+              sliver: SliverToBoxAdapter(
+                child: _PosterHeading(
+                  title: 'Dig something up',
+                  count: digPicks.length,
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                gutter,
+                AppSpace.md,
+                gutter,
+                _pluginArtistMediaId == null
+                    ? listBottomPadding(context).bottom
+                    : AppSpace.xxl,
+              ),
+              sliver: SliverToBoxAdapter(child: DigModule(picks: digPicks)),
+            ),
+          ],
 
           if (_pluginArtistMediaId case final artistMediaId?) ...[
             ..._activitySection(
