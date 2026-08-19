@@ -179,6 +179,7 @@ class PluginDownloader {
         profileId: profileId,
         size: size,
       );
+      _correctDuration(track, source.duration);
       return true;
     } on SwayvePluginException catch (error) {
       _fail(track, error.message);
@@ -213,6 +214,39 @@ class PluginDownloader {
     } catch (_) {
       return AudioSpec.unknown;
     }
+  }
+
+  /// How far the stored length may be out before it is worth rewriting.
+  ///
+  /// A second covers rounding — a service that states whole seconds against a
+  /// container that knows milliseconds — and nothing that anybody would see.
+  /// Matches the drift `PlayerController` uses for the same correction during
+  /// streaming.
+  static const _durationDrift = Duration(seconds: 1);
+
+  /// Replaces [track]'s stored length with [resolved], when the source knew
+  /// one and it disagrees.
+  ///
+  /// `SwayveTrack.duration` — what [track] carries going in — is the
+  /// recording as the catalogue lists it, often read off a line of display
+  /// text; `SwayvePlayableSource.duration` is the length of the specific
+  /// rendition that was just resolved and downloaded, and the SDK is explicit
+  /// that the two "disagree more often than is comfortable". Once bytes have
+  /// actually landed, the second is simply the truer answer, and leaving the
+  /// first in place would mean the seek bar promises minutes of song that the
+  /// downloaded file does not hold — the file plays and then goes silent
+  /// while the bar keeps counting toward a length nothing downloaded matches.
+  ///
+  /// `PlayerController` already performs this same correction reactively, the
+  /// moment such a song is played — but only once it is played, and only
+  /// after `_resolved` has forgotten the source a download resolved through a
+  /// different path entirely. Doing it here means the row is right from the
+  /// first time "On device" draws it, not from the first time somebody
+  /// presses play on it.
+  void _correctDuration(Track track, Duration? resolved) {
+    if (resolved == null || resolved <= Duration.zero) return;
+    if ((track.duration - resolved).abs() <= _durationDrift) return;
+    _db.upsertTracks([track.copyWith(duration: resolved)]);
   }
 
   /// The most recent reason a download did not finish, or null.

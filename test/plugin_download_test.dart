@@ -344,6 +344,40 @@ void main() {
       expect(flaky.requests.length, 2);
     });
 
+    test(
+        'a resolved source that disagrees with the catalog corrects the '
+        'stored duration', () async {
+      final track = await start(
+        manifestAllows: true,
+        source: SwayvePlayableSource.directUrl(
+          Uri.parse('https://media.example/a.m4a'),
+          // The catalog track this song started from carries the default
+          // three minutes (see `fakePluginTrack`) — a video upload running
+          // genuinely longer than the recording it credits, exactly the
+          // case the SDK's own `SwayvePlayableSource.duration` doc warns
+          // about.
+          duration: const Duration(minutes: 9, seconds: 9),
+          availability: const SwayveAvailability(
+            streamable: true,
+            downloadable: true,
+          ),
+        ),
+      );
+      http.body = List<int>.filled(256, 1);
+
+      await downloader.download(<Track>[track]);
+
+      final held = library.allTracks.firstWhere((Track t) => t.isPluginTrack);
+      expect(
+        held.duration,
+        const Duration(minutes: 9, seconds: 9),
+        reason: 'Once bytes have actually landed, the resolved source is '
+            'the truer answer — leaving the catalog figure in place would '
+            'have the seek bar promise three minutes of song a nine-minute '
+            'file does not end at.',
+      );
+    });
+
     test('an empty body is a failure, not a zero-byte song', () async {
       final track = await start(
         manifestAllows: true,
