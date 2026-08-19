@@ -116,6 +116,27 @@ public class SoundEnginePlugin: NSObject, FlutterPlugin {
     case "currentRoute":
       result(describeRoute())
 
+    case "fixupAudioFile":
+      guard let arguments = call.arguments as? [String: Any],
+            let source = arguments["source"] as? String,
+            let destination = arguments["destination"] as? String else {
+        result(FlutterError(code: "bad_arguments",
+                            message: "fixupAudioFile needs source and destination",
+                            details: nil))
+        return
+      }
+      AudioFixup.run(source: source, destination: destination) { path, error in
+        DispatchQueue.main.async {
+          if let error = error {
+            result(FlutterError(code: "fixup_failed",
+                                message: error.localizedDescription,
+                                details: nil))
+          } else {
+            result(path)
+          }
+        }
+      }
+
     default:
       result(FlutterMethodNotImplemented)
     }

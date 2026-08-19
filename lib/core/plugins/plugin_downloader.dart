@@ -28,12 +28,14 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
 
 import '../audio/audio_quality.dart';
 import '../audio/audio_spec_reader.dart';
+import '../audio/sound_bridge.dart';
 import '../database/app_database.dart';
 import '../models/track.dart';
 import '../services/app_paths.dart';
@@ -58,17 +60,20 @@ class PluginDownloader {
     required LibraryStore library,
     required AppPaths paths,
     http.Client? httpClient,
+    SoundBridge? soundBridge,
   }) : _catalog = catalog,
        _db = database,
        _library = library,
        _paths = paths,
-       _http = httpClient ?? http.Client();
+       _http = httpClient ?? http.Client(),
+       _sound = soundBridge ?? const SoundBridge();
 
   final PluginCatalog _catalog;
   final AppDatabase _db;
   final LibraryStore _library;
   final AppPaths _paths;
   final http.Client _http;
+  final SoundBridge _sound;
 
   /// What a plugin download is filed under in [Track.localProfile].
   ///
@@ -172,12 +177,14 @@ class PluginDownloader {
       if (destination.existsSync()) await destination.delete();
       await partial.rename(destination.path);
 
+      final fixedSize = await _maybeFixupAudio(destination, format, name);
+
       _db.recordDownload(
         track.id,
         localPath: destination.path,
         spec: _specOf(destination, track),
         profileId: profileId,
-        size: size,
+        size: fixedSize ?? size,
       );
       _correctDuration(track, source.duration);
       return true;
@@ -213,6 +220,49 @@ class PluginDownloader {
       return readAudioSpec(file, duration: track.duration);
     } catch (_) {
       return AudioSpec.unknown;
+    }
+  }
+
+  /// Bakes a correct start/end trim into an m4a landed from YouTube Music,
+  /// when this platform can do it.
+  ///
+  /// YouTube's DASH-fetched AAC audio carries no edit list and no encoder-delay
+  /// hint of any kind — confirmed by dumping a real download's box tree, which
+  /// has no `elst`/`edts`/`cslg` anywhere — so the raw AAC priming samples play
+  /// as an audible gap unless something with the codec's own knowledge of that
+  /// standard delay removes them. `AudioFixup` on the iOS side does that by
+  /// decoding through AudioToolbox's own AAC decoder (which discards the
+  /// standard priming by default, absent a contradicting container hint) and
+  /// re-encoding — a passthrough remux would carry the untrimmed samples
+  /// through unchanged, since there is no edit list for one to preserve or
+  /// correct.
+  ///
+  /// Returns the fixed file's new byte length, or `null` when nothing ran —
+  /// wrong platform, wrong format, or the native side could not fix this file.
+  /// [destination] is left exactly as downloaded in every `null` case: a
+  /// download this cannot improve is still a download, and must not become a
+  /// failure.
+  Future<int?> _maybeFixupAudio(
+    File destination,
+    String format,
+    String name,
+  ) async {
+    if (!Platform.isIOS || format != 'm4a') return null;
+    final fixedPath = p.join(_paths.tempDir.path, '$name.fixed.m4a');
+    try {
+      final result = await _sound.fixupAudioFile(destination.path, fixedPath);
+      if (result == null) return null;
+      final fixed = File(result);
+      if (!fixed.existsSync()) return null;
+      await destination.delete();
+      await fixed.rename(destination.path);
+      return destination.lengthSync();
+    } catch (error) {
+      debugPrint('PluginDownloader: audio fixup failed, keeping original ($error)');
+      return null;
+    } finally {
+      final leftover = File(fixedPath);
+      if (leftover.existsSync()) await leftover.delete();
     }
   }
 
