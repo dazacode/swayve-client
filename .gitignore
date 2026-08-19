@@ -58,6 +58,12 @@ packages/sound_engine/windows/test/*.obj
 # tool/ffmpeg.lock.json, which is committed; the 100 MB binary is not.
 /windows/vendor/ffmpeg/
 
+# The relay tunnel client, fetched by tool/fetch_cloudflared.ps1 (Windows) or
+# tool/fetch_cloudflared.sh (Linux). Pinned by checksum in
+# tool/cloudflared.lock.json, which is committed; the binaries are not.
+/windows/vendor/cloudflared/
+/linux/vendor/cloudflared/
+
 # The plugin repository. github.com/dazacode/swayve-plugins is a SEPARATE git
 # repository with its own history, cloned here only so a development build can
 # point at a local plugin. It must never be committed into this one — neither as
