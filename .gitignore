@@ -66,6 +66,12 @@ packages/sound_engine/windows/test/*.obj
 /windows/vendor/cloudflared/
 /linux/vendor/cloudflared/
 
+# appimagetool, fetched on demand by tool/package_linux_appimage.sh. Unlike
+# ffmpeg/cloudflared this has no dated release worth pinning a checksum
+# against (see that script's own comment) -- cached locally so repeat
+# packaging runs don't re-download it, never committed.
+/.cache/
+
 # The plugin repository. github.com/dazacode/swayve-plugins is a SEPARATE git
 # repository with its own history, cloned here only so a development build can
 # point at a local plugin. It must never be committed into this one — neither as
