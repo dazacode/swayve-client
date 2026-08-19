@@ -93,11 +93,12 @@ Future<void> _run() async {
     // rather than just_audio, and Dart is the only place that can be told so.
     //
     // Every platform has to get the signal chain somewhere into the playback
-    // path, and two of the three manage it without anybody in Dart noticing.
-    // iOS taps the AVPlayerItem stock just_audio is already playing. Windows
-    // has no `just_audio_windows` in this app at all, so `sound_engine` answers
-    // just_audio's own channel names and the default platform implementation
-    // reaches it without knowing anything has changed.
+    // path, and most manage it without anybody in Dart noticing. iOS taps the
+    // AVPlayerItem stock just_audio is already playing. Windows and Linux have
+    // no `just_audio_windows`/`just_audio_linux` in this app at all, so
+    // `sound_engine` answers just_audio's own channel names on both and the
+    // default platform implementation reaches it without knowing anything has
+    // changed.
     //
     // Android is the case where that trick is unavailable: the app depends on
     // `just_audio`, so the real Android plugin registers itself regardless, and
@@ -120,8 +121,8 @@ Future<void> _run() async {
       JustAudioPlatform.instance = soundEngine;
     }
 
-    // Windows and iOS crossfade both need the id just_audio assigns its one
-    // player, and never exposes: see JustAudioChannelCrossfade's own doc
+    // Windows, Linux and iOS crossfade all need the id just_audio assigns its
+    // one player, and never exposes: see JustAudioChannelCrossfade's own doc
     // comment. Capturing it is the only thing this wrapper does — playback
     // itself still reaches the real engine exactly as the comment above
     // describes, untouched by anything here. Before `JustAudioBackground.init`
@@ -129,11 +130,11 @@ Future<void> _run() async {
     // Android line above: that call captures whatever `JustAudioPlatform.instance`
     // is at the moment it runs and installs a wrapper delegating to it.
     // Installing ours afterwards would discard that wrapper and take the
-    // lock-screen controls with it. Windows never calls it at all, so the
-    // ordering is moot there, but installing at the same point keeps this
-    // block from needing to reason about two different places in the file.
+    // lock-screen controls with it. Windows and Linux never call it at all, so
+    // the ordering is moot there, but installing at the same point keeps this
+    // block from needing to reason about three different places in the file.
     JustAudioChannelCrossfade? channelCrossfade;
-    if (Platform.isWindows || Platform.isIOS) {
+    if (Platform.isWindows || Platform.isLinux || Platform.isIOS) {
       channelCrossfade = JustAudioChannelCrossfade(JustAudioPlatform.instance);
       JustAudioPlatform.instance = channelCrossfade;
     }

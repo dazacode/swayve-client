@@ -69,25 +69,69 @@ Windows has no de facto standard cross-app media pipeline. Linux is different:
   line with the LGPL FFmpeg build already used for transcoding — no new licensing posture for the
   private beta.
 
-## Scope for Phase 3
+## Implementation status (this first pass)
 
-- New native Linux implementation of the 5-method `sound_engine` channel contract (`probe`,
-  `setEnabled`, `setChain`, `matchSampleRate`, `currentRoute` + route-change events), under
-  `packages/sound_engine/linux/`.
-- A `GstAudioFilter`-derived element porting `dsp_chain.cpp`'s biquad/crossfeed/limiter math.
-- Playback control (play/pause/seek/queue-advance) via a GStreamer `playbin3` (or manually assembled
-  `decodebin`-based) pipeline — this is the "player" Swayve owns on Linux, same as Windows/Android.
-- Device change detection via `GstDeviceMonitor` bus messages.
-- Graceful fallback: if GStreamer or a required plugin is missing at runtime, `sound_bridge.dart`
-  already treats `MissingPluginException`/probe failure as a valid "no advanced engine" state and
-  falls back to plain playback rather than crashing — the same contract every other platform relies on.
-- `.deb`/`.rpm` packages declare `gstreamer1.0-plugins-good` (and `-base`) as a dependency; the
-  AppImage bundles the required `.so` plugins directly (GStreamer's plugin scanning path can be
-  redirected via `GST_PLUGIN_PATH` inside the AppImage runtime).
+Built under `packages/sound_engine/linux/` and wired into `packages/sound_engine/pubspec.yaml`'s
+`linux:` platform entry:
 
-## Real-hardware validation still required
+- The 5-method `sound_engine` channel contract (`probe`, `setEnabled`, `setChain`, `matchSampleRate`,
+  `currentRoute`) plus the `sound_route` event channel — `sound_engine_plugin.cc`.
+- `dsp_chain.h`/`.cc` — a line-for-line port of `windows/dsp_chain.h`/`.cpp`'s biquad/crossfeed/limiter
+  math, with no GStreamer or GLib dependency of its own.
+- The DSP seam turned out simpler than the original plan's `GstAudioFilter`-derived element: rather
+  than a full custom GStreamer element subclass, `dsp_bin_` in `gst_player.cc` is a small
+  `audioconvert ! capsfilter(F32LE, interleaved) ! audioconvert` bin with a plain pad probe on the
+  capsfilter's src pad running `DspChain::Process` in place per buffer, and a second probe reading
+  negotiated rate/channels off the `GST_EVENT_CAPS` event. Same effect, far less GObject boilerplate.
+- Playback (`gst_player.h`/`.cc`, `GstPlayer`) owns a `playbin` per just_audio player id, with
+  `dsp_bin_` attached via playbin's own `audio-filter` property — the exact seam this document
+  proposed. Implements the actual protocol subset this app sends (confirmed by reading
+  `windows/audio_graph_player.cpp`'s `HandleMethodCall` line by line): `load`, `play`, `pause`,
+  `setVolume`, `setSpeed`, `setLoopMode`, `setShuffleMode` (recorded only), `seek`,
+  `concatenatingInsertAll/RemoveRange/Move`, `dispose`, plus the plugin-wide `init`/`disposePlayer`/
+  `disposeAllPlayers`. On the same channel names just_audio's own client already uses
+  (`com.ryanheise.just_audio.methods[.<id>]`), the same impersonation Windows already relies on —
+  confirmed no separate Linux companion package (`just_audio_linux` et al.) is present to compete for
+  those names.
+- `audio_output.h`/`.cc` — `GstDeviceMonitor`-based route detection and change watching, working
+  uniformly across PipeWire and PulseAudio since both ship a GStreamer device provider.
+- `lib/main.dart` needed one real Dart-side change beyond the plugin itself: the id-capturing
+  `JustAudioChannelCrossfade` wrapper was gated to `Platform.isWindows || Platform.isIOS` only, which
+  would have made `crossfadeTo` calls silently unreachable on Linux (never sent, not merely a no-op on
+  the native side). Added `Platform.isLinux` to that condition.
 
-This is an architecture decision, not a completion claim. Per the audit's compatibility rules, this
-implementation is not considered validated until tested on real hardware across the outputs listed in
-the original brief (built-in speakers, wired headphones, Bluetooth headphones, USB audio, HDMI audio)
-on at least one real Ubuntu/Debian machine and one real Fedora machine.
+**Known, deliberate gap: `crossfadeTo` does not overlap tracks yet.** It performs an ordinary track
+change instead of a fade — see the class comment in `gst_player.h`. Windows mixes a second AudioGraph
+node into the same output before the filter; Android mixes a second ExoPlayer via the OS. The GStreamer
+equivalent (a persistent `audiomixer` with dynamically requested/ramped pads per track) is real,
+tractable work, deliberately deferred rather than shipped half-tested — see the effort/risk discussion
+that led to this whole implementation choice.
+
+**Validated so far (2026-08-19, this session, WSL2 Ubuntu 24.04):**
+
+- Compiles clean with `-Wall -Werror` (the app's own standard CMake settings) — first attempt, no
+  warnings.
+- The plugin registers and the app launches without error; the `sound_route` `MissingPluginException`
+  found in Phase 2's WSL launch test (`docs/linux-wsl-development.md`) is gone.
+- The exact mechanism `GstPlayer` uses — `playbin` with a custom `audio-filter` bin containing the DSP
+  pad probe — was validated standalone (outside the Flutter build) against a real 2-second WAV file:
+  every sample crossed the probe (176,400 = 44,100 Hz × 2 ch × 2 s, exactly), negotiated caps correctly
+  reported 44,100 Hz / 2 channels, and position/duration queries matched the file's real length exactly.
+
+**Not yet validated — genuine gaps, not claims:**
+
+- The full just_audio protocol round-trip through real Dart calls (load/play/pause/seek from the actual
+  app UI) — the standalone test above proves the native mechanism, not the channel-message plumbing
+  around it end to end.
+- Real audio hardware output of any kind — WSLg's audio path is a virtualized RDP sink (see
+  `docs/linux-wsl-development.md`), not real ALSA/PipeWire/PulseAudio hardware.
+- `currentRoute`'s "is this the default device" heuristic (`LooksDefault` in `audio_output.cc`) against
+  a real multi-device PipeWire/PulseAudio system — it currently falls back to "first device enumerated"
+  when no provider-specific default marker is found, which is an honest best-effort, not a guarantee.
+- `.deb`/`.rpm` packages declaring `gstreamer1.0-plugins-good`/`-base` as a dependency, and the
+  AppImage bundling the required `.so` plugins (`GST_PLUGIN_PATH` inside the AppImage runtime) — that's
+  Phase 8 packaging work, not attempted yet.
+
+Per the audit's compatibility rules, none of the above stands in for real-hardware testing (built-in
+speakers, wired headphones, Bluetooth headphones, USB audio, HDMI audio) on at least one real
+Ubuntu/Debian machine and one real Fedora machine — that's Phase 11, still ahead.
