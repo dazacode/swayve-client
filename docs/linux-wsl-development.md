@@ -255,6 +255,31 @@ hardware (Phase 11).
   leveled, tagged by subsystem) are the fastest way to see native-channel failures like the
   `sound_route` one found above.
 
+### Driving the real UI without a human at the keyboard
+
+Verified end-to-end on this machine (used to confirm real playback works, not just the native layer
+underneath it — see `docs/linux-audio.md`):
+
+```bash
+sudo apt install -y xdotool imagemagick
+```
+
+- Launch the built bundle with `GDK_BACKEND=x11` forced (WSLg prefers Wayland by default when both are
+  available, and `xdotool`/`import` are X11-only tools; forcing X11 avoids any question of whether they
+  can see a Wayland-native window).
+- `xdotool search --name "Swayve"` finds the window id once it's up.
+- `import -window <id> screenshot.png` captures it — far more reliable than `import -window root` on a
+  multi-window desktop, and works whether or not the window has real GPU-accelerated rendering (WSLg's
+  software fallback, see the audio/limitations sections, doesn't affect screenshot capture at all).
+- `xdotool mousemove --window <id> X Y click 1` clicks at a coordinate within the window's own space —
+  the screenshot is the only reliable way to find the right X/Y, there's no accessibility-tree query
+  available here.
+- Two dev-only test helpers make this useful without a real paired library: `test/dev_seed_folder.dart`
+  points a desktop instance's database at a real folder (bypassing the folder-picker UI), and
+  `test/dev_inspect_library.dart` (new) reports what actually ended up in the database — settings and
+  scanned track count — without needing a `sqlite3` CLI (not installed by default in a minimal WSL
+  Ubuntu image either).
+
 ## 10. Clean builds
 
 - `flutter clean` before a clean-build validation pass, same as any other platform.

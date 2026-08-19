@@ -104,7 +104,7 @@ designed with Linux as a target from the start.
 | Item | Bucket | Notes |
 |---|---|---|
 | `lib/desktop/desktop_controller.dart` | Already portable | Zero `Platform.is*` branches; uses `file_selector`'s `getDirectoryPath()`. |
-| `windows/runner/*` (main.cpp, win32_window.cpp, flutter_window.cpp) | Needs Linux implementation | Standard Win32 shell: native title bar, `WM_GETMINMAXINFO` min-size floor (640x520), DPI scaling. A `linux/runner` scaffold (via `flutter create --platforms=linux`) needs a GTK-side equivalent for the min-size floor and DPI handling. This is the one real gap in this subsystem. |
+| `windows/runner/*` (main.cpp, win32_window.cpp, flutter_window.cpp) | Done (Phase 4) | Standard Win32 shell: native title bar, `WM_GETMINMAXINFO` min-size floor (640x520), DPI scaling. `linux/runner/my_application.cc` now matches: title "Swayve", default size 1360x840, and a 640x520 floor via `gtk_widget_set_size_request`. HiDPI/multi-monitor scaling needed no runner code — GTK/GDK already rescale per-monitor using the compositor's own integer scale factor, unlike Win32's manual `WM_DPICHANGED` handling. |
 | Dark-mode/Mica/DWM chrome (`window_frame.dart`, `WindowFrame`) | Not relevant on Linux | Already gated to `TargetPlatform.windows` only; safely no-ops elsewhere, nothing to replicate (GTK theming is a different model entirely). |
 | Keyboard shortcuts (`desktop_shell.dart`, `sound_tuner_screen.dart`) | Already portable | Flutter's `Shortcuts`/`Actions`/`CallbackShortcuts` framework widgets, no native key hooks. |
 | Tray icon | Not relevant on Linux | No `system_tray`/`tray_manager` package exists; there is no tray feature on Windows today to port. |
@@ -136,7 +136,7 @@ the native window min-size/DPI floor.
 | `windows/vendor` (ffmpeg, cloudflared) | Not relevant on Linux (as bundled binaries) | Both are bundled binaries, not system libraries — no apt/dnf/pacman documentation needed for these two specifically, the Linux answer is "bundle a linux-x64 static build the same way," per above. |
 | `sqlite3` native-assets build (per `BUILDING.md`) | Potential blocker | Compiled from source via Dart native-assets hooks, requiring a C++ toolchain. On Linux this needs `build-essential`/`gcc` documented as a system dependency for both dev machines and CI/packaging — genuinely new documentation, not vendoring. |
 | `pubspec.yaml` SDK constraints | Already portable | `sdk: ^3.12.2`, Flutter 3.44.6 pinned for iOS CI. No version constraint blocks `flutter config --enable-linux-desktop` (stable since Flutter 3.x). |
-| `fluent_ui` dependency | Potential blocker | Windows-only WinUI controls used somewhere in the UI layer (scope not fully enumerated by this audit — needs a follow-up pass when Phase 4 desktop UX work starts) — will need conditional UI handling on Linux, not a straight reuse. |
+| `fluent_ui` dependency | Not relevant on Linux (resolved, Phase 4) | Turned out to be a non-issue on inspection: `lib/app/theme/platform.dart`'s `AppPlatform.conventions` already switches on `Platform.isWindows`/`isIOS`/`isMacOS` and falls through to `UiConventions.material` for everything else, including Linux, with zero code changes needed. `fluent_ui` itself is pure Dart (no native plugin), so it's not a build blocker either — it's just dead weight on Linux's dependency tree, not active code. The app is built on `MaterialApp` throughout (`fluent_ui`/`cupertino_ui` are used as adaptive per-widget "look" only, never as an alternate `FluentApp` shell), so there was never a structural risk here. |
 
 ---
 
@@ -148,8 +148,8 @@ the native window min-size/DPI floor.
    player in `packages/sound_engine/linux/` (own-the-player pattern, like Windows/Android), not tap
    into `just_audio`'s Linux backend (which is community-maintained, has no DSP injection hook, and
    doesn't bundle libmpv on Linux). This unblocks Phase 3 implementation.
-2. **`fluent_ui` usage** needs conditional handling on non-Windows desktop — scope needs a follow-up
-   audit pass in Phase 4.
+2. ~~`fluent_ui` usage~~ — resolved on inspection during Phase 4, see §5. Already falls through to
+   Material on Linux with no code changes needed.
 3. **`sqlite3` native-assets build** needs a documented Linux toolchain dependency
    (`build-essential`), affecting both WSL dev setup (Phase 2) and CI/packaging (Phase 9).
 

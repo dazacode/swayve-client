@@ -45,14 +45,22 @@ static void my_application_activate(GApplication* application) {
   if (use_header_bar) {
     GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
     gtk_widget_show(GTK_WIDGET(header_bar));
-    gtk_header_bar_set_title(header_bar, "music_sync");
+    gtk_header_bar_set_title(header_bar, "Swayve");
     gtk_header_bar_set_show_close_button(header_bar, TRUE);
     gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
   } else {
-    gtk_window_set_title(window, "music_sync");
+    gtk_window_set_title(window, "Swayve");
   }
 
-  gtk_window_set_default_size(window, 1280, 720);
+  // Matches windows/runner/main.cpp exactly: 1360x840 default, with a
+  // 640x520 floor below which the transport strip and the always-drawn
+  // 60pt top bar stop having anywhere to go — see the comment on
+  // kMinimumWidth/kMinimumHeight there for the reasoning. GTK has no
+  // per-message DPI callback to hook the way Win32's WM_GETMINMAXINFO
+  // needs; a plain size request is the whole story here; GTK/GDK already
+  // rescale it per-monitor using the compositor's own integer scale factor.
+  gtk_window_set_default_size(window, 1360, 840);
+  gtk_widget_set_size_request(GTK_WIDGET(window), 640, 520);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
