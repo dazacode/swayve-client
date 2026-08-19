@@ -10,23 +10,26 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 bundle_dir="$repo_root/build/linux/x64/release/bundle"
 
 # The human-facing version (e.g. "1.2.0-beta.1") — matches what
-# dist/windows/Swayve-<version>-windows.zip already uses, read from the one
-# place build_identity_test.dart pins as authoritative: pubspec.yaml's
-# version field, "1.2.0-beta.1+6" with the build number split off.
-app_version="$(grep -oP '^version:\s*\K[^+]+' "$repo_root/pubspec.yaml")"
-app_build="$(grep -oP '^version:\s*\S+\+\K\d+' "$repo_root/pubspec.yaml")"
+# dist/windows/Swayve-<version>-windows.zip already uses. Set by
+# ensure_release_bundle() below, once the bundle it has to come from is
+# confirmed to exist.
+app_version=""
 
-# Ensure the release bundle actually exists and reports the version we think
-# it does, rather than silently packaging a stale build from an earlier run.
+# Ensure the release bundle actually exists, and read the version to package
+# it under from the binary itself rather than from pubspec.yaml — a plain
+# local build matches pubspec.yaml's committed version by default, but
+# swayve-ci's release workflow overrides it per-build via
+# --dart-define=MUSICSYNC_VERSION/--build-name (see release.yml's ios/
+# android/windows jobs), and the packaged filename has to follow whatever
+# version actually got built, not what happens to be committed.
 ensure_release_bundle() {
   if [[ ! -x "$bundle_dir/music_sync" ]]; then
     echo "No release bundle at $bundle_dir — run 'flutter build linux --release' first." >&2
     exit 1
   fi
-  local reported
-  reported="$("$bundle_dir/music_sync" --version | grep '^version:' | cut -d' ' -f2)"
-  if [[ "$reported" != "$app_version" ]]; then
-    echo "Bundle reports version $reported but pubspec.yaml says $app_version — rebuild before packaging." >&2
+  app_version="$("$bundle_dir/music_sync" --version | grep '^version:' | cut -d' ' -f2)"
+  if [[ -z "$app_version" ]]; then
+    echo "Could not read a version out of '$bundle_dir/music_sync --version'." >&2
     exit 1
   fi
 }

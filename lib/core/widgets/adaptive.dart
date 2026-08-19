@@ -401,7 +401,19 @@ Future<String?> showAdaptivePrompt(
       ),
     );
   } finally {
-    controller.dispose();
+    // Not disposed synchronously here: `Navigator.pop` resolves this
+    // function's own `showDialog` future before the dialog's exit
+    // transition has actually finished animating out, and that transition
+    // keeps repainting the still-mounted AppTextField (and therefore this
+    // controller) for a few more frames. A caller whose very next step
+    // triggers a `notifyListeners()` (see `importPluginFromGitHub`'s
+    // `discoverInRepository`, which sets `isBusy` immediately after this
+    // returns) cascades a rebuild through everything watching that
+    // provider — including that still-animating dialog route — and hits a
+    // disposed controller if this line already ran. Deferred one frame
+    // past the current build/microtask, which is enough to land after that
+    // immediate cascade rather than inside it.
+    WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
   }
 }
 
