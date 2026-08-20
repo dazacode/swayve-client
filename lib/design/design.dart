@@ -22,6 +22,7 @@ export 'components/like_button.dart';
 export 'components/media_tiles.dart';
 export 'components/music_artwork.dart';
 export 'components/music_track_row.dart';
+export 'components/output_route_button.dart';
 export 'components/poster.dart';
 export 'components/pressable.dart';
 export 'components/quality_badge.dart';

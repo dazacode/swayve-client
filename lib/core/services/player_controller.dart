@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
@@ -264,6 +265,11 @@ class PlayerController extends ChangeNotifier {
     // above, for the same reason that one gives: one subscription, one
     // decision. This one watches for the moment a crossfade should start.
     _crossfadeSubscription = _player.positionStream.listen(_maybeArmCrossfade);
+
+    // Fire-and-forget: the session only needs to be configured and its
+    // interruption stream subscribed to before this constructor returns, not
+    // waited on — nothing else here depends on it being ready.
+    unawaited(_initAudioSession());
   }
 
   /// just_audio's front end, which is not the same thing as just_audio's
@@ -290,6 +296,7 @@ class PlayerController extends ChangeNotifier {
   StreamSubscription<Duration>? _positionSubscription;
   StreamSubscription<Duration?>? _durationSubscription;
   StreamSubscription<Duration>? _crossfadeSubscription;
+  StreamSubscription<AudioInterruptionEvent>? _interruptionSubscription;
 
   /// The running order — exactly what the player will play, in order.
   List<Track> _queue = const [];
@@ -1016,6 +1023,46 @@ class PlayerController extends ChangeNotifier {
     if (!hasNext) return;
     _clearSeek();
     await _player.seekToNext();
+  }
+
+  // ------------------------------------------------------------ audio session
+
+  /// Configures this app's audio session and starts listening for
+  /// interruptions — a phone call, Siri, another app taking audio focus.
+  ///
+  /// Awaited by nothing: the constructor fires this and moves on, and until it
+  /// completes the player behaves exactly as it did before this existed.
+  Future<void> _initAudioSession() async {
+    final session = await AudioSession.instance;
+    await session.configure(const AudioSessionConfiguration.music());
+    _interruptionSubscription = session.interruptionEventStream.listen(_onInterruption);
+  }
+
+  /// Reacts to another app taking audio focus, or giving it back.
+  ///
+  /// Deliberately asymmetric. The begin side pauses through [pause] — the same
+  /// entry point headphones-unplugged already uses, for the same reason: this
+  /// is not a person's tap and must not accidentally be read as one. The end
+  /// side does nothing at all. Auto-resuming when a call ends would mean music
+  /// starting on its own, in someone's pocket, after they hung up — which is
+  /// the same call [SoundController]'s route handling already makes for a
+  /// route returning after `pauseOnUnplug`, and the two are kept consistent on
+  /// purpose.
+  void _onInterruption(AudioInterruptionEvent event) {
+    if (!event.begin) return;
+
+    if (event.type == AudioInterruptionType.pause ||
+        event.type == AudioInterruptionType.unknown) {
+      Log.info(
+        LogSubsystem.playback,
+        'Paused for an audio interruption',
+        data: {'type': event.type.name},
+      );
+      unawaited(pause());
+    }
+    // AudioInterruptionType.duck: intentionally a no-op — no volume control
+    // exists on this controller today and duck events are rare for a
+    // foreground music app.
   }
 
   // ------------------------------------------------------- shuffle & repeat
@@ -1900,6 +1947,7 @@ class PlayerController extends ChangeNotifier {
     unawaited(_positionSubscription?.cancel());
     unawaited(_durationSubscription?.cancel());
     unawaited(_crossfadeSubscription?.cancel());
+    unawaited(_interruptionSubscription?.cancel());
     unawaited(_player.dispose());
     super.dispose();
   }

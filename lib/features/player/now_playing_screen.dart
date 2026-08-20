@@ -1583,6 +1583,8 @@ class _Marginalia extends StatelessWidget {
           quiet: true,
           onPressed: () => showQueueSheet(context, player),
         ),
+        const SizedBox(width: AppSpace.xs),
+        const OutputRouteButton(),
         const Spacer(),
         if (sleeping)
           _SleepCountdown(player: player)

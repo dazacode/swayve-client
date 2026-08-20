@@ -13,6 +13,7 @@ import '../../core/audio/output_route.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/services/sound_controller.dart';
 import '../../design/design.dart';
+import 'sound_tuner_diagrams.dart';
 
 /// The listening test.
 ///
@@ -346,6 +347,30 @@ class _SoundTunerScreenState extends State<SoundTunerScreen> {
                         ),
                         child: AnimatedSwitcher(
                           duration: AppMotion.of(context, AppMotion.standard),
+                          transitionBuilder: (child, animation) {
+                            final curved = CurvedAnimation(
+                              parent: animation,
+                              curve: AppMotion.curve,
+                            );
+                            return FadeTransition(
+                              opacity: curved,
+                              child: SlideTransition(
+                                position: Tween(
+                                  begin: const Offset(0.03, 0),
+                                  end: Offset.zero,
+                                ).animate(curved),
+                                // The raw (uncurved) animation, not `curved` —
+                                // `_StepBody` builds its own two `Interval`
+                                // slices of it for the narrative/interaction
+                                // stagger, and an `Interval` of an already-
+                                // curved animation double-applies the easing.
+                                child: _StageTransition(
+                                  animation: animation,
+                                  child: child,
+                                ),
+                              ),
+                            );
+                          },
                           child: KeyedSubtree(
                             key: ValueKey((_stage, _secondRound)),
                             child: _stageBody(sound, width: width, wide: wide),
@@ -483,6 +508,7 @@ class _SoundTunerScreenState extends State<SoundTunerScreen> {
           : 'Three ways of shaping the same song. Tap between them as often as '
               'you like — the change is immediate and the music keeps playing. '
               'Pick the one you would rather hear a whole album on.',
+      diagram: const ToneDiagram(),
       content: _Candidates(
         count: _round.length,
         playing: _heard,
@@ -511,6 +537,7 @@ class _SoundTunerScreenState extends State<SoundTunerScreen> {
           'little of each cross to the far ear, the way a pair of speakers in '
           'a room would. A record with the drums hard in one ear is where the '
           'difference is easiest to hear.',
+      diagram: const SpaceDiagram(),
       content: _Candidates(
         count: _spaceOptions.length,
         playing: _heard,
@@ -563,19 +590,15 @@ class _SoundTunerScreenState extends State<SoundTunerScreen> {
       prose: 'This is what the comparisons landed on, and it is playing now. '
           'Nothing has been written down yet — keep it and it becomes your '
           'setting, or leave and the last few minutes change nothing at all.',
-      content: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+      content: _ResultSummary(
+        lines: [
           _SummaryLine(label: 'Tone', value: tone.name, note: tone.description),
-          if (_space case final space?) ...[
-            const SizedBox(height: AppSpace.md),
+          if (_space case final space?)
             _SummaryLine(
               label: 'Space',
               value: space.label,
               note: space.description,
             ),
-          ],
-          const SizedBox(height: AppSpace.md),
           _SummaryLine(
             label: 'Kept for',
             value: sound.adaptive ? sound.route.name : 'Every output',
@@ -684,6 +707,7 @@ class _StepBody extends StatelessWidget {
     required this.prose,
     required this.actions,
     this.content,
+    this.diagram,
   });
 
   /// The screen width, which is what the type ramp is tuned against — not the
@@ -695,6 +719,13 @@ class _StepBody extends StatelessWidget {
   final String headline;
   final String prose;
 
+  /// A static concept diagram — what the step's question means in general,
+  /// never a hint at which lettered candidate answers it. Placed after the
+  /// prose and before the interaction split, so it stays firmly on the
+  /// explanatory side and never sits beside, or implies anything about, the
+  /// candidate cards. Absent on the opening, the reveals and the result.
+  final Widget? diagram;
+
   /// The interactive half: candidates, a summary, an explanation of what is
   /// connected. Absent on the reveals, which are only words.
   final Widget? content;
@@ -703,34 +734,81 @@ class _StepBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final narrative = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        UtilityLabel(label),
-        const SizedBox(height: AppSpace.sm),
-        Text(headline, style: AppType.displayFor(width)),
-        const SizedBox(height: AppSpace.md),
-        Text(
-          prose,
-          style: AppType.body.copyWith(color: context.music.textSecondary),
-        ),
-      ],
+    // The animation the outer [AnimatedSwitcher] is transitioning this step
+    // with, so the narrative and interaction halves below can stagger their
+    // own entrance off two [Interval] slices of the very same animation
+    // rather than a second controller.
+    //
+    // Read from [_StageTransition] rather than taken as a constructor
+    // argument: the real animation for a given step does not exist yet at
+    // the point [_SoundTunerScreenState._stageBody] builds that step's
+    // [_StepBody] — [AnimatedSwitcher] only creates it afterwards, inside its
+    // own `transitionBuilder`. [_StageTransition], an ancestor planted there,
+    // is reachable by the time this widget actually *builds*, which the
+    // framework does later, walking down from the root.
+    final animation = _StageTransition.of(context);
+
+    // Narrative arrives first and interaction catches up rather than the two
+    // moving as one block: `0.15` of overlap is enough that they read as one
+    // gesture, not a relay race.
+    final narrativeCurve = CurvedAnimation(
+      parent: animation,
+      curve: const Interval(0.0, 0.85, curve: AppMotion.curve),
+    );
+    final interactionCurve = CurvedAnimation(
+      parent: animation,
+      curve: const Interval(0.15, 1.0, curve: AppMotion.curve),
     );
 
-    final interaction = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (content case final content?) ...[
-          content,
-          const SizedBox(height: AppSpace.xl),
+    Widget staggered(Widget child, Animation<double> curve) => FadeTransition(
+          opacity: curve,
+          child: SlideTransition(
+            position: Tween(
+              begin: const Offset(0.03, 0),
+              end: Offset.zero,
+            ).animate(curve),
+            child: child,
+          ),
+        );
+
+    final narrative = staggered(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          UtilityLabel(label),
+          const SizedBox(height: AppSpace.sm),
+          Text(headline, style: AppType.displayFor(width)),
+          const SizedBox(height: AppSpace.md),
+          Text(
+            prose,
+            style: AppType.body.copyWith(color: context.music.textSecondary),
+          ),
+          if (diagram case final diagram?) ...[
+            const SizedBox(height: AppSpace.lg),
+            diagram,
+          ],
         ],
-        for (var i = 0; i < actions.length; i++) ...[
-          if (i > 0) const SizedBox(height: AppSpace.sm),
-          actions[i],
+      ),
+      narrativeCurve,
+    );
+
+    final interaction = staggered(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (content case final content?) ...[
+            content,
+            const SizedBox(height: AppSpace.xl),
+          ],
+          for (var i = 0; i < actions.length; i++) ...[
+            if (i > 0) const SizedBox(height: AppSpace.sm),
+            actions[i],
+          ],
         ],
-      ],
+      ),
+      interactionCurve,
     );
 
     if (!wide) {
@@ -754,6 +832,30 @@ class _StepBody extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Hands the outer stage transition's animation down to whichever
+/// [_StepBody] is currently building, so it can slice its own [Interval]s
+/// out of it. See the comment in [_StepBody.build] for why this has to be an
+/// [InheritedWidget] rather than a constructor argument passed at the call
+/// site.
+class _StageTransition extends InheritedWidget {
+  const _StageTransition({required this.animation, required super.child});
+
+  final Animation<double> animation;
+
+  /// Falls back to an animation permanently at rest on 1 — full opacity, no
+  /// offset — so a [_StepBody] built outside this scope (or reduce-motion's
+  /// zero-duration transition) needs no special-casing to render correctly.
+  static Animation<double> of(BuildContext context) {
+    final scope =
+        context.dependOnInheritedWidgetOfExactType<_StageTransition>();
+    return scope?.animation ?? kAlwaysCompleteAnimation;
+  }
+
+  @override
+  bool updateShouldNotify(_StageTransition oldWidget) =>
+      oldWidget.animation != animation;
 }
 
 /// The blind candidates.
@@ -811,7 +913,7 @@ class _Candidates extends StatelessWidget {
   }
 }
 
-class _CandidateCard extends StatelessWidget {
+class _CandidateCard extends StatefulWidget {
   const _CandidateCard({
     required this.letter,
     required this.playing,
@@ -825,66 +927,122 @@ class _CandidateCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_CandidateCard> createState() => _CandidateCardState();
+}
+
+class _CandidateCardState extends State<_CandidateCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulseController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 180),
+  );
+
+  /// 1.0 → 1.04 → 1.0. The one overshoot anywhere in this screen — everywhere
+  /// else decelerates flat, to [AppMotion.curve]. Reserved for the single
+  /// playful moment in this redesign: the instant a candidate starts playing.
+  static final Animatable<double> _pulse = TweenSequence<double>([
+    TweenSequenceItem(
+      weight: 45,
+      tween: Tween(begin: 1.0, end: 1.04)
+          .chain(CurveTween(curve: Curves.easeOutCubic)),
+    ),
+    TweenSequenceItem(
+      weight: 55,
+      tween: Tween(begin: 1.04, end: 1.0)
+          .chain(CurveTween(curve: Curves.easeOutBack)),
+    ),
+  ]);
+
+  late final Animation<double> _scale = _pulse.animate(_pulseController);
+
+  @override
+  void didUpdateWidget(_CandidateCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.playing && !oldWidget.playing) {
+      // Reduce-motion gets the state change with none of the flourish.
+      if (AppMotion.of(context, AppMotion.fast) == Duration.zero) return;
+      _pulseController.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulseController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final music = context.music;
 
     final mark = Text(
-      letter,
+      widget.letter,
       style: AppType.display.copyWith(
-        color: playing ? music.accent : music.textPrimary,
+        color: widget.playing ? music.accent : music.textPrimary,
       ),
     );
 
     // The state is carried by a word as well as by the accent, which is the
     // rule everywhere else in the product and matters more here than usual:
-    // this control has no other text on it to fall back on.
-    final state = playing
-        ? const StatusLabel('Playing', tone: StatusTone.active)
+    // this control has no other text on it to fall back on. The glyph beside
+    // the word is decoration on top of that word, never a replacement for it.
+    final state = widget.playing
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const StatusLabel('Playing', tone: StatusTone.active),
+              const SizedBox(width: AppSpace.xxs),
+              EqualizerGlyph(animating: true, color: music.accent),
+            ],
+          )
         : const UtilityLabel('Tap to hear');
 
     return Semantics(
       button: true,
-      selected: playing,
-      label: 'Option $letter',
+      selected: widget.playing,
+      label: 'Option ${widget.letter}',
       excludeSemantics: true,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         child: GestureDetector(
-          onTap: onTap,
+          onTap: widget.onTap,
           behavior: HitTestBehavior.opaque,
-          child: AnimatedContainer(
-            duration: AppMotion.of(context, AppMotion.fast),
-            curve: AppMotion.curve,
-            padding: const EdgeInsets.all(AppSpace.md),
-            decoration: BoxDecoration(
-              color: playing ? music.accentWash : music.surface,
-              borderRadius: AppRadii.allMedium,
-              border: Border.all(
-                color: playing ? music.accent : music.divider,
+          child: ScaleTransition(
+            scale: _scale,
+            child: AnimatedContainer(
+              duration: AppMotion.of(context, AppMotion.fast),
+              curve: AppMotion.curve,
+              padding: const EdgeInsets.all(AppSpace.md),
+              decoration: BoxDecoration(
+                color: widget.playing ? music.accentWash : music.surface,
+                borderRadius: AppRadii.allMedium,
+                border: Border.all(
+                  color: widget.playing ? music.accent : music.divider,
+                ),
               ),
-            ),
-            child: stacked
-                ? Row(
-                    children: [
-                      mark,
-                      const SizedBox(width: AppSpace.md),
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: state,
+              child: widget.stacked
+                  ? Row(
+                      children: [
+                        mark,
+                        const SizedBox(width: AppSpace.md),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: state,
+                          ),
                         ),
-                      ),
-                    ],
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      mark,
-                      const SizedBox(height: AppSpace.xs),
-                      state,
-                    ],
-                  ),
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        mark,
+                        const SizedBox(height: AppSpace.xs),
+                        state,
+                      ],
+                    ),
+            ),
           ),
         ),
       ),
@@ -927,6 +1085,10 @@ class _OutputPanel extends StatelessWidget {
               const SizedBox(width: AppSpace.sm),
               StatusLabel(route.kind.label, showDot: false),
             ],
+            // Off-iOS this renders nothing, so the row loses nothing by
+            // always reserving the space for it.
+            const SizedBox(width: AppSpace.sm),
+            const OutputRouteButton(),
           ],
         ),
         const SizedBox(height: AppSpace.xs),
@@ -938,6 +1100,83 @@ class _OutputPanel extends StatelessWidget {
                   'rather than against one pair of headphones.',
         ),
       ],
+    );
+  }
+}
+
+/// The result step's summary lines, arriving one after another rather than
+/// all at once — the same "read, then take it in" pacing the rest of the
+/// screen has, given to the one step that is otherwise a flat list of facts.
+///
+/// Its own short-lived controller rather than the outer stage transition's:
+/// this stagger belongs to the block of rows, not to the step as a whole, and
+/// [_resultStep] has no [_StepBody.diagram] competing with it for the same
+/// entrance.
+class _ResultSummary extends StatefulWidget {
+  const _ResultSummary({required this.lines});
+
+  final List<Widget> lines;
+
+  @override
+  State<_ResultSummary> createState() => _ResultSummaryState();
+}
+
+class _ResultSummaryState extends State<_ResultSummary>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: AppMotion.standard,
+  );
+
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Guarded rather than run from initState: the reduce-motion query needs
+    // an inherited MediaQuery, which isn't available until this callback —
+    // and guarded so a later, unrelated dependency change can't restart it.
+    if (_started) return;
+    _started = true;
+    if (AppMotion.of(context, AppMotion.standard) == Duration.zero) {
+      _controller.value = 1;
+    } else {
+      _controller.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < widget.lines.length; i++) ...[
+          if (i > 0) const SizedBox(height: AppSpace.md),
+          _staggered(widget.lines[i], i),
+        ],
+      ],
+    );
+  }
+
+  Widget _staggered(Widget child, int i) {
+    final curve = CurvedAnimation(
+      parent: _controller,
+      curve: Interval(i * 0.15, 0.7 + i * 0.15, curve: AppMotion.curve),
+    );
+    return FadeTransition(
+      opacity: curve,
+      child: SlideTransition(
+        position: Tween(begin: const Offset(0, 0.08), end: Offset.zero)
+            .animate(curve),
+        child: child,
+      ),
     );
   }
 }

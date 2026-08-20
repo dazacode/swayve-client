@@ -21,5 +21,15 @@ import UIKit
     SyncActivityBridge.attach(
       to: engineBridge.pluginRegistry.registrar(forPlugin: "SyncActivityBridge")
     )
+
+    // Apple's own system output picker (speaker / AirPods / Bluetooth),
+    // wrapped as a platform view rather than a method channel because this
+    // one draws something rather than answering a call.
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "OutputRoutePicker") {
+      registrar.register(
+        OutputRoutePickerViewFactory(messenger: registrar.messenger()),
+        withId: "dev.seanmusic.music_sync/output_route_picker"
+      )
+    }
   }
 }
