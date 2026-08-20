@@ -6,15 +6,16 @@ out of range.
 
 One Flutter codebase, two roles:
 
-| | Windows | iPhone and Android |
+| | Windows and Linux | iPhone and Android |
 |---|---|---|
 | **Role** | Source of the library | Portable copy + player |
 | **Owns** | The music folder, the index, a small LAN server | Downloaded audio, playback |
 | **Needs the other?** | No | Only to receive new music |
 
-Two roles, three platforms. The phones share a codebase and differ only where
-the operating systems genuinely differ — most visibly in what happens when you
-put the phone in your pocket mid-sync.
+Two roles, four platforms. The two desktops share a codebase and differ where
+the operating systems genuinely differ — window chrome, the audio backend, how
+a relay tunnel or an encoder binary is found. The phones do the same, most
+visibly in what happens when you put the phone in your pocket mid-sync.
 
 No cloud, no accounts, no streaming service. Nothing leaves the local network.
 
@@ -55,6 +56,11 @@ No cloud, no accounts, no streaming service. Nothing leaves the local network.
   iOS 26+ and the flat blur on older releases
 - Windows: dark title bar, and rounded corners plus a Mica backdrop requested
   on Windows 11 (Windows 7/8 can't run Flutter at all)
+- Linux: GTK window chrome (native title bar, a 640×520 minimum size, correct
+  HiDPI scaling on multi-monitor setups), Material conventions the same as
+  Android, and native playback through a vendored GStreamer pipeline — same
+  DSP chain, same crossfade behaviour as Windows. Packaged three ways —
+  AppImage, `.deb`, `.rpm`
 - Android conventions on Android: Material 3 throughout, drawing behind the
   system bars, predictive back, and an ongoing notification carrying the sync —
   which, unlike the iPhone, keeps counting while the app is away
@@ -86,8 +92,8 @@ No cloud, no accounts, no streaming service. Nothing leaves the local network.
   and an MP4 box walk that tells ALAC from AAC, so "Lossless" means the bits
   say so rather than the extension implying it
 - Windows reports the real output device and its mix rate through Core Audio,
-  and Android does the same through `AudioManager` — both follow it when you
-  plug something else in
+  Android does the same through `AudioManager`, and Linux through
+  `GstDeviceMonitor` — all three follow it when you plug something else in
 - A whole signal chain — level, ten bands, headphone crossfeed, safety limiter —
   designed in Dart and run natively, per output device, and a short listening
   test that sets it up by ear rather than by asking you to read a graph
@@ -95,10 +101,15 @@ No cloud, no accounts, no streaming service. Nothing leaves the local network.
 **Partly verified**: the sound engine. On Windows it is confirmed working
 against real hardware — playback, queue advancement, device detection, and the
 chain measured at +6.000 dB where it should be with crossfeed and the limiter
-behaving as designed. **Neither phone has run the chain on a device**: the iOS
-audio tap and Android's ExoPlayer audio processor both build, and nothing more
-has been checked. The listening test has not been taken on real hardware
-either. See [Sound](#sound).
+behaving as designed. Linux runs the same chain over a vendored GStreamer
+pipeline and has been validated end to end through the real app UI — track
+load, playback, position advancement, no crashes — but only under WSLg, whose
+audio path is a virtualised RDP sink rather than real ALSA/PipeWire/PulseAudio
+hardware; a real Linux machine with real speakers hasn't confirmed it yet.
+**Neither phone has run the chain on a device**: the iOS audio tap and
+Android's ExoPlayer audio processor both build, and nothing more has been
+checked. The listening test has not been taken on real hardware either. See
+[Sound](#sound).
 
 **Runs on a real iPhone**: the IPA has now been installed and used. Pairing,
 discovery and a full 700-song transfer over the LAN all worked. That first run
@@ -130,11 +141,12 @@ losing nothing.
 
 ## Quick start
 
-Producing installable builds — `.exe`, `.ipa`, `.apk` — is covered separately in
-**[BUILDING.md](BUILDING.md)**. The short version: the Windows build is a single
-command, the IPA is built on a GitHub Actions macOS runner because Apple's
-toolchain can't run on Windows, and the APK is one command with nothing to sign
-and nothing that expires.
+Producing installable builds — `.exe`, AppImage/`.deb`/`.rpm`, `.ipa`, `.apk` —
+is covered separately in **[BUILDING.md](BUILDING.md)**. The short version: the
+Windows build is a single command, Linux is a single command plus a system
+GStreamer dependency, the IPA is built on a GitHub Actions macOS runner because
+Apple's toolchain can't run on Windows, and the APK is one command with nothing
+to sign and nothing that expires.
 
 ### Windows
 
@@ -148,6 +160,38 @@ through Dart's native-assets hooks, so the toolchain is not optional).
 
 1. Choose your music folder when prompted.
 2. Go to **Sync → Pair phone**. A QR code and a 6-character code appear.
+
+### Linux
+
+```bash
+sudo apt install -y clang cmake ninja-build pkg-config libgtk-3-dev \
+  liblzma-dev libstdc++-12-dev build-essential \
+  libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+  gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio
+flutter config --enable-linux-desktop   # once, if not already on
+flutter run -d linux
+```
+
+The `apt` packages cover Flutter's own Linux desktop toolchain, a C++ compiler
+for SQLite's native-assets build, and the GStreamer development headers the
+sound engine links against — swap `apt install` for `dnf install` /
+`pacman -S` with the equivalent package names on Fedora/Arch. Package names for
+those distros aren't pinned here yet; see
+[docs/linux-wsl-development.md](docs/linux-wsl-development.md) for exactly what
+was verified and where.
+
+1. Choose your music folder when prompted.
+2. Go to **Sync → Pair phone**. A QR code and a 6-character code appear.
+
+**Developing inside WSL2/WSLg** works and is documented in
+[docs/linux-wsl-development.md](docs/linux-wsl-development.md) — but it's a
+development convenience, not proof the app works on native Linux. Install
+Flutter *inside* WSL rather than pointing at a Windows-side SDK (the SDK's
+shell scripts have CRLF line endings and fail under `bash`), and don't trust
+WSLg's virtualised audio sink or its default NAT networking (which hides the
+app from your real LAN, breaking phone pairing) as validation of either. Build
+and run the app itself the same way as any other Linux machine, per above; the
+WSL doc only covers the differences worth knowing about.
 
 ### iPhone
 
@@ -204,7 +248,7 @@ lib/
 │   └── widgets/                 What predates design/: adaptive.dart,
 │                                in_app_browser.dart, and the buttons, inputs
 │                                and cards unmigrated screens still use
-├── desktop/                     Windows only
+├── desktop/                     Windows and Linux
 │   ├── scanner/                 Isolate scan + metadata extraction
 │   ├── watcher/                 Debounced folder watching
 │   ├── server/                  shelf API + pairing
@@ -220,25 +264,43 @@ lib/
                                  player, metadata, sync, pairing, settings
 ```
 
-Adding macOS or Linux is `flutter create --platforms=...` plus nothing: the role
-split is behavioural (`AppRole`), not structural. Android proved half of that.
-`AppRole` resolved it to the mobile experience with no argument, and not one
-screen, model or wire format changed — but the tree above did move, and the
-honest summary is that **the shared code was ready and the platform edges were
-not**:
+Adding a platform is `flutter create --platforms=...` plus however much of the
+platform edge doesn't already exist: the role split itself is behavioural
+(`AppRole`), not structural, and both Android and Linux proved that half of it.
+`AppRole` resolved Android to the mobile experience and Linux to the desktop
+one with no argument, and not one screen, model or wire format changed for
+either — but the tree above did move, and the honest summary both times is
+**the shared code was ready and the platform edges were not**:
 
-* `core/services/secret_store.dart` and `core/widgets/in_app_browser.dart` are
-  new, and `device_identity.dart`, `external_url.dart`, `sound_bridge.dart`,
-  `sound_controller.dart`, `background_time.dart`, `sync_activity.dart`,
-  `tokens.dart` and `main.dart` all grew an Android branch.
-* The native half is four Kotlin files in `android/` — a `dataSync` foreground
-  service and a progress notification where iOS has borrowed background time
-  and a Live Activity, an Android Keystore for the pairing token, and a
-  `MainActivity` that has to extend `AudioServiceActivity` — plus, in
-  `packages/sound_engine/android/`, a vendored ExoPlayer with the signal chain
-  in its audio sink, where iOS reaches the same audio with a tap.
+* Android: `core/services/secret_store.dart` and
+  `core/widgets/in_app_browser.dart` are new, and `device_identity.dart`,
+  `external_url.dart`, `sound_bridge.dart`, `sound_controller.dart`,
+  `background_time.dart`, `sync_activity.dart`, `tokens.dart` and `main.dart`
+  all grew an Android branch. The native half is four Kotlin files in
+  `android/` — a `dataSync` foreground service and a progress notification
+  where iOS has borrowed background time and a Live Activity, an Android
+  Keystore for the pairing token, and a `MainActivity` that has to extend
+  `AudioServiceActivity` — plus, in `packages/sound_engine/android/`, a
+  vendored ExoPlayer with the signal chain in its audio sink, where iOS reaches
+  the same audio with a tap.
+* Linux: almost nothing needed a new branch, because it is a second desktop
+  rather than a third shape — `AppPaths`, the database, the sync server,
+  discovery and the plugin runtime were already OS-agnostic `dart:io`/
+  `path_provider` code with no Windows assumption baked in. What needed real
+  work was native: `linux/runner/my_application.cc` (GTK window chrome — title,
+  a 640×520 minimum size, an app icon set at startup), and
+  `packages/sound_engine/linux/` — a vendored GStreamer player, the same "own
+  the player" pattern Windows and Android use rather than iOS's cheaper tap,
+  because neither platform's stock player exposes a filter seam. The relay
+  tunnel (`cloudflared_binary.dart`) and the transcoder (`encoder.dart`) also
+  grew a Linux branch alongside their existing Windows one, each fetched by a
+  `.sh` sibling of the existing `.ps1` script — see
+  [tool/fetch_ffmpeg.sh](tool/fetch_ffmpeg.sh) and
+  [tool/fetch_cloudflared.sh](tool/fetch_cloudflared.sh).
 
-See [BUILDING.md](BUILDING.md#what-android-does-differently).
+See [BUILDING.md](BUILDING.md#what-android-does-differently) and
+[docs/linux-port-audit.md](docs/linux-port-audit.md) for the full inventories
+behind both summaries.
 
 ### The rule that makes it work offline
 
@@ -267,29 +329,34 @@ it makes the ordering rules plain Dart, which is also why they can be tested
 ## Platform conventions
 
 The palette, type scale and spacing are the same everywhere — the app should
-look like itself on all three. What changes is *behaviour*, because that is
+look like itself on all four. What changes is *behaviour*, because that is
 what makes software feel imported from another platform when it's wrong.
 
-`lib/app/theme/platform.dart` decides, and there are three answers, not two:
+`lib/app/theme/platform.dart` decides, and there are three answers, not four:
 Cupertino on Apple, **Fluent on Windows**, Material for anything else — which
-in practice means Android.
+in practice means Android and Linux. `AppPlatform.isFluent` is the only gate
+in the adaptive widgets (`core/widgets/adaptive.dart`), so a build that isn't
+on Windows falls straight through to the same Material dialog, switch and
+spinner Android already uses — Linux didn't need a fourth branch anywhere in
+that file, only in the two places (window chrome, the audio engine) that reach
+outside Flutter's own widget tree entirely.
 
-| | iOS | Android | Windows |
-|---|---|---|---|
-| Navigation | tab bar | tab bar | WinUI `NavigationView` |
-| Push | `CupertinoPageRoute` + edge back-swipe | fade & slide, predictive back | fade & slide |
-| Present | `CupertinoSheetRoute`, drag to dismiss | bottom sheet | slide up |
-| Menus | action sheet with its own Cancel | bottom sheet | bottom sheet |
-| Confirm | `CupertinoAlertDialog` | `AlertDialog` | `ContentDialog` |
-| Switches | `CupertinoSwitch` | `Switch` | `ToggleSwitch` |
-| Messages | snackbar | snackbar | `InfoBar` |
-| Overscroll | rubber band | clamp + glow | clamp + glow |
-| Spinner | spokes | `CircularProgressIndicator` | `ProgressRing` |
-| Titles | large, collapsing on scroll | static | static |
-| Chrome | translucent, content passes under | edge to edge, behind the system bars | opaque |
-| Back | chevron | arrow | arrow |
+| | iOS | Android | Windows | Linux |
+|---|---|---|---|---|
+| Navigation | tab bar | tab bar | WinUI `NavigationView` | same sidebar, Material-styled |
+| Push | `CupertinoPageRoute` + edge back-swipe | fade & slide, predictive back | fade & slide | fade & slide |
+| Present | `CupertinoSheetRoute`, drag to dismiss | bottom sheet | slide up | slide up |
+| Menus | action sheet with its own Cancel | bottom sheet | bottom sheet | bottom sheet |
+| Confirm | `CupertinoAlertDialog` | `AlertDialog` | `ContentDialog` | `AlertDialog` |
+| Switches | `CupertinoSwitch` | `Switch` | `ToggleSwitch` | `Switch` |
+| Messages | snackbar | snackbar | `InfoBar` | snackbar |
+| Overscroll | rubber band | clamp + glow | clamp + glow | clamp + glow |
+| Spinner | spokes | `CircularProgressIndicator` | `ProgressRing` | `CircularProgressIndicator` |
+| Titles | large, collapsing on scroll | static | static | static |
+| Chrome | translucent, content passes under | edge to edge, behind the system bars | opaque | opaque, native GTK title bar |
+| Back | chevron | arrow | arrow | arrow |
 
-Icons stay Material's *rounded* set on all three. It sits close enough to SF
+Icons stay Material's *rounded* set on all four. It sits close enough to SF
 Symbols to pass, and a half-converted mix of two icon families would look worse
 than either one; only the back affordance is swapped, because iOS never uses a
 left-pointing arrow for it.
@@ -311,7 +378,7 @@ because those are the platform's surfaces and not the app's.
 
 The idea the wallpaper accent was reaching for turned out to have a better
 answer anyway: the interface takes its one colour from the **record playing**,
-on all three platforms. See [Design system](#design-system).
+on all four platforms. See [Design system](#design-system).
 
 The surfaces are untouched by any of this and stay the same near-black
 everywhere, because they are what lets album artwork carry the colour of the
@@ -439,6 +506,26 @@ There is no WinUI here in the literal sense — Flutter draws its own widgets an
 cannot host native WinUI controls, exactly as it cannot host real UIKit ones.
 What is native is the window itself: frame, corners, backdrop.
 
+### Linux and GTK
+
+`linux/runner/my_application.cc` matches the Windows runner's contract rather
+than reinventing it: a native title bar reading "Swayve", a default size of
+1360×840, and the same 640×520 minimum floor — set through
+`gtk_widget_set_size_request` where Windows uses `WM_GETMINMAXINFO`. HiDPI and
+multi-monitor scaling needed **no runner code at all**: GTK/GDK already
+rescale per monitor using the compositor's own integer scale factor, where
+Win32 needs the runner to handle `WM_DPICHANGED` by hand.
+
+`WindowFrame` and the Mica/DWM brightness bridge are already gated to
+`TargetPlatform.windows` and simply no-op everywhere else, so nothing needed
+replicating for Linux there — GTK theming (light/dark via
+`gtk-application-prefer-dark-theme` and the desktop environment's own theme)
+is a different model entirely, not a port target. The same is true of the
+things Windows itself doesn't have yet: no tray icon, no OS notification
+integration, no media-session/lock-screen controls exist on *either* desktop
+platform today, so Linux isn't catching up on anything there — only Windows
+and Linux would both need it built, if it ever is.
+
 ### Looking at any of it from one machine
 
 Both Apple materials and both Windows generations can be forced, which for the
@@ -467,6 +554,18 @@ frame is set by the native runner from the real OS and cannot be faked. Nor is
 `MUSICSYNC_UI=material` the same as running on Android: it gets you the layout
 and the conventions, but not the system bars, the notification or the
 equaliser, all of which need the real platform.
+
+The same overrides work unchanged from Linux — swap `-d windows` for
+`-d linux` and the backtick line-continuation for bash's `\`:
+
+```bash
+flutter run -d linux --dart-define=MUSICSYNC_ROLE=mobile \
+  --dart-define=MUSICSYNC_UI=cupertino --dart-define=MUSICSYNC_IOS=26
+```
+
+`MUSICSYNC_UI=material` needs no override at all there — Linux already draws
+the Material layout by default, since it isn't Windows and `AppPlatform.isFluent`
+is the only thing that would say otherwise.
 
 ---
 
@@ -773,7 +872,7 @@ it. Four stages, and the order is an argument rather than a preference:
 
 The native side designs nothing and decides nothing. It receives that program
 and performs the same arithmetic in the same order at 64-bit precision, which
-is what stops three platforms from slowly growing three different opinions
+is what stops four platforms from slowly growing four different opinions
 about how the app should sound, and what lets the maths be tested on a machine
 with no audio hardware at all: the curve drawn in settings is the frequency
 response of the filters themselves, evaluated on the unit circle, not a spline
@@ -817,15 +916,15 @@ prints it rather than asserting it.
 
 **What each platform really does:**
 
-| | iOS | Android | Windows |
-|---|---|---|---|
-| Which device, by name | ✅ `AVAudioSession` | ✅ `AudioManager` devices | ✅ Core Audio endpoint |
-| Output sample rate | ✅ | ✅ `PROPERTY_OUTPUT_SAMPLE_RATE` | ✅ (shared mix format) |
-| Match rate to the file | ✅ `setPreferredSampleRate` | ❌ no public API | ❌ shared mixer owns it |
-| Runs the whole chain | ⚠️ audio tap, untested on device | ⚠️ ExoPlayer processor, untested on device | ✅ measured working |
-| Depth reaching the chain | float | 16-bit (see below) | float |
+| | iOS | Android | Windows | Linux |
+|---|---|---|---|---|
+| Which device, by name | ✅ `AVAudioSession` | ✅ `AudioManager` devices | ✅ Core Audio endpoint | ✅ `GstDeviceMonitor` |
+| Output sample rate | ✅ | ✅ `PROPERTY_OUTPUT_SAMPLE_RATE` | ✅ (shared mix format) | ✅ negotiated caps |
+| Match rate to the file | ✅ `setPreferredSampleRate` | ❌ no public API | ❌ shared mixer owns it | ✅ `matchSampleRate` implemented |
+| Runs the whole chain | ⚠️ audio tap, untested on device | ⚠️ ExoPlayer processor, untested on device | ✅ measured working | ⚠️ validated through WSLg, no real hardware yet |
+| Depth reaching the chain | float | 16-bit (see below) | float | float |
 
-The three platforms get there very differently, because the audio has to be
+The four platforms get there very differently, because the audio has to be
 reached in whatever way each one allows — and how much trouble that is turns
 out to be the thing that separates them.
 
@@ -874,6 +973,24 @@ and Windows are unaffected. Getting true float end-to-end on Android means
 wrapping the whole `AudioSink` rather than adding a processor to it, which is a
 larger change than it sounds.
 
+**Linux also had to take playback over**, for the same reason as Windows and
+Android — but the *how* looks closer to Windows, because Linux has something
+Windows never did: a de facto standard media pipeline already on the machine.
+GStreamer's `playbin` owns a player per just_audio player id, on the exact same
+channel names just_audio's own Linux client would use — the same impersonation
+Windows relies on, confirmed safe because no separate `just_audio_linux`
+companion package is present to compete for those names. The DSP itself isn't
+a custom `GstAudioFilter` element as first planned; it's a small
+`audioconvert ! capsfilter(F32LE) ! audioconvert` bin wired into `playbin`'s
+own `audio-filter` property, with a pad probe running the same biquad/
+crossfeed/limiter math as Windows in place, per buffer, at float precision
+throughout — no 16-bit floor the way Android has one. `crossfadeTo` is a
+known, deliberate gap on Linux: it performs an ordinary track change rather
+than an overlapping fade for now, the same way it would if this were a fresh
+Windows or Android implementation with the mixing step not yet built. See
+[docs/linux-audio.md](docs/linux-audio.md) for the full decision record,
+including why `media_kit`/libmpv was considered and rejected first.
+
 The DSP has its own test, which is the one that matters most: it feeds the C++
 runner the exact coefficients Dart produces and measures the result.
 
@@ -889,7 +1006,12 @@ hard-panned bass note 4.58 dB down in the far ear, and lets nothing past the
 limiter's ceiling. That agreement is the point of designing the chain once.
 `test/dsp_chain_test.dart` checks the same properties against an executable
 reference implementation, and all four runners — Dart, Swift, C++, Kotlin —
-are written against it.
+are written against it. Linux's runner
+(`packages/sound_engine/linux/dsp_chain.cc`) is a line-for-line port of
+Windows' — same coefficients, no GStreamer dependency of its own — but doesn't
+yet have a standalone harness like the one above; it was instead validated by
+feeding a real WAV file through the actual pipeline and checking every sample
+crossed the DSP pad probe. See [docs/linux-audio.md](docs/linux-audio.md).
 
 **Adding a platform** means implementing the same five method calls —
 `probe`, `setEnabled`, `setChain`, `matchSampleRate`, `currentRoute` — in
@@ -899,8 +1021,13 @@ the app changes: it probes at startup and believes what it is told. Answering
 its output route still improves the app while the chain stays honestly off.
 
 What that list does not say is how much work getting into the signal path will
-be. iOS is the easy case and Windows and Android are the hard one; a new
-platform should be assumed to be the iOS case until it is proven otherwise.
+be. iOS is the easy case and Windows, Android and Linux are the hard one — all
+three ended up owning the player rather than tapping someone else's, each for
+its own reason (no effect slot, an inaccessible ExoPlayer, no DSP hook in the
+community Linux backend); a new platform should be assumed to be the iOS case
+until it is proven otherwise, and Linux is proof that "de facto standard media
+pipeline already installed" is the one thing that makes owning the player
+cheap rather than an 891-line rewrite.
 
 ---
 
@@ -1017,16 +1144,17 @@ git tag v1.1.0 && git push origin v1.1.0
 gh workflow run Release --repo dazacode/swayve-ci -f version=v1.1.0
 ```
 
-It builds all three, injects the tag as `MUSICSYNC_VERSION` so the app and the
-release can't disagree about what version it is, and attaches the IPA, the
-three APKs (one per CPU architecture — `arm64-v8a` covers essentially every
-phone still in use) and the Windows zip to a GitHub Release — created on
-*this* repo, since that's where the app's own update check looks.
+It builds all four platforms, injects the tag as `MUSICSYNC_VERSION` so the
+app and the release can't disagree about what version it is, and attaches the
+IPA, the three APKs (one per CPU architecture — `arm64-v8a` covers essentially
+every phone still in use), the Windows zip, and Linux's AppImage/`.deb`/`.rpm`
+trio to a GitHub Release — created on *this* repo, since that's where the
+app's own update check looks.
 
-`build-android.yml`, `build-ios.yml` and `build-windows.yml`, also in
-`swayve-ci`, build the same things — run manually, since a push here doesn't
-reach across to a different repo's workflows on its own. See `BUILDING.md` and
-`swayve-ci`'s README for the full mechanism.
+`build-android.yml`, `build-ios.yml`, `build-windows.yml` and a Linux
+equivalent, also in `swayve-ci`, build the same things — run manually, since a
+push here doesn't reach across to a different repo's workflows on its own. See
+`BUILDING.md` and `swayve-ci`'s README for the full mechanism.
 
 Settings can check that release feed. It is **off by default** and sends no
 identifiers — an anonymous GET for a public repository's latest release, the
@@ -1045,12 +1173,17 @@ everywhere.
 
 ## Testing
 
-```powershell
+```bash
 flutter test                    # 292 tests
 flutter analyze                 # clean
 ```
 
-The end-to-end test needs real audio, generated once:
+Same two commands from PowerShell on Windows, no flags change.
+
+The end-to-end test needs real audio, generated once. **Windows-only for
+now** — `tool/make_test_music.ps1` has no Linux port yet, so on Linux (native
+or WSL) generate `.testmusic/` on a Windows machine first and copy the folder
+over, or point ffmpeg at your own tagged test files by hand:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tool\make_test_music.ps1
@@ -1059,10 +1192,11 @@ powershell -ExecutionPolicy Bypass -File tool\make_test_music.ps1
 This writes `.testmusic/` — tagged MP3/FLAC/M4A files with embedded cover art,
 plus a deliberately untagged WAV — using ffmpeg.
 
-### Running both roles on one PC
+### Running both roles on one machine
 
 The role is normally chosen by platform, but it can be forced. Two instances
-with separate storage let you exercise the whole sync flow without a phone:
+with separate storage let you exercise the whole sync flow without a phone —
+on Windows:
 
 ```powershell
 # Terminal 1 — the "computer"
@@ -1072,11 +1206,26 @@ flutter run -d windows
 flutter run -d windows --dart-define=MUSICSYNC_ROLE=mobile --dart-define=MUSICSYNC_INSTANCE=phone
 ```
 
+or identically on Linux, including inside WSL2/WSLg (see
+[docs/linux-wsl-development.md](docs/linux-wsl-development.md) for what that
+does and doesn't prove):
+
+```bash
+# Terminal 1 — the "computer"
+flutter run -d linux
+
+# Terminal 2 — the "phone"
+flutter run -d linux --dart-define=MUSICSYNC_ROLE=mobile --dart-define=MUSICSYNC_INSTANCE=phone
+```
+
 `MUSICSYNC_INSTANCE` namespaces the database and downloads so the two don't
 share state.
 
-`tool/` also holds `screenshot.ps1` and `ui_automation.ps1`, used to drive and
-capture the real windows during development.
+`tool/` also holds `screenshot.ps1` and `ui_automation.ps1` for driving and
+capturing real Windows windows during development, and `xdotool`/`import` fill
+the same role on Linux — see
+[docs/linux-wsl-development.md](docs/linux-wsl-development.md#9-debugging) for
+the exact commands used to drive a real build without a human at the keyboard.
 
 ---
 
@@ -1139,6 +1288,57 @@ because it borrowed the platform's `DynamicsProcessing`; it runs our own biquads
 now, and arithmetic has no API level. One thing still degrades rather than
 fails: a pairing made by an older build has its token migrated into the Keystore
 the first time it is read, so nothing needs re-pairing.
+
+---
+
+## Linux setup
+
+Linux carries no manifest or `Info.plist` equivalent — no permission system to
+declare against, because everything it needs (a socket, a folder, a filesystem
+watch) is ordinary process access on a desktop OS, the same as Windows. What it
+does need, beyond the `flutter run -d linux` in [Quick start](#quick-start), is
+a small system dependency list, because unlike Windows this platform expects
+its media stack to already be on the machine rather than shipped inside the
+app:
+
+```bash
+sudo apt install -y clang cmake ninja-build pkg-config libgtk-3-dev \
+  liblzma-dev libstdc++-12-dev build-essential \
+  libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+  gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio
+```
+
+The first line is Flutter's own Linux desktop toolchain (`flutter doctor -v`
+names exactly these as missing until they're installed); `build-essential` is
+for `sqlite3`'s native-assets C++ build; the `gstreamer1.0-*`/
+`libgstreamer*-dev` packages are what the sound engine links against and plays
+through. A packaged install (`.deb`/`.rpm`) declares the runtime GStreamer
+plugins as a dependency so an end user never sees this list — it's a
+build-time and dev-machine requirement, not something every install carries.
+
+The native half lives in `linux/runner/` (window chrome — `my_application.cc`
+sets the title, minimum size and app icon) and
+`packages/sound_engine/linux/` (`gst_player.cc`, the `playbin` wrapper that
+owns playback and the DSP pad probe; `audio_output.cc`, device/route
+detection; `dsp_chain.cc`, the same coefficients as Windows'). Neither has a
+Kotlin- or Swift-sized list of platform differences the way Android does,
+because Linux is a second desktop rather than a third shape — see
+[Architecture](#architecture) above.
+
+**Packaging** produces three formats from one release build —
+`tool/package_linux_appimage.sh`, `tool/package_linux_deb.sh` and
+`tool/package_linux_rpm.sh`, sharing common staging logic in
+`tool/linux_package_common.sh`. All three install a `swayve` launcher on
+`PATH`, a freedesktop `.desktop` entry, and a full `hicolor` icon theme tree
+(16px through 512px, plus the scalable master SVG) so the app shows up
+correctly-iconed in an application menu rather than as a generic binary. See
+[BUILDING.md](BUILDING.md#linux--appimage--deb--rpm) for the packaging
+commands themselves.
+
+**Developing under WSL2/WSLg** is documented separately, in
+[docs/linux-wsl-development.md](docs/linux-wsl-development.md), including
+which parts of that environment can and can't stand in for a real Linux
+machine — summarised in [Quick start](#quick-start) above.
 
 ---
 

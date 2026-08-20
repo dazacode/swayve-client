@@ -120,6 +120,20 @@ API 26+, and real circular PNGs for the API 24–25 launchers that ask for it.
 
 `windows/runner/resources/app_icon.ico`, nine sizes from 16 to 256.
 
+### Linux
+
+No `.ico`-equivalent single file — Linux icons are rasterised straight from
+`assets/brand/icon-master.svg` at packaging time via `rsvg-convert`
+(`tool/linux_package_common.sh`'s `install_hicolor_icons`), into a standard
+freedesktop `hicolor` theme tree (16 through 512px, plus the scalable SVG
+itself) that AppImage, `.deb` and `.rpm` each install their own copy of. The
+running window's own icon is separate again: `my_application.cc` points every
+window Swayve creates at a bundled `data/icon.png`
+(`gtk_window_set_default_icon_from_file`) so the window has an icon before the
+desktop's icon theme has even been consulted — without it, a dev build or an
+AppImage run outside a full desktop-menu install would draw a blank/generic
+window icon regardless of what the `.desktop` entry says.
+
 ---
 
 ## Regenerating
@@ -130,7 +144,9 @@ pwsh tool/make_icons.ps1
 
 Rasterises `assets/brand/icon-master.svg` into the iOS catalogue, the Android
 mipmaps and the Windows `.ico`. It needs Edge or Chrome (to draw the SVG) and
-ImageMagick (for everything after).
+ImageMagick (for everything after) — a Windows-only script for that reason.
+Linux's icons are rasterised separately, at packaging time rather than as a
+committed artefact — see the Linux section above.
 
 It deliberately does **not** touch the vectors — the `.icon` bundle, the
 `VectorDrawable`s or the marks themselves. Those are hand-kept, and on iOS 26
@@ -150,9 +166,10 @@ The app is Swayve everywhere a person can read it, and `music_sync` everywhere a
 machine can. That split is the rule, and it is not squeamishness — the strings on
 the right-hand side are things other software has already written down.
 
-**Renamed** — the display name on all three platforms (`CFBundleDisplayName`,
-`CFBundleName`, `android:label`, the Windows window title and version resource),
-about forty strings of user-facing copy, the `User-Agent` this app sends to
+**Renamed** — the display name on all four platforms (`CFBundleDisplayName`,
+`CFBundleName`, `android:label`, the Windows window title and version resource,
+the Linux `.desktop` entry's `Name=` and GTK application ID), about forty
+strings of user-facing copy, the `User-Agent` this app sends to
 GitHub, MusicBrainz and Wikipedia, the `SwayveApp` widget, and the release
 artefacts (`Swayve-v1.1.0-arm64-v8a.apk` and friends).
 
@@ -193,9 +210,12 @@ kept next to the code, in `_Wordmark` in `lib/app/shell/desktop_sidebar.dart`.
 - **No drawn wordmark.** If the name is ever set as artwork rather than as live
   type, it belongs beside the marks in `assets/brand/` and the rail should read
   it from there.
-- **Nothing has been seen on a device.** The icon has been rendered and measured
+- **Nothing has been seen on a phone.** The icon has been rendered and measured
   on Windows and compiled into a debug APK; no phone has drawn it, and no Mac has
-  compiled the `.icon` bundle yet — CI is the first thing that will.
+  compiled the `.icon` bundle yet — CI is the first thing that will. Linux is
+  the one desktop exception: its `hicolor` icon set and window icon are both
+  confirmed drawing correctly, in a packaged AppImage/`.deb`/`.rpm` install and
+  in a dev build alike.
 - **The name is not cleared.** The brand brief gates real investment on a
   USPTO / App Store / entity-name check. Nothing here is expensive to redo, but
   that check should land before this goes near a store listing.

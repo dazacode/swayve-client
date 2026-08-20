@@ -301,8 +301,8 @@ offline playback, connecting to libraries, playback preferences.
 Do not duplicate desktop management on the phone. Several files are shared and
 branch on `AppRole` or `AppTouch.isPhone` — and note that **`MobileController`
 is not registered on the desktop**, so any shared widget reaching for it must do
-so behind a role check. That is the single easiest way to crash the Windows
-build from a mobile-only change.
+so behind a role check. That is the single easiest way to crash the Windows or
+Linux build from a mobile-only change.
 
 ---
 

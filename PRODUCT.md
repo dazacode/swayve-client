@@ -7,9 +7,10 @@ product
 ## Users
 
 The two people who own the devices this syncs between — a personal, local
-library tool, not a multi-user product. Used on a Windows PC (the library's
-source of truth) and on the owner's iPhone and/or Android phone (a portable,
-offline-capable copy). No accounts, no cloud, nothing leaves the LAN.
+library tool, not a multi-user product. Used on a Windows or Linux PC (the
+library's source of truth) and on the owner's iPhone and/or Android phone (a
+portable, offline-capable copy). No accounts, no cloud, nothing leaves the
+LAN.
 
 ## Product Purpose
 
@@ -60,8 +61,9 @@ language and layout density should propagate through the whole app.
 - The chrome never moves: navigation and the transport bar stay where they
   are; opening something routes inside the shell, not over it.
 - Platform-native behaviour, one shared visual system: Cupertino on iOS,
-  Fluent on Windows, Material on Android — same palette, same type scale,
-  same spacing everywhere, different interaction conventions per platform.
+  Fluent on Windows, Material on Android and Linux — same palette, same type
+  scale, same spacing everywhere, different interaction conventions per
+  platform.
 - Every screen earns its own composition at editorial scale; nothing on a
   page is the same size as anything else "by default" the way a card grid
   would make it.

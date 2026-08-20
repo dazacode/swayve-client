@@ -1,15 +1,22 @@
 # Building Swayve
 
-Three targets, three levels of effort.
+Four targets, four levels of effort.
 
 | Target | Where it can be built | Status |
 |---|---|---|
 | `.exe` (Windows) | Windows | Verified — built and run |
+| AppImage / `.deb` / `.rpm` (Linux) | Linux (native or WSL2) | Built and packaged; playback validated end to end under WSLg, real hardware not yet confirmed |
 | `.ipa` (iOS) | **macOS only** — use the GitHub Actions runner | Verified — built by CI, installed and run on a device |
 | `.apk` (Android) | Windows / macOS / Linux | Built and run on an emulator; not yet on real hardware |
 
 The IPA has been installed on a real iPhone and used: pairing, discovery and a
 full 700-song transfer over the LAN all worked.
+
+Commands below are shown in whichever shell that target actually builds in —
+PowerShell for Windows, bash for Linux (including inside WSL2, which is a
+development convenience covered in
+[docs/linux-wsl-development.md](docs/linux-wsl-development.md) and is not a
+substitute for testing on real Linux hardware).
 
 ---
 
@@ -75,6 +82,106 @@ Requires Visual Studio 2022 Build Tools with the "Desktop development with C++"
 workload. That's Flutter's standard Windows requirement, and this project also
 compiles SQLite from source through Dart's native-assets hooks, so the C++
 toolchain genuinely isn't optional.
+
+---
+
+## Linux — AppImage / `.deb` / `.rpm`
+
+```bash
+cd ~/dev/personalmusicsync           # a native-Linux filesystem clone — see the WSL note below
+sudo apt install -y clang cmake ninja-build pkg-config libgtk-3-dev \
+  liblzma-dev libstdc++-12-dev build-essential \
+  libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+  gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio
+flutter config --enable-linux-desktop
+flutter build linux --release
+```
+
+Fedora/Arch: swap the `apt install` line for `dnf install` / `pacman -S` with
+the equivalent package names — GTK3 development headers, a C/C++ toolchain,
+and the GStreamer 1.0 base/good plugin sets. Only the Ubuntu/Debian names have
+actually been run and verified so far; see
+[docs/linux-wsl-development.md](docs/linux-wsl-development.md).
+
+Unlike Windows, ffmpeg is **not fetched by default** — Linux distributions
+already package it, so `encoder.dart` looks for it on `PATH` first and just
+works if it's installed (`sudo apt install ffmpeg`, or the equivalent). Run
+`./tool/fetch_ffmpeg.sh` if you'd rather have Swayve carry its own pinned copy
+the way Windows does; nothing installs it next to the built binary yet, so a
+vendored copy is picked up when running from the checkout (`flutter run`) but
+not from a packaged build. Skipping it entirely is fine either way — same
+"Encoder: not available" fallback as Windows.
+
+Output:
+
+```
+build/linux/x64/release/bundle/
+├── music_sync              (the binary; packaging renames the launcher to `swayve`)
+├── data/                   (assets + the Dart runtime)
+└── lib/                    (bundled plugin .so files)
+```
+
+**This bundle alone is not what you distribute.** It has no app icon, no
+`.desktop` entry, and depends on GStreamer/GTK already being on the target
+system — which is exactly what packaging adds:
+
+```bash
+sudo apt install -y librsvg2-bin   # rsvg-convert, used to rasterise the app icon
+
+./tool/package_linux_appimage.sh   # Swayve-<version>-x86_64.AppImage
+./tool/package_linux_deb.sh        # swayve_<version>_amd64.deb   (needs dpkg-deb, fakeroot)
+./tool/package_linux_rpm.sh        # swayve-<version>.x86_64.rpm  (needs rpmbuild)
+```
+
+All three read `linux_package_common.sh` for shared staging (icon rendering at
+every size a desktop environment actually asks for, the freedesktop `.desktop`
+entry, and the release bundle itself), then diverge on their format's own
+rules:
+
+- **AppImage** — the portable fallback. Bundles the whole release build into a
+  self-contained `.AppDir`, run through `appimagetool`; nothing else installed
+  system-wide, works on essentially any x86_64 distro that already has
+  GTK/GStreamer (which the audit's Tier 1/2 targets do by default). Not signed
+  or notarized by anything — it's a plain executable, `chmod +x` and run.
+- **`.deb`** — installs the whole bundle under `/opt/swayve` (a self-contained
+  Flutter/GTK tree doesn't fit `/usr/bin`+`/usr/lib` file-by-file the way a
+  small package does), a `swayve` launcher on `PATH`, and declares
+  `libgtk-3-0`, `libgstreamer1.0-0` and the base/good GStreamer plugin
+  packages as dependencies rather than bundling them.
+- **`.rpm`** — same shape, same dependency declarations, built via a generated
+  spec file and `rpmbuild` rather than a from-source `%prep`/`%build` — it
+  packages the release bundle that already exists.
+
+All three read the version to package under from the built binary's own
+`--version` output (`ensure_release_bundle` in `linux_package_common.sh`),
+not from `pubspec.yaml` — the release workflow can override the version
+per-build, and the packaged filename has to follow whatever version actually
+got built.
+
+### Developing via WSL2/WSLg
+
+Building and running Swayve inside WSL2 works, and is covered in detail in
+[docs/linux-wsl-development.md](docs/linux-wsl-development.md) — but it is a
+**development convenience, not proof the app works on native Linux**. Three
+things specifically not to trust from a WSL session alone:
+
+- **Audio.** WSLg's audio path is a virtualised RDP sink, not real
+  ALSA/PipeWire/PulseAudio hardware. It proves the GStreamer pipeline
+  processes and reports on real audio data correctly; it says nothing about
+  what actually reaches a speaker, a Bluetooth headset or a USB DAC.
+- **LAN discovery.** Default WSL2 networking is NAT, not mirrored — a desktop
+  role running inside WSL is invisible to real phones on the physical LAN
+  unless mirrored networking is explicitly enabled. Real LAN pairing needs
+  either that, or (more representative) a real Linux machine.
+- **Packaging.** `.deb`/`.rpm` installation and real distro dependency
+  resolution haven't been exercised from inside WSL at all — package there,
+  test elsewhere.
+
+Also install Flutter *inside* WSL rather than reusing a Windows-mounted SDK —
+its shell scripts have CRLF line endings and fail immediately under `bash`,
+and running any Flutter tooling off a `/mnt/c/...` DrvFs mount is meaningfully
+slower than a native-Linux-filesystem clone for anything touching many small
+files, which `flutter build` does constantly.
 
 ---
 
