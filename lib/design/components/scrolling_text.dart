@@ -59,7 +59,7 @@ class ScrollingText extends StatefulWidget {
 }
 
 class _ScrollingTextState extends State<ScrollingText>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   /// How fast the words travel, in logical pixels per second.
   ///
   /// Slow on purpose. This is text somebody is reading rather than a marquee
