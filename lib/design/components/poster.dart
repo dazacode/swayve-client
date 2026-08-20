@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart' show Scaffold;
+import 'package:material_ui/material_ui.dart' show Scaffold, Theme;
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/widgets.dart';
 
@@ -138,17 +138,30 @@ class _PosterFieldState extends State<PosterField> {
   /// the three screens somebody actually reads — stayed where it was.
   bool _highContrast = false;
 
+  /// Which ground this field is standing on.
+  ///
+  /// Read the same way [_highContrast] is — from `didChangeDependencies`,
+  /// before the first build — so the field's own lean (see
+  /// [PosterPalette.fromTint]) is right from the opening frame rather than
+  /// correcting itself a frame after the ground switches.
+  Brightness _brightness = Brightness.dark;
+
   PosterPalette _seed() {
     final cached = PosterPalette.cached(
       widget.artworkPath,
       highContrast: _highContrast,
+      brightness: _brightness,
     );
     if (cached != null) return cached;
     if (widget.fallback != null) return widget.fallback!;
 
     final path = widget.artworkPath;
     return (path == null || path.isEmpty)
-        ? PosterPalette.seeded(widget.seed, highContrast: _highContrast)
+        ? PosterPalette.seeded(
+            widget.seed,
+            highContrast: _highContrast,
+            brightness: _brightness,
+          )
         : PosterPalette.neutral;
   }
 
@@ -163,16 +176,31 @@ class _PosterFieldState extends State<PosterField> {
     super.didChangeDependencies();
     // Runs before the first build, so the opening frame is already at the
     // right floor rather than being corrected a frame later.
-    final wanted = MediaQuery.highContrastOf(context);
-    if (wanted == _highContrast) return;
-    _highContrast = wanted;
-    // Deliberately a cut rather than a fade. Somebody toggling the system
-    // setting is asking to see the difference, and cross-fading between two
-    // legibility floors would show them a third of a second of neither.
-    setState(() {
-      _palette = _seed();
-      _from = _palette;
-    });
+    final wantedContrast = MediaQuery.highContrastOf(context);
+    final wantedBrightness = Theme.of(context).brightness;
+    final contrastChanged = wantedContrast != _highContrast;
+    final brightnessChanged = wantedBrightness != _brightness;
+    if (!contrastChanged && !brightnessChanged) return;
+
+    _highContrast = wantedContrast;
+    _brightness = wantedBrightness;
+
+    if (contrastChanged) {
+      // Deliberately a cut rather than a fade. Somebody toggling the system
+      // setting is asking to see the difference, and cross-fading between two
+      // legibility floors would show them a third of a second of neither.
+      setState(() {
+        _palette = _seed();
+        _from = _palette;
+      });
+    } else {
+      // A brightness change alone follows the fade every other slot in
+      // `MusicTheme` already takes when `ThemeMode` switches, rather than
+      // cutting like the contrast toggle above — the light/dark switch is
+      // meant to read as one cross-fade across the whole interface, not as a
+      // poster field jumping ahead of it.
+      _fadeTo(_seed());
+    }
     _resolve();
   }
 
@@ -192,16 +220,21 @@ class _PosterFieldState extends State<PosterField> {
     // precisely what that parameter exists to prevent.
     if ((path == null || path.isEmpty) && widget.fallback != null) return;
 
-    final wanted = _highContrast;
+    final wantedContrast = _highContrast;
+    final wantedBrightness = _brightness;
     final resolved = await PosterPalette.resolve(
       path,
       seed: widget.seed,
-      highContrast: wanted,
+      highContrast: wantedContrast,
+      brightness: wantedBrightness,
     );
     // The track can change while a cover is being decoded, and landing a stale
     // colour on the new record is worse than never having resolved at all. The
-    // same goes for the setting moving mid-decode.
-    if (!mounted || path != widget.artworkPath || wanted != _highContrast) {
+    // same goes for either setting moving mid-decode.
+    if (!mounted ||
+        path != widget.artworkPath ||
+        wantedContrast != _highContrast ||
+        wantedBrightness != _brightness) {
       return;
     }
     _fadeTo(resolved);
@@ -242,9 +275,7 @@ class _PosterFieldState extends State<PosterField> {
       ),
       foregroundDecoration: BoxDecoration(
         borderRadius: widget.borderRadius,
-        border: Border.all(
-          color: palette.ink.withValues(alpha: _edgeAlpha),
-        ),
+        border: Border.all(color: palette.ink.withValues(alpha: _edgeAlpha)),
       ),
       child: child,
     );
@@ -386,9 +417,11 @@ class BleedHeadline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final resolved = style ??
-        AppType.heroFor(MediaQuery.sizeOf(context).width)
-            .copyWith(color: PosterSurface.inkOf(context));
+    final resolved =
+        style ??
+        AppType.heroFor(
+          MediaQuery.sizeOf(context).width,
+        ).copyWith(color: PosterSurface.inkOf(context));
 
     return Semantics(
       header: true,

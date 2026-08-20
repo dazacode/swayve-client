@@ -47,3 +47,5 @@ flutter:
         pluginClass: SoundEnginePlugin
       windows:
         pluginClass: SoundEnginePluginCApi
+      linux:
+        pluginClass: SoundEnginePlugin

@@ -100,17 +100,19 @@ class MiniPlayer extends StatelessWidget {
               // in `mobile_shell.dart`, which is where that inset lives and why
               // it is not repeated here.
               //
-              // The gap below the card is half the gap above it, which is not a
-              // slip. Above the card is content — with `extendBody` a real
-              // list scrolls through that 8pt, and it needs to be a gap you can
-              // see something moving in. Below it is the tab bar, and the two
-              // are one piece of chrome; 4 is close enough to read as a seam
-              // rather than as a second gap, and it is 4pt of the screen back.
+              // The gap below the card used to be half the gap above it — 4pt,
+              // read as a seam rather than a second gap. Beta feedback on a
+              // phone screenshot called this whole block "too compact", and
+              // the seam was the specific thing making the card and the tab
+              // bar read as fused rather than as two pieces of chrome that
+              // happen to share an edge. Matching the top gap gives the card
+              // room to read as a floating object on both sides, which is the
+              // gap this padding was already drawing everywhere else.
               padding: const EdgeInsets.fromLTRB(
                 AppSpace.sm,
                 AppSpace.xs,
                 AppSpace.sm,
-                AppSpace.xxs,
+                AppSpace.xs,
               ),
               child: GestureDetector(
                 onTap: () => AppNavigator.openNowPlaying(context),
@@ -232,8 +234,9 @@ class MiniPlayer extends StatelessWidget {
                                     Text(
                                       track.artist,
                                       style: AppType.metadata.copyWith(
-                                        color: music.onAccentField
-                                            .withValues(alpha: _secondaryInk),
+                                        color: music.onAccentField.withValues(
+                                          alpha: _secondaryInk,
+                                        ),
                                       ),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
@@ -415,10 +418,12 @@ class _PlayPause extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final player = context.read<PlayerController>();
-    final isPlaying =
-        context.select<PlayerController, bool>((p) => p.isPlaying);
-    final buffering =
-        context.select<PlayerController, bool>((p) => p.isBuffering);
+    final isPlaying = context.select<PlayerController, bool>(
+      (p) => p.isPlaying,
+    );
+    final buffering = context.select<PlayerController, bool>(
+      (p) => p.isBuffering,
+    );
     final ink = context.music.onAccentField;
 
     void toggle() {

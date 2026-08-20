@@ -12,8 +12,11 @@
   Unlike ffmpeg's archive, a cloudflared release publishes the Windows binary
   as a bare .exe, so there is nothing to unpack.
 
-  The first fetch records the checksum in tool/cloudflared.lock.json and every
-  fetch after that is verified against it.
+  tool/cloudflared.lock.json holds one entry per platform; this script only
+  ever reads and writes the "windows" one, so running it never disturbs the
+  Linux pin that tool/fetch_cloudflared.sh maintains alongside it. The first
+  fetch records the checksum and every fetch after that is verified against
+  it.
 
   Run this once after cloning if you want off-Wi-Fi sharing available locally,
   and again whenever you deliberately change the pinned build.
@@ -41,7 +44,8 @@ if (-not (Test-Path $lockPath)) {
     throw "Missing $lockPath -- it names the build to fetch."
 }
 
-$lock = Get-Content -Raw -Path $lockPath | ConvertFrom-Json
+$allLocks = Get-Content -Raw -Path $lockPath | ConvertFrom-Json
+$lock = $allLocks.windows
 $target = Join-Path $vendorDir $lock.executable
 
 if ((Test-Path $target) -and -not $Force) {
@@ -66,8 +70,8 @@ try {
     Remove-Item -Path $target -ErrorAction SilentlyContinue
     throw "Could not download cloudflared from $($lock.url). If the pinned " +
         "release has been removed, pick a newer tag from " +
-        "github.com/cloudflare/cloudflared/releases, update the url in " +
-        "$lockPath, clear sha256, and run this again.`n$_"
+        "github.com/cloudflare/cloudflared/releases, update the windows " +
+        "entry's url in $lockPath, clear its sha256, and run this again.`n$_"
 } finally {
     $ProgressPreference = $previousProgress
 }
@@ -85,15 +89,19 @@ Checksum mismatch. The file at that URL is not the one this repository pinned.
   received  $actual
 
 Either the pinned release was replaced, or something is wrong. If the change
-was expected, clear "sha256" in $lockPath and run this again to re-pin.
+was expected, clear the windows entry's "sha256" in $lockPath and run this
+again to re-pin.
 "@
     }
     Write-Host "Checksum verified."
 } else {
     # Nothing to check against yet. Record what arrived so that every other
     # machine, and every later run here, has something to be checked against.
+    # Only this platform's entry changes -- $allLocks still carries Linux's,
+    # untouched, back out to disk.
     $lock.sha256 = $actual
-    $lock | ConvertTo-Json -Depth 5 | Set-Content -Path $lockPath -Encoding utf8
+    $allLocks.windows = $lock
+    $allLocks | ConvertTo-Json -Depth 5 | Set-Content -Path $lockPath -Encoding utf8
     Write-Host "Pinned this download in tool/cloudflared.lock.json:"
     Write-Host "  sha256 $actual"
     Write-Warning "First fetch -- nothing verified it. Compare that value against the upstream release if it matters to you."

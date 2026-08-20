@@ -761,6 +761,18 @@ class PluginCatalog extends ChangeNotifier {
   /// Why [pluginId]'s catalogue could not be read, when it could not be.
   PluginFailure? browseFailure(String pluginId) => _browses[pluginId]?.failure;
 
+  /// [pluginId]'s own real new-releases feed, most recent first, fetched
+  /// once per session by [browse]. Empty when the plugin has not been
+  /// browsed yet or has no such feed to answer with — a discovery shelf
+  /// built from this never shows a chart mislabelled as new.
+  List<String> newReleaseTrackIds(String pluginId) =>
+      _browses[pluginId]?.newTrackIds ?? const [];
+
+  /// [pluginId]'s own real popular/trending feed (or its natural order, when
+  /// it has no chart), fetched once per session by [browse].
+  List<String> trendingTrackIds(String pluginId) =>
+      _browses[pluginId]?.trendingTrackIds ?? const [];
+
   /// Whether [pluginId] publishes a catalogue to browse at all.
   ///
   /// False both for a plugin that registered no [SwayveCatalogProvider] and
@@ -878,6 +890,42 @@ class PluginCatalog extends ChangeNotifier {
           found.add((track: track, pluginId: pluginId));
         }
       }
+      if (!more) state.trendingTrackIds = _rankedIds(pages);
+
+      // A plugin's real new-releases feed, asked for separately from the
+      // chart above and under a different name — [SwayveSortOrder.popular]
+      // and [.recent] answer different questions, and folding one under the
+      // other's fallback is how a shelf labelled "New" ends up showing a
+      // chart. First page only: new releases are a bounded front-page list
+      // on every service that publishes one, not something to page through,
+      // so there is no cursor here for [browseMore] to carry on from.
+      // Unlike the chart above, a provider with nothing here gets no
+      // fallback — showing a chart under this shelf's name would be exactly
+      // the mistake this fetch exists to avoid.
+      if (!more) {
+        try {
+          final newPages = await Future.wait([
+            for (final provider in providers)
+              provider.tracks(
+                const SwayveBrowseRequest(
+                  limit: _browseLimit,
+                  sort: SwayveSortOrder.recent,
+                ),
+                cancel: cancel,
+              ),
+          ]).timeout(SwayveTimeouts.operation);
+          state.newTrackIds = _rankedIds(newPages);
+          for (final page in newPages) {
+            for (final track in page.items) {
+              found.add((track: track, pluginId: pluginId));
+            }
+          }
+        } catch (_) {
+          // The chart above already answered for this visit; a new-releases
+          // feed that failed leaves that shelf empty rather than dragging
+          // down an otherwise-successful browse.
+        }
+      }
     } catch (error) {
       // The host's own deadline, applied regardless of what the plugin did
       // with the token — the same contract [_searchOne] works to.
@@ -906,6 +954,19 @@ class PluginCatalog extends ChangeNotifier {
     if (found.isNotEmpty) _file(found);
     notifyListeners();
     if (found.isNotEmpty) unawaited(_fillArtwork(found));
+  }
+
+  /// The ids [pages] hold, most-favoured first, with any id a page repeats —
+  /// which the SDK does not forbid — kept only at its first appearance.
+  List<String> _rankedIds(List<SwayvePage<SwayveTrack>> pages) {
+    final seen = <String>{};
+    final ids = <String>[];
+    for (final page in pages) {
+      for (final track in page.items) {
+        if (seen.add(track.id.uri)) ids.add(track.id.uri);
+      }
+    }
+    return ids;
   }
 
   // ---------------------------------------------------------------- albums
@@ -1531,6 +1592,21 @@ class _Browse {
   /// Why the last page could not be read, when it could not be. Cleared at the
   /// start of every attempt.
   PluginFailure? failure;
+
+  /// The plugin's own real new-releases feed, most recent first — the first
+  /// page only, fetched once per session alongside the popular/trending page
+  /// above. See the doc comment in `_browse`. Empty both before a first page
+  /// has been asked for and when the plugin answered the question with
+  /// nothing; the two look the same on purpose, since neither is something to
+  /// keep asking about this session.
+  List<String> newTrackIds = const [];
+
+  /// The plugin's own real popular/trending feed (or its natural order, when
+  /// it has no chart) — the first page only. `browseMore` continues the
+  /// underlying pagination in [cursors]/[sort]; this list is not extended by
+  /// it, since a discovery shelf is always a plugin's own front page, not
+  /// something to page through.
+  List<String> trendingTrackIds = const [];
 
   bool get hasMore => cursors.any((cursor) => cursor != null);
 }

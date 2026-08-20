@@ -1,10 +1,11 @@
 /// Finding cloudflared, and admitting when there isn't one.
 ///
 /// The app ships a cloudflared binary next to itself, but nothing here
-/// assumes it arrived: a build made before `tool/fetch_cloudflared.ps1` was
-/// run will not have it. That is a supported state, not an error — off-Wi-Fi
-/// sharing simply reports that it is unavailable, and library sharing on the
-/// same network is unaffected either way.
+/// assumes it arrived: a build made before `tool/fetch_cloudflared.ps1`
+/// (Windows) or `tool/fetch_cloudflared.sh` (Linux) was run will not have it.
+/// That is a supported state, not an error — off-Wi-Fi sharing simply reports
+/// that it is unavailable, and library sharing on the same network is
+/// unaffected either way.
 library;
 
 import 'dart:io';
@@ -51,16 +52,22 @@ class CloudflaredLookup {
 
   bool get isAvailable => binary != null;
 
+  static String get _fetchScript => Platform.isWindows
+      ? 'tool/fetch_cloudflared.ps1'
+      : 'tool/fetch_cloudflared.sh';
+
   /// A sentence for the sharing screen.
   String get message => switch (problem) {
     null => binary!.version,
     CloudflaredProblem.notFound =>
       'Sharing outside this Wi-Fi network needs cloudflared, which has '
-          "not been fetched. Run tool/fetch_cloudflared.ps1.",
-    CloudflaredProblem.unusable =>
-      'cloudflared is present but would not run — Windows may have '
-          'blocked it. Fetch it again with tool/fetch_cloudflared.ps1, or '
-          'allow it through Windows Security.',
+          "not been fetched. Run $_fetchScript.",
+    CloudflaredProblem.unusable => Platform.isWindows
+        ? 'cloudflared is present but would not run — Windows may have '
+              'blocked it. Fetch it again with $_fetchScript, or allow it '
+              'through Windows Security.'
+        : 'cloudflared is present but would not run. Fetch it again with '
+              '$_fetchScript.',
   };
 }
 
@@ -120,17 +127,18 @@ Iterable<String> _candidates(String? overridePath) sync* {
     yield overridePath.trim();
   }
 
-  const exeName = 'cloudflared.exe';
+  final exeName = Platform.isWindows ? 'cloudflared.exe' : 'cloudflared';
+  final vendorPlatform = Platform.isWindows ? 'windows' : 'linux';
 
-  // 1. Beside the app. This is where the Windows install step puts it, for
-  //    both a release folder and a `flutter run` build directory.
+  // 1. Beside the app. This is where the install step puts it, for both a
+  //    release folder and a `flutter run` build directory.
   yield p.join(p.dirname(Platform.resolvedExecutable), exeName);
 
   // 2. The vendored copy inside a checkout — reached when the host process is
   //    `dart` rather than the app, which is how tests and tooling run.
   yield p.join(
     Directory.current.path,
-    'windows',
+    vendorPlatform,
     'vendor',
     'cloudflared',
     exeName,

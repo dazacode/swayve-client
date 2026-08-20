@@ -22,6 +22,7 @@ import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/common.dart' show showAppMessage;
 import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
+import 'queue_end_dig.dart';
 import 'queue_sheet.dart';
 import 'seek_hold.dart';
 import 'sleep_timer_sheet.dart';
@@ -542,6 +543,10 @@ class _Poster extends StatelessWidget {
         Padding(
           padding: EdgeInsets.symmetric(horizontal: gutter),
           child: const _PlaybackError(),
+        ),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: gutter),
+          child: const QueueEndDig(),
         ),
         const SizedBox(height: AppSpace.md),
       ],

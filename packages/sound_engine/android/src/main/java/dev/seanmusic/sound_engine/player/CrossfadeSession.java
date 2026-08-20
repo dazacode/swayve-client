@@ -133,7 +133,13 @@ final class CrossfadeSession {
         // slider mid-fade would need its own coordination, and a crossfade is
         // short enough that the setting cannot plausibly move under it.
         this.baseVolume = primary.getVolume();
-        this.startElapsedMs = SystemClock.elapsedRealtime() - Math.max(0L, fadeElapsedMs);
+        // Negative fadeElapsedMs means "don't start the audible ramp for this
+        // many more ms" — arming this session ahead of when the ramp should
+        // actually begin, so the incoming player has time to become ready and
+        // healthy while muted, rather than racing that readiness against the
+        // ramp itself. No longer clamped to zero: a future startElapsedMs is
+        // exactly what an early arm needs.
+        this.startElapsedMs = SystemClock.elapsedRealtime() - fadeElapsedMs;
 
         incoming = new ExoPlayer.Builder(context).build();
         incoming.addListener(incomingListener);
@@ -255,6 +261,16 @@ final class CrossfadeSession {
                 abort();
                 return;
             }
+            handler.postDelayed(tick, TICK_MS);
+            return;
+        }
+
+        if (nowElapsedMs < startElapsedMs) {
+            // Healthy and warmed up already, but arrived early — this session
+            // was armed PlayerController.crossfadePrepareLead ahead of when
+            // the audible ramp should actually start. Hold both players
+            // exactly where they already are rather than beginning the fade
+            // before its intended window, and check back next tick.
             handler.postDelayed(tick, TICK_MS);
             return;
         }

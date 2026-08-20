@@ -171,6 +171,40 @@ void main() {
       );
     });
 
+    test(
+        'arms as early as the prepare lead, with a negative fadeElapsed so '
+        'the native side knows to wait before it ramps', () async {
+      await player.playAll(<Track>[song('a'), song('b')]);
+
+      engine.reportPosition(const Duration(seconds: 24));
+      await settle();
+      expect(
+        crossfade.calls,
+        isEmpty,
+        reason: 'six seconds left is still outside the prepare lead',
+      );
+
+      engine.reportPosition(const Duration(seconds: 25));
+      await settle();
+      expect(
+        crossfade.calls,
+        hasLength(1),
+        reason: 'five seconds left reaches the prepare lead, well ahead of '
+            'the audible fade itself',
+      );
+      expect(
+        crossfade.calls.single.fadeDuration,
+        PlayerController.crossfadeLength,
+        reason: 'the audible ramp is unaffected by when preparation starts',
+      );
+      expect(
+        crossfade.calls.single.fadeElapsed,
+        -const Duration(seconds: 3),
+        reason: 'armed 3 seconds before the 2-second fade should itself '
+            'begin — the native side should hold, not ramp, until then',
+      );
+    });
+
     test('is not asked twice for the same boundary', () async {
       await player.playAll(<Track>[song('a'), song('b')]);
 
@@ -313,16 +347,22 @@ class _RecordingCrossfade extends JustAudioChannelCrossfade {
     Duration position = Duration.zero,
     Duration fadeElapsed = Duration.zero,
   }) async {
-    calls.add(_CrossfadeCall(queueIndex, fadeDuration, position));
+    calls.add(_CrossfadeCall(queueIndex, fadeDuration, position, fadeElapsed));
   }
 }
 
 class _CrossfadeCall {
-  _CrossfadeCall(this.queueIndex, this.fadeDuration, this.position);
+  _CrossfadeCall(
+    this.queueIndex,
+    this.fadeDuration,
+    this.position,
+    this.fadeElapsed,
+  );
 
   final int queueIndex;
   final Duration fadeDuration;
   final Duration position;
+  final Duration fadeElapsed;
 }
 
 /// Never actually called by these tests — [_RecordingCrossfade] overrides the

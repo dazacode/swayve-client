@@ -54,9 +54,23 @@ app.*.map.json
 packages/sound_engine/windows/test/*.exe
 packages/sound_engine/windows/test/*.obj
 
-# The encoder, fetched by tool/fetch_ffmpeg.ps1. Pinned by checksum in
-# tool/ffmpeg.lock.json, which is committed; the 100 MB binary is not.
+# The encoder, fetched by tool/fetch_ffmpeg.ps1 (Windows) or tool/fetch_ffmpeg.sh
+# (Linux). Pinned by checksum in tool/ffmpeg.lock.json, which is committed; the
+# 100 MB binary is not.
 /windows/vendor/ffmpeg/
+/linux/vendor/ffmpeg/
+
+# The relay tunnel client, fetched by tool/fetch_cloudflared.ps1 (Windows) or
+# tool/fetch_cloudflared.sh (Linux). Pinned by checksum in
+# tool/cloudflared.lock.json, which is committed; the binaries are not.
+/windows/vendor/cloudflared/
+/linux/vendor/cloudflared/
+
+# appimagetool, fetched on demand by tool/package_linux_appimage.sh. Unlike
+# ffmpeg/cloudflared this has no dated release worth pinning a checksum
+# against (see that script's own comment) -- cached locally so repeat
+# packaging runs don't re-download it, never committed.
+/.cache/
 
 # The plugin repository. github.com/dazacode/swayve-plugins is a SEPARATE git
 # repository with its own history, cloned here only so a development build can

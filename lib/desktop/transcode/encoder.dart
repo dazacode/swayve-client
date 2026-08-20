@@ -59,7 +59,7 @@ class EncoderLookup {
               'which works, but a lossless library will fill a phone quickly.',
         EncoderProblem.unusable =>
           'An encoder is present but would not run. Fetch it again with '
-              'tool/fetch_ffmpeg.ps1.',
+              '${Platform.isWindows ? 'tool/fetch_ffmpeg.ps1' : 'tool/fetch_ffmpeg.sh'}.',
       };
 }
 
@@ -130,13 +130,16 @@ Iterable<String> _candidates(String? overridePath) sync* {
   //    `dart` rather than the app, which is how tests and tooling run.
   yield p.join(
     Directory.current.path,
-    'windows',
+    Platform.isWindows ? 'windows' : 'linux',
     'vendor',
     'ffmpeg',
     exeName,
   );
 
-  // 3. Whatever the system already has.
+  // 3. Whatever the system already has. On Linux this is doing the real work
+  //    today: there is no bundled build yet (tool/fetch_ffmpeg.sh exists for
+  //    whoever wants one), but ffmpeg is common enough on distros that PATH
+  //    alone covers most machines.
   yield 'ffmpeg';
 }
 

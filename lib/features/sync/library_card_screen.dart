@@ -46,15 +46,30 @@ class _LibraryCardScreenState extends State<LibraryCardScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _invite ??= _resolveInvite();
-  }
+    if (_invite != null) return;
 
-  Invite _resolveInvite() {
     final desktop = context.read<DesktopController>();
     for (final invite in desktop.invites) {
-      if (invite.isRedeemable) return invite;
+      if (invite.isRedeemable) {
+        _invite = invite;
+        return;
+      }
     }
-    return desktop.createShareInvite();
+
+    // No existing invite to show yet — a fresh install with none redeemed
+    // hits this the very first time the screen opens. Creating one calls
+    // `DesktopController.createShareInvite`, which notifies listeners, and
+    // this screen's first build (didChangeDependencies runs as part of it)
+    // is exactly the moment Flutter forbids marking a provider scope dirty:
+    // the tree is already mid-build. `build` already renders a loading state
+    // for a null `_invite` (see the `payload == null` branch below), so
+    // deferring the creation one frame and populating it via `setState` once
+    // that build has actually finished is free — nothing above cares which
+    // frame the QR first appears on.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() => _invite = desktop.createShareInvite());
+    });
   }
 
   Future<Uint8List?> _renderPng() async {

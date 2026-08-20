@@ -170,6 +170,24 @@ class SoundBridge {
         fallback: null,
       );
 
+  /// Bakes a correct trim into an audio file already on disk, on platforms
+  /// that can do it — see `PluginDownloader._maybeFixupAudio` for why this
+  /// exists and what it corrects.
+  ///
+  /// Unrelated to every other method on this class: those design and run a
+  /// live DSP chain, this is a one-shot file-to-file fix reached only because
+  /// the AVFoundation plumbing for it already lives on the iOS side. A
+  /// platform with no implementation, or a file this cannot improve, answers
+  /// with `null` — not a failure, just nothing to report back.
+  Future<String?> fixupAudioFile(String sourcePath, String destinationPath) =>
+      _guard(
+        () => _channel.invokeMethod<String>('fixupAudioFile', {
+          'source': sourcePath,
+          'destination': destinationPath,
+        }),
+        fallback: null,
+      );
+
   /// Route changes pushed by the platform.
   Stream<OutputRoute> routeChanges() => _routeChannel
       .receiveBroadcastStream()

@@ -25,6 +25,19 @@
 /// Event channel `dev.seanmusic.music_sync/sound_route` pushes the same route
 /// map whenever the output changes, on platforms that can tell.
 ///
+/// ## A second, unrelated concession: one-shot file fixup
+///
+/// `fixupAudioFile({source, destination})` → the fixed file's path, or `null`.
+/// iOS only today. It has nothing to do with the live DSP contract below —
+/// it decodes and re-encodes one audio file on disk, once, before that file
+/// is ever played — and exists here only because the AVFoundation import and
+/// Podfile registration this package already carries for the equaliser tap
+/// happened to be everything it needed too. See `PluginDownloader` in the
+/// main app for what it corrects and why: YouTube's downloaded AAC audio
+/// carries no edit list or encoder-delay hint at all, so the codec's own
+/// standard priming samples play as an audible gap unless something that
+/// understands AAC removes them.
+///
 /// ## One method carries the sound, and it carries only numbers
 ///
 /// `setChain` receives a program that has had every decision taken out of it:

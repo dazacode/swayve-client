@@ -426,49 +426,79 @@ class _AppSearchFieldState extends State<AppSearchField> {
     final accent = Theme.of(context).colorScheme.primary;
     final style = AppText.body.copyWith(color: music.textPrimary);
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 120),
-      curve: Curves.easeOut,
-      height: 44,
-      decoration: BoxDecoration(
-        color: music.surfaceRaised,
-        // Boxier than either phone, deliberately: WinUI's own text controls
-        // are, and a stadium in a Windows toolbar reads as a web page.
-        borderRadius: AppRadius.allXs,
-        border: Border(
-          top: BorderSide(color: music.divider),
-          left: BorderSide(color: music.divider),
-          right: BorderSide(color: music.divider),
-          // The accent underline a focused `TextBox` draws on Windows. It
-          // thickens rather than appears, so nothing in the row moves.
-          bottom: BorderSide(
-            color: _focused ? accent : music.divider,
-            width: _focused ? 2 : 1,
-          ),
+    // Clipped rather than left to overflow: the accent stripe below is a
+    // plain rectangle, and without this its square corners would poke out
+    // past the container's own rounded ones.
+    return ClipRRect(
+      borderRadius: AppRadius.allXs,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+        height: 44,
+        decoration: BoxDecoration(
+          color: music.surfaceRaised,
+          // Boxier than either phone, deliberately: WinUI's own text
+          // controls are, and a stadium in a Windows toolbar reads as a web
+          // page.
+          borderRadius: AppRadius.allXs,
+          // Uniform on every side. The accent underline a focused `TextBox`
+          // draws on Windows is a separate layer below, not a fourth side of
+          // this border — a `Border` cannot pair a `borderRadius` with a side
+          // whose colour differs from the rest (Flutter's own restriction,
+          // thrown as an assertion out of `Border.paint`), and this box's
+          // corners are rounded.
+          border: Border.all(color: music.divider),
         ),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-      child: Row(
-        children: [
-          Icon(Icons.search_rounded, size: 19, color: music.textSecondary),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: _text(
-              context,
-              style: style,
-              hintColor: music.textDisabled,
+        child: Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.search_rounded,
+                    size: 19,
+                    color: music.textSecondary,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: _text(
+                      context,
+                      style: style,
+                      hintColor: music.textDisabled,
+                    ),
+                  ),
+                  _whenNotEmpty(
+                    (context) => IconButton(
+                      onPressed: _clear,
+                      tooltip: 'Clear search',
+                      iconSize: 18,
+                      color: music.textSecondary,
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          _whenNotEmpty(
-            (context) => IconButton(
-              onPressed: _clear,
-              tooltip: 'Clear search',
-              iconSize: 18,
-              color: music.textSecondary,
-              icon: const Icon(Icons.close_rounded),
+            // The accent underline itself. It thickens rather than appears,
+            // so nothing in the row above moves: a `Positioned` sibling takes
+            // no space away from it, and the height animates from the same 1
+            // logical pixel the divider-coloured base border already draws
+            // at this edge — this is a second line laid directly over that
+            // one, not a jump from nothing.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                curve: Curves.easeOut,
+                height: _focused ? 2 : 1,
+                color: _focused ? accent : music.divider,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

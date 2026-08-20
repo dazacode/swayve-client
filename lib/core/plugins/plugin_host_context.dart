@@ -79,7 +79,7 @@ class PluginHostContext
     swayvePluginApi: kSwayvePluginApiVersion,
     platform: _currentPlatform(),
     supportedEmbeds: supportedEmbedsHere(),
-    locale: Platform.localeName,
+    locale: _bcp47Locale(Platform.localeName),
   );
 
   /// The embed kinds this build can actually put on screen.
@@ -182,6 +182,39 @@ class PluginHostContext
     if (Platform.isLinux) return SwayvePlatform.linux;
     return SwayvePlatform.windows;
   }
+}
+
+/// Turns `Platform.localeName` into the BCP-47 tag [SwayveHostInfo.locale]
+/// promises a plugin.
+///
+/// ## Why this exists
+///
+/// `Platform.localeName` is not one format — it is whatever the platform's
+/// own locale API hands back. Windows and macOS already answer with
+/// something BCP-47-shaped (`en-US`), so this is a no-op there. Linux
+/// answers with the POSIX form (`en_US.UTF-8`, sometimes with a `@modifier`
+/// on top) — underscored, and carrying a codeset the web has no field for.
+/// A plugin that trusts the SDK's own contract and sends that string
+/// straight out as an `Accept-Language` header, as YouTube Music's InnerTube
+/// client does, gets `en_US.UTF-8` refused with a 400 — not because the
+/// plugin did anything wrong, but because this host handed it a value the
+/// contract says can't occur.
+///
+/// Strips the codeset and any `@modifier` first — both are POSIX-only and
+/// have no BCP-47 equivalent to keep — then swaps the remaining `_` for `-`.
+///
+/// POSIX also has a locale that isn't a language at all: `C` (aliased as
+/// `POSIX`), the "no locale configured" sentinel a Linux process gets when
+/// nothing set `LANG`/`LC_ALL` — WSL's default. Passed through unchanged it
+/// becomes the one-letter tag `c`, which is not a real language subtag; a
+/// plugin that forwards it as-is, as YouTube Music's InnerTube client does
+/// for `hl`, gets every request refused with a 400 that has nothing to do
+/// with the plugin. `en-US` is the same fallback used everywhere else in this
+/// codebase when no locale is known.
+String _bcp47Locale(String raw) {
+  final stripped = raw.split('.').first.split('@').first;
+  if (stripped == 'C' || stripped == 'POSIX') return 'en-US';
+  return stripped.replaceAll('_', '-');
 }
 
 // ---------------------------------------------------------------------- http

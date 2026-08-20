@@ -10,6 +10,7 @@ import 'app/app.dart';
 import 'core/app_info.dart';
 import 'core/audio/launch_sting.dart';
 import 'core/database/app_database.dart';
+import 'core/diagnostics/cli_diagnostics.dart';
 import 'core/diagnostics/crash_reporter.dart';
 import 'core/diagnostics/log.dart';
 import 'core/diagnostics/log_event.dart';
@@ -43,7 +44,24 @@ import 'mobile/mobile_controller.dart';
 /// after `ensureInitialized`, or around `runApp` alone, would leave the window
 /// of startup where the most interesting failures actually live — opening the
 /// database, resolving storage, waking the audio stack — outside the net.
-void main() {
+///
+/// [wantsCliDiagnostics] is checked ahead of the zone, and deliberately never
+/// enters it. `--version` and `--diagnostics` are for a CI runner or a tester
+/// checking a binary launches at all, and that caller wants a process exit
+/// code it can trust — a zone built to keep a person's session alive through
+/// a crash is exactly the thing that would swallow a diagnostics failure and
+/// report success anyway. See `cli_diagnostics.dart` for the error handling
+/// that path carries instead, and for why it calls `ensureInitialized` itself
+/// rather than falling through to `_run`'s copy: `--diagnostics` needs it for
+/// `AppPaths` to resolve storage the way a real launch would, and paying for
+/// it costs nothing on this path either — no window exists until the engine
+/// draws a first frame, which nothing here ever asks it to do.
+Future<void> main(List<String> args) async {
+  if (wantsCliDiagnostics(args)) {
+    await runCliDiagnostics(args);
+    return; // Unreachable in practice: runCliDiagnostics exits the process.
+  }
+
   runZonedGuarded(_run, (error, stack) => CrashReporter.report(error, stack));
 }
 
@@ -93,11 +111,12 @@ Future<void> _run() async {
     // rather than just_audio, and Dart is the only place that can be told so.
     //
     // Every platform has to get the signal chain somewhere into the playback
-    // path, and two of the three manage it without anybody in Dart noticing.
-    // iOS taps the AVPlayerItem stock just_audio is already playing. Windows
-    // has no `just_audio_windows` in this app at all, so `sound_engine` answers
-    // just_audio's own channel names and the default platform implementation
-    // reaches it without knowing anything has changed.
+    // path, and most manage it without anybody in Dart noticing. iOS taps the
+    // AVPlayerItem stock just_audio is already playing. Windows and Linux have
+    // no `just_audio_windows`/`just_audio_linux` in this app at all, so
+    // `sound_engine` answers just_audio's own channel names on both and the
+    // default platform implementation reaches it without knowing anything has
+    // changed.
     //
     // Android is the case where that trick is unavailable: the app depends on
     // `just_audio`, so the real Android plugin registers itself regardless, and
@@ -120,8 +139,8 @@ Future<void> _run() async {
       JustAudioPlatform.instance = soundEngine;
     }
 
-    // Windows and iOS crossfade both need the id just_audio assigns its one
-    // player, and never exposes: see JustAudioChannelCrossfade's own doc
+    // Windows, Linux and iOS crossfade all need the id just_audio assigns its
+    // one player, and never exposes: see JustAudioChannelCrossfade's own doc
     // comment. Capturing it is the only thing this wrapper does — playback
     // itself still reaches the real engine exactly as the comment above
     // describes, untouched by anything here. Before `JustAudioBackground.init`
@@ -129,11 +148,11 @@ Future<void> _run() async {
     // Android line above: that call captures whatever `JustAudioPlatform.instance`
     // is at the moment it runs and installs a wrapper delegating to it.
     // Installing ours afterwards would discard that wrapper and take the
-    // lock-screen controls with it. Windows never calls it at all, so the
-    // ordering is moot there, but installing at the same point keeps this
-    // block from needing to reason about two different places in the file.
+    // lock-screen controls with it. Windows and Linux never call it at all, so
+    // the ordering is moot there, but installing at the same point keeps this
+    // block from needing to reason about three different places in the file.
     JustAudioChannelCrossfade? channelCrossfade;
-    if (Platform.isWindows || Platform.isIOS) {
+    if (Platform.isWindows || Platform.isLinux || Platform.isIOS) {
       channelCrossfade = JustAudioChannelCrossfade(JustAudioPlatform.instance);
       JustAudioPlatform.instance = channelCrossfade;
     }

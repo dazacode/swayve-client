@@ -360,7 +360,13 @@ void main() {
       await catalog.browse(alpha);
       await catalog.browse(alpha);
 
-      expect(browse.requests, hasLength(1));
+      expect(
+        browse.requests,
+        hasLength(2),
+        reason: 'One for the popular/trending page and one for the real '
+            'new-releases feed, each asked once per session — a second '
+            'visit re-asks neither.',
+      );
     });
 
     test('more is taken from where the last page stopped', () async {
@@ -408,11 +414,13 @@ void main() {
       await catalog.browse(alpha);
 
       expect(
-        browse.requests.single.sort,
-        SwayveSortOrder.popular,
+        browse.requests.map((r) => r.sort),
+        <SwayveSortOrder?>[SwayveSortOrder.popular, SwayveSortOrder.recent],
         reason: 'A chart is a fact about a lot of other people rather than a '
             'profile of this one — it needs no history, no identity and no '
-            'account, which is what makes it the right front page here.',
+            'account, which is what makes it the right front page here. The '
+            'new-releases feed is asked for separately, under its own name, '
+            'rather than folded under the chart or its fallback.',
       );
     });
 
@@ -434,7 +442,11 @@ void main() {
 
       await catalog.browse(alpha);
 
-      expect(browse.sorts, <SwayveSortOrder?>[SwayveSortOrder.popular, null]);
+      expect(browse.sorts, <SwayveSortOrder?>[
+        SwayveSortOrder.popular,
+        null,
+        SwayveSortOrder.recent,
+      ]);
       expect(
         library.allTracks.single.title,
         'Anything',
