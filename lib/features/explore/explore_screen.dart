@@ -20,6 +20,7 @@ import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_input.dart';
 import '../../core/widgets/app_page.dart';
 import '../../core/widgets/common.dart' hide SectionHeader;
+import '../../core/widgets/watching_scroll.dart';
 import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
 import '../import/import_music_screen.dart';
@@ -720,11 +721,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
             ),
           Expanded(
             child: hasQuery
-                ? _WatchingScroll(
-                    // Reading the scroll rather than putting a sentinel at the
-                    // bottom of the list. A sentinel only fires once it has
-                    // been *built*, which means it has to be reached — and the
-                    // point of asking early is that it should not have to be.
+                ? WatchingScroll(
                     reachAhead: _reachAhead,
                     onReachedEnd: () =>
                         unawaited(context.read<PluginCatalog>().searchMore()),
@@ -1240,11 +1237,11 @@ class _Browse extends StatelessWidget {
     // below makes.
     final pluginNewAlbums = {
       for (final library in browsablePlugins)
-        library.id: albumsFor(catalog.newReleaseTrackIds(library.id)),
+        library.id: albumsFor(catalog.newReleaseTrackIds(library.pluginId!)),
     };
     final pluginTrendingAlbums = {
       for (final library in browsablePlugins)
-        library.id: albumsFor(catalog.trendingTrackIds(library.id)),
+        library.id: albumsFor(catalog.trendingTrackIds(library.pluginId!)),
     };
 
     // Only the chips that have something behind them.
@@ -1630,43 +1627,6 @@ class _GenreRow extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Calls [onReachedEnd] whenever a scroll comes within [reachAhead] of the
-/// bottom of its [child].
-///
-/// Its own widget rather than a `NotificationListener` written inline, because
-/// the alternative — a sentinel sliver at the end of the list — has a flaw that
-/// is easy to miss: a sentinel fires when it is *built*, so it has to be
-/// scrolled to, and the whole point of asking early is that it should not have
-/// to be.
-class _WatchingScroll extends StatelessWidget {
-  const _WatchingScroll({
-    required this.reachAhead,
-    required this.onReachedEnd,
-    required this.child,
-  });
-
-  final double reachAhead;
-  final VoidCallback onReachedEnd;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return NotificationListener<ScrollNotification>(
-      onNotification: (notification) {
-        if (notification.metrics.axis == Axis.vertical &&
-            notification.metrics.extentAfter < reachAhead) {
-          onReachedEnd();
-        }
-        // False: this is being watched, not consumed. Returning true would stop
-        // the notification here and take the scrollbar and the overscroll glow
-        // with it.
-        return false;
-      },
-      child: child,
     );
   }
 }

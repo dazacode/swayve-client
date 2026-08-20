@@ -5,15 +5,24 @@ import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
 import '../../core/database/app_database.dart';
-import '../../core/models/track.dart';
+import '../../core/localization/title_display.dart';
+import '../../core/models/collections.dart';
+import '../../core/models/music_library.dart';
+import '../../core/plugins/plugin_catalog.dart';
+import '../../core/search/search_coordinator.dart';
+import '../../core/search/search_model.dart';
 import '../../core/services/library_store.dart';
-import '../../core/utils/formatting.dart';
 import '../../core/utils/touch.dart';
+import '../../core/widgets/adaptive.dart';
+import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_input.dart';
 import '../../core/widgets/app_page.dart';
+import '../../core/widgets/watching_scroll.dart';
 import '../../design/design.dart';
+import '../../desktop/desktop_controller.dart';
+import '../explore/unified_results_view.dart';
 import '../library/like_actions.dart';
-import '../library/track_list_view.dart';
+import '../settings/title_display_controller.dart';
 
 /// Which kind of result the user wants to see.
 enum _Filter {
@@ -24,17 +33,48 @@ enum _Filter {
 
   const _Filter(this.label);
   final String label;
+
+  /// What this pill means to the search itself. Null for [all] — see
+  /// `ExploreScreen`'s copy of the same mapping, which this mirrors. No
+  /// [SearchContentType.videos] entry: nothing on this computer's own disk or
+  /// behind a plugin search here has ever claimed to be an upload rather than
+  /// a song, and a pill for a kind that can never populate would be an
+  /// interface lying about what it can do.
+  SearchContentType? get contentType => switch (this) {
+    _Filter.all => null,
+    _Filter.songs => SearchContentType.songs,
+    _Filter.albums => SearchContentType.albums,
+    _Filter.artists => SearchContentType.artists,
+  };
+
+  static _Filter of(SearchContentType? type) => switch (type) {
+    null => _Filter.all,
+    SearchContentType.songs => _Filter.songs,
+    SearchContentType.albums => _Filter.albums,
+    SearchContentType.artists => _Filter.artists,
+    SearchContentType.videos => _Filter.all,
+  };
 }
 
-/// Offline search across songs, albums and artists.
+/// Search across this computer's own library and every enabled plugin.
 ///
-/// Everything it searches is already on the device, so results appear as you
-/// type with no network involved.
+/// It used to search only what was already on disk — a computer has no
+/// paired library to merge the way a phone does, so there was only ever one
+/// source to ask, and asking it needed no round trip. A plugin is a second
+/// source, and once there can be more than one, this goes through
+/// [SearchCoordinator] exactly as `ExploreScreen` does: one query, sent to
+/// every source that can answer, the results kept apart by who produced them
+/// rather than merged into an anonymous list. What does not follow is
+/// anything about *other* machines — this screen has no source picker, no
+/// availability filter and no sort order, because there is no second
+/// computer here to choose between and nothing in [SearchFilters] beyond
+/// content type answers a question this window can actually ask.
 ///
-/// Utility register throughout: graphic section labels over runs of rows, and
-/// nothing wrapped in a card. A search result is a way through to something
-/// else, and dressing each one up as an object slows down the only thing this
-/// screen is for.
+/// Nothing is typed yet and something can still be shown: every plugin that
+/// publishes a catalogue gets a shelf of its own real new-releases and
+/// trending feeds, the same facts `ExploreScreen`'s browse view draws from
+/// [PluginCatalog.newReleaseTrackIds] and [PluginCatalog.trendingTrackIds] —
+/// never anything this app computes about a person.
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
 
@@ -53,6 +93,10 @@ class SearchScreenState extends State<SearchScreen> {
   /// short enough that the results still feel like they are keeping up.
   static const _settle = Duration(milliseconds: 160);
 
+  /// How close to the end of the results is close enough to ask a plugin for
+  /// its next page. See `ExploreScreen`'s copy of the same constant.
+  static const _reachAhead = 1200.0;
+
   final _controller = TextEditingController();
   final _focus = FocusNode();
 
@@ -61,16 +105,13 @@ class SearchScreenState extends State<SearchScreen> {
   _Filter _filter = _Filter.all;
   List<String> _recents = const [];
 
-  // The last search and what produced it.
-  //
-  // `search` walks every track, album and artist in the library, and it was
-  // being re-run on every build — which on this screen means on every
-  // keystroke, every filter tap, and every notification from anything the page
-  // happens to listen to. It now runs when the query changes or the library is
-  // reloaded, and at no other time.
-  SearchResults? _results;
-  String? _resultsFor;
-  List<Track>? _resultsFrom;
+  /// Plugins this screen has already asked to publish their catalogue, so a
+  /// rebuild triggered by an unrelated notification does not ask again. See
+  /// `ExploreScreen._pluginsBrowsed`, which this is a copy of.
+  final Set<String> _pluginsBrowsed = {};
+
+  /// The last term handed to the coordinator, so a rebuild does not re-ask.
+  String? _asked;
 
   @override
   void initState() {
@@ -127,12 +168,12 @@ class SearchScreenState extends State<SearchScreen> {
   void _onChanged(String value) {
     _pending?.cancel();
     if (value.trim().isEmpty) {
-      setState(() => _query = value);
+      _setQuery(value);
       return;
     }
     _pending = Timer(_settle, () {
       if (!mounted || _query == value) return;
-      setState(() => _query = value);
+      _setQuery(value);
     });
   }
 
@@ -140,42 +181,126 @@ class SearchScreenState extends State<SearchScreen> {
   void _runSearch(String term) {
     _pending?.cancel();
     _controller.text = term;
-    _controller.selection =
-        TextSelection.collapsed(offset: _controller.text.length);
-    setState(() => _query = term);
+    _controller.selection = TextSelection.collapsed(
+      offset: _controller.text.length,
+    );
+    _setQuery(term);
     _remember(term);
   }
 
   void _submit(String value) {
     _pending?.cancel();
-    setState(() => _query = value);
+    _setQuery(value);
     _remember(value);
   }
 
-  SearchResults _search(List<Track> source) {
-    final cached = _results;
-    if (cached != null &&
-        _resultsFor == _query &&
-        identical(_resultsFrom, source)) {
-      return cached;
-    }
+  /// The one place the query moves, so every source is asked exactly once per
+  /// settled search rather than once per rebuild.
+  void _setQuery(String value) {
+    setState(() => _query = value);
+    _ask(value, _filter);
+  }
 
-    final computed = context.read<LibraryStore>().search(_query);
-    _results = computed;
-    _resultsFor = _query;
-    _resultsFrom = source;
-    return computed;
+  /// Sends the current query and the current filter to every source at once.
+  ///
+  /// Cheap to call for a query already in flight: the guard below is here so
+  /// that a rebuild for an unrelated reason does not restart a round trip a
+  /// plugin is halfway through.
+  void _ask(String value, _Filter filter) {
+    final term = value.trim();
+    final coordinator = context.read<SearchCoordinator>();
+
+    if (term.isEmpty) {
+      _asked = null;
+      coordinator.clear();
+      return;
+    }
+    if (_asked == term) return;
+
+    _asked = term;
+    unawaited(coordinator.run(term, _filtersFor(filter)));
+  }
+
+  /// Picking a filter pill re-runs immediately rather than waiting for the
+  /// next keystroke, because choosing a pill is a deliberate act on a query
+  /// that is already on screen and there is no such thing as an intermediate
+  /// state of a tap. Goes around [_ask]'s guard on purpose: the term has not
+  /// changed, and it is the narrowing that has.
+  void _selectFilter(_Filter next) {
+    setState(() => _filter = next);
+    final term = _query.trim();
+    if (term.isEmpty) return;
+    _asked = term;
+    unawaited(context.read<SearchCoordinator>().run(term, _filtersFor(next)));
+  }
+
+  SearchFilters _filtersFor(_Filter filter) => SearchFilters(
+    contentTypes: filter.contentType == null ? const {} : {filter.contentType!},
+  );
+
+  /// Asks every plugin in [plugins] to publish its catalogue, once each. See
+  /// `ExploreScreen._ensurePluginsBrowsed`, which this is a copy of.
+  void _ensurePluginsBrowsed(
+    List<MusicLibrary> plugins,
+    PluginCatalog catalog,
+  ) {
+    for (final library in plugins) {
+      final pluginId = library.pluginId;
+      if (pluginId == null || !_pluginsBrowsed.add(pluginId)) continue;
+      unawaited(catalog.browse(pluginId));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    // The track list is the cheapest honest signal that the library changed.
-    // `registerPlay` leaves it identical, so playing a result does not re-run
-    // the search that found it.
-    final source = context.select<LibraryStore, List<Track>>((s) => s.tracks);
-    final results = _search(source);
+    // Watched rather than selected: every plugin library and every shelf
+    // below is derived from this, and it is the one notifier on this screen
+    // that earns a plain watch — see `ExploreScreen`'s identical reasoning on
+    // its own `PluginCatalog` subscription.
+    final catalog = context.watch<PluginCatalog>();
+    final pluginLibraries = catalog.libraries;
+
+    // This computer's own library, described the same way `MobileController`
+    // describes a phone's — see [MusicLibrary.onThisDevice]. There is no
+    // paired library to merge on a computer, so this and the plugins above
+    // are the whole of what [SearchCoordinator] is told about.
+    final downloaded = context.select<LibraryStore, int>(
+      (store) => store.downloadedCount,
+    );
+    final deviceName = context.read<DesktopController>().identity.name;
+
+    final coordinator = context.read<SearchCoordinator>();
+    // Safe from inside build for the reason `ExploreScreen.build` gives for
+    // its own identical call: `SearchCoordinator.updateSources` does not
+    // notify, so this cannot turn into asking Provider to rebuild something
+    // still in the middle of building.
+    coordinator.updateSources([
+      MusicLibrary.onThisDevice(name: deviceName, trackCount: downloaded),
+      ...pluginLibraries,
+    ]);
+
+    final browsablePlugins = [
+      for (final library in pluginLibraries)
+        if (catalog.canBrowse(library.pluginId!)) library,
+    ];
+    // Deferred to the end of the frame rather than called straight from
+    // build — see `ExploreScreen`'s identical comment on its own call.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _ensurePluginsBrowsed(browsablePlugins, catalog),
+    );
+
+    final search = context.watch<SearchCoordinator>();
+    final results = search.results;
+
     final hasQuery = _query.trim().isNotEmpty;
     final gutter = Layout.gutter(Layout.of(context));
+
+    final loadingMore = context.select<PluginCatalog, bool>(
+      (c) => c.isSearchingMore,
+    );
+    final hasMore = context.select<PluginCatalog, bool>(
+      (c) => c.hasMoreResults,
+    );
 
     return SafeArea(
       bottom: false,
@@ -204,28 +329,69 @@ class SearchScreenState extends State<SearchScreen> {
               ],
             ),
           ),
-          if (hasQuery && !results.isEmpty)
+          if (hasQuery && results.isNotEmpty)
             Padding(
               padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.md),
-              child: _FilterBar(
-                selected: _filter,
-                onSelect: (next) => setState(() => _filter = next),
-              ),
+              child: _FilterBar(selected: _filter, onSelect: _selectFilter),
             ),
           Expanded(
             child: !hasQuery
-                ? _RecentSearches(
+                ? _Idle(
                     recents: _recents,
-                    onSelect: _runSearch,
-                    onClear: _clearRecents,
+                    onSelectRecent: _runSearch,
+                    onClearRecents: _clearRecents,
+                    browsablePlugins: browsablePlugins,
                   )
-                : results.isEmpty
-                    ? EmptyState(
-                        headline: 'NO\nMATCHES.',
-                        message:
-                            'Nothing in your library matches "${_query.trim()}".',
-                      )
-                    : _Results(results: results, filter: _filter),
+                : WatchingScroll(
+                    reachAhead: _reachAhead,
+                    onReachedEnd: () =>
+                        unawaited(context.read<PluginCatalog>().searchMore()),
+                    child: UnifiedResultsView(
+                      results: results,
+                      contentType: _filter.contentType,
+                      titleDisplay: context
+                          .select<TitleDisplayController, TitleDisplay>(
+                            (titles) => titles.mode,
+                          ),
+                      onSeeAll: (type) => _selectFilter(_Filter.of(type)),
+                      // A computer has no source picker, so [SearchFilters]
+                      // here never narrows to the empty set of sources —
+                      // there is nothing for this screen to offer that state
+                      // for.
+                      noSourcesSelected: false,
+                      onSelectAllSources: () {},
+                      noMatchesMessage: 'Nothing matches "${_query.trim()}".',
+                      footerSlivers: [
+                        // See `ExploreScreen`'s identical footer and its own
+                        // comment on why a button, not only the scroll watch,
+                        // is needed here.
+                        if (loadingMore || hasMore)
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                gutter,
+                                AppSpace.md,
+                                gutter,
+                                0,
+                              ),
+                              child: Center(
+                                child: loadingMore
+                                    ? const AdaptiveSpinner(size: 18)
+                                    : AppButton(
+                                        label: 'Load more',
+                                        variant: AppButtonVariant.secondary,
+                                        onPressed: () => unawaited(
+                                          context
+                                              .read<PluginCatalog>()
+                                              .searchMore(),
+                                        ),
+                                      ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
           ),
         ],
       ),
@@ -252,17 +418,8 @@ class _FilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The full touch minimum, not the 32 a pill wants to be.
-    //
-    // This row was set to `AppSpace.xl` on the reasoning that it is the same
-    // figure `SettingsChip` uses for the same shape. The pass that grew the
-    // browse chips on Explore and the section chips on Songs to
-    // [AppTouch.minTarget] left a comment at both — *a 32pt pill is exactly the
-    // size of target a thumb misses* — and did not reach this one. Search is
-    // the screen somebody uses one-handed while walking.
-    //
-    // [AppTouch.minTarget] rather than a constant, so the desktop keeps the 32
-    // a cursor needs and only a touchscreen pays the extra twelve points.
+    // [AppTouch.minTarget] rather than a constant, so the desktop keeps the
+    // 32 a cursor needs and only a touchscreen pays the extra twelve points.
     return SizedBox(
       height: AppTouch.minTarget,
       child: ListView.separated(
@@ -279,11 +436,6 @@ class _FilterBar extends StatelessWidget {
             selected: active,
             label: filter.label,
             excludeSemantics: true,
-            // The chip's own fill is opaque when it is selected, so a wash
-            // drawn behind it would only be visible on the unselected ones.
-            // A chip compresses instead — see [Pressable.cardScale] — and it
-            // clicks, because choosing a filter is a selection rather than a
-            // navigation.
             child: Pressable(
               onTap: () => onSelect(filter),
               overlay: false,
@@ -315,85 +467,171 @@ class _FilterBar extends StatelessWidget {
   }
 }
 
-class _Results extends StatelessWidget {
-  const _Results({required this.results, required this.filter});
+/// What the screen shows before anything has been typed: recent searches, then
+/// a shelf per plugin that publishes a catalogue.
+///
+/// Both are optional and either can be empty on its own — a fresh install has
+/// no recents, and a computer with no plugins enabled has no shelves — so this
+/// falls back to the plain empty state only when neither has anything to show.
+class _Idle extends StatelessWidget {
+  const _Idle({
+    required this.recents,
+    required this.onSelectRecent,
+    required this.onClearRecents,
+    required this.browsablePlugins,
+  });
 
-  final SearchResults results;
-  final _Filter filter;
+  final List<String> recents;
+  final ValueChanged<String> onSelectRecent;
+  final VoidCallback onClearRecents;
 
-  bool _shows(_Filter section) => filter == _Filter.all || filter == section;
+  /// Every plugin library whose catalogue can be offered as a shelf. Composed
+  /// once by [SearchScreenState] rather than asked for here, for the same
+  /// reason `ExploreScreen._Browse.browsablePlugins` always has been.
+  final List<MusicLibrary> browsablePlugins;
 
   @override
   Widget build(BuildContext context) {
-    final showArtists = _shows(_Filter.artists) && results.artists.isNotEmpty;
-    final showAlbums = _shows(_Filter.albums) && results.albums.isNotEmpty;
-    final showTracks = _shows(_Filter.songs) && results.tracks.isNotEmpty;
+    // Watched rather than selected: this is the one place the shelves below
+    // actually change, and [PluginCatalog] notifies every time a browse
+    // finishes on any plugin, not only this widget's own.
+    final catalog = context.watch<PluginCatalog>();
+    final store = context.read<LibraryStore>();
 
-    if (!showArtists && !showAlbums && !showTracks) {
+    // Turns a plugin's own ranked track ids into the albums they belong to,
+    // in that same order, each album kept only at its first appearance. See
+    // `ExploreScreen._Browse.albumsFor`, which this is a copy of.
+    List<Album> albumsFor(List<String> trackIds) {
+      final albums = <Album>[];
+      final seen = <String>{};
+      for (final id in trackIds) {
+        final track = store.trackById(id);
+        if (track == null) continue;
+        final album = store.albumByKey(track.albumKey);
+        if (album == null || !seen.add(album.key)) continue;
+        albums.add(album);
+      }
+      return albums;
+    }
+
+    final newAlbums = {
+      for (final library in browsablePlugins)
+        library.id: albumsFor(catalog.newReleaseTrackIds(library.pluginId!)),
+    };
+    final trendingAlbums = {
+      for (final library in browsablePlugins)
+        library.id: albumsFor(catalog.trendingTrackIds(library.pluginId!)),
+    };
+    final hasShelves =
+        newAlbums.values.any((a) => a.isNotEmpty) ||
+        trendingAlbums.values.any((a) => a.isNotEmpty);
+
+    if (recents.isEmpty && !hasShelves) {
       return const EmptyState(
-        headline: 'NOT IN\nTHIS FILTER.',
-        message: 'There are matches, but not in this category. Try "All".',
+        headline: 'FIND\nANYTHING.',
+        message: 'Search your library and anything a plugin can reach.',
       );
     }
 
     final gutter = Layout.gutter(Layout.of(context));
     final headerPadding = EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.xs);
     final rowPadding = EdgeInsets.symmetric(horizontal: gutter - AppSpace.xs);
+    const shelfGap = SliverToBoxAdapter(child: SizedBox(height: AppSpace.xl));
 
     return CustomScrollView(
       slivers: [
-        if (showArtists) ...[
-          _label('Artists', results.artists.length, headerPadding),
+        if (recents.isNotEmpty) ...[
+          SliverPadding(
+            padding: headerPadding,
+            sliver: SliverToBoxAdapter(
+              child: SectionHeader(
+                title: 'Recent searches',
+                count: recents.length,
+                actionLabel: 'Clear',
+                onAction: onClearRecents,
+                expressive: false,
+              ),
+            ),
+          ),
           SliverPadding(
             padding: rowPadding,
             sliver: SliverList.builder(
-              itemCount: results.artists.length,
+              itemCount: recents.length,
               itemBuilder: (context, index) {
-                final artist = results.artists[index];
-                return _ResultRow(
-                  key: ValueKey('artist:${artist.key}'),
-                  title: artist.name,
-                  subtitle: pluralize(artist.tracks.length, 'song'),
-                  artworkPath: artist.artworkPath,
-                  shape: ArtworkShape.artist,
-                  onTap: () => AppNavigator.openArtist(context, artist),
+                final term = recents[index];
+                return _RecentRow(
+                  term: term,
+                  onTap: () => onSelectRecent(term),
                 );
               },
             ),
           ),
-          const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xl)),
+          shelfGap,
         ],
-        if (showAlbums) ...[
-          _label('Albums', results.albums.length, headerPadding),
-          SliverPadding(
-            padding: rowPadding,
-            sliver: SliverList.builder(
-              itemCount: results.albums.length,
-              itemBuilder: (context, index) {
-                final album = results.albums[index];
-                return _ResultRow(
-                  key: ValueKey('album:${album.key}'),
-                  title: album.displayName,
-                  subtitle: album.artist,
-                  artworkPath: album.artworkPath,
-                  shape: ArtworkShape.album,
-                  onTap: () => AppNavigator.openAlbum(context, album),
-                  like: AlbumLikeButton(album: album),
-                );
-              },
+        // Two shelves per plugin that publishes a catalogue — its own real
+        // new-releases feed and its own real popular/trending feed, each
+        // asked for exactly as it is. See [PluginCatalog.newReleaseTrackIds]
+        // and [PluginCatalog.trendingTrackIds], and `ExploreScreen._Browse`'s
+        // identical pair of shelves, which these mirror minus the "See all"
+        // action — that opens `LibraryDetailScreen`, which is not wired up
+        // on the desktop shell.
+        for (final library in browsablePlugins) ...[
+          if (newAlbums[library.id]?.isNotEmpty ?? false) ...[
+            SliverPadding(
+              padding: headerPadding,
+              sliver: SliverToBoxAdapter(
+                child: SectionHeader(
+                  title: 'New from ${library.name}',
+                  count: newAlbums[library.id]!.length,
+                  expressive: false,
+                ),
+              ),
             ),
-          ),
-          const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xl)),
-        ],
-        if (showTracks) ...[
-          _label('Songs', results.tracks.length, headerPadding),
-          SliverPadding(
-            padding: rowPadding,
-            sliver: TrackListSliver(
-              tracks: results.tracks,
-              queueTitle: 'Search results',
+            SliverToBoxAdapter(
+              child: MediaShelf(
+                itemCount: newAlbums[library.id]!.length,
+                padding: EdgeInsets.symmetric(horizontal: gutter),
+                itemBuilder: (context, index, width) {
+                  final album = newAlbums[library.id]![index];
+                  return AlbumTile(
+                    album: album,
+                    width: width,
+                    onTap: () => AppNavigator.openAlbum(context, album),
+                    like: AlbumLikeButton(album: album),
+                  );
+                },
+              ),
             ),
-          ),
+            shelfGap,
+          ],
+          if (trendingAlbums[library.id]?.isNotEmpty ?? false) ...[
+            SliverPadding(
+              padding: headerPadding,
+              sliver: SliverToBoxAdapter(
+                child: SectionHeader(
+                  title: 'Trending on ${library.name}',
+                  count: trendingAlbums[library.id]!.length,
+                  expressive: false,
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: MediaShelf(
+                itemCount: trendingAlbums[library.id]!.length,
+                padding: EdgeInsets.symmetric(horizontal: gutter),
+                itemBuilder: (context, index, width) {
+                  final album = trendingAlbums[library.id]![index];
+                  return AlbumTile(
+                    album: album,
+                    width: width,
+                    onTap: () => AppNavigator.openAlbum(context, album),
+                    like: AlbumLikeButton(album: album),
+                  );
+                },
+              ),
+            ),
+            shelfGap,
+          ],
         ],
         SliverToBoxAdapter(
           child: SizedBox(height: listBottomPadding(context).bottom),
@@ -401,218 +639,49 @@ class _Results extends StatelessWidget {
       ],
     );
   }
-
-  /// `SONGS / 8`. The label alone, with no title above it: in a dense listing a
-  /// section is a divider between two runs of rows, not a place you arrived at.
-  static Widget _label(String title, int count, EdgeInsets padding) {
-    return SliverPadding(
-      padding: padding,
-      sliver: SliverToBoxAdapter(
-        child: SectionHeader(
-          title: title,
-          count: count,
-          expressive: false,
-        ),
-      ),
-    );
-  }
 }
 
-/// What the screen shows before anything has been typed.
-class _RecentSearches extends StatelessWidget {
-  const _RecentSearches({
-    required this.recents,
-    required this.onSelect,
-    required this.onClear,
-  });
+/// One entry in the recent-searches list.
+class _RecentRow extends StatelessWidget {
+  const _RecentRow({required this.term, required this.onTap});
 
-  final List<String> recents;
-  final ValueChanged<String> onSelect;
-  final VoidCallback onClear;
-
-  @override
-  Widget build(BuildContext context) {
-    if (recents.isEmpty) {
-      return const EmptyState(
-        headline: 'FIND\nANYTHING.',
-        message: 'Search your songs, albums and artists. Works without an '
-            'internet connection.',
-      );
-    }
-
-    final gutter = Layout.gutter(Layout.of(context));
-
-    return CustomScrollView(
-      slivers: [
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.xs),
-          sliver: SliverToBoxAdapter(
-            child: SectionHeader(
-              title: 'Recent searches',
-              count: recents.length,
-              actionLabel: 'Clear',
-              onAction: onClear,
-              expressive: false,
-            ),
-          ),
-        ),
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(
-            gutter,
-            0,
-            gutter,
-            listBottomPadding(context).bottom,
-          ),
-          sliver: SliverList.builder(
-            itemCount: recents.length,
-            itemBuilder: (context, index) {
-              final term = recents[index];
-              return Semantics(
-                button: true,
-                label: 'Search for $term',
-                excludeSemantics: true,
-                child: Pressable(
-                  onTap: () => onSelect(term),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minHeight: AppSizes.minTouchTarget,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.history_rounded,
-                          size: 18,
-                          color: context.music.textDisabled,
-                        ),
-                        const SizedBox(width: AppSpace.sm),
-                        Expanded(
-                          child: Text(
-                            term,
-                            style: AppType.body,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        Icon(
-                          Icons.north_west_rounded,
-                          size: 16,
-                          color: context.music.textDisabled,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// An album or an artist, in a run of results.
-///
-/// The shape of the image is what says which one it is, so there is no type
-/// label on the row (§5).
-class _ResultRow extends StatelessWidget {
-  const _ResultRow({
-    required this.title,
-    required this.subtitle,
-    required this.shape,
-    required this.onTap,
-    this.artworkPath,
-    this.like,
-    super.key,
-  });
-
-  final String title;
-  final String subtitle;
-  final ArtworkShape shape;
-  final String? artworkPath;
+  final String term;
   final VoidCallback onTap;
 
-  /// The heart, for the rows that have something to like. Albums do; artists
-  /// do not, because a like in this product is a fact about a recording and an
-  /// artist is not one.
-  final Widget? like;
-
   @override
   Widget build(BuildContext context) {
-    final music = context.music;
-
-    // The row is one node and the heart is a second, for the reason spelled out
-    // on [AlbumTile]: an excluded node swallows its children's own labels and
-    // actions, and the heart on a search result has no other route — there is
-    // no overflow menu on these rows and no long-press behind them. So the
-    // node covers the cover and the two lines, and the controls stand beside
-    // it, which is the arrangement [MusicTrackRow] already uses.
-    final body = Semantics(
+    return Semantics(
       button: true,
-      label: '$title, $subtitle',
-      onTap: onTap,
+      label: 'Search for $term',
       excludeSemantics: true,
-      child: Row(
-        children: [
-          MusicArtwork(
-            size: AppSizes.rowArtwork,
-            shape: shape,
-            path: artworkPath,
-            label: title,
-          ),
-          const SizedBox(width: AppSpace.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  title,
-                  style: AppType.title,
+      child: Pressable(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
+          child: Row(
+            children: [
+              Icon(
+                Icons.history_rounded,
+                size: 18,
+                color: context.music.textDisabled,
+              ),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(
+                child: Text(
+                  term,
+                  style: AppType.body,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                Text(
-                  subtitle,
-                  // The second line of a result row is what it belongs to, not
-                  // what was searched for, so it takes the secondary step
-                  // rather than inheriting the primary ink the title above it
-                  // now gets.
-                  style: AppType.metadata.copyWith(
-                    color: music.textSecondary,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
+              ),
+              Icon(
+                Icons.north_west_rounded,
+                size: 16,
+                color: context.music.textDisabled,
+              ),
+            ],
           ),
-        ],
-      ),
-    );
-
-    // Hover on the desktop and a press everywhere — see [Pressable]. This row
-    // is the whole of a search result, and it used to answer a finger with
-    // nothing at all while the screen behind it was still resolving.
-    return Pressable(
-      onTap: onTap,
-      padding: const EdgeInsets.all(AppSpace.xs),
-      child: Row(
-        children: [
-          Expanded(child: body),
-          if (like != null) ...[
-            const SizedBox(width: AppSpace.xxs),
-            like!,
-          ],
-          // Kept even beside the heart: it is what says the row opens
-          // something, and a row whose only trailing mark is a control
-          // reads as a control rather than as a destination.
-          Icon(
-            Icons.chevron_right_rounded,
-            size: 20,
-            color: music.textDisabled,
-          ),
-        ],
+        ),
       ),
     );
   }
