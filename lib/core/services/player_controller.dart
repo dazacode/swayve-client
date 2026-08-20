@@ -266,10 +266,6 @@ class PlayerController extends ChangeNotifier {
     // decision. This one watches for the moment a crossfade should start.
     _crossfadeSubscription = _player.positionStream.listen(_maybeArmCrossfade);
 
-    // Fire-and-forget: the session only needs to be configured and its
-    // interruption stream subscribed to before this constructor returns, not
-    // waited on — nothing else here depends on it being ready.
-    unawaited(_initAudioSession());
   }
 
   /// just_audio's front end, which is not the same thing as just_audio's
@@ -1030,9 +1026,12 @@ class PlayerController extends ChangeNotifier {
   /// Configures this app's audio session and starts listening for
   /// interruptions — a phone call, Siri, another app taking audio focus.
   ///
-  /// Awaited by nothing: the constructor fires this and moves on, and until it
-  /// completes the player behaves exactly as it did before this existed.
-  Future<void> _initAudioSession() async {
+  /// Called once from `main()` rather than from the constructor: this touches
+  /// a platform channel, and plenty of this file's own tests build a
+  /// [PlayerController] directly in a plain `test()` body with no Flutter
+  /// binding alive to answer it. Fire-and-forget from the caller's side too —
+  /// nothing here needs to be ready before playback can start.
+  Future<void> configureAudioSession() async {
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());
     _interruptionSubscription = session.interruptionEventStream.listen(_onInterruption);

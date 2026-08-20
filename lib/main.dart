@@ -243,6 +243,8 @@ Future<void> _run() async {
       database: database,
       nativeCrossfade: channelCrossfade?.crossfadeTo ?? soundEngine?.crossfadeTo,
     );
+    // Not awaited: nothing below depends on the session being configured yet.
+    unawaited(player.configureAudioSession());
 
     // The plugins, built here rather than inside the widget tree because
     // `MobileController` takes the catalogue as a constructor argument — a
