@@ -286,18 +286,12 @@ Future<String?> showAdaptivePrompt(
   String confirmLabel = 'OK',
   String cancelLabel = 'Cancel',
 }) async {
-  final controller = TextEditingController(text: initialValue);
-  try {
-    String? submit(BuildContext dialogContext) {
-      final value = controller.text.trim();
-      Navigator.of(dialogContext).pop(value.isEmpty ? null : value);
-      return null;
-    }
-
-    if (AppPlatform.isCupertino) {
-      return await showCupertinoDialog<String>(
-        context: context,
-        builder: (dialogContext) => CupertinoAlertDialog(
+  if (AppPlatform.isCupertino) {
+    return await showCupertinoDialog<String>(
+      context: context,
+      builder: (dialogContext) => _PromptOwner(
+        initialValue: initialValue,
+        builder: (controller, submit) => CupertinoAlertDialog(
           title: Text(title),
           content: Padding(
             padding: const EdgeInsets.only(top: AppSpacing.sm),
@@ -328,13 +322,16 @@ Future<String?> showAdaptivePrompt(
             ),
           ],
         ),
-      );
-    }
+      ),
+    );
+  }
 
-    if (AppPlatform.isFluent) {
-      return await fluent.showDialog<String>(
-        context: context,
-        builder: (dialogContext) => fluent.ContentDialog(
+  if (AppPlatform.isFluent) {
+    return await fluent.showDialog<String>(
+      context: context,
+      builder: (dialogContext) => _PromptOwner(
+        initialValue: initialValue,
+        builder: (controller, submit) => fluent.ContentDialog(
           title: Text(title,
               style: AppText.titleMd
                   .copyWith(color: dialogContext.music.textPrimary)),
@@ -366,12 +363,15 @@ Future<String?> showAdaptivePrompt(
             ),
           ],
         ),
-      );
-    }
+      ),
+    );
+  }
 
-    return await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
+  return await showDialog<String>(
+    context: context,
+    builder: (dialogContext) => _PromptOwner(
+      initialValue: initialValue,
+      builder: (controller, submit) => AlertDialog(
         title: Text(title),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -399,22 +399,55 @@ Future<String?> showAdaptivePrompt(
           ),
         ],
       ),
-    );
-  } finally {
-    // Not disposed synchronously here: `Navigator.pop` resolves this
-    // function's own `showDialog` future before the dialog's exit
-    // transition has actually finished animating out, and that transition
-    // keeps repainting the still-mounted AppTextField (and therefore this
-    // controller) for a few more frames. A caller whose very next step
-    // triggers a `notifyListeners()` (see `importPluginFromGitHub`'s
-    // `discoverInRepository`, which sets `isBusy` immediately after this
-    // returns) cascades a rebuild through everything watching that
-    // provider — including that still-animating dialog route — and hits a
-    // disposed controller if this line already ran. Deferred one frame
-    // past the current build/microtask, which is enough to land after that
-    // immediate cascade rather than inside it.
-    WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
+    ),
+  );
+}
+
+/// Owns the [TextEditingController] a prompt dialog types into.
+///
+/// The controller used to be created and disposed by [showAdaptivePrompt]
+/// itself, on a `WidgetsBinding.addPostFrameCallback` timer meant to land
+/// just after `Navigator.pop` resolves the dialog's future — which happens
+/// before the dialog's exit transition has actually finished animating out.
+/// One deferred frame usually outran that transition, but not always: a
+/// still-animating route that gets rebuilt (any provider it watches calling
+/// `notifyListeners()`) reattaches a listener to a controller the timer had
+/// already disposed, throwing `A TextEditingController was used after being
+/// disposed`.
+///
+/// Owning the controller in a [State] instead sidesteps the guesswork
+/// entirely: `dispose()` only ever runs when the framework actually removes
+/// this element from the tree, which for a dialog route is after its exit
+/// transition completes — never earlier.
+class _PromptOwner extends StatefulWidget {
+  const _PromptOwner({required this.initialValue, required this.builder});
+
+  final String initialValue;
+  final Widget Function(
+    TextEditingController controller,
+    void Function(BuildContext dialogContext) submit,
+  ) builder;
+
+  @override
+  State<_PromptOwner> createState() => _PromptOwnerState();
+}
+
+class _PromptOwnerState extends State<_PromptOwner> {
+  late final _controller = TextEditingController(text: widget.initialValue);
+
+  void _submit(BuildContext dialogContext) {
+    final value = _controller.text.trim();
+    Navigator.of(dialogContext).pop(value.isEmpty ? null : value);
   }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(_controller, _submit);
 }
 
 /// The platform's own busy indicator: Apple's spokes, or Material's arc.
