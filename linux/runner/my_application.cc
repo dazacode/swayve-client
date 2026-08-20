@@ -107,9 +107,44 @@ static gboolean my_application_local_command_line(GApplication* application,
   return TRUE;
 }
 
+// Points every window this app creates at the bundled icon, so the taskbar,
+// alt-tab switcher and window list show Swayve's mark instead of whatever
+// generic fallback the window manager uses for an app with none set.
+//
+// This matters beyond the packaged installers: a .deb/.rpm/AppImage install
+// gets an icon into the system's hicolor theme (see
+// tool/linux_package_common.sh), which most window managers pick up via the
+// .desktop file's StartupWMClass match — but `flutter run -d linux` and any
+// unpackaged execution of the bundle never go through that install step, so
+// without this the window has no icon of its own to show, regardless of
+// packaging. `/proc/self/exe` resolves to wherever this binary actually sits
+// (the bundle root, since CMakeLists.txt installs it there directly), so this
+// finds the icon whether the bundle is a dev build, a release build, or one
+// that's been copied wholesale into an AppImage or .deb/.rpm's own layout.
+static void set_default_window_icon() {
+  g_autoptr(GError) error = nullptr;
+  g_autofree gchar* exe_path = g_file_read_link("/proc/self/exe", &error);
+  if (exe_path == nullptr) {
+    g_warning("Could not resolve the running executable's path: %s",
+              error->message);
+    return;
+  }
+  g_autofree gchar* bundle_root = g_path_get_dirname(exe_path);
+  g_autofree gchar* icon_path =
+      g_build_filename(bundle_root, "data", "icon.png", nullptr);
+
+  g_autoptr(GError) icon_error = nullptr;
+  if (!gtk_window_set_default_icon_from_file(icon_path, &icon_error)) {
+    g_warning("Could not load app icon from %s: %s", icon_path,
+              icon_error->message);
+  }
+}
+
 // Implements GApplication::startup.
 static void my_application_startup(GApplication* application) {
   // MyApplication* self = MY_APPLICATION(object);
+
+  set_default_window_icon();
 
   // Perform any actions required at application startup.
 

@@ -9,6 +9,7 @@
       android/app/src/main/res/mipmap-*/ic_launcher.png     API 24-25 launchers
       android/app/src/main/res/mipmap-*/ic_launcher_round.png
       windows/runner/resources/app_icon.ico
+      linux/icon.png                                        runtime GTK window icon
 
     What this script does NOT touch, because those are vector and hand-kept:
 
@@ -137,6 +138,19 @@ try {
     Invoke-Exe $magick @($flat, '-filter', 'Lanczos',
         '-define', 'icon:auto-resize=256,128,64,48,40,32,24,20,16', $ico)
     Write-Host "windows  app_icon.ico"
+
+    # --- Linux ----------------------------------------------------------------
+    # A single raster committed to the repo, the same way app_icon.ico is: the
+    # packaged forms (AppImage/.deb/.rpm) render their own hicolor icon set
+    # straight from the SVG at package time (see tool/linux_package_common.sh),
+    # but the GTK window itself has to load an icon file at runtime, and that
+    # has to exist for an unpackaged `flutter run`/`flutter build` too — there
+    # is no packaging step in dev to rasterise anything for it. 512 is large
+    # enough for any window-manager taskbar/alt-tab/HiDPI use without needing
+    # a multi-resolution format the way Windows' .ico does.
+    $linuxIcon = Join-Path $repo 'linux/icon.png'
+    Write-Png $flat 512 $linuxIcon
+    Write-Host "linux    icon.png"
 }
 finally {
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue

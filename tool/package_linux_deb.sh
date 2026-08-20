@@ -45,7 +45,7 @@ write_desktop_file "$pkg_root/usr/share/applications/swayve.desktop"
 if command -v desktop-file-validate >/dev/null 2>&1; then
   desktop-file-validate "$pkg_root/usr/share/applications/swayve.desktop"
 fi
-render_icon 256 "$pkg_root/usr/share/icons/hicolor/256x256/apps/swayve.png"
+install_hicolor_icons "$pkg_root/usr/share/icons/hicolor"
 
 # Debian version syntax forbids a bare hyphen in the upstream part unless a
 # debian_revision follows it — "~" is the conventional pre-release marker

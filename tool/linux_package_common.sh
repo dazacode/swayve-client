@@ -46,6 +46,25 @@ render_icon() {
     "$repo_root/assets/brand/icon-master.svg" -o "$dest"
 }
 
+# Populates a freedesktop hicolor icon theme tree at $1 (the directory that
+# will become .../icons/hicolor) with every size a desktop environment
+# actually looks up — the window list, the app grid, a notification, and a
+# HiDPI panel each want a different one, and an icon theme that only offers
+# 256 makes GTK/Qt upscale it (soft) for every smaller slot rather than use a
+# rendering meant for that size. The scalable/ variant is the master SVG
+# itself, which most modern environments prefer outright over any raster when
+# it's available.
+install_hicolor_icons() {
+  local icons_root="$1"
+  local size
+  for size in 16 22 24 32 48 64 128 256 512; do
+    render_icon "$size" "$icons_root/${size}x${size}/apps/swayve.png"
+  done
+  mkdir -p "$icons_root/scalable/apps"
+  cp "$repo_root/assets/brand/icon-master.svg" \
+    "$icons_root/scalable/apps/swayve.svg"
+}
+
 # A shared freedesktop entry. `Exec=swayve %U` rather than `music_sync`,
 # because every packaged form installs a `swayve` launcher on PATH (a plain
 # wrapper around the real binary, kept internally named `music_sync` since
@@ -62,11 +81,13 @@ write_desktop_file() {
 [Desktop Entry]
 Type=Application
 Name=Swayve
+GenericName=Music Player
 Comment=Play and share your music library
 Exec=swayve %U
 Icon=swayve
 Terminal=false
 Categories=AudioVideo;Audio;Player;
+Keywords=Music;Player;Audio;Sync;
 StartupWMClass=dev.seanmusic.music_sync
 EOF
 }

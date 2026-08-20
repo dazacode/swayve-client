@@ -37,7 +37,7 @@ write_desktop_file "$stage/swayve.desktop"
 if command -v desktop-file-validate >/dev/null 2>&1; then
   desktop-file-validate "$stage/swayve.desktop"
 fi
-render_icon 256 "$stage/swayve.png"
+install_hicolor_icons "$stage/icons/hicolor"
 
 cat > "$stage/swayve" <<'EOF'
 #!/bin/sh
@@ -77,14 +77,14 @@ mkdir -p %{buildroot}%{_bindir}
 install -m 755 $stage/swayve %{buildroot}%{_bindir}/swayve
 mkdir -p %{buildroot}%{_datadir}/applications
 install -m 644 $stage/swayve.desktop %{buildroot}%{_datadir}/applications/swayve.desktop
-mkdir -p %{buildroot}%{_datadir}/icons/hicolor/256x256/apps
-install -m 644 $stage/swayve.png %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/swayve.png
+mkdir -p %{buildroot}%{_datadir}/icons/hicolor
+cp -a $stage/icons/hicolor/. %{buildroot}%{_datadir}/icons/hicolor/
 
 %files
 /opt/swayve
 %{_bindir}/swayve
 %{_datadir}/applications/swayve.desktop
-%{_datadir}/icons/hicolor/256x256/apps/swayve.png
+%{_datadir}/icons/hicolor/*/apps/swayve.*
 
 %post
 update-desktop-database -q %{_datadir}/applications &>/dev/null || :

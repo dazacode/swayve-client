@@ -94,6 +94,13 @@ set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}/lib")
 install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 
+# The runtime GTK window icon (see my_application.cc), so it exists in every
+# bundle this produces — debug, release, and therefore every packaged form
+# that copies the bundle wholesale — not only the ones a packaging script
+# gets to rasterise something into a system icon theme for.
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/icon.png"
+  DESTINATION "${INSTALL_BUNDLE_DATA_DIR}" COMPONENT Runtime)
+
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)
 
