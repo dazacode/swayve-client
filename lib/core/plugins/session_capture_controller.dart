@@ -76,6 +76,48 @@ class SessionCaptureController implements SwayveSessionCaptureController {
     required bool Function(Uri url) isComplete,
     Duration? timeout,
   }) async {
+    final stopwatch = Stopwatch()..start();
+    Log.info(
+      LogSubsystem.plugin,
+      'session_capture: starting',
+      data: {'start': start.toString(), 'timeoutMs': timeout?.inMilliseconds},
+    );
+    try {
+      return await _presentForSessionCapture(
+        start,
+        isComplete: isComplete,
+        timeout: timeout,
+        stopwatch: stopwatch,
+      );
+    } catch (error, stack) {
+      // Every anticipated failure below already logs its own reason before
+      // throwing or returning — this is the backstop for one that was not
+      // anticipated at all (a webview_flutter `PlatformException`, say),
+      // which would otherwise reach `_signIn`'s `on SwayvePluginException`
+      // catch clause, miss it, and surface as an uncaught zone error with no
+      // record of what this method was actually doing when it happened.
+      if (error is! SwayvePluginException) {
+        Log.error(
+          LogSubsystem.plugin,
+          'session_capture: unanticipated exception',
+          data: {
+            'elapsedMs': stopwatch.elapsedMilliseconds,
+            'errorType': error.runtimeType.toString(),
+          },
+          error: error,
+          stack: stack,
+        );
+      }
+      rethrow;
+    }
+  }
+
+  Future<SwayveSessionCaptureResult> _presentForSessionCapture(
+    Uri start, {
+    required bool Function(Uri url) isComplete,
+    required Duration? timeout,
+    required Stopwatch stopwatch,
+  }) async {
     final webController = _buildWebViewController();
     final resultCompleter = Completer<SwayveSessionCaptureResult>();
     var routePopped = false;
@@ -83,25 +125,50 @@ class SessionCaptureController implements SwayveSessionCaptureController {
     webController.setNavigationDelegate(
       NavigationDelegate(
         onPageFinished: (url) {
-          if (resultCompleter.isCompleted) return;
           final target = Uri.tryParse(url);
-          if (target == null || !isComplete(target)) return;
+          final matched = target != null && isComplete(target);
+          Log.debug(
+            LogSubsystem.plugin,
+            'session_capture: page finished',
+            data: {
+              'elapsedMs': stopwatch.elapsedMilliseconds,
+              'url': url,
+              'isCompleteMatch': matched,
+              'alreadyCompleted': resultCompleter.isCompleted,
+            },
+          );
+          if (resultCompleter.isCompleted || !matched) return;
           unawaited(_finishCapture(webController, target, resultCompleter));
         },
       ),
     );
     await webController.loadRequest(start);
+    Log.debug(
+      LogSubsystem.plugin,
+      'session_capture: initial loadRequest returned',
+      data: {'elapsedMs': stopwatch.elapsedMilliseconds},
+    );
 
-    final navigator = await _requireShellNavigator();
+    final navigator = await _requireShellNavigator(stopwatch);
     final pushed = navigator.push<void>(
       MaterialPageRoute<void>(
         builder: (_) => SessionCaptureView(controller: webController),
       ),
     );
+    Log.debug(
+      LogSubsystem.plugin,
+      'session_capture: pushed the sign-in view',
+      data: {'elapsedMs': stopwatch.elapsedMilliseconds},
+    );
     unawaited(
       pushed.then((_) {
         routePopped = true;
         if (!resultCompleter.isCompleted) {
+          Log.info(
+            LogSubsystem.plugin,
+            'session_capture: dismissed without completing',
+            data: {'elapsedMs': stopwatch.elapsedMilliseconds},
+          );
           resultCompleter.complete(SwayveSessionCaptureResult.dismissed);
         }
       }),
@@ -113,6 +180,14 @@ class SessionCaptureController implements SwayveSessionCaptureController {
           ? await resultCompleter.future
           : await resultCompleter.future.timeout(timeout);
     } on TimeoutException {
+      Log.warn(
+        LogSubsystem.plugin,
+        'session_capture: timed out',
+        data: {
+          'elapsedMs': stopwatch.elapsedMilliseconds,
+          'limitMs': timeout?.inMilliseconds,
+        },
+      );
       _popIfStillShowing(navigator, routePopped: routePopped);
       throw SwayvePluginTimeoutException(
         'Signing in to ${start.host} timed out.',
@@ -120,6 +195,14 @@ class SessionCaptureController implements SwayveSessionCaptureController {
       );
     }
 
+    Log.info(
+      LogSubsystem.plugin,
+      'session_capture: finished',
+      data: {
+        'elapsedMs': stopwatch.elapsedMilliseconds,
+        'outcome': result.outcome.name,
+      },
+    );
     _popIfStillShowing(navigator, routePopped: routePopped);
     return result;
   }
@@ -159,19 +242,42 @@ class SessionCaptureController implements SwayveSessionCaptureController {
     WebViewController webController,
     Uri matchedUrl,
   ) async {
+    Log.debug(
+      LogSubsystem.plugin,
+      'session_capture: capturing',
+      data: {
+        'matchedUrl': matchedUrl.toString(),
+        'entries': _entries.map((e) => e.from).toList(),
+      },
+    );
     final toWrite = <String, String>{};
     for (final entry in _entries) {
       switch (entry.from) {
         case 'cookie_header':
           final value = await _captureCookieHeader(matchedUrl);
+          Log.debug(
+            LogSubsystem.plugin,
+            'session_capture: cookie_header capture',
+            data: {'found': value != null && value.isNotEmpty},
+          );
           if (value == null || value.isEmpty) return false;
           toWrite[entry.asSecret] = value;
         case 'page_script:youtube_page_id':
           final value = await _capturePageId(webController);
+          Log.debug(
+            LogSubsystem.plugin,
+            'session_capture: page_script:youtube_page_id capture',
+            data: {'found': value != null && value.isNotEmpty},
+          );
           if (value != null && value.isNotEmpty) {
             toWrite[entry.asSecret] = value;
           }
         default:
+          Log.warn(
+            LogSubsystem.plugin,
+            'session_capture: unrecognised capture source',
+            data: {'from': entry.from},
+          );
           return false;
       }
     }
@@ -196,7 +302,13 @@ class SessionCaptureController implements SwayveSessionCaptureController {
       return cookies
           .map((cookie) => '${cookie.name}=${cookie.value}')
           .join('; ');
-    } catch (_) {
+    } catch (error, stack) {
+      Log.warn(
+        LogSubsystem.plugin,
+        'session_capture: cookie_header capture threw',
+        error: error,
+      );
+      Log.debug(LogSubsystem.plugin, stack.toString());
       return null;
     }
   }
@@ -207,7 +319,13 @@ class SessionCaptureController implements SwayveSessionCaptureController {
         _pageIdExtractionScript,
       );
       return _decodeJsResult(raw);
-    } catch (_) {
+    } catch (error, stack) {
+      Log.warn(
+        LogSubsystem.plugin,
+        'session_capture: page_script:youtube_page_id capture threw',
+        error: error,
+      );
+      Log.debug(LogSubsystem.plugin, stack.toString());
       return null;
     }
   }
@@ -238,27 +356,50 @@ class SessionCaptureController implements SwayveSessionCaptureController {
   /// shell instance disposing and a new one registering, a single read would
   /// fail a sign-in that a moment's patience would have found. Retried for a
   /// few seconds, briefly, rather than trusted on the first read alone.
-  Future<NavigatorState> _requireShellNavigator() async {
+  Future<NavigatorState> _requireShellNavigator(Stopwatch stopwatch) async {
     const pollInterval = Duration(milliseconds: 100);
     const giveUpAfter = Duration(seconds: 3);
     final deadline = DateTime.now().add(giveUpAfter);
     var attempts = 0;
     while (true) {
+      final registered = ShellNavigation.isRegistered;
       final navigator = ShellNavigation.current;
-      if (navigator != null) return navigator;
       attempts++;
+      // One line per attempt rather than only the outcome: a `false ->
+      // true` flip partway through would prove the retry itself is what
+      // fixed it; `false` (or `true` with `current` still null) for every
+      // single attempt proves it never would have, no matter how long this
+      // waited.
+      Log.debug(
+        LogSubsystem.plugin,
+        'session_capture: navigator poll',
+        data: {
+          'attempt': attempts,
+          'elapsedMs': stopwatch.elapsedMilliseconds,
+          'shellRegistered': registered,
+          'foundNavigator': navigator != null,
+        },
+      );
+      if (navigator != null) {
+        Log.info(
+          LogSubsystem.plugin,
+          'session_capture: found a shell navigator',
+          data: {'attempts': attempts, 'elapsedMs': stopwatch.elapsedMilliseconds},
+        );
+        return navigator;
+      }
       if (DateTime.now().isAfter(deadline)) {
         // Real diagnostics rather than a second guess: `isRegistered` tells
         // apart "no shell is alive at all" from "a shell is alive but its
         // GlobalKey never attached," which are different bugs with different
-        // fixes, and this is the only place either has ever been observed
-        // for longer than a single frame.
+        // fixes.
         Log.warn(
           LogSubsystem.plugin,
           'session_capture: gave up waiting for a shell navigator',
           data: {
             'attempts': attempts,
-            'shellRegistered': ShellNavigation.isRegistered,
+            'elapsedMs': stopwatch.elapsedMilliseconds,
+            'shellRegistered': registered,
             'hasBuiltAFrame': WidgetsBinding.instance.rootElement != null,
             'platform': Platform.operatingSystem,
           },

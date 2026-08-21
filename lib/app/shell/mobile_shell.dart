@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/diagnostics/log.dart';
+import '../../core/diagnostics/log_event.dart';
 import '../../core/utils/haptics.dart';
 import '../../core/utils/touch.dart';
 import '../../design/design.dart';
@@ -100,6 +102,15 @@ class _MobileShellState extends State<MobileShell>
     // And lets a screen inside one tab send somebody to another, which is the
     // only honest way to say "go to your library" from the sync screen.
     ShellNavigation.registerTabs(_goToTab);
+    // `identityHashCode` here is what makes two log lines fifteen seconds
+    // apart provably the same (or a different) shell instance — plain
+    // "MobileShell registered" twice tells you it happened twice, not
+    // whether the second one replaced the first mid-flow.
+    Log.debug(
+      LogSubsystem.ui,
+      'MobileShell registered its navigator resolver',
+      data: {'instance': identityHashCode(this)},
+    );
   }
 
   /// Shows a tab, from outside the tab bar.
@@ -119,6 +130,11 @@ class _MobileShellState extends State<MobileShell>
 
   @override
   void dispose() {
+    Log.debug(
+      LogSubsystem.ui,
+      'MobileShell unregistered its navigator resolver',
+      data: {'instance': identityHashCode(this)},
+    );
     ShellNavigation.register(null);
     ShellNavigation.registerTabs(null);
     WidgetsBinding.instance.removeObserver(this);
