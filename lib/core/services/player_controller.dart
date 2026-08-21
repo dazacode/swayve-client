@@ -201,7 +201,31 @@ class PlayerController extends ChangeNotifier {
   })  : _library = library,
         _db = database,
         _nativeCrossfade = nativeCrossfade,
-        _player = player ?? AudioPlayer(audioLoadConfiguration: _buffering) {
+        _player = player ??
+            AudioPlayer(
+              audioLoadConfiguration: _buffering,
+              // just_audio's own built-in interruption handling is switched
+              // off, in favour of [_onInterruption] and [SoundController]'s
+              // route-based pause-on-unplug, which is what left on would
+              // fight below.
+              //
+              // On the interruption side, just_audio's default treats
+              // [AudioInterruptionType.unknown] as a pause exactly the way
+              // [_onInterruption] used to and no longer does — see that
+              // method's doc comment for why that reads a plain background
+              // swipe as a reason to stop. Left on, the engine would still
+              // pause itself on every one, underneath [_onInterruption],
+              // regardless of anything decided there.
+              //
+              // On the route side, it pauses on every `becomingNoisyEvent`
+              // (headphones pulled out) unconditionally — which is the
+              // built-in version of what [SoundController.pauseOnUnplug]
+              // already does, deliberately, as a setting somebody can turn
+              // off. Left on, turning that setting off would stop nothing:
+              // the engine would keep pausing on unplug regardless of what
+              // the switch said.
+              handleInterruptions: false,
+            ) {
     _restorePreferences();
 
     _indexSubscription = _player.currentIndexStream.listen((index) {
@@ -1047,18 +1071,37 @@ class PlayerController extends ChangeNotifier {
   /// the same call [SoundController]'s route handling already makes for a
   /// route returning after `pauseOnUnplug`, and the two are kept consistent on
   /// purpose.
+  ///
+  /// Only [AudioInterruptionType.pause] — Android's unambiguous focus-loss
+  /// signal — calls [pause] directly. [AudioInterruptionType.unknown] does
+  /// not, and that is deliberate rather than an omission: on iOS,
+  /// `audio_session` reports *every* `began` interruption as `unknown`,
+  /// because `AVAudioSessionInterruptionType.began` carries no information
+  /// about whether it deserves a pause or a duck — that distinction only
+  /// exists on `.ended`, via `shouldResume`. That includes real focus loss
+  /// (a call, Siri) — but it is also what a phone reports when this app is
+  /// simply being backgrounded, with nothing else asking for the speaker at
+  /// all. Calling [pause] here treated every background swipe as if
+  /// somebody had tapped pause, which is the opposite of what a background
+  /// playback mode exists for.
+  ///
+  /// Dropping it costs nothing for a genuine interruption: the system
+  /// deactivates this app's session as part of delivering one, which stops
+  /// the engine's own `rate` regardless of anything this method does, and
+  /// [_stateSubscription] already turns that into `isPlaying == false` for
+  /// the UI. What this method decides is only whether *this app* additionally
+  /// tells the engine to stop — which is exactly the part that must not
+  /// happen for a false alarm.
   void _onInterruption(AudioInterruptionEvent event) {
     if (!event.begin) return;
+    if (event.type != AudioInterruptionType.pause) return;
 
-    if (event.type == AudioInterruptionType.pause ||
-        event.type == AudioInterruptionType.unknown) {
-      Log.info(
-        LogSubsystem.playback,
-        'Paused for an audio interruption',
-        data: {'type': event.type.name},
-      );
-      unawaited(pause());
-    }
+    Log.info(
+      LogSubsystem.playback,
+      'Paused for an audio interruption',
+      data: {'type': event.type.name},
+    );
+    unawaited(pause());
     // AudioInterruptionType.duck: intentionally a no-op — no volume control
     // exists on this controller today and duck events are rare for a
     // foreground music app.
