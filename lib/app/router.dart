@@ -341,6 +341,13 @@ abstract final class ShellNavigation {
 
   static NavigatorState? get current => _resolver?.call();
 
+  /// Whether a shell has registered at all — as opposed to having registered
+  /// and then answered `null` (its own navigator not yet attached). Callers
+  /// diagnosing why [current] came back `null` need to tell those two apart:
+  /// no shell alive at all is a different bug from a shell that is alive but
+  /// whose `GlobalKey` hasn't attached.
+  static bool get isRegistered => _resolver != null;
+
   /// Lets whichever shell is running be told which destination to show.
   ///
   /// Both shells register: the phone's three tabs and the desktop's eight

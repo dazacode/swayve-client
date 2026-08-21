@@ -50,6 +50,8 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
 import '../../app/router.dart' show ShellNavigation;
+import '../diagnostics/log.dart';
+import '../diagnostics/log_event.dart';
 import '../widgets/session_capture_view.dart';
 
 /// The real, platform-backed [SwayveSessionCaptureController].
@@ -240,10 +242,27 @@ class SessionCaptureController implements SwayveSessionCaptureController {
     const pollInterval = Duration(milliseconds: 100);
     const giveUpAfter = Duration(seconds: 3);
     final deadline = DateTime.now().add(giveUpAfter);
+    var attempts = 0;
     while (true) {
       final navigator = ShellNavigation.current;
       if (navigator != null) return navigator;
+      attempts++;
       if (DateTime.now().isAfter(deadline)) {
+        // Real diagnostics rather than a second guess: `isRegistered` tells
+        // apart "no shell is alive at all" from "a shell is alive but its
+        // GlobalKey never attached," which are different bugs with different
+        // fixes, and this is the only place either has ever been observed
+        // for longer than a single frame.
+        Log.warn(
+          LogSubsystem.plugin,
+          'session_capture: gave up waiting for a shell navigator',
+          data: {
+            'attempts': attempts,
+            'shellRegistered': ShellNavigation.isRegistered,
+            'hasBuiltAFrame': WidgetsBinding.instance.rootElement != null,
+            'platform': Platform.operatingSystem,
+          },
+        );
         throw const SwayvePluginUnavailableException(
           'The app is not ready to present a sign-in view yet.',
         );

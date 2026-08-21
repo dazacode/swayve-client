@@ -241,6 +241,13 @@ class _PluginAuthPanelState extends State<_PluginAuthPanel> {
   bool? _showFields;
   bool? _lastSignedIn;
 
+  /// Set once someone taps "Enter the cookie manually instead" on a failed
+  /// automatic sign-in. Sticky for the rest of this panel's life — once
+  /// automatic capture hasn't worked, offering it again on every rebuild
+  /// instead of remembering the choice would undo the whole point of the
+  /// escape hatch.
+  bool _forceManualEntry = false;
+
   @override
   Widget build(BuildContext context) {
     // `PluginManager` is read here for [PluginManager.contextFor] — the
@@ -322,10 +329,13 @@ class _PluginAuthPanelState extends State<_PluginAuthPanel> {
                   : CrossFadeState.showSecond,
               firstChild:
                   widget.plugin.supportsSessionCapture &&
-                      (Platform.isAndroid || Platform.isIOS)
+                      (Platform.isAndroid || Platform.isIOS) &&
+                      !_forceManualEntry
                   ? _SessionCaptureSignIn(
                       plugin: widget.plugin,
                       pluginContext: pluginContext,
+                      onUseManualEntry: () =>
+                          setState(() => _forceManualEntry = true),
                     )
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -543,10 +553,18 @@ class _SessionCaptureSignIn extends StatefulWidget {
   const _SessionCaptureSignIn({
     required this.plugin,
     required this.pluginContext,
+    required this.onUseManualEntry,
   });
 
   final InstalledPlugin plugin;
   final PluginHostContext pluginContext;
+
+  /// Escape hatch to the classic cookie-paste fields, offered once
+  /// [_signIn] has actually failed. Automatic capture is meant to be the
+  /// better path, not the only one — a plugin, platform or device this
+  /// hasn't been exercised against yet should still leave someone able to
+  /// finish signing in, not stuck rereading the same error.
+  final VoidCallback onUseManualEntry;
 
   @override
   State<_SessionCaptureSignIn> createState() => _SessionCaptureSignInState();
@@ -589,6 +607,19 @@ class _SessionCaptureSignInState extends State<_SessionCaptureSignIn> {
               _result!,
               style: AppType.metadata.copyWith(
                 color: _resultIsError ? music.negative : music.positive,
+              ),
+            ),
+          ],
+          if (_resultIsError) ...[
+            const SizedBox(height: AppSpace.xxs),
+            GestureDetector(
+              onTap: widget.onUseManualEntry,
+              child: Text(
+                'Enter the cookie manually instead',
+                style: AppType.metadata.copyWith(
+                  color: music.accent,
+                  decoration: TextDecoration.underline,
+                ),
               ),
             ),
           ],
