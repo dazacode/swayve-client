@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:audio_session/audio_session.dart';
@@ -1062,6 +1063,41 @@ class PlayerController extends ChangeNotifier {
         'bufferedMs': _player.bufferedPosition.inMilliseconds,
       },
     );
+    // TEMPORARY DIAGNOSTIC — tests the theory that the engine's own clock
+    // keeps ticking (as the log above already shows it does) while iOS
+    // silences actual output because this app isn't recognised as the
+    // system's current Now Playing session. `secondaryAudioShouldBeSilencedHint`
+    // is exactly the API Apple ties to that: true means "you're still active,
+    // but something else owns Now Playing and you should mute yourself."
+    // Fire-and-forget: platform channel calls are async and nothing here
+    // should delay the lifecycle callback that triggered it. Remove once the
+    // swipe-up-pauses-audio bug is found.
+    if (Platform.isIOS) {
+      unawaited(() async {
+        try {
+          final session = AVAudioSession();
+          final category = await session.category;
+          final active = await session.isOtherAudioPlaying;
+          final silenced = await session.secondaryAudioShouldBeSilencedHint;
+          Log.debug(
+            LogSubsystem.playback,
+            'AVAudioSession snapshot',
+            data: {
+              'state': state,
+              'category': category.rawValue,
+              'otherAudioPlaying': active,
+              'secondaryAudioShouldBeSilenced': silenced,
+            },
+          );
+        } catch (error) {
+          Log.debug(
+            LogSubsystem.playback,
+            'AVAudioSession snapshot failed',
+            data: {'state': state, 'error': error.toString()},
+          );
+        }
+      }());
+    }
   }
 
   Future<void> next() async {
