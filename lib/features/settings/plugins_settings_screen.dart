@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
@@ -64,7 +65,8 @@ class _EmptyPlugins extends StatelessWidget {
     final manager = context.watch<PluginManager>();
     return EmptyState(
       headline: 'NO\nPLUGINS.',
-      message: 'Paste the GitHub repository of a plugin to add a source, or '
+      message:
+          'Paste the GitHub repository of a plugin to add a source, or '
           'import a .swayveplugin bundle from this device.',
       actionLabel: manager.isBusy ? null : 'Add plugin…',
       onAction: manager.isBusy ? null : () => addPlugin(context),
@@ -90,8 +92,9 @@ class _InstalledSection extends StatelessWidget {
         SettingsAction(
           label: 'Add from GitHub…',
           busy: manager.isBusy,
-          onPressed:
-              manager.isBusy ? null : () => importPluginFromGitHub(context),
+          onPressed: manager.isBusy
+              ? null
+              : () => importPluginFromGitHub(context),
         ),
         SettingsAction(
           label: 'Import file…',
@@ -141,12 +144,18 @@ class _PluginRow extends StatelessWidget {
     // Only a plugin that declared `authentication` gets an account panel at
     // all — every other plugin's row is exactly what it was before this
     // capability existed.
-    if (!manager.declaresCapability(plugin.id, SwayveCapability.authentication)) {
+    if (!manager.declaresCapability(
+      plugin.id,
+      SwayveCapability.authentication,
+    )) {
       return row;
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [row, _PluginAuthPanel(plugin: plugin)],
+      children: [
+        row,
+        _PluginAuthPanel(plugin: plugin),
+      ],
     );
   }
 
@@ -248,7 +257,8 @@ class _PluginAuthPanelState extends State<_PluginAuthPanel> {
     final authState = catalog.authStateFor(widget.plugin.id);
     final music = context.music;
     final signedIn = authState?.isSignedIn ?? false;
-    final needsReauth = authState?.status == SwayveAuthStatus.expired ||
+    final needsReauth =
+        authState?.status == SwayveAuthStatus.expired ||
         authState?.status == SwayveAuthStatus.failed;
 
     if (_lastSignedIn == null) {
@@ -326,8 +336,6 @@ class _PluginAuthPanelState extends State<_PluginAuthPanel> {
                     'your Google account.',
                     style: AppType.caption.copyWith(color: music.textSecondary),
                   ),
-                  const SizedBox(height: AppSpace.sm),
-                  const _CookieCaptureHelp(),
                 ],
               ),
               secondChild: const SizedBox(width: double.infinity),
@@ -362,7 +370,10 @@ class _PluginAuthPanelState extends State<_PluginAuthPanel> {
 /// credential store there is nothing to gain by keeping a second, unmasked
 /// copy of it sitting in a controller, and every real reason to not.
 class _SecretSettingField extends StatefulWidget {
-  const _SecretSettingField({required this.pluginContext, required this.setting});
+  const _SecretSettingField({
+    required this.pluginContext,
+    required this.setting,
+  });
 
   final PluginHostContext pluginContext;
 
@@ -431,6 +442,7 @@ class _SecretSettingFieldState extends State<_SecretSettingField> {
               ),
             ),
           ],
+          ..._captureHelpFor(widget.setting['id'] as String?),
         ],
       ),
     );
@@ -454,7 +466,9 @@ class _SecretSettingFieldState extends State<_SecretSettingField> {
       _controller.clear();
 
       final providers = widget.pluginContext.registeredAuthProviders;
-      final state = providers.isEmpty ? null : await providers.first.authenticate();
+      final state = providers.isEmpty
+          ? null
+          : await providers.first.authenticate();
       if (!mounted) return;
 
       // A successful sign-in makes `_PluginAuthPanel` remove this entire
@@ -464,7 +478,9 @@ class _SecretSettingFieldState extends State<_SecretSettingField> {
       // tearing down a focused subtree's semantics node mid-frame, which is
       // otherwise a real crash (`_RenderObjectSemantics` null-checks a
       // geometry it expected the about-to-be-removed node to still have).
-      if (state?.isSignedIn ?? false) FocusManager.instance.primaryFocus?.unfocus();
+      if (state?.isSignedIn ?? false) {
+        FocusManager.instance.primaryFocus?.unfocus();
+      }
 
       setState(() {
         if (state == null) {
@@ -475,7 +491,7 @@ class _SecretSettingFieldState extends State<_SecretSettingField> {
           _result = state.isSignedIn
               ? 'Connected as ${state.accountLabel ?? 'your account'}.'
               : (state.message ??
-                  "That didn't work — make sure you copied the whole value.");
+                    "That didn't work — make sure you copied the whole value.");
         }
       });
     } catch (_) {
@@ -489,6 +505,23 @@ class _SecretSettingFieldState extends State<_SecretSettingField> {
     }
   }
 }
+
+/// The capture help shown beneath one `secret` field, keyed by the
+/// setting's own `id`.
+///
+/// Kept here rather than in the manifest: every `secret` setting this build
+/// knows how to help with is still just these two, and a per-setting host
+/// widget is far less machinery than a manifest-declared capture method
+/// would be for two cases. A third plugin needing the same treatment is the
+/// point at which that trade flips.
+List<Widget> _captureHelpFor(String? settingId) => switch (settingId) {
+  'session_cookie' => const [
+    SizedBox(height: AppSpace.sm),
+    _CookieCaptureHelp(),
+  ],
+  'page_id' => const [SizedBox(height: AppSpace.sm), _PageIdCaptureHelp()],
+  _ => const [],
+};
 
 /// Explains how to pull a working session cookie out of a browser's own
 /// DevTools, for a `secret` setting whose description names the site it
@@ -521,6 +554,97 @@ class _CookieCaptureHelp extends StatelessWidget {
     );
   }
 }
+
+/// The value a `page_id` setting wants is a channel identity, not a cookie —
+/// unlike [_CookieCaptureHelp]'s subject, it lives in `window.ytcfg.data_`
+/// (or the older `yt.config_`), which is ordinary page-readable JavaScript
+/// state rather than an `HttpOnly` cookie. A bookmarklet genuinely works
+/// here for exactly the reason it cannot for the session cookie above.
+///
+/// [_pageIdBookmarklet] reads `DELEGATED_SESSION_ID` directly when present,
+/// and otherwise parses it out of `DATASYNC_ID` — documented as
+/// `"delegated_id||user_id"` for a secondary/brand channel, or
+/// `"user_id||"` (nothing before the `||`) for the account's own default
+/// channel. See yt-dlp's `_extract_delegated_session_id` /
+/// `_parse_data_sync_id`, the same extraction this mirrors. Finding neither
+/// half means there is no secondary channel to select, so the bookmarklet
+/// says so instead of showing an empty box.
+class _PageIdCaptureHelp extends StatelessWidget {
+  const _PageIdCaptureHelp();
+
+  @override
+  Widget build(BuildContext context) {
+    final music = context.music;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          "This one's ordinary page data, not a protected cookie — a "
+          'bookmarklet can read it directly.',
+          style: AppType.metadata.copyWith(color: music.textSecondary),
+        ),
+        const SizedBox(height: AppSpace.xxs),
+        Text(
+          '1. Copy the bookmarklet below.\n'
+          '2. Create a new browser bookmark and paste it as the URL '
+          '(bookmark manager, not the address bar).\n'
+          '3. Open music.youtube.com, signed in, and click that bookmark.',
+          style: AppType.metadata.copyWith(color: music.textSecondary),
+        ),
+        const SizedBox(height: AppSpace.xxs),
+        SettingsAction(
+          label: 'Copy bookmarklet',
+          tone: SettingsActionTone.quiet,
+          onPressed: () async {
+            await Clipboard.setData(
+              const ClipboardData(text: _pageIdBookmarklet),
+            );
+            if (context.mounted) {
+              showAppMessage(context, 'Bookmarklet copied.');
+            }
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// See [_PageIdCaptureHelp] for what this does and why it can work at all.
+const String _pageIdBookmarklet =
+    "javascript:(function(){"
+    "var cfg=(window.ytcfg&&window.ytcfg.data_)||(window.yt&&window.yt.config_)||{};"
+    "var pageId=cfg.DELEGATED_SESSION_ID||null;"
+    "if(!pageId&&cfg.DATASYNC_ID){"
+    "var parts=String(cfg.DATASYNC_ID).split('||');"
+    "if(parts[1])pageId=parts[0];"
+    "}"
+    "var overlay=document.createElement('div');"
+    "overlay.style.cssText='position:fixed;inset:10px;z-index:2147483647;"
+    "background:#111;color:#0f0;font:13px monospace;padding:12px;overflow:auto;"
+    "border:2px solid #0f0;';"
+    "var note=document.createElement('div');"
+    "note.style.marginBottom='8px';"
+    "overlay.appendChild(note);"
+    "if(pageId){"
+    "note.textContent='Swayve channel ID — select all (Ctrl+A) and copy "
+    "(Ctrl+C), then paste it into Swayve. Click outside this box to close it.';"
+    "var ta=document.createElement('textarea');"
+    "ta.value=pageId;"
+    "ta.style.cssText='width:100%;height:2.4em;background:#111;color:#0f0;"
+    "font:13px monospace;';"
+    "overlay.appendChild(ta);"
+    "overlay.addEventListener('click',function(e){if(e.target===overlay)overlay.remove();});"
+    "document.body.appendChild(overlay);"
+    "ta.focus();"
+    "ta.select();"
+    "}else{"
+    "note.textContent='No secondary channel here — you\\'re already on "
+    "your account\\'s default channel. Leave Swayve\\'s channel ID field "
+    "blank.';"
+    "overlay.addEventListener('click',function(){overlay.remove();});"
+    "document.body.appendChild(overlay);"
+    "}"
+    "})();";
 
 /// Picks a `.swayveplugin` file, shows what it would grant, and imports it on
 /// confirmation.
@@ -572,7 +696,7 @@ Future<void> importPlugin(BuildContext context) async {
     showAppMessage(
       context,
       "This phone wouldn't open its file browser. Try again, or add a plugin "
-          'from a link instead.',
+      'from a link instead.',
       isError: true,
     );
     return;
@@ -661,7 +785,8 @@ Future<void> importPluginFromGitHub(BuildContext context) async {
   final input = await showAdaptivePrompt(
     context,
     title: 'Add from GitHub',
-    message: 'Paste the address of a public repository that publishes a '
+    message:
+        'Paste the address of a public repository that publishes a '
         'Swayve plugin.',
     hint: 'github.com/owner/repo',
     confirmLabel: 'Find',
@@ -691,7 +816,8 @@ Future<void> importPluginFromGitHub(BuildContext context) async {
   final confirmed = await showAdaptiveConfirm(
     context,
     title: 'Import ${manifest.name}?',
-    message: 'v${manifest.version}, from ${chosen.location}.\n\n'
+    message:
+        'v${manifest.version}, from ${chosen.location}.\n\n'
         '${permissions.isEmpty ? '${manifest.name} asks for no special access.' : '${manifest.name} will be able to:\n${permissions.map((p) => '• $p').join('\n')}'}',
     confirmLabel: 'Import',
   );
