@@ -422,8 +422,8 @@ class PluginCatalog extends ChangeNotifier {
   /// [MusicLibrary] there is no count in here, so this is a handful of map
   /// reads per plugin and can be asked for freely.
   List<PluginSearchAbility> get searchAbilities => [
-        for (final entry in _plugins.active) _abilityOf(entry),
-      ];
+    for (final entry in _plugins.active) _abilityOf(entry),
+  ];
 
   /// What [pluginId] declared, or null when no such plugin is running.
   PluginSearchAbility? searchAbilityFor(String pluginId) {
@@ -466,9 +466,9 @@ class PluginCatalog extends ChangeNotifier {
     // Under `search.contentTypes` where a manifest groups its search keys, and
     // at the top level where it does not. Both spellings are in the wild and
     // neither is worth making an author guess.
-    final declared =
-        search is Map ? (search['contentTypes'] ?? manifest['contentTypes'])
-            : manifest['contentTypes'];
+    final declared = search is Map
+        ? (search['contentTypes'] ?? manifest['contentTypes'])
+        : manifest['contentTypes'];
     if (declared is! List) return defaultPluginContentTypes;
 
     final types = <SearchContentType>{};
@@ -558,8 +558,9 @@ class PluginCatalog extends ChangeNotifier {
   bool get isSearchingMore => _searchingMore;
 
   /// Whether any plugin has more of this answer to give.
-  bool get hasMoreResults => _searchCursors.values
-      .any((cursors) => cursors.any((cursor) => cursor != null));
+  bool get hasMoreResults => _searchCursors.values.any(
+    (cursors) => cursors.any((cursor) => cursor != null),
+  );
 
   /// Takes the next page of the search already run.
   ///
@@ -619,11 +620,7 @@ class PluginCatalog extends ChangeNotifier {
 
     final answers = await Future.wait([
       for (final entry in sources)
-        _searchOne(
-          entry,
-          query,
-          more ? _searchCursors[entry.plugin.id] : null,
-        ),
+        _searchOne(entry, query, more ? _searchCursors[entry.plugin.id] : null),
     ]);
     if (generation != _searchGeneration) {
       if (more) _searchingMore = false;
@@ -877,9 +874,7 @@ class PluginCatalog extends ChangeNotifier {
     if (file.existsSync() && file.lengthSync() > 0) return path;
 
     try {
-      final response = await _http
-          .get(image)
-          .timeout(SwayveTimeouts.request);
+      final response = await _http.get(image).timeout(SwayveTimeouts.request);
       if (response.statusCode != 200 || response.bodyBytes.isEmpty) return null;
       await file.parent.create(recursive: true);
       await file.writeAsBytes(response.bodyBytes);
@@ -1211,7 +1206,10 @@ class PluginCatalog extends ChangeNotifier {
         // album, so `albumArtist` stays null and every row keeps its own.
         for (final provider in entry.context.registeredPlaylistProviders) {
           final page = await provider
-              .playlistTracks(id, const SwayveBrowseRequest(limit: _browseLimit))
+              .playlistTracks(
+                id,
+                const SwayveBrowseRequest(limit: _browseLimit),
+              )
               .timeout(SwayveTimeouts.operation);
           if (page.items.isNotEmpty) {
             tracks = page.items;
@@ -1240,8 +1238,7 @@ class PluginCatalog extends ChangeNotifier {
 
     if (tracks.isNotEmpty) {
       final found = [
-        for (final track in tracks)
-          (track: track, pluginId: entry.plugin.id),
+        for (final track in tracks) (track: track, pluginId: entry.plugin.id),
       ];
       _file(found, albumArtist: albumArtist);
       unawaited(_fillArtwork(found));
@@ -1302,8 +1299,10 @@ class PluginCatalog extends ChangeNotifier {
     if (entry == null) return;
 
     final providers = entry.context.registeredArtistActivityProviders;
-    final state =
-        _artistActivity.putIfAbsent(artistMediaId, _ArtistActivity.new);
+    final state = _artistActivity.putIfAbsent(
+      artistMediaId,
+      _ArtistActivity.new,
+    );
     if (state.loading || state.asked) return;
     if (providers.isEmpty) {
       state.asked = true;
@@ -1425,13 +1424,11 @@ class PluginCatalog extends ChangeNotifier {
 
     if (likedFound.isNotEmpty) {
       final ids = _file(likedFound);
-      state.likedTrackIds =
-          more ? [...state.likedTrackIds, ...ids] : ids;
+      state.likedTrackIds = more ? [...state.likedTrackIds, ...ids] : ids;
     }
     if (repostedFound.isNotEmpty) {
       final ids = _file(repostedFound);
-      state.repostedTrackIds =
-          more ? [...state.repostedTrackIds, ...ids] : ids;
+      state.repostedTrackIds = more ? [...state.repostedTrackIds, ...ids] : ids;
     }
     notifyListeners();
     if (likedFound.isNotEmpty || repostedFound.isNotEmpty) {
@@ -1483,10 +1480,20 @@ class PluginCatalog extends ChangeNotifier {
   /// Idempotent per session for the same reason [browse] is — a plugin's
   /// liked songs do not need re-fetching every time this is asked for again
   /// this session; see [resyncLikedSongs] for the path that ignores that.
+  ///
+  /// Pages all the way through, not just the first — see
+  /// [_syncLikedToCompletion] for why "signed in" has to mean "the whole
+  /// library", not "the first hundred songs and a button somebody has to
+  /// find".
   Future<void> syncLikedSongs(String pluginId) =>
-      _syncLiked(pluginId, more: false);
+      _syncLikedToCompletion(pluginId);
 
   /// Takes the next page of [pluginId]'s liked songs.
+  ///
+  /// What `Load more` calls directly — under ordinary sign-in, [syncLikedSongs]
+  /// has already paged through everything itself, so by the time anyone can
+  /// see that button, it means "the last automatic page failed; try the next
+  /// one" rather than "here is the rest, load it yourself".
   Future<void> syncMoreLikedSongs(String pluginId) =>
       _syncLiked(pluginId, more: true);
 
@@ -1498,9 +1505,42 @@ class PluginCatalog extends ChangeNotifier {
   /// pull-to-refresh is the user saying "check again", and applying the
   /// once-per-session guard to that gesture would make the one gesture whose
   /// entire meaning is "re-ask" the one gesture that quietly does nothing.
+  /// Pages to completion for the same reason [syncLikedSongs] does.
   Future<void> resyncLikedSongs(String pluginId) {
     _likedSync.remove(pluginId);
-    return _syncLiked(pluginId, more: false);
+    return _syncLikedToCompletion(pluginId);
+  }
+
+  /// A pathological-response safety valve on how many pages
+  /// [_syncLikedToCompletion] will follow in one go — not a real-world
+  /// limit. A plugin's own page size is whatever it answers with regardless
+  /// of [_browseLimit]'s hint (YouTube Music's has been observed at roughly
+  /// a hundred items), so this is tens of thousands of liked songs at
+  /// minimum; nothing about a genuine account should ever reach it, only a
+  /// plugin whose continuation cursor never actually terminates.
+  static const int _maxLikedSyncPages = 500;
+
+  /// Pages through the whole of [pluginId]'s liked songs rather than
+  /// stopping after one page and leaving the rest behind a `Load more`
+  /// button nobody asked to find. The moment this is meant to serve —
+  /// signing in and having your library actually be there — is exactly the
+  /// moment `[syncLikedSongs]`'s own doc comment describes; stopping at
+  /// [_browseLimit] items would make that moment a lie for anyone whose
+  /// library is bigger than one page, which for a service like this one is
+  /// most people.
+  ///
+  /// Stops early on the first failure, same as a single [_syncLiked] call
+  /// would — [hasMoreLikedSongs] stays true and [likedSongsSyncFailure]
+  /// carries the reason, so `Load more` picks up from exactly where this
+  /// left off rather than restarting.
+  Future<void> _syncLikedToCompletion(String pluginId) async {
+    await _syncLiked(pluginId, more: false);
+    var pages = 0;
+    while (hasMoreLikedSongs(pluginId) &&
+        likedSongsSyncFailure(pluginId) == null &&
+        ++pages < _maxLikedSyncPages) {
+      await _syncLiked(pluginId, more: true);
+    }
   }
 
   Future<void> _syncLiked(String pluginId, {required bool more}) async {
@@ -1786,33 +1826,33 @@ class PluginCatalog extends ChangeNotifier {
     Log.warn(
       LogSubsystem.plugin,
       'Plugin call failed',
-      data: {
-        'plugin': pluginId,
-        'operation': operation,
-        'code': ?code,
-      },
+      data: {'plugin': pluginId, 'operation': operation, 'code': ?code},
       error: error,
     );
 
     return switch (code) {
-      'plugin_unavailable' => "$pluginName isn't answering right now. "
-          'Try again in a moment.',
-      'plugin_timeout' => '$pluginName took too long to answer. '
-          'Try again in a moment.',
+      'plugin_unavailable' =>
+        "$pluginName isn't answering right now. "
+            'Try again in a moment.',
+      'plugin_timeout' =>
+        '$pluginName took too long to answer. '
+            'Try again in a moment.',
       'plugin_cancelled' => '$pluginName was still looking when this stopped.',
-      'plugin_auth_required' =>
-        'Sign in to $pluginName to see what it has.',
-      'plugin_rate_limited' => '$pluginName is asking Swayve to slow down. '
-          'Give it a minute and try again.',
+      'plugin_auth_required' => 'Sign in to $pluginName to see what it has.',
+      'plugin_rate_limited' =>
+        '$pluginName is asking Swayve to slow down. '
+            'Give it a minute and try again.',
       'plugin_unsupported' => "$pluginName doesn't offer this.",
       'permission_denied' => "$pluginName isn't allowed to do this.",
       'incompatible_api' => '$pluginName needs a newer version of Swayve.',
       // Both the SDK's own malformed-response code and anything this host has
       // not heard of. See the doc comment above.
-      _ when code != null => '$pluginName sent something Swayve could not read.',
+      _ when code != null =>
+        '$pluginName sent something Swayve could not read.',
       _ => switch (error) {
-        TimeoutException() => '$pluginName took too long to answer. '
-            'Try again in a moment.',
+        TimeoutException() =>
+          '$pluginName took too long to answer. '
+              'Try again in a moment.',
         _ => '$pluginName could not be reached.',
       },
     };
@@ -1848,7 +1888,9 @@ String _fingerprint(Uri image) =>
 
 String pluginArtworkKey(String mediaIdUri) {
   final id = SwayveMediaId.tryParse(mediaIdUri);
-  return id == null ? mediaIdUri.hashCode.toRadixString(16) : pluginTrackHash(id);
+  return id == null
+      ? mediaIdUri.hashCode.toRadixString(16)
+      : pluginTrackHash(id);
 }
 
 class _PluginAnswer {

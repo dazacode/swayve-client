@@ -137,8 +137,9 @@ final class FakeSearchProvider implements SwayveSearchProvider {
     // cursor wrong should fail on the results it asserts rather than on an
     // index nobody can see.
     final String? cursor = query.cursor;
-    final int index =
-        cursor == null ? 0 : int.tryParse(cursor.split('-').last) ?? 0;
+    final int index = cursor == null
+        ? 0
+        : int.tryParse(cursor.split('-').last) ?? 0;
     if (index >= scripted.length) return SwayveSearchResult.empty;
 
     return SwayveSearchResult(
@@ -337,7 +338,9 @@ final class FakeArtistActivityProvider implements SwayveArtistActivityProvider {
     likedLookups.add(artistId);
     final Object? thrown = failure;
     if (thrown != null) throw thrown;
-    if (_likedCalls >= likedPages.length) return const SwayvePage<SwayveTrack>();
+    if (_likedCalls >= likedPages.length) {
+      return const SwayvePage<SwayveTrack>();
+    }
     final items = likedPages[_likedCalls];
     _likedCalls++;
     return SwayvePage<SwayveTrack>(
@@ -362,8 +365,9 @@ final class FakeArtistActivityProvider implements SwayveArtistActivityProvider {
     _repostedCalls++;
     return SwayvePage<SwayveTrack>(
       items: items,
-      cursor:
-          _repostedCalls < repostedPages.length ? 'reposted-$_repostedCalls' : null,
+      cursor: _repostedCalls < repostedPages.length
+          ? 'reposted-$_repostedCalls'
+          : null,
     );
   }
 }
@@ -378,12 +382,19 @@ final class FakeLibraryProvider implements SwayveLibraryProvider {
   FakeLibraryProvider({
     this.likedPages = const <List<SwayveTrack>>[],
     this.failure,
+    this.failAtPage,
   });
 
   List<List<SwayveTrack>> likedPages;
 
-  /// Thrown instead of answering, when set.
+  /// Thrown instead of answering every call, when set.
   Object? failure;
+
+  /// Thrown instead of answering, but only once [_pagesGiven] reaches this
+  /// many — lets a test simulate the page *after* some already-succeeded
+  /// ones failing, the way an automatic multi-page sync stopping partway
+  /// through actually happens, rather than every call failing alike.
+  int? failAtPage;
 
   /// How many times [likedTracks] has been called, including ones that
   /// threw — what a test watches to prove the catalogue does not re-ask.
@@ -401,9 +412,14 @@ final class FakeLibraryProvider implements SwayveLibraryProvider {
     SwayveCancellationToken? cancel,
   }) async {
     calls++;
+    if (failAtPage != null && _pagesGiven >= failAtPage!) {
+      throw failure ?? const SwayvePluginUnavailableException('Alpha is down.');
+    }
     final Object? thrown = failure;
     if (thrown != null) throw thrown;
-    if (_pagesGiven >= likedPages.length) return const SwayvePage<SwayveTrack>();
+    if (_pagesGiven >= likedPages.length) {
+      return const SwayvePage<SwayveTrack>();
+    }
     final items = likedPages[_pagesGiven];
     _pagesGiven++;
     return SwayvePage<SwayveTrack>(
