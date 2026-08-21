@@ -10,6 +10,8 @@ import '../audio/equalizer.dart';
 import '../audio/output_route.dart';
 import '../audio/sound_bridge.dart';
 import '../database/app_database.dart';
+import '../diagnostics/log.dart';
+import '../diagnostics/log_event.dart';
 import '../models/track.dart';
 import 'player_controller.dart';
 
@@ -262,6 +264,16 @@ class SoundController extends ChangeNotifier {
     if (previous == route) return;
     _route = route;
 
+    // TEMPORARY DIAGNOSTIC — this method used to change the route silently;
+    // logged now so a background-pause report can show whether a route
+    // change (rather than an interruption) is what triggers pauseOnUnplug.
+    // Remove once the swipe-up-pauses-audio bug is found.
+    Log.debug(
+      LogSubsystem.playback,
+      'Route changed',
+      data: {'from': previous.kind.name, 'to': route.kind.name},
+    );
+
     // A route report carries the rate the output is running at. Filters
     // designed for a different one would sit at the wrong frequencies, so this
     // is what drives the redesign below rather than being merely displayed.
@@ -277,7 +289,7 @@ class SoundController extends ChangeNotifier {
         previous.kind != OutputKind.speaker &&
         route.kind == OutputKind.speaker &&
         (_player?.isPlaying ?? false)) {
-      unawaited(_player?.pause());
+      unawaited(_player?.pause(reason: 'route_unplug'));
     }
 
     if (apply) unawaited(_apply());

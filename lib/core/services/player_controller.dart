@@ -1008,7 +1008,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> togglePlayPause() async {
     if (!hasTrack) return;
     if (_player.playing) {
-      await _player.pause();
+      await pause(reason: 'toggle');
     } else {
       _requestPlay();
     }
@@ -1033,8 +1033,12 @@ class PlayerController extends ChangeNotifier {
   /// Separate from [togglePlayPause] because the reason for pausing sometimes
   /// comes from outside the transport controls — headphones being unplugged,
   /// for instance — and those callers must not accidentally start playback.
-  Future<void> pause() async {
+  Future<void> pause({String reason = 'unspecified'}) async {
     if (!_player.playing) return;
+    // TEMPORARY DIAGNOSTIC — every caller of pause() now says why, so a
+    // background-pause report can show which one actually fired. Remove
+    // once the swipe-up-pauses-audio bug is found.
+    Log.debug(LogSubsystem.playback, 'pause() called', data: {'reason': reason});
     await _player.pause();
     notifyListeners();
   }
@@ -1093,6 +1097,16 @@ class PlayerController extends ChangeNotifier {
   /// tells the engine to stop — which is exactly the part that must not
   /// happen for a false alarm.
   void _onInterruption(AudioInterruptionEvent event) {
+    // TEMPORARY DIAGNOSTIC — logs every interruption event, begin or end,
+    // regardless of type, so a background-pause report can show whether this
+    // stream fired at all. Remove once the swipe-up-pauses-audio bug is
+    // confirmed to have a different cause than the interruption stream.
+    Log.debug(
+      LogSubsystem.playback,
+      'Interruption event',
+      data: {'begin': event.begin, 'type': event.type.name},
+    );
+
     if (!event.begin) return;
     if (event.type != AudioInterruptionType.pause) return;
 
@@ -1101,7 +1115,7 @@ class PlayerController extends ChangeNotifier {
       'Paused for an audio interruption',
       data: {'type': event.type.name},
     );
-    unawaited(pause());
+    unawaited(pause(reason: 'interruption'));
     // AudioInterruptionType.duck: intentionally a no-op — no volume control
     // exists on this controller today and duck events are rare for a
     // foreground music app.
@@ -1288,7 +1302,7 @@ class PlayerController extends ChangeNotifier {
     _sleepTimer = Timer(duration, () {
       _sleepTimer = null;
       _sleepAt = null;
-      unawaited(_player.pause());
+      unawaited(pause(reason: 'sleep_timer'));
       notifyListeners();
     });
     notifyListeners();
