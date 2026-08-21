@@ -2,8 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
-    show SwayveCapability;
+import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart' show SwayveCapability;
 
 import '../../app/router.dart';
 import '../../core/models/artist_profile.dart';
@@ -113,9 +112,9 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
     // Likes and reposts are not something every plugin has — SoundCloud does,
     // most don't — so this only fires for one that actually declared it.
     if (!context.read<PluginManager>().declaresCapability(
-          resolved.pluginId,
-          SwayveCapability.artistActivity,
-        )) {
+      resolved.pluginId,
+      SwayveCapability.artistActivity,
+    )) {
       return;
     }
     _pluginArtistMediaId = resolved.artistMediaId;
@@ -153,21 +152,21 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
     if (ids.isEmpty) return const [];
 
     final library = context.watch<LibraryStore>();
-    final tracks = [
-      for (final id in ids) ?library.trackById(id),
-    ];
+    final tracks = [for (final id in ids) ?library.trackById(id)];
     if (tracks.isEmpty) return const [];
 
-    final hasMore =
-        catalog.hasMoreArtistActivity(artistMediaId, reposts: reposts);
+    final hasMore = catalog.hasMoreArtistActivity(
+      artistMediaId,
+      reposts: reposts,
+    );
     final seeAll = hasMore || tracks.length > _activityPreviewCount
         ? () => _openActivityList(
-              context,
-              title: title,
-              artistMediaId: artistMediaId,
-              reposts: reposts,
-              queueTitle: queueTitle,
-            )
+            context,
+            title: title,
+            artistMediaId: artistMediaId,
+            reposts: reposts,
+            queueTitle: queueTitle,
+          )
         : null;
 
     return [
@@ -255,7 +254,14 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
     // above, not a value that needs to track a sync chip's every tick, and a
     // library waking up mid-visit should not silently re-sort a shelf
     // somebody is looking at.
-    final mobile = context.read<MobileController>();
+    //
+    // Only a phone has a `MobileController` to ask for `visibleLibraries` —
+    // see `_ArtistInfo`'s own read further down for the same guard. Without
+    // one, picks are still ranked and shown; they just have no library name
+    // to label themselves with, which [digCandidatesForArtist] already
+    // tolerates for a library id it does not recognise.
+    final isMobile = context.read<AppRole>().isMobile;
+    final mobile = isMobile ? context.read<MobileController>() : null;
     // [_digWalkablePoolSize] rather than [digCandidatesForArtist]'s own
     // three-pick default: that default is sized for the shelf's first
     // screenful, and [DigModule]'s "Shuffle another" steps forward by its
@@ -266,7 +272,7 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
     // as actually clear the ranking floor; this only raises the ceiling.
     final digPicks = digCandidatesForArtist(
       albums: albums,
-      libraries: mobile.visibleLibraries,
+      libraries: mobile?.visibleLibraries ?? const [],
       now: DateTime.now(),
       limit: _digWalkablePoolSize,
     );
@@ -298,10 +304,7 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
             SliverPadding(
               padding: headingPadding,
               sliver: SliverToBoxAdapter(
-                child: _PosterHeading(
-                  title: 'Albums',
-                  count: albums.length,
-                ),
+                child: _PosterHeading(title: 'Albums', count: albums.length),
               ),
             ),
             SliverToBoxAdapter(
@@ -439,8 +442,10 @@ class _ArtistPoster extends StatelessWidget {
         final available = constraints.maxWidth;
         final portrait = wide
             ? (available * 0.3).clamp(180.0, HeroArtwork.portrait.ceiling)
-            : (available * 0.62)
-                .clamp(HeroArtwork.portrait.floor, HeroArtwork.portrait.ceiling);
+            : (available * 0.62).clamp(
+                HeroArtwork.portrait.floor,
+                HeroArtwork.portrait.ceiling,
+              );
 
         // Circular, always, at every size (§5).
         final art = MusicArtwork(
@@ -471,7 +476,10 @@ class _ArtistPoster extends StatelessWidget {
             // as the column, with the circle centred inside it, so the
             // portrait's centre is the page's centre at every screen width and
             // in either orientation rather than at one particular one.
-            SizedBox(width: double.infinity, child: Center(child: art)),
+            SizedBox(
+              width: double.infinity,
+              child: Center(child: art),
+            ),
             const SizedBox(height: AppSpace.lg),
             details,
           ],
@@ -490,8 +498,10 @@ class _ArtistDetails extends StatelessWidget {
   Widget build(BuildContext context) {
     final ink = PosterSurface.inkOf(context);
     final isMobile = context.read<AppRole>().isMobile;
-    final mobile = context.watch<MobileController>();
-    final sources = groupTracksBySource(artist.tracks, mobile, mobile.libraries);
+    final mobile = isMobile ? context.watch<MobileController>() : null;
+    final sources = mobile == null
+        ? const <SourceGroup>[]
+        : groupTracksBySource(artist.tracks, mobile, mobile.libraries);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -524,7 +534,11 @@ class _ArtistDetails extends StatelessWidget {
           spacing: AppSpace.lg,
           runSpacing: AppSpace.xs,
           children: [
-            UtilityLabel('Albums', trailing: '${artist.albumCount}', color: ink),
+            UtilityLabel(
+              'Albums',
+              trailing: '${artist.albumCount}',
+              color: ink,
+            ),
             UtilityLabel(
               'Songs',
               trailing: '${artist.tracks.length}',
@@ -659,10 +673,8 @@ class _PosterAlbumStrip extends StatelessWidget {
     return MediaShelf(
       itemCount: albums.length,
       padding: padding,
-      itemBuilder: (context, index, width) => _PosterAlbumTile(
-        album: albums[index],
-        size: width,
-      ),
+      itemBuilder: (context, index, width) =>
+          _PosterAlbumTile(album: albums[index], size: width),
     );
   }
 }
@@ -836,8 +848,9 @@ class _ProfileDetailsState extends State<_ProfileDetails> {
   Widget build(BuildContext context) {
     final profile = widget.profile;
     final text = profile.biography?.trim() ?? '';
-    final style =
-        AppType.body.copyWith(color: PosterSurface.inkSoftOf(context));
+    final style = AppType.body.copyWith(
+      color: PosterSurface.inkSoftOf(context),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -868,8 +881,9 @@ class _ProfileDetailsState extends State<_ProfileDetails> {
                       text,
                       style: style,
                       maxLines: _expanded || !long ? null : _collapsedLines,
-                      overflow:
-                          _expanded || !long ? null : TextOverflow.ellipsis,
+                      overflow: _expanded || !long
+                          ? null
+                          : TextOverflow.ellipsis,
                     ),
                   ),
                   if (long)
@@ -886,10 +900,7 @@ class _ProfileDetailsState extends State<_ProfileDetails> {
           ),
         if (profile.textAttribution != null) ...[
           const SizedBox(height: AppSpace.xs),
-          _Credit(
-            label: profile.textAttribution!,
-            url: profile.sourceUrl,
-          ),
+          _Credit(label: profile.textAttribution!, url: profile.sourceUrl),
         ],
         if (profile.imageAttribution != null) ...[
           const SizedBox(height: AppSpace.xxs),
@@ -1015,12 +1026,12 @@ class _ArtistActivityListScreen extends StatelessWidget {
         ? catalog.repostedTrackIdsFor(artistMediaId)
         : catalog.likedTrackIdsFor(artistMediaId);
     final library = context.watch<LibraryStore>();
-    final tracks = [
-      for (final id in ids) ?library.trackById(id),
-    ];
+    final tracks = [for (final id in ids) ?library.trackById(id)];
     final failure = catalog.artistActivityFailure(artistMediaId);
-    final hasMore =
-        catalog.hasMoreArtistActivity(artistMediaId, reposts: reposts);
+    final hasMore = catalog.hasMoreArtistActivity(
+      artistMediaId,
+      reposts: reposts,
+    );
     final loading = catalog.isOpeningArtistActivity(artistMediaId);
     final gutter = Layout.gutter(Layout.of(context));
     final rowGutter = gutter - AppSpace.xs;
@@ -1044,8 +1055,7 @@ class _ArtistActivityListScreen extends StatelessWidget {
             // No guard against a second tap: [PluginCatalog] already refuses
             // one while a fetch is in flight, and a button that disappears
             // under a thumb is worse than one that is pressed twice.
-            onRetry: () =>
-                unawaited(catalog.openArtistActivity(artistMediaId)),
+            onRetry: () => unawaited(catalog.openArtistActivity(artistMediaId)),
           ),
         ),
       );
@@ -1091,9 +1101,9 @@ class _ArtistActivityListScreen extends StatelessWidget {
                       onPressed: loading
                           ? null
                           : () => catalog.loadMoreArtistActivity(
-                                artistMediaId,
-                                reposts: reposts,
-                              ),
+                              artistMediaId,
+                              reposts: reposts,
+                            ),
                     ),
                   ),
                 ),
@@ -1155,11 +1165,11 @@ class _ActivityNothing extends StatelessWidget {
       headline: reposts ? 'NOTHING\nREPOSTED.' : 'NOTHING\nLIKED.',
       message: reposts
           ? 'Reposts are the songs an artist has passed on to their own '
-              'listeners. This one has not passed anything on that this app '
-              'can play, so their own music is all there is to hear.'
+                'listeners. This one has not passed anything on that this app '
+                'can play, so their own music is all there is to hear.'
           : 'Likes are the songs an artist has hearted on the service they '
-              'publish through. This one has hearted nothing that this app can '
-              'play, so their own music is all there is to hear.',
+                'publish through. This one has hearted nothing that this app can '
+                'play, so their own music is all there is to hear.',
     );
   }
 }

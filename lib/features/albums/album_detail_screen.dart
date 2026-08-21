@@ -64,8 +64,8 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
     if (key.startsWith(Track.albumKeyIdPrefix)) {
       unawaited(
         context.read<PluginCatalog>().openAlbum(
-              key.substring(Track.albumKeyIdPrefix.length),
-            ),
+          key.substring(Track.albumKeyIdPrefix.length),
+        ),
       );
     }
   }
@@ -76,8 +76,9 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
     // Selected rather than watched: the album object is rebuilt only when the
     // library reloads, so playing one of its songs no longer rebuilds the page
     // that started it.
-    final album =
-        context.select<LibraryStore, Album?>((s) => s.albumByKey(albumKey));
+    final album = context.select<LibraryStore, Album?>(
+      (s) => s.albumByKey(albumKey),
+    );
 
     if (album == null) {
       // No artwork to read a colour from, so the field is pinned to
@@ -188,8 +189,10 @@ class _AlbumPoster extends StatelessWidget {
         final available = constraints.maxWidth;
         final cover = wide
             ? (available * 0.42).clamp(240.0, HeroArtwork.cover.ceiling)
-            : (available * 0.9)
-                .clamp(HeroArtwork.cover.floor, HeroArtwork.cover.ceiling);
+            : (available * 0.9).clamp(
+                HeroArtwork.cover.floor,
+                HeroArtwork.cover.ceiling,
+              );
 
         final art = MusicArtwork(
           size: cover,
@@ -222,7 +225,10 @@ class _AlbumPoster extends StatelessWidget {
             // takes. A [Column] whose cross-axis alignment is `start` would
             // otherwise shrink-wrap this child to the cover's width and hang
             // it off the left gutter.
-            SizedBox(width: double.infinity, child: Center(child: art)),
+            SizedBox(
+              width: double.infinity,
+              child: Center(child: art),
+            ),
             const SizedBox(height: AppSpace.lg),
             info,
           ],
@@ -242,8 +248,16 @@ class _AlbumInfo extends StatelessWidget {
     final width = MediaQuery.sizeOf(context).width;
     final ink = PosterSurface.inkOf(context);
     final inkSoft = PosterSurface.inkSoftOf(context);
-    final mobile = context.watch<MobileController>();
-    final sources = groupTracksBySource(album.tracks, mobile, mobile.libraries);
+    // Only a phone has a `MobileController` to group by — see
+    // `_AlbumActions`'s own read below for the same guard. A desktop release
+    // still shows its songs fine without this; all it loses is the "this
+    // computer / a plugin" breakdown, which needs a paired-computer picture
+    // only `MobileController` composes.
+    final isMobile = context.read<AppRole>().isMobile;
+    final mobile = isMobile ? context.watch<MobileController>() : null;
+    final sources = mobile == null
+        ? const <SourceGroup>[]
+        : groupTracksBySource(album.tracks, mobile, mobile.libraries);
 
     // A translation already in hand, taken off the first track that carries
     // one. An album has no row of its own — it is a grouping over tracks — so
@@ -309,11 +323,7 @@ class _AlbumInfo extends StatelessWidget {
           spacing: AppSpace.lg,
           runSpacing: AppSpace.xs,
           children: [
-            UtilityLabel(
-              'Type',
-              trailing: album.releaseType.label,
-              color: ink,
-            ),
+            UtilityLabel('Type', trailing: album.releaseType.label, color: ink),
             UtilityLabel(
               'Tracks',
               trailing: '${album.tracks.length}',
@@ -432,17 +442,18 @@ class _AlbumActions extends StatelessWidget {
           const SizedBox(height: AppSpace.sm),
           PosterTextAction(
             icon: Icons.delete_outline_rounded,
-            label: 'Remove album downloads '
+            label:
+                'Remove album downloads '
                 '(${pluralize(album.downloadedCount, 'song')})',
             onPressed: mobile.isBusy
                 ? null
                 : () => confirmRemoveDownloads(
-                      context,
-                      mobile: mobile,
-                      tracks: album.tracks,
-                      title: 'Remove downloads from "${album.displayName}"?',
-                      confirmLabel: 'Remove downloads',
-                    ),
+                    context,
+                    mobile: mobile,
+                    tracks: album.tracks,
+                    title: 'Remove downloads from "${album.displayName}"?',
+                    confirmLabel: 'Remove downloads',
+                  ),
           ),
         ],
         // The computer owns the library, so it is the only side that can
@@ -716,8 +727,9 @@ class _PosterTextActionState extends State<PosterTextAction> {
                   widget.label,
                   style: AppType.control.copyWith(
                     color: color,
-                    decoration:
-                        _hovered ? TextDecoration.underline : TextDecoration.none,
+                    decoration: _hovered
+                        ? TextDecoration.underline
+                        : TextDecoration.none,
                     decorationColor: color,
                   ),
                 ),

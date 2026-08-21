@@ -235,123 +235,122 @@ class SwayveApp extends StatelessWidget {
   /// has to produce two different accents. See [AccentPalette.from].
   Widget _app(Color? seed, ThemeMode mode) {
     return MaterialApp(
-        title: 'Swayve',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light(
-          accent: AccentPalette.fromTint(seed, ground: GroundPalette.light),
-        ),
-        darkTheme: AppTheme.dark(
-          accent: AccentPalette.fromTint(seed, ground: GroundPalette.dark),
-        ),
-        themeMode: mode,
-        // Rubber-band overscroll and Apple's drag behaviour on iOS, Material's
-        // clamp-and-glow elsewhere. Applied at the root so every list in the
-        // app agrees without each one remembering to ask.
-        scrollBehavior: const AppScrollBehavior(),
-        // WinUI's controls need their own translations — the navigation view's
-        // tooltips, the dialogs' default labels. MaterialApp keeps its own
-        // delegates alongside this one.
-        localizationsDelegates: const [fluent.FluentLocalizations.delegate],
-        builder: (context, child) {
-          // iOS Dynamic Type can more than double text size. Honouring it
-          // fully would break rows and bars that have to stay a fixed height
-          // to hold artwork; ignoring it would be worse. Clamping to 1.3
-          // keeps larger-text settings working while the chrome still fits.
-          final scaler = MediaQuery.textScalerOf(context).clamp(
-            minScaleFactor: 1,
-            maxScaleFactor: 1.3,
-          );
-          final content = child ?? const SizedBox.shrink();
+      title: 'Swayve',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light(
+        accent: AccentPalette.fromTint(seed, ground: GroundPalette.light),
+      ),
+      darkTheme: AppTheme.dark(
+        accent: AccentPalette.fromTint(seed, ground: GroundPalette.dark),
+      ),
+      themeMode: mode,
+      // Rubber-band overscroll and Apple's drag behaviour on iOS, Material's
+      // clamp-and-glow elsewhere. Applied at the root so every list in the
+      // app agrees without each one remembering to ask.
+      scrollBehavior: const AppScrollBehavior(),
+      // WinUI's controls need their own translations — the navigation view's
+      // tooltips, the dialogs' default labels. MaterialApp keeps its own
+      // delegates alongside this one.
+      localizationsDelegates: const [fluent.FluentLocalizations.delegate],
+      builder: (context, child) {
+        // iOS Dynamic Type can more than double text size. Honouring it
+        // fully would break rows and bars that have to stay a fixed height
+        // to hold artwork; ignoring it would be worse. Clamping to 1.3
+        // keeps larger-text settings working while the chrome still fits.
+        final scaler = MediaQuery.textScalerOf(
+          context,
+        ).clamp(minScaleFactor: 1, maxScaleFactor: 1.3);
+        final content = child ?? const SizedBox.shrink();
 
-          return WindowFrame(
-            // Windows only, and here rather than higher up for the same reason
-            // the Fluent theme is here: this closure is below `MaterialApp`, so
-            // the ground it reads is the one that was actually chosen rather
-            // than the setting that asked for it.
-            child: MediaQuery(
-              data: MediaQuery.of(context).copyWith(textScaler: scaler),
-              child: ReinforcedGround(
-                seed: seed,
-                child: Builder(
-                  builder: (context) {
-                    // Read below the reinforced theme, so everything from here
-                    // down agrees about which ground it is standing on.
-                    final theme = Theme.of(context);
-                    final ground = GroundPalette.of(
-                      theme.brightness,
-                      highContrast: MediaQuery.highContrastOf(context),
+        return WindowFrame(
+          // Windows only, and here rather than higher up for the same reason
+          // the Fluent theme is here: this closure is below `MaterialApp`, so
+          // the ground it reads is the one that was actually chosen rather
+          // than the setting that asked for it.
+          child: MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: scaler),
+            child: ReinforcedGround(
+              seed: seed,
+              child: Builder(
+                builder: (context) {
+                  // Read below the reinforced theme, so everything from here
+                  // down agrees about which ground it is standing on.
+                  final theme = Theme.of(context);
+                  final ground = GroundPalette.of(
+                    theme.brightness,
+                    highContrast: MediaQuery.highContrastOf(context),
+                  );
+
+                  // The status and navigation bars are drawn by the operating
+                  // system, over a canvas this app paints, so they are the one
+                  // part of the interface that cannot read the theme for
+                  // itself — it has to be told. Here rather than anywhere
+                  // higher for the same reason the Fluent theme is here: this
+                  // is the first point that knows the ground actually in
+                  // force, after `themeMode` has resolved against the platform
+                  // and after `ReinforcedGround` has had its say about high
+                  // contrast. Told from any higher up, the answer is the
+                  // setting rather than the result, and `ThemeMode.system` on
+                  // a light phone paints white icons onto a white page.
+                  //
+                  // Safe to call from `build`: `setSystemUIOverlayStyle`
+                  // compares against the style already in force and only sends
+                  // a platform message when it differs, so the repeated calls
+                  // a rebuild produces cost nothing.
+                  applySystemBarsForGround(ground.brightness);
+
+                  Widget below = content;
+
+                  // Windows draws with WinUI's controls, which need their
+                  // theme above them. It sits inside MaterialApp rather than
+                  // replacing it: the screens either half of the app shares
+                  // are built on Material, and a FluentApp would leave them
+                  // without the ancestor they require.
+                  //
+                  // Both halves are read out of the Material theme rather
+                  // than out of this widget's arguments, and that is what
+                  // keeps them honest under `ThemeMode.system`: this closure
+                  // runs below `MaterialApp`, so `Theme.of` has already
+                  // resolved which of the two themes the platform actually
+                  // chose. Passing `mode` down and branching on it here would
+                  // leave WinUI dark on a light machine every time the
+                  // setting said "system".
+                  if (AppPlatform.isFluent) {
+                    below = fluent.FluentTheme(
+                      data: buildFluentTheme(
+                        accent: theme.colorScheme.primary,
+                        ground: ground,
+                      ),
+                      child: below,
                     );
+                  }
 
-                    // The status and navigation bars are drawn by the operating
-                    // system, over a canvas this app paints, so they are the one
-                    // part of the interface that cannot read the theme for
-                    // itself — it has to be told. Here rather than anywhere
-                    // higher for the same reason the Fluent theme is here: this
-                    // is the first point that knows the ground actually in
-                    // force, after `themeMode` has resolved against the platform
-                    // and after `ReinforcedGround` has had its say about high
-                    // contrast. Told from any higher up, the answer is the
-                    // setting rather than the result, and `ThemeMode.system` on
-                    // a light phone paints white icons onto a white page.
-                    //
-                    // Safe to call from `build`: `setSystemUIOverlayStyle`
-                    // compares against the style already in force and only sends
-                    // a platform message when it differs, so the repeated calls
-                    // a rebuild produces cost nothing.
-                    applySystemBarsForGround(ground.brightness);
-
-                    Widget below = content;
-
-                    // Windows draws with WinUI's controls, which need their
-                    // theme above them. It sits inside MaterialApp rather than
-                    // replacing it: the screens either half of the app shares
-                    // are built on Material, and a FluentApp would leave them
-                    // without the ancestor they require.
-                    //
-                    // Both halves are read out of the Material theme rather
-                    // than out of this widget's arguments, and that is what
-                    // keeps them honest under `ThemeMode.system`: this closure
-                    // runs below `MaterialApp`, so `Theme.of` has already
-                    // resolved which of the two themes the platform actually
-                    // chose. Passing `mode` down and branching on it here would
-                    // leave WinUI dark on a light machine every time the
-                    // setting said "system".
-                    if (AppPlatform.isFluent) {
-                      below = fluent.FluentTheme(
-                        data: buildFluentTheme(
-                          accent: theme.colorScheme.primary,
-                          ground: ground,
-                        ),
-                        child: below,
-                      );
-                    }
-
-                    // Everything below this line may contain widgets that
-                    // still import `package:flutter/material.dart`, and as of
-                    // Flutter 3.47 that is a different library from the one
-                    // this app is built against.
-                    //
-                    // Five dependencies are in that position — fluent_ui,
-                    // qr_flutter, mobile_scanner, webview_flutter and
-                    // flutter_staggered_grid_view — and none of them can see
-                    // the `ThemeData` or the localizations `MaterialApp` is
-                    // now publishing, because those are `material_ui` types.
-                    // The bridge maps them across. It is deprecated on arrival
-                    // and is meant to be: it comes out the day the last of
-                    // those five ships a migrated version.
-                    // ignore: deprecated_member_use
-                    return MaterialUiCompatibilityBridge(child: below);
-                  },
-                ),
+                  // Everything below this line may contain widgets that
+                  // still import `package:flutter/material.dart`, and as of
+                  // Flutter 3.47 that is a different library from the one
+                  // this app is built against.
+                  //
+                  // Five dependencies are in that position — fluent_ui,
+                  // qr_flutter, mobile_scanner, webview_flutter and
+                  // flutter_staggered_grid_view — and none of them can see
+                  // the `ThemeData` or the localizations `MaterialApp` is
+                  // now publishing, because those are `material_ui` types.
+                  // The bridge maps them across. It is deprecated on arrival
+                  // and is meant to be: it comes out the day the last of
+                  // those five ships a migrated version.
+                  // ignore: deprecated_member_use
+                  return MaterialUiCompatibilityBridge(child: below);
+                },
               ),
             ),
-          );
-        },
-        home: _Bootstrap(
-          role: role,
-          onReady: _connectPlayerToNetwork,
-          child: role.isDesktop ? const DesktopShell() : const MobileShell(),
-        ),
+          ),
+        );
+      },
+      home: _Bootstrap(
+        role: role,
+        onReady: _connectPlayerToNetwork,
+        child: role.isDesktop ? const DesktopShell() : const MobileShell(),
+      ),
     );
   }
 
@@ -376,13 +375,26 @@ class SwayveApp extends StatelessWidget {
   /// drift apart.
   void _connectPlayerToNetwork() {
     final controller = mobile;
-    if (controller == null) return;
 
-    player.playabilityCheck = (track) => controller.standingFor(track).isPlayable;
+    // A plugin's own streamability answers itself through [catalog], which is
+    // provided on both shells regardless of role (see the `MultiProvider`
+    // above) — unlike a paired computer's, which only a phone is ever a
+    // client of. That split is why this no longer bails out entirely when
+    // there is no [MobileController]: a desktop with no paired phone still
+    // has to be able to play a song from a plugin library, which is most of
+    // what "Liked Music" or any other library page shows once a song has not
+    // been downloaded.
+    player.playabilityCheck = (track) {
+      if (track.isPlayableOffline) return true;
+      if (track.isPluginTrack) {
+        return catalog.pluginFor(track)?.isStreamable ?? false;
+      }
+      return controller?.standingFor(track).isPlayable ?? false;
+    };
 
     player.remoteResolver = (track) async {
       if (!track.isPluginTrack) {
-        final uri = controller.streamUriFor(track);
+        final uri = controller?.streamUriFor(track);
         return uri == null ? null : ResolvedSource(uri: uri);
       }
 
@@ -620,10 +632,10 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
         context,
         widget.role.isDesktop
             ? "Swayve couldn't finish starting up. Your library is still here, "
-                'but sharing it may not work until you reopen the app.'
+                  'but sharing it may not work until you reopen the app.'
             : "Swayve couldn't finish starting up. Anything already on this "
-                'phone still plays; connecting to a computer may not work '
-                'until you reopen the app.',
+                  'phone still plays; connecting to a computer may not work '
+                  'until you reopen the app.',
         isError: true,
       );
     }
