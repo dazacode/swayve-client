@@ -90,7 +90,7 @@ class SessionCaptureController implements SwayveSessionCaptureController {
     );
     await webController.loadRequest(start);
 
-    final navigator = _requireShellNavigator();
+    final navigator = await _requireShellNavigator();
     final pushed = navigator.push<void>(
       MaterialPageRoute<void>(
         builder: (_) => SessionCaptureView(controller: webController),
@@ -226,14 +226,30 @@ class SessionCaptureController implements SwayveSessionCaptureController {
   /// A live `Navigator`, reached without a `BuildContext` — see this file's
   /// doc comment for why that is what [presentForSessionCapture] needs to be
   /// a complete, self-contained call.
-  NavigatorState _requireShellNavigator() {
-    final navigator = ShellNavigation.current;
-    if (navigator == null) {
-      throw const SwayvePluginUnavailableException(
-        'The app is not ready to present a sign-in view yet.',
-      );
+  ///
+  /// [ShellNavigation.current] is ordinarily non-null the instant a shell has
+  /// ever built a frame, but `MobileShell` re-registers on every
+  /// `initState`/`dispose` pair, and this method's caller reaches it right
+  /// after `await`ing a WebView's first `loadRequest` — the one `await` in
+  /// this whole flow with no bound on how long a cold WKWebView engine spin-up
+  /// takes. If that happens to land inside the narrow window between an old
+  /// shell instance disposing and a new one registering, a single read would
+  /// fail a sign-in that a moment's patience would have found. Retried for a
+  /// few seconds, briefly, rather than trusted on the first read alone.
+  Future<NavigatorState> _requireShellNavigator() async {
+    const pollInterval = Duration(milliseconds: 100);
+    const giveUpAfter = Duration(seconds: 3);
+    final deadline = DateTime.now().add(giveUpAfter);
+    while (true) {
+      final navigator = ShellNavigation.current;
+      if (navigator != null) return navigator;
+      if (DateTime.now().isAfter(deadline)) {
+        throw const SwayvePluginUnavailableException(
+          'The app is not ready to present a sign-in view yet.',
+        );
+      }
+      await Future<void>.delayed(pollInterval);
     }
-    return navigator;
   }
 
   void _popIfStillShowing(
