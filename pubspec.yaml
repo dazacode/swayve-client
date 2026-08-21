@@ -306,7 +306,15 @@ flutter:
 # sound_engine gives Android and Windows — see packages/just_audio_fork's own
 # VENDORING.md for the full reasoning and, importantly, what has and hasn't
 # been verified about it.
-dependency_overrides:
-  just_audio:
-    path: packages/just_audio_fork
+#
+# TEMPORARY DIAGNOSTIC — not for commit to main. The fork's own VENDORING.md
+# says its native iOS changes have never been run on a real device. Ruling it
+# in or out as the cause of the background-pause bug means testing a build
+# without it first: this override is commented out so pub resolves stock
+# just_audio 0.10.6 from pub.dev instead. iOS crossfade will not work in this
+# build — that is the point, not a regression to chase. Restore the two lines
+# below once the fork has been cleared or fixed.
+dependency_overrides: {}
+#  just_audio:
+#    path: packages/just_audio_fork
 
