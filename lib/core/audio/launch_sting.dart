@@ -107,8 +107,40 @@ abstract final class LaunchSting {
         // couple of seconds after launch rather than at the end of it — which
         // is exactly when releasing a decoder costs nothing.
         await player.dispose();
+        await _restoreSharedSession();
       }
     }());
+  }
+
+  /// Puts the one shared iOS audio session back the way the rest of the app
+  /// needs it, after [_ambient] leaves it on a category built only for a
+  /// foreground sound.
+  ///
+  /// `AVAudioSessionCategoryAmbient` isn't just quieter than `.playback` —
+  /// unlike `.playback`, it is not allowed to keep making sound once the app
+  /// backgrounds or the screen locks, and iOS never gives an app on it a
+  /// lock-screen or Control Center Now Playing entry. `PlayerController`
+  /// already configures `.playback` once at startup, but `configure` only
+  /// sets what the *next* activation should use — it does not reassert
+  /// itself over a category something else changed to afterward. Without this,
+  /// whichever of these two ran last during startup is the one that sticks
+  /// for the rest of the process, and on a real device that was ambient:
+  /// every song played for the whole session with no lock-screen card and no
+  /// audio surviving a background swipe, both explained by this one category
+  /// being wrong.
+  ///
+  /// Best-effort and swallowed on failure: a real track's own
+  /// [PlayerController._requestPlay] reasserts `.playback` again right
+  /// before it plays, which is the fix that actually matters — this is only
+  /// here so nothing is left wrong in the gap between the splash and a
+  /// person's first tap on a song.
+  static Future<void> _restoreSharedSession() async {
+    try {
+      final instance = await session.AudioSession.instance;
+      await instance.configure(const session.AudioSessionConfiguration.music());
+    } catch (error) {
+      debugPrint('Could not restore the shared audio session: $error');
+    }
   }
 
   /// Whether the speaker is already spoken for.

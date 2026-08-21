@@ -1022,11 +1022,46 @@ class PlayerController extends ChangeNotifier {
   /// ends or is paused, so anything that awaits it stalls until then.
   void _requestPlay() {
     unawaited(
-      _player.play().catchError((Object error, StackTrace stack) {
-        _reportEngineFailure(error, stack: stack, stage: 'starting');
-        notifyListeners();
-      }),
+      _reassertPlaybackSession().then((_) => _player.play()).catchError(
+        (Object error, StackTrace stack) {
+          _reportEngineFailure(error, stack: stack, stage: 'starting');
+          notifyListeners();
+        },
+      ),
     );
+  }
+
+  /// Puts the one shared iOS audio session back on `.playback` immediately
+  /// before this object actually starts making sound.
+  ///
+  /// A real-device diagnostic caught the session sitting on
+  /// `AVAudioSessionCategoryAmbient` *while a track was actively playing* —
+  /// the category [LaunchSting] deliberately sets for the launch chime,
+  /// never reasserted afterward. Ambient cannot keep playing once the app
+  /// backgrounds and never gets a lock-screen Now Playing entry, which
+  /// matches the bug exactly: audio present and the position clock ticking,
+  /// nothing surviving a background swipe. [configureAudioSession] already
+  /// sets this once at startup, but `AudioSession.configure` only decides
+  /// what the *next* activation uses — it does not win back a category
+  /// something else changed afterward, and startup is exactly where
+  /// [LaunchSting]'s own ambient session and this one race with no ordering
+  /// guaranteed between them. Redone here, on every explicit request to
+  /// play, closes that race for good rather than depending on winning it
+  /// once.
+  Future<void> _reassertPlaybackSession() async {
+    try {
+      final session = await AudioSession.instance;
+      await session.configure(const AudioSessionConfiguration.music());
+    } catch (error) {
+      // Best-effort: a session reconfigure failing here must not block
+      // playback, which is what the rest of this method still tries to do
+      // regardless.
+      Log.debug(
+        LogSubsystem.playback,
+        'Could not reassert the playback session',
+        data: {'error': error.toString()},
+      );
+    }
   }
 
   /// Stops playback where it stands, keeping the queue and position.
