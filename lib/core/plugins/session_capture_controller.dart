@@ -23,13 +23,20 @@
 /// [presentForSessionCapture] takes no `BuildContext` — the SDK's contract
 /// doesn't have one to give, and this class is built once per plugin
 /// activation (`PluginManager._activate`), long before any particular
-/// settings screen exists to hand one over. It reaches the app's own
-/// `Navigator` through [WidgetsBinding.rootElement] instead — the same root
-/// the engine hands to `runApp`'s widget, present for as long as the app is
-/// — and pushes [SessionCaptureView] onto that root navigator directly. This
-/// is what makes the call genuinely self-contained: whoever holds a
-/// [SwayveSessionCaptureController] can await one call and get back a result,
-/// without also having to thread a `BuildContext` through to get there.
+/// settings screen exists to hand one over. It reaches a live `Navigator`
+/// through [ShellNavigation.current] instead — the same no-`BuildContext`
+/// mechanism `AppNavigator._push` already uses to send a caller "into the
+/// shell" from outside it (see `app/router.dart`) — and pushes
+/// [SessionCaptureView] there directly. This is what makes the call
+/// genuinely self-contained: whoever holds a [SwayveSessionCaptureController]
+/// can await one call and get back a result, without also having to thread a
+/// `BuildContext` through to get there.
+///
+/// [WidgetsBinding.rootElement] looks like the obvious alternative and is not
+/// one: it is the root of the *entire* widget tree, sitting above
+/// `MaterialApp`/`Navigator` rather than inside it, and `Navigator.of` only
+/// ever searches an element's ancestors. Asking it to find a `Navigator` from
+/// there fails every time, not occasionally — there is no ancestor to find.
 library;
 
 import 'dart:async';
@@ -42,6 +49,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
+import '../../app/router.dart' show ShellNavigation;
 import '../widgets/session_capture_view.dart';
 
 /// The real, platform-backed [SwayveSessionCaptureController].
@@ -82,7 +90,7 @@ class SessionCaptureController implements SwayveSessionCaptureController {
     );
     await webController.loadRequest(start);
 
-    final navigator = _requireRootNavigator();
+    final navigator = _requireShellNavigator();
     final pushed = navigator.push<void>(
       MaterialPageRoute<void>(
         builder: (_) => SessionCaptureView(controller: webController),
@@ -215,17 +223,17 @@ class SessionCaptureController implements SwayveSessionCaptureController {
     return controller;
   }
 
-  /// The app's own `Navigator`, reached without a `BuildContext` — see this
-  /// file's doc comment for why that is what [presentForSessionCapture] needs
-  /// to be a complete, self-contained call.
-  NavigatorState _requireRootNavigator() {
-    final element = WidgetsBinding.instance.rootElement;
-    if (element == null) {
+  /// A live `Navigator`, reached without a `BuildContext` — see this file's
+  /// doc comment for why that is what [presentForSessionCapture] needs to be
+  /// a complete, self-contained call.
+  NavigatorState _requireShellNavigator() {
+    final navigator = ShellNavigation.current;
+    if (navigator == null) {
       throw const SwayvePluginUnavailableException(
         'The app is not ready to present a sign-in view yet.',
       );
     }
-    return Navigator.of(element, rootNavigator: true);
+    return navigator;
   }
 
   void _popIfStillShowing(
