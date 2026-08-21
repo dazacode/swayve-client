@@ -146,6 +146,12 @@ class PluginCatalog extends ChangeNotifier {
     // this: it returns early when the plugin had nothing filed, and it is never
     // called at all when one is switched on.
     _plugins.addListener(_librariesChanged);
+
+    // Whatever plugins happen to be active already — after `restore()` ran
+    // before this object was built, in a test that hands over a manager with
+    // plugins already started — needs the same auth watch a newly-activated
+    // one gets from [_librariesChanged]. See [_reconcileAuthWatches].
+    _reconcileAuthWatches();
   }
 
   final PluginManager _plugins;
@@ -193,6 +199,137 @@ class PluginCatalog extends ChangeNotifier {
   /// Whether a plugin search is in flight. What Explore draws its quiet
   /// "still looking" line from.
   bool get isSearching => _searching;
+
+  // ---------------------------------------------------------- authentication
+
+  /// The subscription watching each active plugin's [SwayveAuthProvider], by
+  /// plugin id. Present only for a plugin that registered one; absent for
+  /// every other active plugin, and removed the moment a plugin stops being
+  /// active — see [_reconcileAuthWatches].
+  final Map<String, StreamSubscription<SwayveAuthState>> _authWatches = {};
+
+  /// The last state each watched plugin reported, by plugin id.
+  ///
+  /// This is the thing the settings screen actually wants: it draws
+  /// "Connected as X" or a sign-in prompt off it directly, rather than
+  /// keeping a second subscription to a stream this object is already
+  /// listening to. Absent for a plugin that has not reported anything yet —
+  /// which includes every plugin that declares no [SwayveAuthProvider] at
+  /// all, since nothing here ever populates an entry for one of those.
+  final Map<String, SwayveAuthState> _authStates = {};
+
+  /// [pluginId]'s last-known sign-in state, or null when it has not reported
+  /// one — either because it declares no `authentication` capability, or
+  /// because it has not answered yet.
+  SwayveAuthState? authStateFor(String pluginId) => _authStates[pluginId];
+
+  /// Subscribes to every active plugin's auth provider that is not already
+  /// watched, and drops the watch for any plugin that stopped being active.
+  ///
+  /// Idempotent and cheap to call on every libraries change — see
+  /// [_librariesChanged] — because it only ever acts on the difference
+  /// between "watched" and "active", both of which are small sets.
+  void _reconcileAuthWatches() {
+    final activeIds = {for (final entry in _plugins.active) entry.plugin.id};
+
+    for (final id in _authWatches.keys.toList()) {
+      if (activeIds.contains(id)) continue;
+      _authWatches.remove(id)?.cancel();
+      _authStates.remove(id);
+      // A plugin that stopped running is not one whose liked-songs shelf
+      // should still look "already synced" the moment it starts again — the
+      // library it was filling might belong to a different account by then.
+      _likedSync.remove(id);
+    }
+
+    for (final entry in _plugins.active) {
+      final id = entry.plugin.id;
+      if (_authWatches.containsKey(id)) continue;
+      final providers = entry.context.registeredAuthProviders;
+      if (providers.isEmpty) continue;
+      _watchAuth(id, providers.first);
+    }
+  }
+
+  /// Starts watching [pluginId]'s [provider], and asks it directly for its
+  /// current state once.
+  ///
+  /// The SDK asks a provider's `authStateChanges` to replay the current state
+  /// to a new listener, which would make the direct [SwayveAuthProvider.authState]
+  /// call below redundant for a provider that honours it. It is not trusted
+  /// to be redundant: "should" is not "must" in the SDK's own words, a
+  /// listener that never fires leaves [authStateFor] permanently null for a
+  /// plugin that is in fact signed in, and `authState()` is documented safe
+  /// to call at any time without prompting the user — so this asks both ways
+  /// and lets whichever answers first win.
+  void _watchAuth(String pluginId, SwayveAuthProvider provider) {
+    _authWatches[pluginId] = provider.authStateChanges.listen(
+      (state) => _handleAuthState(pluginId, state),
+      onError: (Object error) {
+        // A broken auth stream is the plugin's problem, not a reason to take
+        // down the catalogue's own bookkeeping for every other plugin.
+        Log.warn(
+          LogSubsystem.plugin,
+          'Plugin auth stream failed',
+          data: {'plugin': pluginId},
+          error: error,
+        );
+      },
+    );
+    unawaited(_primeAuthState(pluginId, provider));
+  }
+
+  Future<void> _primeAuthState(
+    String pluginId,
+    SwayveAuthProvider provider,
+  ) async {
+    try {
+      _handleAuthState(pluginId, await provider.authState());
+    } catch (_) {
+      // The stream subscription in [_watchAuth] is the primary path; this is
+      // a courtesy for a plugin whose stream does not replay its current
+      // state, and a plugin that cannot answer either way is simply one
+      // [authStateFor] has nothing to say about yet.
+    }
+  }
+
+  /// Records [state] as [pluginId]'s current answer and, on every `signedIn`
+  /// emission, asks it to fill its liked-songs shelf.
+  ///
+  /// Every emission is handled the same way, not only the first "just signed
+  /// in" one: [syncLikedSongs] already guards itself against re-fetching a
+  /// session it has already synced (`_LikedSync.asked`), so calling it again
+  /// on a repeat `signedIn` emission costs one cheap early return rather than
+  /// a second network round trip. That is what lets [_primeAuthState] and the
+  /// stream both call this without either one needing to know whether the
+  /// other already has.
+  ///
+  /// The [syncLikedSongs] call is unconditional on `state.isSignedIn` —
+  /// deliberately not folded into the `state == _authStates[pluginId]`
+  /// dedup below. `SwayveAuthState` compares by value, and a plugin with no
+  /// account name to report (`accountLabel` stays null) answers every
+  /// `signedIn` with a value equal to any other — including the *optimistic*
+  /// one [_primeAuthState] already recorded from a cookie that later turns
+  /// out to be bad. A dedup on equality would then see the real sign-in that
+  /// follows as "nothing changed" and never ask for the liked-songs shelf at
+  /// all, which is exactly the failure this used to have: connect
+  /// successfully, and nothing shows up. `notifyListeners()` is still worth
+  /// skipping on a genuine repeat, since nothing a watcher reads changed —
+  /// that dedup just cannot be allowed to gate the sync attempt too.
+  ///
+  /// A state that moves to `expired` or `failed` is not specially handled
+  /// here beyond being recorded — that is deliberate. Recording it is what
+  /// makes it visible through [authStateFor], which is the whole point: a
+  /// sync that failed because the session went bad already left its own
+  /// [PluginFailure] in [likedSongsSyncFailure], and the settings screen
+  /// reads both to tell "your cookie needs replacing" apart from "the network
+  /// hiccupped".
+  void _handleAuthState(String pluginId, SwayveAuthState state) {
+    final changed = _authStates[pluginId] != state;
+    _authStates[pluginId] = state;
+    if (changed) notifyListeners();
+    if (state.isSignedIn) unawaited(syncLikedSongs(pluginId));
+  }
 
   // ------------------------------------------------------------- libraries
 
@@ -251,6 +388,12 @@ class PluginCatalog extends ChangeNotifier {
   /// Records that the libraries changed, and says so.
   void _librariesChanged() {
     _librariesRevision++;
+    // A plugin activating or deactivating is exactly the moment its set of
+    // auth watches has to be recomputed — see [_reconcileAuthWatches]. Every
+    // other reason this fires (a rename, a permission change) makes the
+    // reconciliation a no-op, which is cheaper than a second listener
+    // dedicated to telling the two apart.
+    _reconcileAuthWatches();
     notifyListeners();
   }
 
@@ -829,7 +972,15 @@ class PluginCatalog extends ChangeNotifier {
       ..loading = true
       ..asked = true
       ..failure = null;
-    notifyListeners();
+    // Deferred rather than called directly: `browse` is invoked straight out
+    // of `LibraryDetailScreen.initState`, which runs while that widget's own
+    // ancestors are still mid-build, and a `ChangeNotifier` calling
+    // `notifyListeners` synchronously in that window throws ("setState() or
+    // markNeedsBuild() called during build") the moment any `Provider`
+    // consumer above it tries to mark itself dirty. A microtask still fires
+    // before the next frame — nobody watching `loading` sees a stale value —
+    // but only after the build that started this call has finished.
+    scheduleMicrotask(notifyListeners);
 
     final cancel = _Deadline();
     final found = <({SwayveTrack track, String pluginId})>[];
@@ -1020,7 +1171,10 @@ class PluginCatalog extends ChangeNotifier {
       ..loading = true
       ..asked = true
       ..failure = null;
-    notifyListeners();
+    // See the matching comment in `_browse`: `openAlbum` is called from
+    // `AlbumDetailScreen.initState`, so a synchronous `notifyListeners` here
+    // hits the same "during build" crash.
+    scheduleMicrotask(notifyListeners);
 
     final cancel = _Deadline();
     SwayveAlbum? release;
@@ -1203,7 +1357,10 @@ class PluginCatalog extends ChangeNotifier {
       ..loading = true
       ..asked = true
       ..failure = null;
-    notifyListeners();
+    // See the matching comment in `_browse`: `openArtistActivity` is called
+    // from an artist page's `initState`, so a synchronous `notifyListeners`
+    // here hits the same "during build" crash.
+    scheduleMicrotask(notifyListeners);
 
     final cancel = _Deadline();
     final likedFound = <({SwayveTrack track, String pluginId})>[];
@@ -1279,6 +1436,153 @@ class PluginCatalog extends ChangeNotifier {
     notifyListeners();
     if (likedFound.isNotEmpty || repostedFound.isNotEmpty) {
       unawaited(_fillArtwork([...likedFound, ...repostedFound]));
+    }
+  }
+
+  // ---------------------------------------------------------- liked songs
+
+  /// How far each plugin's own liked-songs shelf has been synced, by plugin
+  /// id. Absent until [syncLikedSongs] has been asked, exactly like
+  /// [_browses] and [_artistActivity] before it.
+  final Map<String, _LikedSync> _likedSync = {};
+
+  /// Whether [pluginId]'s liked songs are being fetched right now.
+  bool isSyncingLikedSongs(String pluginId) =>
+      _likedSync[pluginId]?.loading ?? false;
+
+  /// Whether there is another page of [pluginId]'s liked songs to be had.
+  bool hasMoreLikedSongs(String pluginId) =>
+      _likedSync[pluginId]?.hasMore ?? false;
+
+  /// Why [pluginId]'s liked songs could not be synced, when they could not
+  /// be.
+  ///
+  /// This and [authStateFor] answer different questions that can both be
+  /// true at once: a sync can fail because the network hiccupped (this,
+  /// alone) or because the session itself went bad, which the plugin reports
+  /// on its own `authStateChanges` and which shows up as [authStateFor]
+  /// moving to `expired`/`failed` alongside this failure. The settings screen
+  /// reads both rather than trying to infer one from the other.
+  PluginFailure? likedSongsSyncFailure(String pluginId) =>
+      _likedSync[pluginId]?.failure;
+
+  /// The ids of [pluginId]'s own liked songs, in the order the plugin gave
+  /// them, once [syncLikedSongs] has answered. Empty before that, and for a
+  /// plugin with no [SwayveLibraryProvider] at all.
+  List<String> likedSongsTrackIds(String pluginId) =>
+      _likedSync[pluginId]?.trackIds ?? const [];
+
+  /// Fills [pluginId]'s liked-songs library with what its own
+  /// [SwayveLibraryProvider] publishes, if it has not already this session.
+  ///
+  /// This is what turns a signed-in session into a library somebody can
+  /// actually see: [_watchAuth] calls this the moment a plugin reports
+  /// `signedIn`, so the ordinary path to a filled "My &lt;Service&gt;"
+  /// library is signing in, not remembering to open a screen that happens to
+  /// fetch it.
+  /// Idempotent per session for the same reason [browse] is — a plugin's
+  /// liked songs do not need re-fetching every time this is asked for again
+  /// this session; see [resyncLikedSongs] for the path that ignores that.
+  Future<void> syncLikedSongs(String pluginId) =>
+      _syncLiked(pluginId, more: false);
+
+  /// Takes the next page of [pluginId]'s liked songs.
+  Future<void> syncMoreLikedSongs(String pluginId) =>
+      _syncLiked(pluginId, more: true);
+
+  /// Re-fetches [pluginId]'s liked songs from the start, ignoring whatever
+  /// "already synced this session" bookkeeping [syncLikedSongs] otherwise
+  /// honours.
+  ///
+  /// The one place asking again on purpose is exactly right: a
+  /// pull-to-refresh is the user saying "check again", and applying the
+  /// once-per-session guard to that gesture would make the one gesture whose
+  /// entire meaning is "re-ask" the one gesture that quietly does nothing.
+  Future<void> resyncLikedSongs(String pluginId) {
+    _likedSync.remove(pluginId);
+    return _syncLiked(pluginId, more: false);
+  }
+
+  Future<void> _syncLiked(String pluginId, {required bool more}) async {
+    final entry = _entryFor(pluginId);
+    if (entry == null) return;
+
+    final providers = entry.context.registeredLibraryProviders;
+    final state = _likedSync.putIfAbsent(pluginId, _LikedSync.new);
+    if (state.loading) return;
+    if (more ? !state.hasMore : state.asked) return;
+    if (providers.isEmpty) {
+      state.asked = true;
+      return;
+    }
+
+    state
+      ..loading = true
+      ..asked = true
+      ..failure = null;
+    // See the matching comment in `_browse`: `syncLikedSongs` is called from
+    // `LibraryDetailScreen.initState` (right after `browse`, in fact), so a
+    // synchronous `notifyListeners` here hits the same "during build" crash.
+    scheduleMicrotask(notifyListeners);
+
+    final cancel = _Deadline();
+    final found = <({SwayveTrack track, String pluginId})>[];
+    PluginFailure? failure;
+
+    try {
+      // The first provider that registered wins, mirroring every other
+      // one-provider-per-plugin assumption already made for albums and
+      // artist activity — a plugin registering more than one is unusual but
+      // permitted, and there is nothing to disambiguate by if it does.
+      final page = await providers.first
+          .likedTracks(
+            SwayveBrowseRequest(
+              limit: _browseLimit,
+              cursor: more ? state.cursor : null,
+            ),
+            cancel: cancel,
+          )
+          .timeout(SwayveTimeouts.operation);
+      for (final track in page.items) {
+        found.add((track: track, pluginId: pluginId));
+      }
+      state.cursor = page.cursor;
+    } catch (error) {
+      // The host's own deadline, applied regardless of what the plugin did
+      // with the token — the same contract every other loader in this class
+      // works to.
+      cancel.cancel();
+      failure = PluginFailure(
+        pluginId: entry.plugin.id,
+        pluginName: entry.plugin.name,
+        message: _describe(
+          error,
+          entry.plugin.name,
+          pluginId: entry.plugin.id,
+          operation: 'liked songs',
+        ),
+      );
+      // Not retried here beyond what [_describe]'s copy already invites: a
+      // sync that failed because the session itself went bad is expected to
+      // show up as its own `SwayveAuthState` transition on the plugin's
+      // `authStateChanges` stream, which [_watchAuth] is already listening to
+      // — see [likedSongsSyncFailure]'s doc comment for how the two combine.
+    }
+
+    state
+      ..loading = false
+      ..failure = failure
+      // Cleared on failure so the next sign-in (or manual retry) tries
+      // again, matching [_browse] and [_loadArtistActivity].
+      ..asked = failure == null;
+
+    if (found.isNotEmpty) {
+      final ids = _file(found);
+      state.trackIds = more ? [...state.trackIds, ...ids] : ids;
+      notifyListeners();
+      unawaited(_fillArtwork(found));
+    } else {
+      notifyListeners();
     }
   }
 
@@ -1519,6 +1823,10 @@ class PluginCatalog extends ChangeNotifier {
     _plugins
       ..onDeactivated = null
       ..removeListener(_librariesChanged);
+    for (final subscription in _authWatches.values) {
+      subscription.cancel();
+    }
+    _authWatches.clear();
     _http.close();
     super.dispose();
   }
@@ -1635,6 +1943,33 @@ class _ArtistActivity {
   /// Why the last page could not be read, when it could not be. Cleared at
   /// the start of every attempt.
   PluginFailure? failure;
+}
+
+/// How far one plugin's own liked-songs shelf has been synced this session.
+///
+/// Deliberately not [_Browse]: a plugin's liked songs are one feed with one
+/// cursor, not the popular/new-releases pair a catalogue publishes, and
+/// reusing the two-shelf shape here would leave half of it always unused.
+class _LikedSync {
+  /// Whether a page is in flight.
+  bool loading = false;
+
+  /// Whether a first page has been asked for and not since failed. Cleared by
+  /// [PluginCatalog.resyncLikedSongs] on purpose — see its doc comment.
+  bool asked = false;
+
+  /// The continuation token, and null once the feed has ended.
+  String? cursor;
+
+  /// Why the last page could not be synced, when it could not be. Cleared at
+  /// the start of every attempt.
+  PluginFailure? failure;
+
+  /// The ids of the tracks fetched so far, in the order the plugin gave
+  /// them.
+  List<String> trackIds = [];
+
+  bool get hasMore => cursor != null;
 }
 
 class _CachedSource {

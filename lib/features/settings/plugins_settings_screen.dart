@@ -1,15 +1,21 @@
+import 'dart:async';
+
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
 
 import '../../core/diagnostics/log.dart';
 import '../../core/diagnostics/log_event.dart';
 import '../../core/models/installed_plugin.dart';
 import '../../core/plugins/plugin_bundle.dart';
+import '../../core/plugins/plugin_catalog.dart';
+import '../../core/plugins/plugin_host_context.dart';
 import '../../core/plugins/plugin_manager.dart';
 import '../../core/plugins/plugin_repository.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_button.dart';
+import '../../core/widgets/app_input.dart';
 import '../../core/widgets/app_page.dart';
 import '../../core/widgets/common.dart' hide SectionHeader;
 import '../../design/design.dart';
@@ -109,7 +115,7 @@ class _PluginRow extends StatelessWidget {
         ? 'No capabilities declared'
         : plugin.capabilities.join(', ');
 
-    return SettingsRow(
+    final row = SettingsRow(
       label: plugin.name,
       subtitle: 'v${plugin.version} · $capabilities',
       trailing: Row(
@@ -130,6 +136,17 @@ class _PluginRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+
+    // Only a plugin that declared `authentication` gets an account panel at
+    // all — every other plugin's row is exactly what it was before this
+    // capability existed.
+    if (!manager.declaresCapability(plugin.id, SwayveCapability.authentication)) {
+      return row;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [row, _PluginAuthPanel(plugin: plugin)],
     );
   }
 
@@ -166,6 +183,342 @@ class _PluginRow extends StatelessWidget {
       isError: error != null,
     );
     if (error != null) manager.clearError();
+  }
+}
+
+/// The account state for one plugin that declared `authentication`, and —
+/// while nobody is signed in yet — the sign-in surface itself.
+///
+/// Built as the general (if minimal) version of the settings-editing UI the
+/// SDK's `type: "secret"` settings already assume exists (see
+/// `swayve-plugins/docs/permissions.md`'s "Credentials" section) rather than a
+/// bespoke "Connect to X" screen — a masked field per declared `secret`
+/// setting is the whole of it, because `secret` is the only setting kind this
+/// slice builds host UI for at all.
+class _PluginAuthPanel extends StatefulWidget {
+  const _PluginAuthPanel({required this.plugin});
+
+  final InstalledPlugin plugin;
+
+  @override
+  State<_PluginAuthPanel> createState() => _PluginAuthPanelState();
+}
+
+class _PluginAuthPanelState extends State<_PluginAuthPanel> {
+  /// Whether the cookie-paste field is still on screen, one frame behind
+  /// [SwayveAuthState.isSignedIn] itself on the way to `true`.
+  ///
+  /// A successful [_SecretSettingField._submit] lands in the same handful of
+  /// frames as several notifications this app makes on its own —
+  /// `PluginCatalog`'s auth-state change and the liked-songs sync it kicks
+  /// off in response (`PluginCatalog._handleAuthState`). Removing the field
+  /// the instant `signedIn` flips true means detaching a subtree that, a
+  /// moment before, held the keyboard focus, in the very same burst of
+  /// rebuilds — which collides with a currently open bug in Flutter's own
+  /// semantics-tree compiler: a render object detached while its semantics
+  /// geometry is still mid-update null-checks a reference that assumed it
+  /// couldn't have been (flutter/flutter#189908, #189942, #191220 — all
+  /// unresolved as of this comment). This app cannot patch that bug, but it
+  /// can stop handing Flutter the exact timing that trips it: waiting for
+  /// [WidgetsBinding.addPostFrameCallback] before actually dropping the field
+  /// moves its removal to a frame of its own, once that burst has settled,
+  /// rather than into the middle of it.
+  ///
+  /// `null` until the first build has seen the real [SwayveAuthState] and
+  /// seeded this without a spurious flash. Signing back out is not softened
+  /// the same way — a field *appearing* has no stale geometry to race, since
+  /// there is nothing yet for Flutter to have started updating.
+  bool? _showFields;
+  bool? _lastSignedIn;
+
+  @override
+  Widget build(BuildContext context) {
+    // `PluginManager` is read here for [PluginManager.contextFor] — the
+    // credential store and the registered `SwayveAuthProvider` a secret field
+    // has to reach live behind one specific plugin's running instance, not
+    // through anything `PluginCatalog` re-derives. `PluginCatalog` is read
+    // for [PluginCatalog.authStateFor] instead, because that is the cached
+    // answer its own auth-provider subscription already keeps current — see
+    // `plugin_catalog.dart`'s "authentication" section — and a second
+    // subscription here would just be racing the one that object already
+    // owns.
+    final manager = context.watch<PluginManager>();
+    final catalog = context.watch<PluginCatalog>();
+    final pluginContext = manager.contextFor(widget.plugin.id);
+    final authState = catalog.authStateFor(widget.plugin.id);
+    final music = context.music;
+    final signedIn = authState?.isSignedIn ?? false;
+    final needsReauth = authState?.status == SwayveAuthStatus.expired ||
+        authState?.status == SwayveAuthStatus.failed;
+
+    if (_lastSignedIn == null) {
+      _showFields = !signedIn;
+    } else if (signedIn && _lastSignedIn == false) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _showFields = false);
+      });
+    } else if (!signedIn) {
+      _showFields = true;
+    }
+    _lastSignedIn = signedIn;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpace.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _accountLine(authState, pluginRunning: pluginContext != null),
+                  style: AppType.metadata.copyWith(
+                    color: signedIn ? music.positive : music.textSecondary,
+                  ),
+                ),
+              ),
+              // The only way back to the paste-a-cookie field once
+              // `authState`'s own optimism has said "signed in" and nothing
+              // has since proven otherwise — `authState` never makes a
+              // network call, so a cookie that has quietly stopped working
+              // can leave this panel reporting "Connected" indefinitely with
+              // no field left to fix it from. Signing out costs nothing a
+              // fresh sign-in cannot immediately redo, and unlike waiting
+              // for something else to notice the cookie is bad, it is always
+              // available.
+              if (pluginContext != null && signedIn)
+                SettingsAction(
+                  label: 'Sign out',
+                  tone: SettingsActionTone.quiet,
+                  onPressed: () => unawaited(
+                    pluginContext.registeredAuthProviders.first.signOut(),
+                  ),
+                ),
+            ],
+          ),
+          if (needsReauth && authState?.message != null) ...[
+            const SizedBox(height: AppSpace.xxs),
+            Text(
+              authState!.message!,
+              style: AppType.metadata.copyWith(color: music.negative),
+            ),
+          ],
+          if (pluginContext != null && widget.plugin.secretSettings.isNotEmpty)
+            AnimatedCrossFade(
+              duration: const Duration(milliseconds: 200),
+              crossFadeState: (_showFields ?? !signedIn)
+                  ? CrossFadeState.showFirst
+                  : CrossFadeState.showSecond,
+              firstChild: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: AppSpace.sm),
+                  for (final setting in widget.plugin.secretSettings)
+                    _SecretSettingField(
+                      pluginContext: pluginContext,
+                      setting: setting,
+                    ),
+                  const SizedBox(height: AppSpace.xs),
+                  Text(
+                    'This gives Swayve the same access your browser session '
+                    'has to your ${widget.plugin.name} account — you can '
+                    'revoke it any time by signing out of that session in '
+                    'your Google account.',
+                    style: AppType.caption.copyWith(color: music.textSecondary),
+                  ),
+                  const SizedBox(height: AppSpace.sm),
+                  const _CookieCaptureHelp(),
+                ],
+              ),
+              secondChild: const SizedBox(width: double.infinity),
+            ),
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            'More sign-in options coming.',
+            style: AppType.caption.copyWith(color: music.textDisabled),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _accountLine(SwayveAuthState? state, {required bool pluginRunning}) {
+    if (!pluginRunning) return 'Turn this plugin on to sign in.';
+    if (state == null || !state.isSignedIn) return 'Not signed in.';
+    return 'Connected as ${state.accountLabel ?? 'your account'}.';
+  }
+}
+
+/// One `secret`-typed setting, as a masked field with its own submit action.
+///
+/// **Validated on submit, not silently.** Writing the value calls the
+/// plugin's `authenticate()` immediately and shows the real result inline —
+/// "Connected as X" or the specific reason it failed — rather than accepting
+/// a paste that only turns out to be wrong later when the library stays
+/// empty.
+///
+/// The field is masked and, whether the submit succeeds or fails, is never
+/// left holding what was typed: once a value has left this widget for the
+/// credential store there is nothing to gain by keeping a second, unmasked
+/// copy of it sitting in a controller, and every real reason to not.
+class _SecretSettingField extends StatefulWidget {
+  const _SecretSettingField({required this.pluginContext, required this.setting});
+
+  final PluginHostContext pluginContext;
+
+  /// One entry from `InstalledPlugin.secretSettings` — `{id, type, label,
+  /// description?}`, guaranteed by manifest validation to carry at least an
+  /// `id` and a `label`.
+  final Map<String, Object?> setting;
+
+  @override
+  State<_SecretSettingField> createState() => _SecretSettingFieldState();
+}
+
+class _SecretSettingFieldState extends State<_SecretSettingField> {
+  final TextEditingController _controller = TextEditingController();
+  bool _submitting = false;
+  String? _result;
+  bool _resultIsError = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final music = context.music;
+    final label = widget.setting['label'] as String? ?? 'Session value';
+    final description = widget.setting['description'] as String?;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpace.xs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (description != null) ...[
+            Text(
+              description,
+              style: AppType.metadata.copyWith(color: music.textSecondary),
+            ),
+            const SizedBox(height: AppSpace.xxs),
+          ],
+          Row(
+            children: [
+              Expanded(
+                child: AppTextField(
+                  controller: _controller,
+                  hint: label,
+                  obscureText: true,
+                ),
+              ),
+              const SizedBox(width: AppSpace.sm),
+              SettingsAction(
+                label: 'Connect',
+                busy: _submitting,
+                onPressed: _submitting ? null : _submit,
+              ),
+            ],
+          ),
+          if (_result != null) ...[
+            const SizedBox(height: AppSpace.xxs),
+            Text(
+              _result!,
+              style: AppType.metadata.copyWith(
+                color: _resultIsError ? music.negative : music.positive,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _submit() async {
+    final settingId = widget.setting['id'] as String?;
+    final value = _controller.text.trim();
+    if (settingId == null || value.isEmpty) return;
+
+    setState(() {
+      _submitting = true;
+      _result = null;
+    });
+
+    try {
+      await widget.pluginContext.credentials.writeSecret(settingId, value);
+      // Cleared the instant the value has left this widget for the
+      // credential store — see the class doc comment for why this happens
+      // whether or not the sign-in below actually succeeds.
+      _controller.clear();
+
+      final providers = widget.pluginContext.registeredAuthProviders;
+      final state = providers.isEmpty ? null : await providers.first.authenticate();
+      if (!mounted) return;
+
+      // A successful sign-in makes `_PluginAuthPanel` remove this entire
+      // field — including whatever still holds focus, since the user was
+      // just typing in it — in the very next build. Dropping focus first,
+      // synchronously before that `setState`, keeps the framework from
+      // tearing down a focused subtree's semantics node mid-frame, which is
+      // otherwise a real crash (`_RenderObjectSemantics` null-checks a
+      // geometry it expected the about-to-be-removed node to still have).
+      if (state?.isSignedIn ?? false) FocusManager.instance.primaryFocus?.unfocus();
+
+      setState(() {
+        if (state == null) {
+          _resultIsError = false;
+          _result = 'Saved.';
+        } else {
+          _resultIsError = !state.isSignedIn;
+          _result = state.isSignedIn
+              ? 'Connected as ${state.accountLabel ?? 'your account'}.'
+              : (state.message ??
+                  "That didn't work — make sure you copied the whole value.");
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _resultIsError = true;
+        _result = "That didn't work — make sure you copied the whole value.";
+      });
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+}
+
+/// Explains how to pull a working session cookie out of a browser's own
+/// DevTools, for a `secret` setting whose description names the site it
+/// belongs to.
+///
+/// This used to be a one-click `javascript:` bookmarklet that read
+/// `document.cookie` on the target site. That could never actually work:
+/// `document.cookie` only exposes cookies without the `HttpOnly` flag, and
+/// the cookies that make a Google session read as *signed in* server-side
+/// (`SID`, `HSID`, `SSID`, `__Secure-1PSID` and friends) are `HttpOnly` —
+/// deliberately, so page script can never read them. A bookmarklet built on
+/// `document.cookie` can only ever capture the smaller, JS-visible subset
+/// (`SAPISID` among them), which is enough to compute an auth header but not
+/// enough to be recognised as a real session — indistinguishable, from
+/// inside this app, from "the pasted value was wrong". The Network tab is
+/// the only place in a browser that shows the `cookie` header exactly as it
+/// left the browser, `HttpOnly` cookies included, because DevTools is
+/// reading what already left, not asking script to read it. This is also
+/// what every other unofficial client asks for.
+class _CookieCaptureHelp extends StatelessWidget {
+  const _CookieCaptureHelp();
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      'To get this: open DevTools (F12), go to the Network tab and reload '
+      'the page, click any request to the site, then find "cookie" under '
+      'Request Headers and copy its whole value.',
+      style: AppType.metadata.copyWith(color: context.music.textSecondary),
+    );
   }
 }
 

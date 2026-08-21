@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../design/design.dart';
 import '../../features/albums/albums_screen.dart';
 import '../../features/artists/artists_screen.dart';
+import '../../features/explore/libraries_screen.dart';
 import '../../features/home/home_screen.dart';
 import '../../features/library/songs_screen.dart';
 import '../../features/player/desktop_player_bar.dart';
@@ -72,6 +73,7 @@ class _DesktopShellState extends State<DesktopShell> {
     SongsScreen(),
     AlbumsScreen(),
     ArtistsScreen(),
+    LibrariesScreen(embedded: true),
     SoundSettingsScreen(embedded: true),
     DesktopSyncScreen(),
     SettingsScreen(embedded: true),
@@ -84,7 +86,7 @@ class _DesktopShellState extends State<DesktopShell> {
   static final _soundIndex = ShellDestination.sound.index;
   static final _settingsIndex = ShellDestination.settings.index;
 
-  /// Ctrl+1 … Ctrl+8, in destination order. Listed rather than computed because
+  /// Ctrl+1 … Ctrl+9, in destination order. Listed rather than computed because
   /// [LogicalKeyboardKey] has no "the nth digit" accessor.
   static const _digitKeys = <LogicalKeyboardKey>[
     LogicalKeyboardKey.digit1,
@@ -95,6 +97,7 @@ class _DesktopShellState extends State<DesktopShell> {
     LogicalKeyboardKey.digit6,
     LogicalKeyboardKey.digit7,
     LogicalKeyboardKey.digit8,
+    LogicalKeyboardKey.digit9,
   ];
 
   late final List<GlobalKey<NavigatorState>> _navigatorKeys = [
@@ -118,7 +121,9 @@ class _DesktopShellState extends State<DesktopShell> {
     const SingleActivator(LogicalKeyboardKey.comma, control: true):
         _SelectDestinationIntent(_settingsIndex),
     for (var i = 0; i < _pages.length && i < _digitKeys.length; i++)
-      SingleActivator(_digitKeys[i], control: true): _SelectDestinationIntent(i),
+      SingleActivator(_digitKeys[i], control: true): _SelectDestinationIntent(
+        i,
+      ),
   };
 
   int _index = 0;
@@ -238,8 +243,7 @@ class _DesktopShellState extends State<DesktopShell> {
               return null;
             },
           ),
-          _SelectDestinationIntent:
-              CallbackAction<_SelectDestinationIntent>(
+          _SelectDestinationIntent: CallbackAction<_SelectDestinationIntent>(
             onInvoke: (intent) {
               _select(intent.index);
               return null;
@@ -325,10 +329,7 @@ class _Panel extends StatelessWidget {
       padding: const EdgeInsets.only(right: AppSpace.xs, bottom: AppSpace.xs),
       child: ClipRRect(
         borderRadius: AppRadii.allLarge,
-        child: ColoredBox(
-          color: context.music.surface,
-          child: child,
-        ),
+        child: ColoredBox(color: context.music.surface, child: child),
       ),
     );
   }

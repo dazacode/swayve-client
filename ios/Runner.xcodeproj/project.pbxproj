@@ -23,6 +23,7 @@
 		7D5A010100000000000000B4 /* SyncActivityBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D5A010100000000000000A5 /* SyncActivityBridge.swift */; };
 		7D5A010100000000000000B6 /* OutputRoutePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D5A010100000000000000A8 /* OutputRoutePicker.swift */; };
 		7D5A010100000000000000B5 /* SyncActivity.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7D5A010100000000000000A4 /* SyncActivity.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		7D5A010100000000000000B7 /* SecretsBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D5A010100000000000000A9 /* SecretsBridge.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -91,6 +92,7 @@
 		7D5A010100000000000000A4 /* SyncActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = SyncActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		7D5A010100000000000000A5 /* SyncActivityBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncActivityBridge.swift; sourceTree = "<group>"; };
 		7D5A010100000000000000A8 /* OutputRoutePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutputRoutePicker.swift; sourceTree = "<group>"; };
+		7D5A010100000000000000A9 /* SecretsBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecretsBridge.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -177,6 +179,7 @@
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				7D5A010100000000000000A5 /* SyncActivityBridge.swift */,
 				7D5A010100000000000000A8 /* OutputRoutePicker.swift */,
+				7D5A010100000000000000A9 /* SecretsBridge.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
@@ -372,6 +375,7 @@
 				7D5A010100000000000000B4 /* SyncActivityBridge.swift in Sources */,
 				7D5A010100000000000000B1 /* SyncActivityAttributes.swift in Sources */,
 				7D5A010100000000000000B6 /* OutputRoutePicker.swift in Sources */,
+				7D5A010100000000000000B7 /* SecretsBridge.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

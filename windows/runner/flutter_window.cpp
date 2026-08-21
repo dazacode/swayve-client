@@ -6,6 +6,7 @@
 #include <string>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "secrets_bridge.h"
 
 namespace {
 
@@ -70,6 +71,12 @@ bool FlutterWindow::OnCreate() {
         Win32Window::SetAppFrameBrightness(GetHandle(), *dark);
         result->Success();
       });
+
+  // A plugin's own credentials (session cookies, tokens), DPAPI-backed. See
+  // secrets_bridge.h for why this exists as a sibling to the Keystore bridge
+  // Android already has, rather than as a dependency.
+  secrets_channel_ =
+      secrets_bridge::Attach(flutter_controller_->engine()->messenger());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();

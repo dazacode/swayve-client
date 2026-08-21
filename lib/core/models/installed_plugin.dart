@@ -77,6 +77,28 @@ class InstalledPlugin {
         allowDownload: isDownloadable,
       );
 
+  /// The manifest's `secret`-typed settings, verbatim — the one setting kind
+  /// the host currently renders anything for. See `plugins_settings_screen.dart`
+  /// and `swayve-plugins/docs/permissions.md`'s "`type: "secret"` settings"
+  /// section for why: a secret setting's value never travels through the
+  /// ordinary settings-read path (`SwayveSettingsView.value`) at all, so the
+  /// screen that collects it has to know which settings are secret-shaped
+  /// before it can draw a field for one.
+  ///
+  /// Plain maps rather than a typed model, because nothing outside that one
+  /// screen needs more than `id`/`label`/`description` — building a class for
+  /// three fields would just be a second name for what one JSON object
+  /// already says, and `plugin_bundle.dart`'s structural validation is what
+  /// already guarantees every entry here has an `id`, a `type` and a `label`.
+  List<Map<String, Object?>> get secretSettings {
+    final settings = manifestJson['settings'];
+    if (settings is! List<Object?>) return const <Map<String, Object?>>[];
+    return [
+      for (final entry in settings)
+        if (entry is Map<String, Object?> && entry['type'] == 'secret') entry,
+    ];
+  }
+
   /// `media.<flag>` from the manifest, or false when the block is absent.
   ///
   /// False is the only safe reading of silence here: a manifest that says

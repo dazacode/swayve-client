@@ -301,12 +301,23 @@ Future<String?> showAdaptivePrompt(
               children: [
                 Text(message),
                 const SizedBox(height: AppSpacing.md),
-                AppTextField(
-                  controller: controller,
-                  hint: hint,
-                  autofocus: true,
-                  keyboardType: TextInputType.url,
-                  onSubmitted: (_) => submit(dialogContext),
+                // `AppTextField` is `material_ui`'s `TextField` underneath,
+                // unconditionally — unlike `AppSearchField` it does not
+                // branch per shell. `CupertinoAlertDialog` provides no
+                // `Material` ancestor, so without this the field throws
+                // `debugCheckHasMaterial` the instant it builds.
+                // `MaterialType.transparency` satisfies that contract without
+                // painting anything — the Cupertino dialog still draws its
+                // own surface.
+                Material(
+                  type: MaterialType.transparency,
+                  child: AppTextField(
+                    controller: controller,
+                    hint: hint,
+                    autofocus: true,
+                    keyboardType: TextInputType.url,
+                    onSubmitted: (_) => submit(dialogContext),
+                  ),
                 ),
               ],
             ),
@@ -343,12 +354,18 @@ Future<String?> showAdaptivePrompt(
                   style: AppText.bodySm
                       .copyWith(color: dialogContext.music.textSecondary)),
               const SizedBox(height: AppSpacing.md),
-              AppTextField(
-                controller: controller,
-                hint: hint,
-                autofocus: true,
-                keyboardType: TextInputType.url,
-                onSubmitted: (_) => submit(dialogContext),
+              // Same reason as the Cupertino branch above: `AppTextField` is
+              // always a `material_ui.TextField`, and `fluent.ContentDialog`
+              // provides no `Material` ancestor for it to find.
+              Material(
+                type: MaterialType.transparency,
+                child: AppTextField(
+                  controller: controller,
+                  hint: hint,
+                  autofocus: true,
+                  keyboardType: TextInputType.url,
+                  onSubmitted: (_) => submit(dialogContext),
+                ),
               ),
             ],
           ),

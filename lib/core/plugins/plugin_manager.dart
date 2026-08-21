@@ -417,6 +417,7 @@ class PluginManager extends ChangeNotifier {
     _error = null;
     notifyListeners();
     try {
+      await _revokeCredentials(id);
       await _deactivate(id);
       onDeactivated?.call(id, deleted: true);
       _db.deletePlugin(id);
@@ -483,6 +484,38 @@ class PluginManager extends ChangeNotifier {
     _activePlugins[id] = plugin;
     _activeContexts[id] = context;
     return true;
+  }
+
+  /// Deletes whatever credential [id]'s own auth provider holds, before that
+  /// plugin is torn down.
+  ///
+  /// Only called from [delete], never from [setEnabled]'s disable path: a
+  /// disabled plugin still owns its credential slot, and switching it back on
+  /// has to find the same session there — exactly like re-enabling a paired
+  /// computer, which does not re-pair it. Deleting a plugin is different: its
+  /// whole storage directory is about to be wiped (see [delete]), and a
+  /// credential that outlived the plugin holding it would be a session
+  /// nothing in this app can ever sign out of again.
+  ///
+  /// `SwayveAuthProvider.signOut` is documented to succeed even offline and
+  /// to clear every stored credential, which is what makes calling it here —
+  /// rather than reaching into the credential store directly — the actual
+  /// deletion: this closes `permissions.md`'s "specified as a host
+  /// obligation, not yet implemented" gap for credential revocation.
+  ///
+  /// Best-effort, like every other teardown step in this class (see
+  /// [_deactivate]): a plugin whose `signOut()` throws must not be the reason
+  /// an uninstall the user asked for gets stuck half done.
+  Future<void> _revokeCredentials(String id) async {
+    final providers =
+        _activeContexts[id]?.registeredAuthProviders ?? const [];
+    for (final provider in providers) {
+      try {
+        await provider.signOut();
+      } catch (_) {
+        // See doc comment above — sign-out failing must not block uninstall.
+      }
+    }
   }
 
   /// Disposes the running instance behind [id], if there is one. Safe to

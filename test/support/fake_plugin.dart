@@ -368,6 +368,51 @@ final class FakeArtistActivityProvider implements SwayveArtistActivityProvider {
   }
 }
 
+/// A personal-library provider that hands out scripted pages, or throws.
+///
+/// [likedPages] is read in order, one entry per call to [likedTracks] — the
+/// same "first call takes the first entry" contract [FakeArtistActivityProvider]
+/// uses, so a test asserting a second page arrived only when asked for it
+/// needs the two calls to be distinguishable.
+final class FakeLibraryProvider implements SwayveLibraryProvider {
+  FakeLibraryProvider({
+    this.likedPages = const <List<SwayveTrack>>[],
+    this.failure,
+  });
+
+  List<List<SwayveTrack>> likedPages;
+
+  /// Thrown instead of answering, when set.
+  Object? failure;
+
+  /// How many times [likedTracks] has been called, including ones that
+  /// threw — what a test watches to prove the catalogue does not re-ask.
+  int calls = 0;
+
+  /// How many pages have been successfully handed out. Kept apart from
+  /// [calls] so a failed attempt — which a test may follow by clearing
+  /// [failure] and retrying — does not skip a page it never actually gave
+  /// out.
+  int _pagesGiven = 0;
+
+  @override
+  Future<SwayvePage<SwayveTrack>> likedTracks(
+    SwayveBrowseRequest request, {
+    SwayveCancellationToken? cancel,
+  }) async {
+    calls++;
+    final Object? thrown = failure;
+    if (thrown != null) throw thrown;
+    if (_pagesGiven >= likedPages.length) return const SwayvePage<SwayveTrack>();
+    final items = likedPages[_pagesGiven];
+    _pagesGiven++;
+    return SwayvePage<SwayveTrack>(
+      items: items,
+      cursor: _pagesGiven < likedPages.length ? 'liked-$_pagesGiven' : null,
+    );
+  }
+}
+
 /// A plugin that registers whatever providers a test hands it.
 final class FakePlugin implements SwayvePlugin {
   FakePlugin({
@@ -376,6 +421,7 @@ final class FakePlugin implements SwayvePlugin {
     this.catalog,
     this.artistActivity,
     this.playlist,
+    this.library,
   });
 
   /// Registered when non-null.
@@ -389,6 +435,7 @@ final class FakePlugin implements SwayvePlugin {
 
   final SwayveArtistActivityProvider? artistActivity;
   final SwayvePlaylistProvider? playlist;
+  final SwayveLibraryProvider? library;
 
   /// The most recently built instance for each plugin id.
   ///
@@ -432,6 +479,7 @@ final class FakePlugin implements SwayvePlugin {
       context.registerArtistActivityProvider(artistActivity!);
     }
     if (playlist != null) context.registerPlaylistProvider(playlist!);
+    if (library != null) context.registerLibraryProvider(library!);
   }
 
   @override

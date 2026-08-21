@@ -36,6 +36,11 @@ class FlutterWindow : public Win32Window {
   // dropped.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
+
+  // A plugin's own credentials, backed by DPAPI. Held for the same reason as
+  // |window_channel_| above -- see secrets_bridge.h.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      secrets_channel_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

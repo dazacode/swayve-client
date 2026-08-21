@@ -13,6 +13,7 @@ import 'package:path/path.dart' as p;
 import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
 
 import '../app_info.dart';
+import '../services/plugin_secret_store.dart';
 
 /// One plugin's view of the host, built by `PluginManager` at activation time
 /// and torn down when the plugin is disabled or deleted.
@@ -33,9 +34,7 @@ class PluginHostContext
        _storage = _JsonFileStorage(
          File(p.join(storageDir.path, 'storage.json')),
        ),
-       _credentials = _JsonFileCredentialStore(
-         File(p.join(storageDir.path, 'credentials.json')),
-       ),
+       _credentials = _SecretStoreCredentialStore(pluginId),
        _log = _DeveloperPluginLogger(pluginId);
 
   final Set<SwayvePermission> _grantedPermissions;
@@ -127,6 +126,7 @@ class PluginHostContext
   final List<SwayveArtistActivityProvider> registeredArtistActivityProviders =
       [];
   final List<SwayveAuthProvider> registeredAuthProviders = [];
+  final List<SwayveLibraryProvider> registeredLibraryProviders = [];
 
   @override
   void registerSearchProvider(SwayveSearchProvider provider) =>
@@ -169,6 +169,10 @@ class PluginHostContext
   @override
   void registerAuthProvider(SwayveAuthProvider provider) =>
       registeredAuthProviders.add(provider);
+
+  @override
+  void registerLibraryProvider(SwayveLibraryProvider provider) =>
+      registeredLibraryProviders.add(provider);
 
   /// Releases what this context itself owns — the HTTP client's underlying
   /// connections. Not part of `SwayvePluginContext`; `PluginManager` calls
@@ -381,55 +385,34 @@ class _JsonFileStorage implements SwayvePluginStorage {
 
 /// Secret storage for a plugin's own credentials.
 ///
-/// **This is v1.** Values are written as plaintext JSON on local disk, inside
-/// the plugin's own directory — not a platform keychain, not a secure
-/// enclave. Isolation between plugins is real (each gets its own file, its
-/// own directory); resistance to anything with read access to the device's
-/// filesystem is not. The permission that guards this facility
-/// (`external_auth`) is about *which plugin* may ask for the secret, not
-/// about how the secret is stored.
-class _JsonFileCredentialStore implements SwayveCredentialStore {
-  _JsonFileCredentialStore(this._file);
+/// A thin adapter onto [PluginSecretStore] — this class supplies the
+/// `pluginId` half of the key once, at construction, so the rest of the host
+/// (and every plugin calling through `SwayveCredentialStore`) never has to
+/// think about namespacing again. The real work — trying the native keychain
+/// first, falling back to a plaintext file only when that fails, and never
+/// hard-failing a sign-in over an unavailable key store — lives in
+/// [PluginSecretStore]'s own doc comment; this class exists only to satisfy
+/// the SDK's narrower three-method contract on top of it.
+///
+/// This used to be `_JsonFileCredentialStore`, writing its own plaintext JSON
+/// straight to disk with no pretence of protecting it. That file is gone —
+/// [PluginSecretStore] fell back to the same shape of file when it has to,
+/// but tries the OS keychain first, which this class never did.
+class _SecretStoreCredentialStore implements SwayveCredentialStore {
+  _SecretStoreCredentialStore(this._pluginId);
 
-  final File _file;
-
-  @override
-  Future<String?> readSecret(String key) async {
-    final data = await _readAll();
-    final value = data[key];
-    return value is String ? value : null;
-  }
-
-  @override
-  Future<void> writeSecret(String key, String value) async {
-    final data = await _readAll();
-    data[key] = value;
-    await _writeAll(data);
-  }
+  final String _pluginId;
+  static const _store = PluginSecretStore();
 
   @override
-  Future<void> deleteSecret(String key) async {
-    final data = await _readAll();
-    data.remove(key);
-    await _writeAll(data);
-  }
+  Future<String?> readSecret(String key) => _store.read(_pluginId, key);
 
-  Future<Map<String, Object?>> _readAll() async {
-    if (!_file.existsSync()) return {};
-    try {
-      final raw = await _file.readAsString();
-      if (raw.isEmpty) return {};
-      final decoded = jsonDecode(raw);
-      return decoded is Map<String, Object?> ? decoded : {};
-    } catch (_) {
-      return {};
-    }
-  }
+  @override
+  Future<void> writeSecret(String key, String value) =>
+      _store.write(_pluginId, key, value);
 
-  Future<void> _writeAll(Map<String, Object?> data) async {
-    await _file.parent.create(recursive: true);
-    await _file.writeAsString(jsonEncode(data));
-  }
+  @override
+  Future<void> deleteSecret(String key) => _store.delete(_pluginId, key);
 }
 
 // ------------------------------------------------------------------ settings

@@ -2,12 +2,15 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
+    show SwayveCapability;
 
 import '../../app/router.dart';
 import '../../core/models/collections.dart';
 import '../../core/models/music_library.dart';
 import '../../core/models/track.dart';
 import '../../core/plugins/plugin_catalog.dart';
+import '../../core/plugins/plugin_manager.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/adaptive.dart';
@@ -113,6 +116,18 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
     final pluginId = widget.library.pluginId;
     if (pluginId != null) {
       unawaited(context.read<PluginCatalog>().browse(pluginId));
+      // Liked Music is a second, separate feed from the browse above — a
+      // service's front page and a service's record of what you personally
+      // liked are different endpoints, sometimes requiring a session the
+      // front page does not. Asked only of a plugin that actually declared
+      // the capability, the same guard the artist page's own liked/reposted
+      // shelves use.
+      if (context.read<PluginManager>().declaresCapability(
+            pluginId,
+            SwayveCapability.personalLibrary,
+          )) {
+        unawaited(context.read<PluginCatalog>().syncLikedSongs(pluginId));
+      }
     }
   }
 
@@ -126,8 +141,16 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
     // What that costs is paid for below rather than avoided: a sync notifies
     // several times a second, so everything derived here has to be either cheap
     // or held.
-    final mobile = context.watch<MobileController>();
-    final live = mobile.libraries.firstWhere(
+    //
+    // [LibrariesData.resolve] rather than a bare `MobileController` watch: on
+    // desktop there is no `MobileController` in the tree at all, and this page
+    // used to assume there always was one — which is what made tapping a
+    // library from the desktop sidebar crash. `mobile` comes back null there,
+    // and every mobile-only affordance below (downloads-from-library, hide and
+    // show, the reconnect button) is gated on it rather than on the platform,
+    // the same way [LibrariesScreen] gates its own hide action.
+    final (data, mobile) = LibrariesData.resolve(context);
+    final live = data.libraries.firstWhere(
       (candidate) => candidate.id == widget.library.id,
       orElse: () => widget.library,
     );
@@ -195,7 +218,14 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
           // count for this device *is* the downloaded count, so `> 0` is the
           // same answer as `downloadsFrom(...).isNotEmpty` without building the
           // list on every notification the sync makes.
-          if (!live.isOnThisDevice || live.trackCount > 0)
+          //
+          // `mobile != null` on top of that: everything [_menu] can offer —
+          // hide/show, downloads-from-library — is a `MobileController`
+          // question, and desktop has no equivalent of either yet (see
+          // [_menu]). A button that opens onto an empty sheet is worse than no
+          // button, so the affordance itself waits for something to be behind
+          // it.
+          if (mobile != null && (!live.isOnThisDevice || live.trackCount > 0))
             TransportButton(
               icon: AppIcons.more,
               semanticLabel: 'More for ${live.name}',
@@ -285,6 +315,20 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
               ),
               const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xl)),
             ],
+            // A service's own record of what its user liked — a different
+            // feed from the browse above, and one only a plugin that
+            // declared [SwayveCapability.personalLibrary] and is signed in
+            // ever answers. Absent, rather than empty, for every other
+            // library: this phone's own folder and a paired computer have no
+            // such feed to ask.
+            if (pluginId != null)
+              ..._likedMusicSection(
+                context,
+                pluginId: pluginId,
+                library: live,
+                gutter: gutter,
+                headerPadding: headerPadding,
+              ),
             // Offered only where there is genuinely a second catalogue. A
             // paired computer holds a music folder and nothing else, and a
             // control with one real answer in it is a control that teaches
@@ -397,11 +441,26 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
   /// sentence beside it — one to promise what it will not touch, the other to
   /// warn about what it will — and a sheet has room for the sentence where an
   /// icon does not.
+  ///
+  /// [mobile] is null on desktop, and both actions below are `MobileController`
+  /// questions with no desktop-side answer yet: hide/show writes a flag
+  /// through `MobileController.setLibraryHidden`, and downloads-from-library
+  /// reads `MobileController.downloadsFrom` — the paired-computer sync's own
+  /// bookkeeping of what this phone kept. Desktop has no equivalent of either;
+  /// in particular there is no `PluginDownloader` wired into `DesktopController`
+  /// today, so "downloaded from a plugin" is not yet a thing this platform can
+  /// even be asked about. The button that opens this sheet is already hidden
+  /// on desktop for exactly this reason (see the call site), so `mobile == null`
+  /// here would mean this got called from somewhere that skipped that check —
+  /// worth a defensive return rather than a crash, not a path this page expects
+  /// to take.
   Future<void> _menu(
     BuildContext context,
-    MobileController mobile,
+    MobileController? mobile,
     MusicLibrary live,
   ) async {
+    if (mobile == null) return;
+
     // Asked when the sheet opens, not when the page draws. Both of the items
     // below are about what this phone is holding from here, and neither of them
     // exists until somebody has pressed the overflow — where `build` runs
@@ -527,6 +586,73 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
     _albumsFrom = listedAlbums;
     _artistsFrom = listedArtists;
     _contentsFor = live.id;
+  }
+
+  /// How many rows the Liked Music preview shows before "See all" is the
+  /// only way to see the rest — the same count the artist page's own
+  /// liked/reposted shelves use, for the same reason: enough to prove the
+  /// shelf is real without pushing Songs off the page.
+  static const _likedPreviewCount = 5;
+
+  /// The slivers for [pluginId]'s own Liked Music shelf, or nothing at all
+  /// when it has not answered yet or genuinely has none.
+  ///
+  /// Mirrors `ArtistDetailScreen._activitySection` entirely: liked ids come
+  /// from [PluginCatalog], are resolved against [LibraryStore] because the
+  /// ids alone are not rows, and a preview is offered here with the full,
+  /// paginated feed one tap away on [_PluginLikedSongsScreen].
+  List<Widget> _likedMusicSection(
+    BuildContext context, {
+    required String pluginId,
+    required MusicLibrary library,
+    required double gutter,
+    required EdgeInsets headerPadding,
+  }) {
+    final catalog = context.watch<PluginCatalog>();
+    final ids = catalog.likedSongsTrackIds(pluginId);
+    if (ids.isEmpty) return const [];
+
+    final store = context.watch<LibraryStore>();
+    final tracks = [
+      for (final id in ids) ?store.trackById(id),
+    ];
+    if (tracks.isEmpty) return const [];
+
+    final hasMore = catalog.hasMoreLikedSongs(pluginId);
+    final seeAll = hasMore || tracks.length > _likedPreviewCount
+        ? () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => _PluginLikedSongsScreen(
+                  library: library,
+                  pluginId: pluginId,
+                ),
+              ),
+            )
+        : null;
+
+    return [
+      SliverPadding(
+        padding: headerPadding,
+        sliver: SliverToBoxAdapter(
+          child: SectionHeader(
+            title: 'Liked Music',
+            count: tracks.length,
+            expressive: false,
+            actionLabel: seeAll == null ? null : 'See all',
+            onAction: seeAll,
+          ),
+        ),
+      ),
+      SliverPadding(
+        padding: EdgeInsets.symmetric(horizontal: gutter - AppSpace.xs),
+        sliver: TrackListSliver(
+          tracks: tracks.take(_likedPreviewCount).toList(),
+          queueTitle: 'Liked Music',
+          showSource: false,
+        ),
+      ),
+      const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xl)),
+    ];
   }
 }
 
@@ -694,13 +820,30 @@ class _Standing extends StatelessWidget {
   const _Standing({required this.library, required this.mobile});
 
   final MusicLibrary library;
-  final MobileController mobile;
+
+  /// Null on desktop. Both the hide/show button below and the reconnect
+  /// button read a paired-device relationship this platform does not have —
+  /// see where each is gated for why that never costs desktop a real
+  /// affordance today.
+  final MobileController? mobile;
 
   @override
   Widget build(BuildContext context) {
     final music = context.music;
     final seen = library.lastConnectedAt;
-    final device = mobile.registeredDevice(library.id);
+    // Local so it promotes: `mobile` is a field, and Dart only narrows a
+    // nullable field's type through a local copy, not through the field
+    // access itself.
+    final mobile = this.mobile;
+    // Pairing-specific by construction — a registered device is what a QR
+    // code creates, and neither kind of library this page can show today has
+    // one. This phone's own row is never paired with anything, and a plugin's
+    // id is `Track.originForPlugin(...)`, which never matches a device id.
+    // So `device` is null for both `thisDevice` and `pluginSource` on mobile
+    // as much as on desktop, and the "Look for X" block below was already
+    // unreachable for every library kind desktop has — `mobile == null` here
+    // does not take anything away that used to work.
+    final device = mobile?.registeredDevice(library.id);
     final terms = _terms;
 
     return Column(
@@ -773,7 +916,11 @@ class _Standing extends StatelessWidget {
         // everywhere else. The way back is a button rather than a line of
         // text, because this is the page a hidden library is easiest to find
         // from and the fix should not need a second journey.
-        if (library.hidden) ...[
+        // `mobile != null` as well as `library.hidden`: on desktop, hidden is
+        // never true in the first place — nothing there ever sets the flag —
+        // but gating on the source rather than trusting that invariant is the
+        // difference between "cannot happen today" and "cannot happen".
+        if (mobile != null && library.hidden) ...[
           const SizedBox(height: AppSpace.xs),
           Text(
             'Its songs are kept out of the lists you browse. Nothing was '
@@ -792,8 +939,10 @@ class _Standing extends StatelessWidget {
         ],
         // Offered only when there is a machine to go looking for. This phone's
         // own library is never away, and a library whose pairing has been
-        // forgotten has no address left to try.
-        if (device != null && !library.isReachable) ...[
+        // forgotten has no address left to try. `device` is already null
+        // whenever `mobile` is (see above), so `mobile != null` here is for
+        // the promotion the closure below needs, not an extra condition.
+        if (mobile != null && device != null && !library.isReachable) ...[
           const SizedBox(height: AppSpace.md),
           AppButton(
             label: 'Look for ${library.name}',
@@ -852,5 +1001,115 @@ class _Standing extends StatelessWidget {
     if (left.inHours < 1) return 'within the hour';
     if (left.inHours < 24) return 'in ${pluralize(left.inHours, 'hour')}';
     return 'in ${pluralize(left.inDays, 'day')}';
+  }
+}
+
+/// The full, paginated list behind a library page's Liked Music preview.
+///
+/// A separate page rather than an expanding shelf for the same reason
+/// `ArtistDetailScreen`'s own Liked/Reposted shelves get one: the feed can
+/// run into the thousands, and `Load more` needs somewhere to fetch a
+/// second page into that is not competing for scroll position with Albums,
+/// Artists and Songs above it.
+class _PluginLikedSongsScreen extends StatelessWidget {
+  const _PluginLikedSongsScreen({required this.library, required this.pluginId});
+
+  final MusicLibrary library;
+  final String pluginId;
+
+  @override
+  Widget build(BuildContext context) {
+    final catalog = context.watch<PluginCatalog>();
+    final ids = catalog.likedSongsTrackIds(pluginId);
+    final store = context.watch<LibraryStore>();
+    final tracks = [
+      for (final id in ids) ?store.trackById(id),
+    ];
+    final failure = catalog.likedSongsSyncFailure(pluginId);
+    final hasMore = catalog.hasMoreLikedSongs(pluginId);
+    final loading = catalog.isSyncingLikedSongs(pluginId);
+    final gutter = Layout.gutter(Layout.of(context));
+    final rowGutter = gutter - AppSpace.xs;
+
+    // Returned before the list is built at all — a cursor can outlive the
+    // rows it was handed with, so `Load more` over an empty page would be
+    // offering to fetch the second page of a first page that never arrived.
+    if (tracks.isEmpty) {
+      return Scaffold(
+        backgroundColor: context.music.canvas,
+        body: AppPage(
+          title: 'Liked Music',
+          leading: AppIconButton(
+            icon: AppIcons.back,
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+          body: failure != null
+              ? EmptyState(
+                  headline: "${library.name.toUpperCase()}\nDIDN'T ANSWER.",
+                  message: failure.message,
+                  tone: EmptyTone.warning,
+                  actionLabel: 'Try again',
+                  onAction: () =>
+                      unawaited(catalog.resyncLikedSongs(pluginId)),
+                )
+              : EmptyState(
+                  headline: 'NOTHING\nLIKED THERE YET.',
+                  message: '${library.name} hasn\'t heard you like anything '
+                      'yet. Songs you like there will show up here.',
+                ),
+        ),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: context.music.canvas,
+      body: AppPage(
+        title: 'Liked Music',
+        subtitle: pluralize(tracks.length, 'song'),
+        leading: AppIconButton(
+          icon: AppIcons.back,
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        padBody: false,
+        body: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                rowGutter,
+                AppSpace.xs,
+                rowGutter,
+                hasMore ? AppSpace.md : listBottomPadding(context).bottom,
+              ),
+              sliver: TrackListSliver(
+                tracks: tracks,
+                queueTitle: 'Liked Music',
+                showSource: false,
+              ),
+            ),
+            if (hasMore)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    gutter,
+                    0,
+                    gutter,
+                    listBottomPadding(context).bottom,
+                  ),
+                  child: Center(
+                    child: AppButton(
+                      label: 'Load more',
+                      variant: AppButtonVariant.ghost,
+                      busy: loading,
+                      onPressed: loading
+                          ? null
+                          : () => catalog.syncMoreLikedSongs(pluginId),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 }

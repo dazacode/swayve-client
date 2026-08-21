@@ -8,6 +8,9 @@ import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
 import '../../core/models/music_library.dart';
+import '../../core/plugins/plugin_catalog.dart';
+import '../../core/services/app_role.dart';
+import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/utils/haptics.dart';
 import '../../core/widgets/adaptive.dart';
@@ -15,6 +18,7 @@ import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
 import '../../core/widgets/common.dart' hide SectionHeader;
 import '../../design/design.dart';
+import '../../desktop/desktop_controller.dart';
 import '../../mobile/mobile_controller.dart';
 import '../settings/plugins_settings_screen.dart' show addPlugin;
 
@@ -32,13 +36,31 @@ import '../settings/plugins_settings_screen.dart' show addPlugin;
 /// its place — see `_LibrariesSummaryRow` in `explore_screen.dart` — so the
 /// footprint this leaves on the screen somebody actually browses music from
 /// never grows, however many computers get paired or plugins get imported.
+///
+/// Shared between both shells rather than forked, the way
+/// `PluginsSettingsScreen` and `SettingsScreen` already are: [embedded] tells
+/// it whether it owns its own `Scaffold` and back button (the phone, pushed
+/// as a route) or sits inside chrome someone else drew (`DesktopShell`'s
+/// panel). The rows, the hide/show flow and the reach sentence at the foot are
+/// identical either way — what differs is *where the numbers come from*.
+/// `MobileController` composes `libraries` from paired computers plus
+/// plugins; the desktop has no paired computers to browse (it is the machine
+/// other devices sync *from*, not a client of anyone else's), so its version
+/// is this device's own folder plus whatever `PluginCatalog` — provided on
+/// both shells regardless of role — is running. See [LibrariesData].
 class LibrariesScreen extends StatelessWidget {
-  const LibrariesScreen({super.key});
+  const LibrariesScreen({super.key, this.embedded = false});
+
+  /// True when hosted inside `DesktopShell`'s own `Scaffold` and panel chrome.
+  /// Suppresses this screen's own `Scaffold` and back button, both of which
+  /// the shell already supplies — the same reason `PluginsSettingsScreen`
+  /// carries this flag.
+  final bool embedded;
 
   @override
   Widget build(BuildContext context) {
-    final mobile = context.watch<MobileController>();
-    final libraries = mobile.libraries;
+    final (data, mobile) = LibrariesData.resolve(context);
+    final libraries = data.libraries;
     final visible = <MusicLibrary>[];
     final hidden = <MusicLibrary>[];
     for (final library in libraries) {
@@ -46,30 +68,95 @@ class LibrariesScreen extends StatelessWidget {
     }
 
     final gutter = Layout.gutter(Layout.of(context));
-    final headerPadding =
-        EdgeInsets.fromLTRB(gutter, AppSpace.md, gutter, AppSpace.xs);
+    final headerPadding = EdgeInsets.fromLTRB(
+      gutter,
+      AppSpace.md,
+      gutter,
+      AppSpace.xs,
+    );
     final rowPadding = EdgeInsets.symmetric(horizontal: gutter - AppSpace.xs);
 
-    return Scaffold(
-      backgroundColor: context.music.canvas,
-      body: AppPage(
-        title: 'Libraries',
-        subtitle:
-            '${pluralize(mobile.reachableLibraryCount, 'library', 'libraries')} '
-            'connected',
-        leading: AppIconButton(
-          icon: AppIcons.back,
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-        padBody: false,
-        body: CustomScrollView(
-          slivers: [
+    final page = AppPage(
+      title: 'Libraries',
+      subtitle:
+          '${pluralize(data.reachableLibraryCount, 'library', 'libraries')} '
+          'connected',
+      leading: embedded
+          ? null
+          : AppIconButton(
+              icon: AppIcons.back,
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
+      padBody: false,
+      body: CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: headerPadding,
+            sliver: SliverToBoxAdapter(
+              child: SectionHeader(
+                title: 'Your libraries',
+                count: libraries.length,
+                expressive: false,
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: rowPadding,
+            sliver: SliverList.builder(
+              itemCount: visible.length,
+              itemBuilder: (context, index) {
+                final library = visible[index];
+                return LibraryRow(
+                  key: ValueKey(library.id),
+                  library: library,
+                  onTap: () => AppNavigator.openLibraryDetail(context, library),
+                  // Never for this phone, for the same reason it never is
+                  // on mobile — it is the one source that cannot go away.
+                  // Never on desktop either, for a different reason: there
+                  // is no `MobileController` there to write the flag, and
+                  // no desktop equivalent of "libraries this machine reads
+                  // from" to hide — the desktop *is* the source, and its
+                  // plugins have no hide flow of their own yet either.
+                  onHide: mobile == null || library.isOnThisDevice
+                      ? null
+                      : () => library.hidden
+                            ? showLibrary(context, mobile, library)
+                            : hideLibrary(context, mobile, library),
+                );
+              },
+            ),
+          ),
+          SliverPadding(
+            padding: rowPadding,
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                children: [
+                  SourceActionRow(
+                    icon: Icons.add_rounded,
+                    label: LibraryWords.connect,
+                    onTap: () => AppNavigator.openPairing(context),
+                  ),
+                  SourceActionRow(
+                    icon: Icons.extension_rounded,
+                    label: 'Add a plugin…',
+                    onTap: () => addPlugin(context),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (hidden.isNotEmpty) ...[
             SliverPadding(
-              padding: headerPadding,
+              padding: EdgeInsets.fromLTRB(
+                gutter,
+                AppSpace.lg,
+                gutter,
+                AppSpace.xs,
+              ),
               sliver: SliverToBoxAdapter(
                 child: SectionHeader(
-                  title: 'Your libraries',
-                  count: libraries.length,
+                  title: 'Hidden',
+                  count: hidden.length,
                   expressive: false,
                 ),
               ),
@@ -77,122 +164,159 @@ class LibrariesScreen extends StatelessWidget {
             SliverPadding(
               padding: rowPadding,
               sliver: SliverList.builder(
-                itemCount: visible.length,
+                itemCount: hidden.length,
                 itemBuilder: (context, index) {
-                  final library = visible[index];
-                  return LibraryRow(
-                    key: ValueKey(library.id),
+                  final library = hidden[index];
+                  return _HiddenLibraryRow(
+                    key: ValueKey('hidden:${library.id}'),
                     library: library,
-                    onTap: () => AppNavigator.openLibraryDetail(context, library),
-                    // Never for this phone. It is the one source that cannot go
-                    // away, and an app that offered to take your own downloads
-                    // out of your own lists would be offering to break itself.
-                    onHide: library.isOnThisDevice
-                        ? null
-                        : () => library.hidden
-                            ? showLibrary(context, mobile, library)
-                            : hideLibrary(context, mobile, library),
+                    // The same destination a visible row goes to. A hidden
+                    // library is still a library — it has a name, a size, a
+                    // state, songs and downloads — and a row whose only
+                    // possible outcome was un-hiding it was the one entry in
+                    // this screen that could not be opened.
+                    onOpen: () =>
+                        AppNavigator.openLibraryDetail(context, library),
+                    // `mobile` is never null here: nothing on desktop ever
+                    // sets `hidden` (see [LibrariesData.ofDesktop]), so
+                    // `hidden` above is only ever non-empty on the phone.
+                    onShow: () => showLibrary(context, mobile!, library),
                   );
                 },
               ),
             ),
             SliverPadding(
-              padding: rowPadding,
+              padding: EdgeInsets.fromLTRB(gutter, AppSpace.xs, gutter, 0),
               sliver: SliverToBoxAdapter(
-                child: Column(
-                  children: [
-                    SourceActionRow(
-                      icon: Icons.add_rounded,
-                      label: LibraryWords.connect,
-                      onTap: () => AppNavigator.openPairing(context),
-                    ),
-                    SourceActionRow(
-                      icon: Icons.extension_rounded,
-                      label: 'Add a plugin…',
-                      onTap: () => addPlugin(context),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            if (hidden.isNotEmpty) ...[
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  gutter,
-                  AppSpace.lg,
-                  gutter,
-                  AppSpace.xs,
-                ),
-                sliver: SliverToBoxAdapter(
-                  child: SectionHeader(
-                    title: 'Hidden',
-                    count: hidden.length,
-                    expressive: false,
+                // The sentence this whole feature turns on, put where
+                // somebody is looking at the consequence of having used it.
+                child: Text(
+                  'Hidden libraries stay connected and their songs still '
+                  'play. Anything downloaded or liked from them is still '
+                  'yours.',
+                  style: AppType.caption.copyWith(
+                    color: context.music.textDisabled,
                   ),
                 ),
               ),
-              SliverPadding(
-                padding: rowPadding,
-                sliver: SliverList.builder(
-                  itemCount: hidden.length,
-                  itemBuilder: (context, index) {
-                    final library = hidden[index];
-                    return _HiddenLibraryRow(
-                      key: ValueKey('hidden:${library.id}'),
-                      library: library,
-                      // The same destination a visible row goes to. A hidden
-                      // library is still a library — it has a name, a size, a
-                      // state, songs and downloads — and a row whose only
-                      // possible outcome was un-hiding it was the one entry in
-                      // this screen that could not be opened.
-                      onOpen: () =>
-                          AppNavigator.openLibraryDetail(context, library),
-                      onShow: () => showLibrary(context, mobile, library),
-                    );
-                  },
-                ),
-              ),
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(gutter, AppSpace.xs, gutter, 0),
-                sliver: SliverToBoxAdapter(
-                  // The sentence this whole feature turns on, put where
-                  // somebody is looking at the consequence of having used it.
-                  child: Text(
-                    'Hidden libraries stay connected and their songs still '
-                    'play. Anything downloaded or liked from them is still '
-                    'yours.',
-                    style: AppType.caption.copyWith(
-                      color: context.music.textDisabled,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(gutter, AppSpace.md, gutter, 0),
-              sliver: SliverToBoxAdapter(
-                child: _Reach(
-                  thisDevice: mobile.thisDeviceLibrary,
-                  availableCount: mobile.availableTrackCount,
-                  reachableCount: mobile.reachableLibraryCount,
-                  // One library means this phone on its own, and "across 1
-                  // library" is a sentence about nothing.
-                  showReach: libraries.length > 1,
-                  // Both of the figures above exclude hidden libraries, so
-                  // somebody who has just hidden one watches a total drop.
-                  // Naming the reason is the difference between an explained
-                  // number and a wrong one.
-                  hiddenCount: hidden.length,
-                ),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: SizedBox(height: listBottomPadding(context).bottom),
             ),
           ],
-        ),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(gutter, AppSpace.md, gutter, 0),
+            sliver: SliverToBoxAdapter(
+              child: _Reach(
+                thisDevice: data.thisDeviceLibrary,
+                availableCount: data.availableTrackCount,
+                reachableCount: data.reachableLibraryCount,
+                // One library means this phone on its own, and "across 1
+                // library" is a sentence about nothing.
+                showReach: libraries.length > 1,
+                // Both of the figures above exclude hidden libraries, so
+                // somebody who has just hidden one watches a total drop.
+                // Naming the reason is the difference between an explained
+                // number and a wrong one.
+                hiddenCount: hidden.length,
+              ),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: SizedBox(height: listBottomPadding(context).bottom),
+          ),
+        ],
       ),
     );
+
+    if (embedded) return page;
+    return Scaffold(backgroundColor: context.music.canvas, body: page);
+  }
+}
+
+/// Where a screen reads its library numbers from, resolved once per build
+/// behind [AppRole] rather than scattered through the widget as inline
+/// ternaries.
+///
+/// Both factories build the same shape from genuinely different sources:
+/// [ofMobile] forwards straight to `MobileController`, which already
+/// composes paired computers and plugins into one list; [ofDesktop] has no
+/// paired-computer half to forward — the desktop is what other devices sync
+/// *from*, not a client of anyone else's library — so it composes this
+/// device's own folder with `PluginCatalog` directly. `PluginCatalog` is
+/// provided on both shells regardless of role (see `app.dart`), which is what
+/// makes a plugin like YouTube Music show up here on desktop the same way it
+/// does on the phone.
+///
+/// Public, and used by [LibraryDetailScreen] as well as this screen: both
+/// pages answer "what are this player's libraries, right now" and neither may
+/// hard-code `MobileController` to do it — see [resolve].
+class LibrariesData {
+  const LibrariesData({
+    required this.libraries,
+    required this.thisDeviceLibrary,
+    required this.availableTrackCount,
+    required this.reachableLibraryCount,
+  });
+
+  factory LibrariesData.ofMobile(MobileController mobile) => LibrariesData(
+    libraries: mobile.libraries,
+    thisDeviceLibrary: mobile.thisDeviceLibrary,
+    availableTrackCount: mobile.availableTrackCount,
+    reachableLibraryCount: mobile.reachableLibraryCount,
+  );
+
+  factory LibrariesData.ofDesktop(
+    DesktopController desktop,
+    LibraryStore library,
+    PluginCatalog plugins,
+  ) {
+    // `library.downloadedCount` rather than `.trackCount`: the two agree on
+    // desktop (every scanned file lands as [SyncState.downloaded] — see
+    // `library_scanner.dart`) but this is the same field
+    // `MobileController.thisDeviceLibrary` reads, so the two platforms are
+    // asking the store the same question rather than two that happen to
+    // agree today.
+    final thisDevice = MusicLibrary.onThisDevice(
+      name: desktop.identity.name,
+      trackCount: library.downloadedCount,
+    );
+    final libraries = [thisDevice, ...plugins.libraries];
+    return LibrariesData(
+      libraries: libraries,
+      thisDeviceLibrary: thisDevice,
+      // No hidden concept on desktop yet (see the `onHide` guard above), so
+      // nothing here is ever excluded — every track in the store is
+      // available and every library in the list is reachable.
+      availableTrackCount: library.trackCount,
+      reachableLibraryCount: libraries.length,
+    );
+  }
+
+  final List<MusicLibrary> libraries;
+  final MusicLibrary thisDeviceLibrary;
+  final int availableTrackCount;
+  final int reachableLibraryCount;
+
+  /// The one call both screens make: watches whichever sources this build's
+  /// role actually has, and answers with the composed list alongside the raw
+  /// `MobileController` — null on desktop — for the handful of mobile-only
+  /// actions ([LibraryDetailScreen]'s downloads-from-library and hide/show)
+  /// that are not questions [LibrariesData] itself answers.
+  ///
+  /// Written once so neither screen re-derives "which role is this, and which
+  /// providers does it watch" on its own; the day a third screen needs this
+  /// list, it reaches for this rather than copying [build]'s old ternary a
+  /// second time.
+  static (LibrariesData, MobileController?) resolve(BuildContext context) {
+    final mobile = context.watch<AppRole>().isMobile
+        ? context.watch<MobileController>()
+        : null;
+    final data = mobile != null
+        ? LibrariesData.ofMobile(mobile)
+        : LibrariesData.ofDesktop(
+            context.watch<DesktopController>(),
+            context.watch<LibraryStore>(),
+            context.watch<PluginCatalog>(),
+          );
+    return (data, mobile);
   }
 }
 
@@ -246,16 +370,16 @@ class LibraryRow extends StatelessWidget {
   /// What kind of thing this is, as a glyph. Shape rather than a type label
   /// (§5): a phone, a computer, a person.
   static IconData iconFor(MusicLibrary library) => switch (library.kind) {
-        LibraryKind.thisDevice => Icons.smartphone_rounded,
-        LibraryKind.myComputer => Icons.computer_rounded,
-        LibraryKind.sharedLibrary => Icons.person_rounded,
-        // A globe rather than a puzzle piece. The other three name a *place*
-        // the music is — in your hand, in the next room, at somebody's house —
-        // and the place this music is happens to be the internet. A plugin
-        // glyph would name the mechanism instead, which is the one thing about
-        // this row nobody chooses music by.
-        LibraryKind.pluginSource => Icons.public_rounded,
-      };
+    LibraryKind.thisDevice => Icons.smartphone_rounded,
+    LibraryKind.myComputer => Icons.computer_rounded,
+    LibraryKind.sharedLibrary => Icons.person_rounded,
+    // A globe rather than a puzzle piece. The other three name a *place*
+    // the music is — in your hand, in the next room, at somebody's house —
+    // and the place this music is happens to be the internet. A plugin
+    // glyph would name the mechanism instead, which is the one thing about
+    // this row nobody chooses music by.
+    LibraryKind.pluginSource => Icons.public_rounded,
+  };
 
   /// How the state should read.
   ///
@@ -283,7 +407,8 @@ class LibraryRow extends StatelessWidget {
       // The hint is not padding. A row that announces itself as a button and
       // says nothing else reads as a row with exactly one thing behind it, and
       // the whole of hiding lives behind a gesture nobody can see.
-      label: '${library.name}, ${library.statusLabel}, $count'
+      label:
+          '${library.name}, ${library.statusLabel}, $count'
           '${onHide == null ? '' : '. More actions available'}',
       onTap: onTap,
       // Kept, and not sufficient on its own. TalkBack does surface
@@ -310,7 +435,8 @@ class LibraryRow extends StatelessWidget {
                 label: library.hidden
                     ? 'Show ${library.name}'
                     : 'Hide ${library.name}',
-              ): () => _menu(context),
+              ): () =>
+                  _menu(context),
             },
       excludeSemantics: true,
       child: Pressable(
@@ -318,9 +444,7 @@ class LibraryRow extends StatelessWidget {
         onLongPress: onHide == null ? null : () => _menu(context),
         padding: const EdgeInsets.all(AppSpace.xs),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minHeight: AppSizes.minTouchTarget,
-          ),
+          constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
           child: Row(
             children: [
               Container(
@@ -391,8 +515,11 @@ class LibraryRow extends StatelessWidget {
                 style: AppType.metadata.copyWith(color: music.textSecondary),
               ),
               const SizedBox(width: AppSpace.xxs),
-              Icon(Icons.chevron_right_rounded,
-                  size: 20, color: music.textDisabled),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: music.textDisabled,
+              ),
             ],
           ),
         ),
@@ -439,10 +566,11 @@ class LibraryRow extends StatelessWidget {
           subtitle: hidden
               ? 'Puts its songs back into the lists you browse.'
               : 'Takes its songs out of the lists you browse. It stays '
-                  'connected, and anything you downloaded or liked from it '
-                  'stays on this phone.',
-          icon:
-              hidden ? Icons.visibility_rounded : Icons.visibility_off_rounded,
+                    'connected, and anything you downloaded or liked from it '
+                    'stays on this phone.',
+          icon: hidden
+              ? Icons.visibility_rounded
+              : Icons.visibility_off_rounded,
           onPressed: toggle,
         ),
       ],
@@ -761,19 +889,13 @@ class SourceActionRow extends StatelessWidget {
         onTap: onTap,
         padding: const EdgeInsets.all(AppSpace.xs),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minHeight: AppSizes.minTouchTarget,
-          ),
+          constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
           child: Row(
             children: [
               SizedBox(
                 width: _tile,
                 height: _tile,
-                child: Icon(
-                  icon,
-                  size: 22,
-                  color: music.accent,
-                ),
+                child: Icon(icon, size: 22, color: music.accent),
               ),
               const SizedBox(width: AppSpace.sm),
               Expanded(
@@ -845,7 +967,8 @@ class _Reach extends StatelessWidget {
           const SizedBox(height: AppSpace.xxs),
           _Line(
             label: 'Available now',
-            value: '${pluralize(availableCount, 'song')} across '
+            value:
+                '${pluralize(availableCount, 'song')} across '
                 '${pluralize(reachableCount, 'library', 'libraries')}',
           ),
         ],
@@ -857,9 +980,7 @@ class _Reach extends StatelessWidget {
           Text(
             '${pluralize(hiddenCount, 'library', 'libraries')} hidden, and '
             'not counted in these figures.',
-            style: AppType.caption.copyWith(
-              color: context.music.textDisabled,
-            ),
+            style: AppType.caption.copyWith(color: context.music.textDisabled),
           ),
         ],
       ],

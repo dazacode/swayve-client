@@ -31,5 +31,12 @@ import UIKit
         withId: "dev.seanmusic.music_sync/output_route_picker"
       )
     }
+
+    // A plugin's own credentials (session cookies, tokens), Keychain-backed.
+    // See SecretsBridge's doc comment for why this needs no entitlements
+    // file.
+    SecretsBridge.attach(
+      to: engineBridge.pluginRegistry.registrar(forPlugin: "SecretsBridge")
+    )
   }
 }

@@ -1001,6 +1001,90 @@ void main() {
     });
   });
 
+  group('syncing a plugin\'s own liked songs', () {
+    test('files the tracks and remembers their ids', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final provider = FakeLibraryProvider(
+        likedPages: <List<SwayveTrack>>[
+          <SwayveTrack>[
+            fakePluginTrack(pluginId: alpha, value: 'liked-1', title: 'Liked One'),
+          ],
+        ],
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(library: provider),
+      });
+
+      await catalog.syncLikedSongs(alpha);
+
+      expect(library.allTracks.map((Track t) => t.title), contains('Liked One'));
+      expect(catalog.likedSongsTrackIds(alpha), hasLength(1));
+      expect(catalog.likedSongsSyncFailure(alpha), isNull);
+    });
+
+    test('a second call does not ask again', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final provider = FakeLibraryProvider(
+        likedPages: <List<SwayveTrack>>[
+          <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'liked-1')],
+        ],
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(library: provider),
+      });
+
+      await catalog.syncLikedSongs(alpha);
+      await catalog.syncLikedSongs(alpha);
+
+      expect(provider.calls, 1);
+    });
+
+    test('loading more appends to what is already there', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final provider = FakeLibraryProvider(
+        likedPages: <List<SwayveTrack>>[
+          <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'liked-1')],
+          <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'liked-2')],
+        ],
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(library: provider),
+      });
+
+      await catalog.syncLikedSongs(alpha);
+      expect(catalog.hasMoreLikedSongs(alpha), isTrue);
+
+      await catalog.syncMoreLikedSongs(alpha);
+
+      expect(catalog.likedSongsTrackIds(alpha), hasLength(2));
+      expect(catalog.hasMoreLikedSongs(alpha), isFalse);
+    });
+
+    test('a failure can be retried', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final provider = FakeLibraryProvider()
+        ..failure = const SwayvePluginUnavailableException('Alpha is down.');
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(library: provider),
+      });
+
+      await catalog.syncLikedSongs(alpha);
+      expect(
+        catalog.likedSongsSyncFailure(alpha)!.message,
+        "Alpha isn't answering right now. Try again in a moment.",
+      );
+
+      provider.failure = null;
+      provider.likedPages = <List<SwayveTrack>>[
+        <SwayveTrack>[fakePluginTrack(pluginId: alpha, value: 'liked-1')],
+      ];
+      await catalog.resyncLikedSongs(alpha);
+
+      expect(catalog.likedSongsSyncFailure(alpha), isNull);
+      expect(catalog.likedSongsTrackIds(alpha), hasLength(1));
+    });
+  });
+
   group('switching a plugin off takes its music with it', () {
     test('its rows go', () async {
       installFakePlugin(db, id: alpha, name: 'Alpha');

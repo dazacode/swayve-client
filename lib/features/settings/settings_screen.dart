@@ -80,6 +80,16 @@ class SettingsScreen extends StatelessWidget {
 class _MobileSettingsRoot extends StatelessWidget {
   const _MobileSettingsRoot();
 
+  /// A settings-topic badge colour: every row shares the same saturation and
+  /// lightness, so only the hue tells one topic from another. The old seeds
+  /// (violet at 65% saturation next to a neon orange next to two identical
+  /// golds) each looked fine alone and clashed as a set; holding S and L
+  /// still is what makes seven colours read as one coordinated row of icons
+  /// instead of a scattered wheel. [AccentPalette.from] still does its own
+  /// contrast walk on top of whatever comes out of this.
+  static Color _topic(double hue) =>
+      HSLColor.fromAHSL(1, hue, 0.55, 0.52).toColor();
+
   @override
   Widget build(BuildContext context) {
     final mobile = context.watch<MobileController>();
@@ -117,21 +127,21 @@ class _MobileSettingsRoot extends StatelessWidget {
           rows: [
             SettingsNavRow(
               icon: Icons.palette_rounded,
-              iconSeed: const Color(0xFF8E4EC6),
+              iconSeed: _topic(270),
               label: 'Appearance',
               value: themeLabel,
               onTap: () => AppNavigator.openAppearance(context),
             ),
             SettingsNavRow(
               icon: Icons.graphic_eq_rounded,
-              iconSeed: AppColors.positive,
+              iconSeed: _topic(160),
               label: 'Sound & Playback',
               value: sound.route.name,
               onTap: () => AppNavigator.openSound(context),
             ),
             SettingsNavRow(
               icon: Icons.extension_rounded,
-              iconSeed: const Color(0xFFF76B15),
+              iconSeed: _topic(25),
               label: 'Plugins',
               value: pluginCount == 0 ? 'None installed' : '$pluginCount installed',
               onTap: () => AppNavigator.openPlugins(context),
@@ -142,14 +152,14 @@ class _MobileSettingsRoot extends StatelessWidget {
           rows: [
             SettingsNavRow(
               icon: Icons.sd_storage_rounded,
-              iconSeed: AppColors.caution,
+              iconSeed: _topic(50),
               label: 'Storage & Downloads',
               value: formatBytes(library.storageUsedBytes),
               onTap: () => AppNavigator.openDownloads(context),
             ),
             SettingsNavRow(
               icon: Icons.sync_rounded,
-              iconSeed: const Color(0xFF16C0C0),
+              iconSeed: _topic(190),
               label: 'Library & Sync',
               value: libraryValue,
               onTap: () => AppNavigator.openLibrarySync(context),
@@ -171,7 +181,7 @@ class _MobileSettingsRoot extends StatelessWidget {
           rows: [
             SettingsNavRow(
               icon: Icons.monitor_heart_rounded,
-              iconSeed: AppColors.caution,
+              iconSeed: _topic(305),
               label: 'Diagnostics',
               // The build, not a count or a state. Somebody reporting a
               // problem is going to be asked "which build?" and this is the
@@ -185,7 +195,7 @@ class _MobileSettingsRoot extends StatelessWidget {
           rows: [
             SettingsNavRow(
               icon: Icons.info_rounded,
-              iconSeed: AppColors.negative,
+              iconSeed: _topic(350),
               label: 'About',
               value: kAppVersion,
               onTap: () => AppNavigator.openAbout(context),

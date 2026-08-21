@@ -90,7 +90,7 @@ toolchain genuinely isn't optional.
 ```bash
 cd ~/dev/personalmusicsync           # a native-Linux filesystem clone — see the WSL note below
 sudo apt install -y clang cmake ninja-build pkg-config libgtk-3-dev \
-  liblzma-dev libstdc++-12-dev build-essential \
+  liblzma-dev libstdc++-12-dev build-essential libsecret-1-dev \
   libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
   gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio
 flutter config --enable-linux-desktop
@@ -99,9 +99,18 @@ flutter build linux --release
 
 Fedora/Arch: swap the `apt install` line for `dnf install` / `pacman -S` with
 the equivalent package names — GTK3 development headers, a C/C++ toolchain,
-and the GStreamer 1.0 base/good plugin sets. Only the Ubuntu/Debian names have
-actually been run and verified so far; see
+and the GStreamer 1.0 base/good plugin sets (`libsecret` is `libsecret-devel`
+on Fedora, `libsecret` on Arch). Only the Ubuntu/Debian names have actually
+been run and verified so far; see
 [docs/linux-wsl-development.md](docs/linux-wsl-development.md).
+
+`libsecret-1-dev` backs a plugin's credential storage (session cookies,
+tokens) via the Secret Service API — GNOME Keyring, or KWallet's Secret
+Service shim on KDE. It's a build-time header dependency only; at runtime, a
+session with no keyring daemon running (headless, or a minimal window
+manager with nothing providing Secret Service) simply fails that call, and
+the app falls back to an unencrypted per-plugin file rather than refusing to
+work.
 
 Unlike Windows, ffmpeg is **not fetched by default** — Linux distributions
 already package it, so `encoder.dart` looks for it on `PATH` first and just

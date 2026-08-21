@@ -4,15 +4,143 @@
 #ifdef GDK_WINDOWING_X11
 #include <gdk/gdkx.h>
 #endif
+#include <libsecret/secret.h>
 
 #include "flutter/generated_plugin_registrant.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+
+  // A plugin's own credentials. Held on the application object rather than
+  // left as a local in my_application_activate() for the same reason
+  // windows/runner/flutter_window.h holds its method channels as members: a
+  // FlMethodChannel stops answering once nothing is left holding it, and
+  // nothing else here retains one for the application's lifetime.
+  FlMethodChannel* secrets_channel;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
+
+// Where the desktop keeps a plugin's own credentials, GNOME/KDE half.
+//
+// Android has SecretsBridge.kt for this; Windows has secrets_bridge.cpp,
+// backed by DPAPI. This is the same channel name and the same three methods
+// (read/write/delete, arg "key"/"value"), backed by libsecret's Secret
+// Service API -- the standard way a Linux desktop app asks the session
+// keyring (GNOME Keyring, KWallet's Secret Service shim, etc.) to hold
+// something, rather than a bespoke encryption scheme this app would have to
+// maintain the key management for itself.
+//
+// Deliberately thinner than the Windows and Android bridges: there is no
+// local plaintext fallback file here. A Secret Service call fails outright
+// -- there is no keyring daemon on a real, if uncommon, minimal-WM or
+// headless Linux session -- and that failure is returned to Dart as a
+// method-call error rather than swallowed and quietly re-served from disk.
+// lib/core/services/plugin_secret_store.dart already has to carry exactly
+// that fallback for the same failure mode on iOS, so duplicating it here in
+// C would be a second copy of logic that only needs to exist once. Native
+// code reporting its failure honestly, and Dart-side code deciding what to
+// do about it, is the simpler design as long as it works -- and a failed
+// libsecret call is indistinguishable, from Dart's side, from any other
+// reason this channel might not answer.
+//
+// Requires libsecret-1-dev at build time (see linux/CMakeLists.txt) and a
+// running Secret Service provider at run time to ever return success.
+namespace {
+
+const SecretSchema* SecretsSchema() {
+  static const SecretSchema schema = {
+      "dev.seanmusic.music_sync.PluginSecret", SECRET_SCHEMA_NONE,
+      {
+          {"key", SECRET_SCHEMA_ATTRIBUTE_STRING},
+          {nullptr, SECRET_SCHEMA_ATTRIBUTE_STRING},
+      }};
+  return &schema;
+}
+
+// Every stored item carries this as its Secret Service label -- the string
+// a user sees if they ever open Seahorse/KWalletManager and look. It is not
+// secret and carries no per-key information.
+const char kSecretLabel[] = "Swayve plugin secret";
+
+void SecretsMethodCallCb(FlMethodChannel* channel, FlMethodCall* method_call,
+                          gpointer user_data) {
+  const gchar* method = fl_method_call_get_name(method_call);
+  FlValue* args = fl_method_call_get_args(method_call);
+
+  FlValue* key_value =
+      (args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_MAP)
+          ? fl_value_lookup_string(args, "key")
+          : nullptr;
+  if (key_value == nullptr ||
+      fl_value_get_type(key_value) != FL_VALUE_TYPE_STRING) {
+    g_autoptr(FlMethodResponse) response = FL_METHOD_RESPONSE(
+        fl_method_error_response_new("bad_arguments", "every call needs a key",
+                                      nullptr));
+    fl_method_call_respond(method_call, response, nullptr);
+    return;
+  }
+  const gchar* key = fl_value_get_string(key_value);
+
+  g_autoptr(GError) error = nullptr;
+  g_autoptr(FlMethodResponse) response = nullptr;
+
+  if (g_strcmp0(method, "read") == 0) {
+    gchar* value = secret_password_lookup_sync(SecretsSchema(), nullptr,
+                                                &error, "key", key, nullptr);
+    if (error != nullptr) {
+      response = FL_METHOD_RESPONSE(fl_method_error_response_new(
+          "keyring_failed", error->message, nullptr));
+    } else {
+      g_autoptr(FlValue) result =
+          value != nullptr ? fl_value_new_string(value) : fl_value_new_null();
+      response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+    }
+    // secret_password_free(), not g_free(): it overwrites the plaintext
+    // before releasing it, which is the point of asking libsecret for the
+    // password in the first place.
+    if (value != nullptr) secret_password_free(value);
+  } else if (g_strcmp0(method, "write") == 0) {
+    FlValue* value_arg =
+        args != nullptr ? fl_value_lookup_string(args, "value") : nullptr;
+    const gchar* value = (value_arg != nullptr &&
+                          fl_value_get_type(value_arg) == FL_VALUE_TYPE_STRING)
+                             ? fl_value_get_string(value_arg)
+                             : "";
+    const gboolean ok =
+        secret_password_store_sync(SecretsSchema(), SECRET_COLLECTION_DEFAULT,
+                                    kSecretLabel, value, nullptr, &error,
+                                    "key", key, nullptr);
+    if (!ok) {
+      response = FL_METHOD_RESPONSE(fl_method_error_response_new(
+          "keyring_failed",
+          error != nullptr ? error->message : "the keyring refused the write",
+          nullptr));
+    } else {
+      response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+    }
+  } else if (g_strcmp0(method, "delete") == 0) {
+    // Returns FALSE both when nothing matched and when the call itself
+    // failed; only |error| tells them apart, and "nothing to delete" is not
+    // a failure -- SecretsBridge.kt's own delete is unconditional the same
+    // way.
+    secret_password_clear_sync(SecretsSchema(), nullptr, &error, "key", key,
+                                nullptr);
+    if (error != nullptr) {
+      response = FL_METHOD_RESPONSE(fl_method_error_response_new(
+          "keyring_failed", error->message, nullptr));
+    } else {
+      response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+    }
+  } else {
+    response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+  }
+
+  fl_method_call_respond(method_call, response, nullptr);
+}
+
+}  // namespace
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
@@ -82,6 +210,18 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+
+  // A plugin's own credentials (session cookies, tokens), Secret-Service-
+  // backed. See the SecretsMethodCallCb comment above for why this is wired
+  // up by hand here rather than through fl_register_plugins, matching how
+  // Windows attaches secrets_bridge.cpp itself rather than through the
+  // generated plugin registrant.
+  self->secrets_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      "dev.seanmusic.music_sync/secrets",
+      FL_METHOD_CODEC(fl_standard_method_codec_new()));
+  fl_method_channel_set_method_call_handler(
+      self->secrets_channel, SecretsMethodCallCb, nullptr, nullptr);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -164,6 +304,7 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  g_clear_object(&self->secrets_channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 

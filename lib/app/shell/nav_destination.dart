@@ -35,12 +35,12 @@ class NavDestination {
   final String? tag;
 
   NavDestination withBadge(int count) => NavDestination(
-        label: label,
-        icon: icon,
-        selectedIcon: selectedIcon,
-        tag: tag,
-        badgeCount: count,
-      );
+    label: label,
+    icon: icon,
+    selectedIcon: selectedIcon,
+    tag: tag,
+    badgeCount: count,
+  );
 }
 
 /// A titled run of destinations in the desktop sidebar.
@@ -87,6 +87,7 @@ class NavGroup {
 /// Songs
 /// Albums
 /// Artists
+/// Libraries
 /// ──────────
 /// Sound engineer
 ///
@@ -139,6 +140,17 @@ const desktopGroups = <NavGroup>[
         icon: Icons.person_outline_rounded,
         selectedIcon: Icons.person_rounded,
       ),
+      // Last in the group rather than first: Songs, Albums and Artists are
+      // ways of browsing the music, and this answers the adjacent but
+      // different question of where it comes from — the same reason
+      // `LibrariesScreen` moved out from the top of mobile's Explore tab
+      // rather than staying above its shelves. It used to have no desktop
+      // destination at all; the only way to it was mobile's Explore tab.
+      NavDestination(
+        label: 'Libraries',
+        icon: Icons.dns_outlined,
+        selectedIcon: Icons.dns_rounded,
+      ),
     ],
   ),
   NavGroup(
@@ -190,6 +202,7 @@ enum ShellDestination {
   songs,
   albums,
   artists,
+  libraries,
   sound,
   sync,
   settings,

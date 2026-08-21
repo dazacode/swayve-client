@@ -20,6 +20,7 @@ class AppTextField extends StatelessWidget {
     this.autofocus = false,
     this.errorText,
     this.prefixIcon,
+    this.obscureText = false,
     super.key,
   });
 
@@ -33,6 +34,10 @@ class AppTextField extends StatelessWidget {
   final bool autofocus;
   final String? errorText;
   final IconData? prefixIcon;
+
+  /// Masks what is typed — a pasted cookie or API key, never the account
+  /// name or the pairing code this field otherwise doubles for.
+  final bool obscureText;
 
   @override
   Widget build(BuildContext context) {
@@ -75,6 +80,7 @@ class AppTextField extends StatelessWidget {
                   keyboardType: keyboardType,
                   inputFormatters: inputFormatters,
                   autofocus: autofocus,
+                  obscureText: obscureText,
                   style: AppText.body
                       .copyWith(color: context.music.textPrimary),
                   cursorColor: Theme.of(context).colorScheme.primary,
