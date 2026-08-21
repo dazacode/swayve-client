@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -319,25 +320,34 @@ class _PluginAuthPanelState extends State<_PluginAuthPanel> {
               crossFadeState: (_showFields ?? !signedIn)
                   ? CrossFadeState.showFirst
                   : CrossFadeState.showSecond,
-              firstChild: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SizedBox(height: AppSpace.sm),
-                  for (final setting in widget.plugin.secretSettings)
-                    _SecretSettingField(
+              firstChild:
+                  widget.plugin.supportsSessionCapture &&
+                      (Platform.isAndroid || Platform.isIOS)
+                  ? _SessionCaptureSignIn(
+                      plugin: widget.plugin,
                       pluginContext: pluginContext,
-                      setting: setting,
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SizedBox(height: AppSpace.sm),
+                        for (final setting in widget.plugin.secretSettings)
+                          _SecretSettingField(
+                            pluginContext: pluginContext,
+                            setting: setting,
+                          ),
+                        const SizedBox(height: AppSpace.xs),
+                        Text(
+                          'This gives Swayve the same access your browser '
+                          'session has to your ${widget.plugin.name} account '
+                          '— you can revoke it any time by signing out of '
+                          'that session in your Google account.',
+                          style: AppType.caption.copyWith(
+                            color: music.textSecondary,
+                          ),
+                        ),
+                      ],
                     ),
-                  const SizedBox(height: AppSpace.xs),
-                  Text(
-                    'This gives Swayve the same access your browser session '
-                    'has to your ${widget.plugin.name} account — you can '
-                    'revoke it any time by signing out of that session in '
-                    'your Google account.',
-                    style: AppType.caption.copyWith(color: music.textSecondary),
-                  ),
-                ],
-              ),
               secondChild: const SizedBox(width: double.infinity),
             ),
           const SizedBox(height: AppSpace.xs),
@@ -465,10 +475,7 @@ class _SecretSettingFieldState extends State<_SecretSettingField> {
       // whether or not the sign-in below actually succeeds.
       _controller.clear();
 
-      final providers = widget.pluginContext.registeredAuthProviders;
-      final state = providers.isEmpty
-          ? null
-          : await providers.first.authenticate();
+      final outcome = await _authenticateAndDescribe(widget.pluginContext);
       if (!mounted) return;
 
       // A successful sign-in makes `_PluginAuthPanel` remove this entire
@@ -478,21 +485,13 @@ class _SecretSettingFieldState extends State<_SecretSettingField> {
       // tearing down a focused subtree's semantics node mid-frame, which is
       // otherwise a real crash (`_RenderObjectSemantics` null-checks a
       // geometry it expected the about-to-be-removed node to still have).
-      if (state?.isSignedIn ?? false) {
+      if (outcome.state?.isSignedIn ?? false) {
         FocusManager.instance.primaryFocus?.unfocus();
       }
 
       setState(() {
-        if (state == null) {
-          _resultIsError = false;
-          _result = 'Saved.';
-        } else {
-          _resultIsError = !state.isSignedIn;
-          _result = state.isSignedIn
-              ? 'Connected as ${state.accountLabel ?? 'your account'}.'
-              : (state.message ??
-                    "That didn't work — make sure you copied the whole value.");
-        }
+        _resultIsError = outcome.isError;
+        _result = outcome.message;
       });
     } catch (_) {
       if (!mounted) return;
@@ -503,6 +502,164 @@ class _SecretSettingFieldState extends State<_SecretSettingField> {
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
+  }
+}
+
+/// Calls the plugin's registered `SwayveAuthProvider.authenticate()` and
+/// turns the resulting `SwayveAuthState` into what a panel should show —
+/// shared by [_SecretSettingField] and [_SessionCaptureSignIn], which
+/// otherwise diverge only in *how* a credential reached the credential store
+/// beforehand: one from a pasted field, the other from a webview capture.
+///
+/// [state] is carried through alongside the formatted [message] because
+/// [_SecretSettingField] needs the raw signed-in flag for its own
+/// focus-dropping timing (see that class's `_submit`), which the formatted
+/// text alone can't distinguish from "no provider registered at all".
+Future<({SwayveAuthState? state, bool isError, String message})>
+_authenticateAndDescribe(PluginHostContext pluginContext) async {
+  final providers = pluginContext.registeredAuthProviders;
+  final state = providers.isEmpty ? null : await providers.first.authenticate();
+  if (state == null) {
+    return (state: null, isError: false, message: 'Saved.');
+  }
+  return (
+    state: state,
+    isError: !state.isSignedIn,
+    message: state.isSignedIn
+        ? 'Connected as ${state.accountLabel ?? 'your account'}.'
+        : (state.message ??
+              "That didn't work — make sure you copied the whole value."),
+  );
+}
+
+/// The automatic sign-in surface for a plugin that declared
+/// `session_capture`, shown instead of [_SecretSettingField]'s manual-paste
+/// fields on Android/iOS. Presents `SessionCaptureController`'s modal web
+/// view directly — see `session_capture_controller.dart`'s doc comment for
+/// why that call needs no `BuildContext` from here — and, on a successful
+/// capture, runs the exact same post-write step
+/// [_SecretSettingField._submit] does.
+class _SessionCaptureSignIn extends StatefulWidget {
+  const _SessionCaptureSignIn({
+    required this.plugin,
+    required this.pluginContext,
+  });
+
+  final InstalledPlugin plugin;
+  final PluginHostContext pluginContext;
+
+  @override
+  State<_SessionCaptureSignIn> createState() => _SessionCaptureSignInState();
+}
+
+class _SessionCaptureSignInState extends State<_SessionCaptureSignIn> {
+  bool _busy = false;
+  String? _result;
+  bool _resultIsError = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final music = context.music;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpace.xs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: AppSpace.sm),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Swayve will detect your sign-in automatically after you '
+                  'finish signing in below.',
+                  style: AppType.metadata.copyWith(color: music.textSecondary),
+                ),
+              ),
+              const SizedBox(width: AppSpace.sm),
+              SettingsAction(
+                label: 'Sign in',
+                busy: _busy,
+                onPressed: _busy ? null : _signIn,
+              ),
+            ],
+          ),
+          if (_result != null) ...[
+            const SizedBox(height: AppSpace.xxs),
+            Text(
+              _result!,
+              style: AppType.metadata.copyWith(
+                color: _resultIsError ? music.negative : music.positive,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _signIn() async {
+    final rawHosts = widget.plugin.sessionCaptureManifest?['hosts'];
+    final hosts = rawHosts is List<Object?>
+        ? rawHosts.whereType<String>().toSet()
+        : const <String>{};
+    if (hosts.isEmpty) {
+      setState(() {
+        _resultIsError = true;
+        _result = "This plugin didn't declare where to sign in.";
+      });
+      return;
+    }
+    final start = Uri.https(hosts.first, '/');
+
+    setState(() {
+      _busy = true;
+      _result = null;
+    });
+
+    final SwayveSessionCaptureResult captured;
+    try {
+      captured = await widget.pluginContext.sessionCapture
+          .presentForSessionCapture(
+            start,
+            // Any navigation back to a declared host, other than the very first
+            // load, counts as "done" — the sign-in flow itself passes through
+            // hosts (accounts.google.com and friends) this manifest never
+            // declares, so returning to a declared one is the honest signal that
+            // it finished. Refined, if it needs to be, once a human runs the
+            // real device verification this plan's own checklist calls for.
+            isComplete: (url) => hosts.contains(url.host) && url != start,
+          );
+    } on SwayvePluginException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _resultIsError = true;
+        _result = error.message;
+      });
+      return;
+    }
+    if (!mounted) return;
+
+    if (captured.outcome == SwayveSessionCaptureOutcome.dismissed) {
+      setState(() => _busy = false);
+      return;
+    }
+    if (!captured.isSuccess) {
+      setState(() {
+        _busy = false;
+        _resultIsError = true;
+        _result = "That didn't work — try signing in again.";
+      });
+      return;
+    }
+
+    final outcome = await _authenticateAndDescribe(widget.pluginContext);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _resultIsError = outcome.isError;
+      _result = outcome.message;
+    });
   }
 }
 

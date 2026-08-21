@@ -1,0 +1,328 @@
+/// The host's real implementation of `SwayveSessionCaptureController` —
+/// Android and iOS only, matching `PluginVideoView`'s "only where there is a
+/// web view to render into" rule.
+///
+/// ## What this does, and why it is safe
+///
+/// `session_capture` exists so a phone-only user can sign in to a plugin's
+/// service the ordinary way — tap "Sign in", do what the page asks — instead
+/// of the desktop-only DevTools flow `plugins_settings_screen.dart`'s
+/// `_CookieCaptureHelp`/`_PageIdCaptureHelp` still document for everyone
+/// else. Principle 5 still holds even though this class touches things a
+/// plugin's own `webView` facility never could: the plugin never runs code
+/// inside this page, never reads a cookie jar, and never receives the values
+/// this extracts. It names a closed set of artifacts in its manifest's
+/// `session_capture` block — `cookie_header`, or the host-owned
+/// `page_script:youtube_page_id` — and the *host* is what reads them, writing
+/// each straight to [SwayveCredentialStore] under the key the manifest
+/// declared. [presentForSessionCapture] hands back only whether that
+/// succeeded and the URL that completed it.
+///
+/// ## Presenting without a `BuildContext`
+///
+/// [presentForSessionCapture] takes no `BuildContext` — the SDK's contract
+/// doesn't have one to give, and this class is built once per plugin
+/// activation (`PluginManager._activate`), long before any particular
+/// settings screen exists to hand one over. It reaches the app's own
+/// `Navigator` through [WidgetsBinding.rootElement] instead — the same root
+/// the engine hands to `runApp`'s widget, present for as long as the app is
+/// — and pushes [SessionCaptureView] onto that root navigator directly. This
+/// is what makes the call genuinely self-contained: whoever holds a
+/// [SwayveSessionCaptureController] can await one call and get back a result,
+/// without also having to thread a `BuildContext` through to get there.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
+import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
+
+import '../widgets/session_capture_view.dart';
+
+/// The real, platform-backed [SwayveSessionCaptureController].
+///
+/// One instance per running plugin, built by `PluginHostContext` alongside
+/// the same [SwayveCredentialStore] instance `credentials` already is — never
+/// a second one, so a capture and a manually pasted secret always land in the
+/// same place.
+class SessionCaptureController implements SwayveSessionCaptureController {
+  SessionCaptureController({
+    required SwayveCredentialStore credentials,
+    required Map<String, Object?>? manifest,
+  }) : _credentials = credentials,
+       _entries = _parseSessionCaptureEntries(manifest);
+
+  final SwayveCredentialStore _credentials;
+  final List<_SessionCaptureEntry> _entries;
+
+  @override
+  Future<SwayveSessionCaptureResult> presentForSessionCapture(
+    Uri start, {
+    required bool Function(Uri url) isComplete,
+    Duration? timeout,
+  }) async {
+    final webController = _buildWebViewController();
+    final resultCompleter = Completer<SwayveSessionCaptureResult>();
+    var routePopped = false;
+
+    webController.setNavigationDelegate(
+      NavigationDelegate(
+        onPageFinished: (url) {
+          if (resultCompleter.isCompleted) return;
+          final target = Uri.tryParse(url);
+          if (target == null || !isComplete(target)) return;
+          unawaited(_finishCapture(webController, target, resultCompleter));
+        },
+      ),
+    );
+    await webController.loadRequest(start);
+
+    final navigator = _requireRootNavigator();
+    final pushed = navigator.push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => SessionCaptureView(controller: webController),
+      ),
+    );
+    unawaited(
+      pushed.then((_) {
+        routePopped = true;
+        if (!resultCompleter.isCompleted) {
+          resultCompleter.complete(SwayveSessionCaptureResult.dismissed);
+        }
+      }),
+    );
+
+    final SwayveSessionCaptureResult result;
+    try {
+      result = timeout == null
+          ? await resultCompleter.future
+          : await resultCompleter.future.timeout(timeout);
+    } on TimeoutException {
+      _popIfStillShowing(navigator, routePopped: routePopped);
+      throw SwayvePluginTimeoutException(
+        'Signing in to ${start.host} timed out.',
+        limit: timeout,
+      );
+    }
+
+    _popIfStillShowing(navigator, routePopped: routePopped);
+    return result;
+  }
+
+  Future<void> _finishCapture(
+    WebViewController webController,
+    Uri matchedUrl,
+    Completer<SwayveSessionCaptureResult> resultCompleter,
+  ) async {
+    final captured = await _captureAll(webController, matchedUrl);
+    if (resultCompleter.isCompleted) return;
+    resultCompleter.complete(
+      SwayveSessionCaptureResult(
+        outcome: captured
+            ? SwayveSessionCaptureOutcome.succeeded
+            : SwayveSessionCaptureOutcome.captureFailed,
+        completionUrl: matchedUrl,
+      ),
+    );
+  }
+
+  /// Extracts every declared artifact and writes it to [_credentials], or
+  /// leaves the store untouched and returns false.
+  ///
+  /// `cookie_header` is a hard requirement — a plugin cannot sign in without
+  /// one, so a failure here fails the whole capture. An empty
+  /// `page_script:youtube_page_id` is not: see
+  /// `plugins_settings_screen.dart`'s `_PageIdCaptureHelp` — most accounts
+  /// have no secondary channel at all, and "nothing to write" is the correct,
+  /// ordinary answer for those, not a failure. That help text is also why
+  /// this treats an unrecognised `from` conservatively as a hard failure
+  /// rather than silently skipping it: the manifest's own validation closes
+  /// the vocabulary already, so reaching that branch means something this
+  /// host does not understand was declared, and guessing at it is worse than
+  /// refusing.
+  Future<bool> _captureAll(
+    WebViewController webController,
+    Uri matchedUrl,
+  ) async {
+    final toWrite = <String, String>{};
+    for (final entry in _entries) {
+      switch (entry.from) {
+        case 'cookie_header':
+          final value = await _captureCookieHeader(matchedUrl);
+          if (value == null || value.isEmpty) return false;
+          toWrite[entry.asSecret] = value;
+        case 'page_script:youtube_page_id':
+          final value = await _capturePageId(webController);
+          if (value != null && value.isNotEmpty) {
+            toWrite[entry.asSecret] = value;
+          }
+        default:
+          return false;
+      }
+    }
+    for (final entry in toWrite.entries) {
+      await _credentials.writeSecret(entry.key, entry.value);
+    }
+    return true;
+  }
+
+  /// The `Cookie:`-header-style string a plugin's plain HTTP requests need —
+  /// every cookie the native cookie jar holds for [forUrl]'s host, joined the
+  /// way a browser joins them onto one request rather than the
+  /// `document.cookie`-shaped subset a page's own script could ever see. That
+  /// distinction is the entire reason this capture method exists instead of
+  /// running page script for it — see `_CookieCaptureHelp`'s doc comment for
+  /// why `HttpOnly` cookies (the ones that actually carry a Google session)
+  /// are invisible to `document.cookie` but not to this.
+  Future<String?> _captureCookieHeader(Uri forUrl) async {
+    try {
+      final cookies = await WebViewCookieManager().getCookies(domain: forUrl);
+      if (cookies.isEmpty) return null;
+      return cookies
+          .map((cookie) => '${cookie.name}=${cookie.value}')
+          .join('; ');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String?> _capturePageId(WebViewController webController) async {
+    try {
+      final raw = await webController.runJavaScriptReturningResult(
+        _pageIdExtractionScript,
+      );
+      return _decodeJsResult(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  WebViewController _buildWebViewController() {
+    final params = switch (WebViewPlatform.instance) {
+      WebKitWebViewPlatform() => WebKitWebViewControllerCreationParams(),
+      AndroidWebViewPlatform() => AndroidWebViewControllerCreationParams(),
+      _ => const PlatformWebViewControllerCreationParams(),
+    };
+    final controller = WebViewController.fromPlatformCreationParams(params)
+      // The page-id extraction step below is JavaScript from end to end;
+      // there is no version of this feature that works with it off.
+      ..setJavaScriptMode(JavaScriptMode.unrestricted);
+    return controller;
+  }
+
+  /// The app's own `Navigator`, reached without a `BuildContext` — see this
+  /// file's doc comment for why that is what [presentForSessionCapture] needs
+  /// to be a complete, self-contained call.
+  NavigatorState _requireRootNavigator() {
+    final element = WidgetsBinding.instance.rootElement;
+    if (element == null) {
+      throw const SwayvePluginUnavailableException(
+        'The app is not ready to present a sign-in view yet.',
+      );
+    }
+    return Navigator.of(element, rootNavigator: true);
+  }
+
+  void _popIfStillShowing(
+    NavigatorState navigator, {
+    required bool routePopped,
+  }) {
+    if (routePopped) return;
+    try {
+      if (navigator.canPop()) navigator.pop();
+    } catch (_) {
+      // Best-effort. Whatever left the navigator in a state this couldn't
+      // pop cleanly is not a reason to turn a finished capture into a crash.
+    }
+  }
+}
+
+// -------------------------------------------------------------- js decoding
+
+/// Ported from `plugins_settings_screen.dart`'s `_pageIdBookmarklet` — the
+/// exact same `window.ytcfg.data_`/`yt.config_` reading and
+/// `DELEGATED_SESSION_ID`/`DATASYNC_ID` fallback logic, minus the
+/// bookmarklet's overlay UI and clipboard step, which existed only for a
+/// human to copy-paste a value this class now writes straight to the
+/// credential store itself.
+///
+/// Always evaluates to a string, never to `null` — an empty string stands
+/// for "no secondary channel here", which mirrors `_PageIdCaptureHelp`'s own
+/// account-has-no-second-channel message. This matters beyond style:
+/// `webview_flutter_wkwebview`'s `runJavaScriptReturningResult` throws an
+/// `ArgumentError` on iOS if the JavaScript result is actually `null`, so a
+/// script whose "nothing found" answer is `null` would make the ordinary,
+/// most common case throw on every single-channel account.
+const String _pageIdExtractionScript = '''
+(function() {
+  var cfg = (window.ytcfg && window.ytcfg.data_) || (window.yt && window.yt.config_) || {};
+  var pageId = cfg.DELEGATED_SESSION_ID || null;
+  if (!pageId && cfg.DATASYNC_ID) {
+    var parts = String(cfg.DATASYNC_ID).split('||');
+    if (parts[1]) pageId = parts[0];
+  }
+  return pageId || '';
+})();
+''';
+
+/// Reads what [_pageIdExtractionScript] returned, on whichever of the two
+/// shapes `runJavaScriptReturningResult` actually hands back.
+///
+/// `webview_flutter_wkwebview` (iOS) bridges the JavaScript value directly:
+/// the script above always returns a JS string, so [result] arrives as a
+/// plain Dart `String` already. `webview_flutter_android` instead hands back
+/// whatever Android's native `evaluateJavascript` gave it, which is the
+/// *JSON encoding* of the JavaScript result — a string return value arrives
+/// quoted and escaped (`"abc123"`, or `""` for the empty-string case), so it
+/// has to be run back through [jsonDecode] before it means anything.
+String? _decodeJsResult(Object result) {
+  if (!Platform.isAndroid) {
+    return result is String && result.isNotEmpty ? result : null;
+  }
+  if (result is! String || result.isEmpty || result == 'null') return null;
+  try {
+    final decoded = jsonDecode(result);
+    return decoded is String && decoded.isNotEmpty ? decoded : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+// --------------------------------------------------------- manifest parsing
+
+/// One entry from a manifest's `session_capture.capture` list.
+class _SessionCaptureEntry {
+  const _SessionCaptureEntry({required this.from, required this.asSecret});
+
+  final String from;
+  final String asSecret;
+}
+
+/// Reads `session_capture.capture` out of a plugin's raw manifest JSON.
+///
+/// Forgiving on purpose, the same way `InstalledPlugin.secretSettings` is:
+/// manifest validation (`swayve-plugins`' own tooling) is what guarantees a
+/// published plugin's block is well-formed before it ever reaches this app,
+/// so a malformed entry reaching here means treating it as absent rather than
+/// crashing a plugin's whole activation over one bad object.
+List<_SessionCaptureEntry> _parseSessionCaptureEntries(
+  Map<String, Object?>? manifest,
+) {
+  final capture = manifest?['capture'];
+  if (capture is! List<Object?>) return const [];
+  return [
+    for (final item in capture)
+      if (item is Map<String, Object?> &&
+          item['from'] is String &&
+          item['as_secret'] is String)
+        _SessionCaptureEntry(
+          from: item['from']! as String,
+          asSecret: item['as_secret']! as String,
+        ),
+  ];
+}

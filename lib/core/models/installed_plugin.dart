@@ -52,6 +52,21 @@ class InstalledPlugin {
           .toList(growable: false) ??
       const <String>[];
 
+  /// Whether the manifest declares the `session_capture` capability — the
+  /// automatic, host-triggered sign-in flow, as opposed to the manual
+  /// cookie/page-id paste every `authentication` plugin already supports.
+  bool get supportsSessionCapture => capabilities.contains('session_capture');
+
+  /// The manifest's `session_capture` block, verbatim — `{hosts, capture}` —
+  /// or null when the plugin declared none.
+  ///
+  /// Kept as the raw JSON here for the same reason [secretSettings] is:
+  /// nothing outside plugin activation and the settings screen's sign-in
+  /// button needs more than the object itself, and
+  /// `session_capture_controller.dart` is what actually parses it.
+  Map<String, Object?>? get sessionCaptureManifest =>
+      manifestJson['session_capture'] as Map<String, Object?>?;
+
   /// Whether the manifest declares this plugin can hand over something
   /// playable right now.
   bool get isStreamable => _mediaFlag('streamable');
@@ -72,10 +87,8 @@ class InstalledPlugin {
   /// allow when it hands out a token, and a plugin declared it when it was
   /// packaged. Neither ever expires — a plugin that should stop working is one
   /// the user disables.
-  LibraryGrant get grant => LibraryGrant(
-        allowStreaming: isStreamable,
-        allowDownload: isDownloadable,
-      );
+  LibraryGrant get grant =>
+      LibraryGrant(allowStreaming: isStreamable, allowDownload: isDownloadable);
 
   /// The manifest's `secret`-typed settings, verbatim — the one setting kind
   /// the host currently renders anything for. See `plugins_settings_screen.dart`

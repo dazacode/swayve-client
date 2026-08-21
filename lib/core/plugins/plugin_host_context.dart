@@ -14,6 +14,7 @@ import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
 
 import '../app_info.dart';
 import '../services/plugin_secret_store.dart';
+import 'session_capture_controller.dart';
 
 /// One plugin's view of the host, built by `PluginManager` at activation time
 /// and torn down when the plugin is disabled or deleted.
@@ -29,13 +30,26 @@ class PluginHostContext
     required String pluginId,
     required Set<SwayvePermission> grantedPermissions,
     required Directory storageDir,
+    Map<String, Object?>? sessionCaptureManifest,
   }) : _grantedPermissions = grantedPermissions,
        _httpClient = _PluginHttpClient(),
        _storage = _JsonFileStorage(
          File(p.join(storageDir.path, 'storage.json')),
        ),
        _credentials = _SecretStoreCredentialStore(pluginId),
-       _log = _DeveloperPluginLogger(pluginId);
+       _log = _DeveloperPluginLogger(pluginId) {
+    // Built from the same `_credentials` instance above, never a second
+    // store — a capture and a manually pasted secret must always land in the
+    // same place. Real only on Android/iOS, matching
+    // `supportedEmbedsHere`'s "only where there is a web view to render
+    // into" rule; every other platform gets an honest refusal.
+    _sessionCapture = Platform.isAndroid || Platform.isIOS
+        ? SessionCaptureController(
+            credentials: _credentials,
+            manifest: sessionCaptureManifest,
+          )
+        : const _UnsupportedSessionCaptureController();
+  }
 
   final Set<SwayvePermission> _grantedPermissions;
 
@@ -46,6 +60,7 @@ class PluginHostContext
   final SwayveSettingsView _settings = const _EmptySettingsView();
   final SwayveWebViewController _webView =
       const _UnsupportedWebViewController();
+  late final SwayveSessionCaptureController _sessionCapture;
 
   @override
   Set<SwayvePermission> get grantedPermissions => _grantedPermissions;
@@ -65,6 +80,12 @@ class PluginHostContext
   @override
   SwayveWebViewController get webView =>
       guard(SwayvePermission.webview, () => _webView);
+
+  @override
+  SwayveSessionCaptureController get sessionCapture => guardAll(const {
+    SwayvePermission.webview,
+    SwayvePermission.externalAuth,
+  }, () => _sessionCapture);
 
   @override
   SwayvePluginLogger get log => _log;
@@ -161,9 +182,7 @@ class PluginHostContext
       registeredPlaylistProviders.add(provider);
 
   @override
-  void registerArtistActivityProvider(
-    SwayveArtistActivityProvider provider,
-  ) =>
+  void registerArtistActivityProvider(SwayveArtistActivityProvider provider) =>
       registeredArtistActivityProviders.add(provider);
 
   @override
@@ -460,6 +479,28 @@ class _UnsupportedWebViewController implements SwayveWebViewController {
   }) {
     throw const SwayvePluginUnsupportedException(
       'The in-app web view is not implemented yet.',
+    );
+  }
+}
+
+/// No `session_capture` surface on a platform `webview_flutter` has no
+/// backend for — see [PluginHostContext.supportedEmbedsHere] and
+/// [_UnsupportedWebViewController], the same refusal for the same reason.
+/// Windows, macOS and Linux get this unconditionally, regardless of what a
+/// plugin's manifest declared, because there is no web view here to show one
+/// in.
+class _UnsupportedSessionCaptureController
+    implements SwayveSessionCaptureController {
+  const _UnsupportedSessionCaptureController();
+
+  @override
+  Future<SwayveSessionCaptureResult> presentForSessionCapture(
+    Uri start, {
+    required bool Function(Uri url) isComplete,
+    Duration? timeout,
+  }) {
+    throw const SwayvePluginUnsupportedException(
+      'Session capture is not implemented on this platform.',
     );
   }
 }

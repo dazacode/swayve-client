@@ -249,6 +249,7 @@ class PluginManager extends ChangeNotifier {
           id: record.id,
           name: record.name,
           grantedPermissions: _permissionsOf(record),
+          sessionCaptureManifest: record.sessionCaptureManifest,
         );
       }
     } finally {
@@ -358,6 +359,8 @@ class PluginManager extends ChangeNotifier {
       id: manifest.id,
       name: manifest.name,
       grantedPermissions: manifest.permissionSet,
+      sessionCaptureManifest:
+          manifest.raw['session_capture'] as Map<String, Object?>?,
     );
     if (!activated) return;
 
@@ -393,6 +396,7 @@ class PluginManager extends ChangeNotifier {
           id: record.id,
           name: record.name,
           grantedPermissions: _permissionsOf(record),
+          sessionCaptureManifest: record.sessionCaptureManifest,
         );
         if (!activated) return;
       } else {
@@ -455,6 +459,7 @@ class PluginManager extends ChangeNotifier {
     required String id,
     required String name,
     required Set<SwayvePermission> grantedPermissions,
+    Map<String, Object?>? sessionCaptureManifest,
   }) async {
     final factory = _factories[id];
     if (factory == null) {
@@ -471,6 +476,7 @@ class PluginManager extends ChangeNotifier {
       pluginId: id,
       grantedPermissions: grantedPermissions,
       storageDir: pluginDir,
+      sessionCaptureManifest: sessionCaptureManifest,
     );
     final plugin = factory();
     try {
@@ -507,8 +513,7 @@ class PluginManager extends ChangeNotifier {
   /// [_deactivate]): a plugin whose `signOut()` throws must not be the reason
   /// an uninstall the user asked for gets stuck half done.
   Future<void> _revokeCredentials(String id) async {
-    final providers =
-        _activeContexts[id]?.registeredAuthProviders ?? const [];
+    final providers = _activeContexts[id]?.registeredAuthProviders ?? const [];
     for (final provider in providers) {
       try {
         await provider.signOut();
@@ -571,8 +576,9 @@ class PluginManager extends ChangeNotifier {
             'off.',
       'plugin_unavailable' || 'plugin_timeout' =>
         "$name didn't answer when it started up. Try switching it on again.",
-      _ => "$name couldn't be started. Try switching it on again, or remove "
-          'it and add it back.',
+      _ =>
+        "$name couldn't be started. Try switching it on again, or remove "
+            'it and add it back.',
     };
   }
 
