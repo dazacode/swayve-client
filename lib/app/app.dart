@@ -566,6 +566,8 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
 
     if (!widget.role.isMobile || !mounted) return;
     final mobile = context.read<MobileController>();
+    // TEMPORARY DIAGNOSTIC — see PlayerController.logLifecycleSnapshot.
+    context.read<PlayerController>().logLifecycleSnapshot(state.name);
 
     switch (state) {
       case AppLifecycleState.paused:

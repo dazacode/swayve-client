@@ -1043,6 +1043,27 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// TEMPORARY DIAGNOSTIC — snapshots the engine's own view of playback (not
+  /// just the target [playing] flag [isPlaying] reads) at a lifecycle
+  /// transition, so a background report can show whether the engine itself
+  /// stalled — buffered ran dry, processing state stuck on buffering, rate
+  /// silently zero — while `isPlaying` kept reporting true. Remove once the
+  /// swipe-up-pauses-audio bug is found.
+  void logLifecycleSnapshot(String state) {
+    if (!hasTrack) return;
+    Log.debug(
+      LogSubsystem.playback,
+      'Lifecycle snapshot',
+      data: {
+        'state': state,
+        'playing': _player.playing,
+        'processingState': _player.processingState.name,
+        'positionMs': _player.position.inMilliseconds,
+        'bufferedMs': _player.bufferedPosition.inMilliseconds,
+      },
+    );
+  }
+
   Future<void> next() async {
     if (!hasNext) return;
     _clearSeek();
