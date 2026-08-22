@@ -734,9 +734,19 @@ class PluginCatalog extends ChangeNotifier {
   /// One upsert and one reload for the whole batch. Both are passes over the
   /// track table, and doing them per result would make a twenty-song answer
   /// twenty rebuilds of every list in the app.
+  ///
+  /// [reloadLibrary] skips the reload — the DB write still lands, only the
+  /// re-read-and-regroup of the whole table is deferred. [_syncLikedToCompletion]
+  /// is the caller that needs this: paging through a library of thousands of
+  /// songs would otherwise re-read and re-group the *entire* growing table on
+  /// every fifty-song page, which turns a sign-in into an O(n²) walk of the
+  /// table on the UI isolate — exactly the kind of thing that freezes the
+  /// whole app (and the desktop it's running on) partway through a big
+  /// library. The caller is responsible for reloading once it is done paging.
   List<String> _file(
     List<({SwayveTrack track, String pluginId})> found, {
     String? albumArtist,
+    bool reloadLibrary = true,
   }) {
     if (found.isEmpty) return const [];
 
@@ -770,7 +780,7 @@ class PluginCatalog extends ChangeNotifier {
     }
 
     _db.upsertTracks(rows);
-    _library.reload();
+    if (reloadLibrary) _library.reload();
     // Rows were written under a `plugin:<id>` origin, so a plugin library is a
     // different size than it was. Recorded rather than notified: every caller
     // of this notifies for its own reasons a line or two later, and a second
@@ -1520,6 +1530,14 @@ class PluginCatalog extends ChangeNotifier {
   /// plugin whose continuation cursor never actually terminates.
   static const int _maxLikedSyncPages = 500;
 
+  /// How often [_syncLikedToCompletion] reloads the library while paging.
+  ///
+  /// Not every page — see [_file]'s `reloadLibrary` doc for why — but not only
+  /// at the very end either, so somebody watching a five-figure library come
+  /// in still sees it grow rather than staring at an empty list until the
+  /// last page lands.
+  static const int _likedSyncReloadEveryPages = 10;
+
   /// Pages through the whole of [pluginId]'s liked songs rather than
   /// stopping after one page and leaving the rest behind a `Load more`
   /// button nobody asked to find. The moment this is meant to serve —
@@ -1539,11 +1557,25 @@ class PluginCatalog extends ChangeNotifier {
     while (hasMoreLikedSongs(pluginId) &&
         likedSongsSyncFailure(pluginId) == null &&
         ++pages < _maxLikedSyncPages) {
-      await _syncLiked(pluginId, more: true);
+      await _syncLiked(
+        pluginId,
+        more: true,
+        reloadLibrary: pages % _likedSyncReloadEveryPages == 0,
+      );
     }
+    // Whatever the loop's last page skipped — including the page that ended
+    // it, on success or on failure — has to land before this returns, or the
+    // library would sit behind the database until something unrelated
+    // happened to reload it next.
+    await _library.reloadAsync();
+    notifyListeners();
   }
 
-  Future<void> _syncLiked(String pluginId, {required bool more}) async {
+  Future<void> _syncLiked(
+    String pluginId, {
+    required bool more,
+    bool reloadLibrary = true,
+  }) async {
     final entry = _entryFor(pluginId);
     if (entry == null) return;
 
@@ -1617,8 +1649,13 @@ class PluginCatalog extends ChangeNotifier {
       ..asked = failure == null;
 
     if (found.isNotEmpty) {
-      final ids = _file(found);
+      // The write always lands; only the (expensive) full-library reload is
+      // conditional. [_file] would otherwise do that reload itself,
+      // synchronously — done here instead, so it can go through
+      // [LibraryStore.reloadAsync] and run the table read off this isolate.
+      final ids = _file(found, reloadLibrary: false);
       state.trackIds = more ? [...state.trackIds, ...ids] : ids;
+      if (reloadLibrary) await _library.reloadAsync();
       notifyListeners();
       unawaited(_fillArtwork(found));
     } else {

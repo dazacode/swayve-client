@@ -289,6 +289,24 @@ class LibraryStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// [reload], with the table read done on a background isolate.
+  ///
+  /// The regrouping itself still runs here — [_isHidden] and [_isExcluded]
+  /// are closures a caller handed in, over state (which computers are awake,
+  /// which libraries are hidden) that has no meaning off this isolate, so
+  /// there is nothing to send. What moves is the expensive, closure-free
+  /// half: the join over the whole table and the artist-profile scan behind
+  /// it. For [PluginCatalog], paging through a big library one page at a
+  /// time, that is the half that would otherwise grow with every page and
+  /// block a frame on its way past.
+  Future<void> reloadAsync() async {
+    final snapshot = await _db.loadLibrarySnapshot();
+    _allTracks = snapshot.tracks..sort(compareTracksByTitle);
+    _artistProfiles = snapshot.artistProfiles;
+    _rederive();
+    notifyListeners();
+  }
+
   /// Rebuilds the visible list and everything grouped out of it.
   ///
   /// Split out of [reload] because the two halves change for different

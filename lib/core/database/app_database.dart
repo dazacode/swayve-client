@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:sqlite3/sqlite3.dart';
 
@@ -21,9 +22,19 @@ import '../models/track_edit.dart';
 /// `sync_state`). Keeping one table means the library UI is identical on both
 /// sides and only the fields that are populated differ.
 class AppDatabase {
-  AppDatabase._(this._db);
+  AppDatabase._(this._db, {this.path});
 
   final Database _db;
+
+  /// The file this database was opened from, or null for the in-memory
+  /// database tests use.
+  ///
+  /// Kept so [loadLibrarySnapshot] can hand a background isolate somewhere to
+  /// open its own connection — a `Database` handle from `package:sqlite3` is
+  /// tied to the isolate that opened it and cannot be sent across, but WAL
+  /// mode (turned on below) lets a second connection to the same file read
+  /// whatever the first has committed.
+  final String? path;
 
   static const _schemaVersion = 19;
 
@@ -33,7 +44,7 @@ class AppDatabase {
       ..execute('PRAGMA journal_mode = WAL')
       ..execute('PRAGMA foreign_keys = ON')
       ..execute('PRAGMA synchronous = NORMAL');
-    final database = AppDatabase._(db);
+    final database = AppDatabase._(db, path: path);
     database._migrate();
     return database;
   }
@@ -729,6 +740,31 @@ class AppDatabase {
 
   List<Track> allTracks() =>
       _db.select(_selectTracks).map(_rowToTrack).toList();
+
+  /// [allTracks] and [allArtistProfiles], read on a background isolate.
+  ///
+  /// This is the pair `LibraryStore.reload` needs every time it re-derives
+  /// the library, and together they are a full-table join plus a second
+  /// table scan — cheap for the library folder a person actually owns, but
+  /// the plugin sync path can call this once every ten pages while paging
+  /// through a service's whole catalogue, and by the last page that is a
+  /// join over everything synced so far. Run on the calling isolate, that
+  /// walk blocks whatever frame is in flight; here it runs on a fresh
+  /// isolate with its own connection to [path], and the caller only pays for
+  /// the copy back.
+  ///
+  /// Falls back to the ordinary synchronous read when there is no [path] to
+  /// hand the isolate — the in-memory database tests use, which a second
+  /// connection could not see anyway.
+  Future<LibrarySnapshot> loadLibrarySnapshot() {
+    final file = path;
+    if (file == null) {
+      return Future.value(
+        LibrarySnapshot(tracks: allTracks(), artistProfiles: allArtistProfiles()),
+      );
+    }
+    return Isolate.run(() => _readLibrarySnapshot(file));
+  }
 
   Track? trackById(String id) {
     final rows = _db.select('$_selectTracks WHERE t.id = ?', [id]);
@@ -2103,7 +2139,7 @@ class AppDatabase {
     }
   }
 
-  Track _rowToTrack(Row row) => Track(
+  static Track _rowToTrack(Row row) => Track(
         id: row['id'] as String,
         hash: row['hash'] as String,
         title: (_override(row, 'edit_title') as String?) ?? row['title'] as String,
@@ -2232,6 +2268,41 @@ class AppDatabase {
         trackCount: (_override(row, 'track_count') as int?) ?? 0,
         hidden: (_override(row, 'hidden') as int?) == 1,
       );
+}
+
+/// What [AppDatabase.loadLibrarySnapshot] hands back — everything
+/// `LibraryStore.reload` needs from disk, read together so the caller gets
+/// one consistent moment rather than a library and a set of artist profiles
+/// that were each true at slightly different times.
+class LibrarySnapshot {
+  const LibrarySnapshot({required this.tracks, required this.artistProfiles});
+
+  final List<Track> tracks;
+  final Map<String, ArtistProfile> artistProfiles;
+}
+
+/// The [Isolate.run] entry point behind [AppDatabase.loadLibrarySnapshot].
+///
+/// Top-level rather than a method, and taking a path rather than a
+/// `Database`, because a `Database` handle cannot cross an isolate boundary —
+/// it is a native connection tied to the isolate that opened it. This opens
+/// its own, read-only, and closes it before returning: nothing here is meant
+/// to outlive the one query it exists to run. Read-only also keeps it out of
+/// the way of whatever the main isolate's own connection is doing at the
+/// same moment — this never blocks on, or is blocked by, a write.
+LibrarySnapshot _readLibrarySnapshot(String path) {
+  final db = sqlite3.open(path, mode: OpenMode.readOnly);
+  try {
+    final tracks = db.select(AppDatabase._selectTracks).map(AppDatabase._rowToTrack).toList();
+    final artistProfiles = <String, ArtistProfile>{};
+    for (final row in db.select('SELECT * FROM artist_profiles')) {
+      final profile = ArtistProfile.fromRow(row);
+      artistProfiles[profile.key] = profile;
+    }
+    return LibrarySnapshot(tracks: tracks, artistProfiles: artistProfiles);
+  } finally {
+    db.close();
+  }
 }
 
 /// What the database already knows about a file on disk.
