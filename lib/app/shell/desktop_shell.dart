@@ -146,33 +146,19 @@ class _DesktopShellState extends State<DesktopShell> {
     // transport strip. That is this layout's first rule broken by four of its
     // own controls. Registering here is what makes "the chrome never moves"
     // true on the desktop and not just on the phone.
-    ShellNavigation.register(() => _navigatorKeys[_index].currentState);
+    ShellNavigation.register(this, () => _navigatorKeys[_index].currentState);
     // Lets a page inside the shell send somebody to another destination —
     // Home's section headings do — without either of them holding an index.
-    ShellNavigation.registerTabs(_select);
+    ShellNavigation.registerTabs(this, _select);
   }
 
   @override
   void dispose() {
-    // Both calls clear whatever is registered rather than checking it is still
-    // ours, which is a real hazard written down and then tolerated. Flutter
-    // defers dispose to the end of the build phase, so a shell being *replaced*
-    // runs its replacement's initState first — and the outgoing dispose then
-    // unregisters the incoming shell's callbacks, leaving a live window whose
-    // sidebar rail and now playing panel push onto the root navigator again and
-    // whose section headings select nothing.
-    //
-    // Nothing in the app can produce that sequence: the role is decided once at
-    // startup and `home:` holds a `const DesktopShell()`, so this shell is never
-    // swapped for another. The alternative was an ownership-checked unregister
-    // on [ShellNavigation] — hand back the closure you registered, and clear it
-    // only if it is still the one installed. Rejected because [MobileShell]
-    // would go on passing null, and two unregister protocols for one registry
-    // cost more to read, every time, than a hazard the running app cannot reach
-    // costs to leave in. It does misfire under hot reload if the shell's type
-    // changes; a hot restart is the remedy there.
-    ShellNavigation.register(null);
-    ShellNavigation.registerTabs(null);
+    // Ownership-checked: see `ShellNavigation.unregister`'s doc for why an
+    // unguarded clear here would be a real hazard rather than a hypothetical
+    // one — confirmed live on `MobileShell`, which this shell mirrors.
+    ShellNavigation.unregister(this);
+    ShellNavigation.unregisterTabs(this);
     super.dispose();
   }
 

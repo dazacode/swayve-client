@@ -187,17 +187,21 @@ class PluginWebViewController implements SwayveWebViewController {
 
   /// A live `Navigator`, reached without a `BuildContext` — see
   /// `SessionCaptureController`'s matching method for why this class needs
-  /// one at all and why a brief retry (rather than a single read) is what
-  /// makes this reliable across a shell re-registering mid-presentation.
+  /// one at all and why a brief retry (rather than a single read) covers the
+  /// genuine case: a shell not yet registered on the very first frame.
   ///
-  /// [giveUpAfter] is longer than `SessionCaptureController`'s own three
-  /// seconds — confirmed live, three was not always enough even well after
-  /// a cold launch (a real device, ~80 seconds in, settings screen already
-  /// fully rendered, `shellRegistered` still false for the whole window).
-  /// Widened here rather than in that class too, for the same reason
-  /// `PluginWebViewController` is its own class at all: this is new ground,
-  /// that path is shipped and working, and there is no reason to risk it on
-  /// a change made to fix a problem observed somewhere else.
+  /// [giveUpAfter] was once widened from `SessionCaptureController`'s three
+  /// seconds to eight, on the theory that a slow real device just needed
+  /// longer — it didn't; a device trace showed `shellRegistered=false` for
+  /// the *entire* eight-second window, twice in the same session, well after
+  /// the shell was visibly on screen. The real cause was
+  /// `ShellNavigation.unregister` clearing the registration unconditionally:
+  /// when `MobileShell` remounted once at launch (moving off the
+  /// first-launch introduction), the outgoing instance's `dispose` ran after
+  /// the incoming instance's `initState` and wiped out its registration for
+  /// the rest of the process. Fixed at the source in `ShellNavigation`
+  /// (ownership-checked register/unregister) — this retry is left in place
+  /// only for the first-frame race it was always meant for.
   Future<NavigatorState> _requireShellNavigator(Stopwatch stopwatch) async {
     const pollInterval = Duration(milliseconds: 100);
     const giveUpAfter = Duration(seconds: 8);

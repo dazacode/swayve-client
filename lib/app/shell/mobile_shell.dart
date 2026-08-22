@@ -98,10 +98,10 @@ class _MobileShellState extends State<MobileShell>
     WidgetsBinding.instance.addObserver(this);
     // Lets Now Playing — which is presented over this whole shell — send
     // someone to an album inside it.
-    ShellNavigation.register(() => _navigatorKeys[_index].currentState);
+    ShellNavigation.register(this, () => _navigatorKeys[_index].currentState);
     // And lets a screen inside one tab send somebody to another, which is the
     // only honest way to say "go to your library" from the sync screen.
-    ShellNavigation.registerTabs(_goToTab);
+    ShellNavigation.registerTabs(this, _goToTab);
     // `identityHashCode` here is what makes two log lines fifteen seconds
     // apart provably the same (or a different) shell instance — plain
     // "MobileShell registered" twice tells you it happened twice, not
@@ -145,8 +145,8 @@ class _MobileShellState extends State<MobileShell>
       'MobileShell unregistered its navigator resolver',
       data: {'instance': identityHashCode(this)},
     );
-    ShellNavigation.register(null);
-    ShellNavigation.registerTabs(null);
+    ShellNavigation.unregister(this);
+    ShellNavigation.unregisterTabs(this);
     WidgetsBinding.instance.removeObserver(this);
     _arrival.dispose();
     super.dispose();

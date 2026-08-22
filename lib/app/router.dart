@@ -331,12 +331,34 @@ abstract final class AppNavigator {
 /// nearest navigator to them is the root one, and pushing an album there
 /// covered the top bar, the sidebar, the panel and the transport strip.
 abstract final class ShellNavigation {
+  static Object? _resolverOwner;
   static NavigatorState? Function()? _resolver;
+  static Object? _tabOwner;
   static void Function(int index)? _tabSelector;
 
-  /// Called by the shell as it builds. Passing null unregisters.
-  static void register(NavigatorState? Function()? resolver) {
+  /// Called by the shell as it builds, tagged with `owner` — the shell's own
+  /// `State` — so a later [unregister] from an already-superseded instance
+  /// can't clobber the one that replaced it. See [unregister] for why that
+  /// matters: it is not a hypothetical.
+  static void register(Object owner, NavigatorState? Function() resolver) {
+    _resolverOwner = owner;
     _resolver = resolver;
+  }
+
+  /// Called by the shell's dispose. Clears the registration only if `owner`
+  /// is still the one currently registered.
+  ///
+  /// Flutter builds a replacement shell's `initState` before running the
+  /// outgoing shell's `dispose` — so when a shell is actually swapped for
+  /// another (confirmed live: `MobileShell` remounting once, moments after
+  /// the first-launch introduction screen hands off to it), an unguarded
+  /// `dispose` would unregister the *new* shell's callbacks right after it
+  /// registered them, leaving [current] permanently `null` for the rest of
+  /// the process. Checking ownership here is what stops that.
+  static void unregister(Object owner) {
+    if (_resolverOwner != owner) return;
+    _resolverOwner = null;
+    _resolver = null;
   }
 
   static NavigatorState? get current => _resolver?.call();
@@ -356,8 +378,17 @@ abstract final class ShellNavigation {
   /// selector directly — the two typed entry points below are how a caller
   /// says which shell it is talking about, and each of them only ever runs on
   /// the platform whose numbering it uses.
-  static void registerTabs(void Function(int index)? selector) {
+  static void registerTabs(Object owner, void Function(int index) selector) {
+    _tabOwner = owner;
     _tabSelector = selector;
+  }
+
+  /// Called by the shell's dispose, for [_tabSelector] — see [unregister]'s
+  /// matching note; the same clobber is possible here.
+  static void unregisterTabs(Object owner) {
+    if (_tabOwner != owner) return;
+    _tabOwner = null;
+    _tabSelector = null;
   }
 
   /// The phone's tabs, in the order the bar draws them.
