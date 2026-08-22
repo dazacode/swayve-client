@@ -33,6 +33,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -105,26 +106,43 @@ class PluginWebViewController implements SwayveWebViewController {
     final resultCompleter = Completer<Uri?>();
     var routePopped = false;
 
-    // Called from `onPageFinished` below — see the comment there for why.
-    // Best-effort and diagnostic-only: a script error here (a page that
-    // disallows `evaluateJavaScript`, one CSP is known to do) is logged and
-    // otherwise ignored, never allowed to affect the sign-in flow itself.
-    Future<void> logRenderedContent(String url) async {
+    // Called from `onPageFinished` below — see the comment there for why —
+    // and again a couple of times after a delay, since a first probe taken
+    // milliseconds after "finished" only proves what the page looked like
+    // at that instant. A single-page app that is still fetching its own
+    // config or hydrating would look identically sparse at that moment
+    // whether it goes on to render a sign-in form a second later or never
+    // does at all; only a later probe tells those apart.
+    //
+    // `JSON.stringify` rather than returning a bare JS object:
+    // `runJavaScriptReturningResult`'s marshalling of a plain object differs
+    // across the Android/iOS platform implementations, where a JSON string
+    // is unambiguous on both and decoded here with `dart:convert` instead.
+    // Best-effort and diagnostic-only throughout: a script error (a page
+    // whose CSP disallows `evaluateJavaScript`) is logged and otherwise
+    // ignored, never allowed to affect the sign-in flow itself.
+    Future<void> probeDom(String label) async {
       try {
-        final bodyLength = await webController.runJavaScriptReturningResult(
-          "document.body ? document.body.innerHTML.length : -1",
+        final raw = await webController.runJavaScriptReturningResult(
+          'JSON.stringify({'
+          'readyState: document.readyState,'
+          'href: String(location.href),'
+          'title: document.title,'
+          'bodyLength: document.body ? document.body.innerHTML.length : -1,'
+          'snippet: document.body ? document.body.innerHTML.slice(0, 1500) '
+          ': null'
+          '})',
         );
-        final title = await webController.runJavaScriptReturningResult(
-          "document.title",
-        );
+        final decoded =
+            jsonDecode(raw is String ? raw : raw.toString())
+                as Map<String, Object?>;
         Log.debug(
           LogSubsystem.plugin,
           'webview: rendered content probe',
           data: {
             'elapsedMs': stopwatch.elapsedMilliseconds,
-            'url': url,
-            'bodyInnerHtmlLength': bodyLength,
-            'title': title,
+            'label': label,
+            ...decoded,
           },
         );
       } catch (error) {
@@ -133,7 +151,7 @@ class PluginWebViewController implements SwayveWebViewController {
           'webview: rendered content probe failed',
           data: {
             'elapsedMs': stopwatch.elapsedMilliseconds,
-            'url': url,
+            'label': label,
             'errorType': error.runtimeType.toString(),
           },
         );
@@ -168,7 +186,17 @@ class PluginWebViewController implements SwayveWebViewController {
           // is already showing, not anything routed through the plugin — no
           // plugin ever sees this; `SwayveWebViewController.presentForResult`
           // still only ever hands one back a completion `Uri`.
-          unawaited(logRenderedContent(url));
+          unawaited(probeDom('onPageFinished'));
+          unawaited(
+            Future<void>.delayed(
+              const Duration(seconds: 2),
+            ).then((_) => probeDom('+2s')),
+          );
+          unawaited(
+            Future<void>.delayed(
+              const Duration(seconds: 5),
+            ).then((_) => probeDom('+5s')),
+          );
           if (resultCompleter.isCompleted || !matched) return;
           resultCompleter.complete(target);
         },
