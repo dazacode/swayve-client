@@ -346,16 +346,31 @@ class _PluginAuthPanelState extends State<_PluginAuthPanel> {
                             pluginContext: pluginContext,
                             setting: setting,
                           ),
-                        const SizedBox(height: AppSpace.xs),
-                        Text(
-                          'This gives Swayve the same access your browser '
-                          'session has to your ${widget.plugin.name} account '
-                          '— you can revoke it any time by signing out of '
-                          'that session in your Google account.',
-                          style: AppType.caption.copyWith(
-                            color: music.textSecondary,
+                        // Only meaningful for a plugin whose secret fields
+                        // actually are a captured browser session (the
+                        // `session_cookie`/`page_id` pair session_capture
+                        // fills in, or that a person pastes in by hand on a
+                        // platform/plugin without automatic capture — see
+                        // _CookieCaptureHelp). A plugin with no
+                        // session_capture block asks for something else
+                        // entirely — SoundCloud's fields are its own
+                        // registered app's client ID/secret, with nothing
+                        // "signed in" to revoke this way — and each such
+                        // field already carries its own manifest
+                        // `description` through _SecretSettingField.
+                        if (widget.plugin.supportsSessionCapture) ...[
+                          const SizedBox(height: AppSpace.xs),
+                          Text(
+                            'This gives Swayve the same access your browser '
+                            'session has to your ${widget.plugin.name} '
+                            'account — you can revoke it any time by signing '
+                            'out of that session in your account with the '
+                            'service.',
+                            style: AppType.caption.copyWith(
+                              color: music.textSecondary,
+                            ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
               secondChild: const SizedBox(width: double.infinity),

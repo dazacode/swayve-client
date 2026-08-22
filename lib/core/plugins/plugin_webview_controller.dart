@@ -184,6 +184,14 @@ class PluginWebViewController implements SwayveWebViewController {
     // whose CSP disallows `evaluateJavaScript`) is logged and otherwise
     // ignored, never allowed to affect the sign-in flow itself.
     Future<void> probeDom(String label) async {
+      // Diagnostic-only: nothing reads what this fetches unless [Log.debug]
+      // would actually be recorded. The DOM dump itself — a JS round trip
+      // per call, three of them scheduled per page finish — is skipped
+      // entirely rather than fetched and then silently discarded, which is
+      // what running unconditionally here amounted to now that the
+      // DataDome/blank-sheet bug this exists to diagnose is understood and
+      // fixed (see `_buildWebViewController`'s user-agent comment above).
+      if (!Log.verbose) return;
       try {
         final raw = await webController.runJavaScriptReturningResult(
           'JSON.stringify({'
