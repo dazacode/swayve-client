@@ -116,6 +116,31 @@ class PluginWebViewController implements SwayveWebViewController {
     final resultCompleter = Completer<Uri?>();
     var routePopped = false;
 
+    // WebKit-only: the cross-platform `NavigationDelegate` below has no
+    // equivalent, because there is nothing cross-platform about intercepting
+    // a page's own `console.*` calls. The Safari user agent alone did not
+    // get SoundCloud's auth bundle to mount anything into `#app` — this is
+    // the next layer down: whatever it logs on its way to failing, if it
+    // logs anything at all.
+    final platformController = webController.platform;
+    if (platformController is WebKitWebViewController) {
+      unawaited(
+        platformController.setOnConsoleMessage((
+          JavaScriptConsoleMessage message,
+        ) {
+          Log.debug(
+            LogSubsystem.plugin,
+            'webview: console message',
+            data: {
+              'elapsedMs': stopwatch.elapsedMilliseconds,
+              'level': message.level.name,
+              'message': message.message,
+            },
+          );
+        }),
+      );
+    }
+
     // Called from `onPageFinished` below — see the comment there for why —
     // and again a couple of times after a delay, since a first probe taken
     // milliseconds after "finished" only proves what the page looked like
@@ -230,6 +255,23 @@ class PluginWebViewController implements SwayveWebViewController {
               'errorCode': error.errorCode,
               'description': error.description,
               'url': error.url,
+            },
+          );
+        },
+        // `onWebResourceError` above is a transport-level failure (DNS,
+        // connection refused, a certificate problem) — it does not fire for
+        // a request that reached the server and got a real HTTP error back,
+        // which is exactly what a bot-detection layer serving a 403 to a
+        // script request would produce. This is the one place a blocked
+        // bundle load would show up.
+        onHttpError: (error) {
+          Log.warn(
+            LogSubsystem.plugin,
+            'webview: http error',
+            data: {
+              'elapsedMs': stopwatch.elapsedMilliseconds,
+              'statusCode': error.response?.statusCode,
+              'url': error.request?.uri.toString(),
             },
           );
         },
