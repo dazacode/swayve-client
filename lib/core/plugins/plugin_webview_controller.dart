@@ -189,20 +189,47 @@ class PluginWebViewController implements SwayveWebViewController {
   /// `SessionCaptureController`'s matching method for why this class needs
   /// one at all and why a brief retry (rather than a single read) is what
   /// makes this reliable across a shell re-registering mid-presentation.
+  ///
+  /// [giveUpAfter] is longer than `SessionCaptureController`'s own three
+  /// seconds — confirmed live, three was not always enough even well after
+  /// a cold launch (a real device, ~80 seconds in, settings screen already
+  /// fully rendered, `shellRegistered` still false for the whole window).
+  /// Widened here rather than in that class too, for the same reason
+  /// `PluginWebViewController` is its own class at all: this is new ground,
+  /// that path is shipped and working, and there is no reason to risk it on
+  /// a change made to fix a problem observed somewhere else.
   Future<NavigatorState> _requireShellNavigator(Stopwatch stopwatch) async {
     const pollInterval = Duration(milliseconds: 100);
-    const giveUpAfter = Duration(seconds: 3);
+    const giveUpAfter = Duration(seconds: 8);
     final deadline = DateTime.now().add(giveUpAfter);
+    var attempts = 0;
     while (true) {
+      final registered = ShellNavigation.isRegistered;
       final navigator = ShellNavigation.current;
+      attempts++;
+      // One line per attempt rather than only the outcome — see
+      // `SessionCaptureController`'s matching comment: a `false -> true`
+      // flip partway through proves the retry itself is what fixed it,
+      // where `false` for every attempt proves it never would have.
+      Log.debug(
+        LogSubsystem.plugin,
+        'webview: navigator poll',
+        data: {
+          'attempt': attempts,
+          'elapsedMs': stopwatch.elapsedMilliseconds,
+          'shellRegistered': registered,
+          'foundNavigator': navigator != null,
+        },
+      );
       if (navigator != null) return navigator;
       if (DateTime.now().isAfter(deadline)) {
         Log.warn(
           LogSubsystem.plugin,
           'webview: gave up waiting for a shell navigator',
           data: {
+            'attempts': attempts,
             'elapsedMs': stopwatch.elapsedMilliseconds,
-            'shellRegistered': ShellNavigation.isRegistered,
+            'shellRegistered': registered,
             'platform': Platform.operatingSystem,
           },
         );
