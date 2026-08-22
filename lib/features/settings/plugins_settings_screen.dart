@@ -665,7 +665,23 @@ class _SessionCaptureSignInState extends State<_SessionCaptureSignIn> {
           .presentForSessionCapture(
             start,
             isComplete: (url) {
-              if (!hosts.contains(url.host)) {
+              final onDeclaredHost = hosts.contains(url.host);
+              // `«host»` in a Diagnostics report never shows which host
+              // this actually was, only whether it was one of the plugin's
+              // own declared ones — logged here rather than left to be
+              // inferred from the boolean `session_capture: page finished`
+              // already reports, since that line cannot tell "still on the
+              // way through sign-in" apart from "declared host, too early"
+              // the way `hasLeftDeclaredHosts`'s own value can.
+              Log.debug(
+                LogSubsystem.plugin,
+                'plugins_settings: session_capture completion check',
+                data: {
+                  'onDeclaredHost': onDeclaredHost,
+                  'hasLeftDeclaredHosts': hasLeftDeclaredHosts,
+                },
+              );
+              if (!onDeclaredHost) {
                 hasLeftDeclaredHosts = true;
                 return false;
               }

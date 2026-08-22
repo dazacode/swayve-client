@@ -148,8 +148,122 @@ class SessionCaptureController implements SwayveSessionCaptureController {
     // same address rather than reissuing forever.
     String? reissuedUrl;
 
+    // WebKit-only: whatever a page logs on its way through this flow,
+    // matched or not — a signed-in page reporting a script error, say. The
+    // Diagnostics report redacts every real host to `«host»`, so this and
+    // the `document.title` probe on every finish below are what tell two
+    // otherwise-identical log lines apart: Google's sign-in, the
+    // channel-switcher step, and the final signed-in page all show up as
+    // `«host»`, but rarely share a title or log the same thing.
+    final platformController = webController.platform;
+    if (platformController is WebKitWebViewController) {
+      unawaited(
+        platformController.setOnConsoleMessage((
+          JavaScriptConsoleMessage message,
+        ) {
+          Log.debug(
+            LogSubsystem.plugin,
+            'session_capture: console message',
+            data: {
+              'elapsedMs': stopwatch.elapsedMilliseconds,
+              'level': message.level.name,
+              'message': message.message,
+            },
+          );
+        }),
+      );
+    }
+
+    // A page's own uncaught exception is otherwise invisible: a production
+    // bundle typically strips `console.*` entirely, so this and the console
+    // capture above can each catch a failure the other cannot. See
+    // `PluginWebViewController`'s matching hook for the full account of why
+    // `webview_flutter` needs this installed by hand at all, and why
+    // `onPageStarted` — used just below — is as early as it can be done.
+    unawaited(
+      webController.addJavaScriptChannel(
+        'SwayveWebViewError',
+        onMessageReceived: (JavaScriptMessage message) {
+          Log.warn(
+            LogSubsystem.plugin,
+            'session_capture: uncaught JS error',
+            data: {
+              'elapsedMs': stopwatch.elapsedMilliseconds,
+              'payload': message.message,
+            },
+          );
+        },
+      ),
+    );
+
     webController.setNavigationDelegate(
       NavigationDelegate(
+        // Installs the `window.onerror`/`unhandledrejection` hook above.
+        // Best-effort, not a guarantee: this is as early as any
+        // cross-platform callback runs, but a page's very first inline
+        // script could in principle still execute before this round trip
+        // lands.
+        onPageStarted: (url) {
+          unawaited(
+            webController.runJavaScript('''
+(function () {
+  if (window.__swayveErrorHookInstalled) return;
+  window.__swayveErrorHookInstalled = true;
+  window.onerror = function (message, source, lineno, colno, error) {
+    try {
+      window.SwayveWebViewError.postMessage(JSON.stringify({
+        type: 'onerror',
+        message: String(message),
+        source: String(source),
+        lineno: lineno,
+        colno: colno,
+        stack: error && error.stack ? String(error.stack) : null
+      }));
+    } catch (e) {}
+  };
+  window.addEventListener('unhandledrejection', function (event) {
+    try {
+      var reason = event.reason;
+      window.SwayveWebViewError.postMessage(JSON.stringify({
+        type: 'unhandledrejection',
+        reason: reason && reason.stack ? String(reason.stack) : String(reason)
+      }));
+    } catch (e) {}
+  });
+})();
+'''),
+          );
+        },
+        // A transport-level failure — DNS, connection refused, a
+        // certificate problem — for any request, main frame or not.
+        onWebResourceError: (error) {
+          Log.warn(
+            LogSubsystem.plugin,
+            'session_capture: resource error',
+            data: {
+              'elapsedMs': stopwatch.elapsedMilliseconds,
+              'isForMainFrame': error.isForMainFrame,
+              'errorType': error.errorType?.name,
+              'errorCode': error.errorCode,
+              'description': error.description,
+              'url': error.url,
+            },
+          );
+        },
+        // A request that reached the server and got a real HTTP error back
+        // — invisible to `onWebResourceError` above, which only sees a
+        // request that never reached one at all.
+        onHttpError: (error) {
+          Log.warn(
+            LogSubsystem.plugin,
+            'session_capture: http error',
+            data: {
+              'elapsedMs': stopwatch.elapsedMilliseconds,
+              'statusCode': error.response?.statusCode,
+              'url': error.request?.uri.toString(),
+            },
+          );
+        },
         // A custom URL scheme (`youtube://`, the App Store's
         // `itms-apps://`, …) is refused outright — a sign-in flow never
         // legitimately needs anything but `http(s)`, so this can only stop
@@ -232,6 +346,38 @@ class SessionCaptureController implements SwayveSessionCaptureController {
               'isCompleteMatch': matched,
               'alreadyCompleted': resultCompleter.isCompleted,
             },
+          );
+          // The redacted `«host»` a Diagnostics report shows for every one
+          // of these lines makes Google's sign-in, the channel-switcher
+          // step and the final signed-in page look identical; the page's
+          // own title rarely is. Logged separately rather than folded into
+          // the line above because it is a JavaScript round trip, not a
+          // fact the navigation delegate already has in hand.
+          unawaited(
+            webController.runJavaScriptReturningResult('document.title').then(
+              (title) {
+                Log.debug(
+                  LogSubsystem.plugin,
+                  'session_capture: page title',
+                  data: {
+                    'elapsedMs': stopwatch.elapsedMilliseconds,
+                    'url': url,
+                    'title': title,
+                  },
+                );
+              },
+              onError: (Object error) {
+                Log.debug(
+                  LogSubsystem.plugin,
+                  'session_capture: page title probe failed',
+                  data: {
+                    'elapsedMs': stopwatch.elapsedMilliseconds,
+                    'url': url,
+                    'errorType': error.runtimeType.toString(),
+                  },
+                );
+              },
+            ),
           );
           if (resultCompleter.isCompleted || !matched) return;
           unawaited(_finishCapture(webController, target, resultCompleter));
@@ -354,7 +500,15 @@ class SessionCaptureController implements SwayveSessionCaptureController {
           Log.debug(
             LogSubsystem.plugin,
             'session_capture: cookie_header capture',
-            data: {'found': value != null && value.isNotEmpty},
+            data: {
+              'found': value != null && value.isNotEmpty,
+              // A count, never the cookies themselves — enough to tell "no
+              // session at all" apart from "a session, just not the one
+              // this needs" without logging anything sensitive.
+              'cookieCount': value == null || value.isEmpty
+                  ? 0
+                  : value.split('; ').length,
+            },
           );
           if (value == null || value.isEmpty) return false;
           toWrite[entry.asSecret] = value;
