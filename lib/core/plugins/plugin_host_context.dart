@@ -14,6 +14,7 @@ import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
 
 import '../app_info.dart';
 import '../services/plugin_secret_store.dart';
+import 'plugin_webview_controller.dart';
 import 'session_capture_controller.dart';
 
 /// One plugin's view of the host, built by `PluginManager` at activation time
@@ -49,6 +50,12 @@ class PluginHostContext
             manifest: sessionCaptureManifest,
           )
         : const _UnsupportedSessionCaptureController();
+    // Same platform gate as `_sessionCapture` above, for the same reason —
+    // see `PluginWebViewController`'s doc comment for what this is for and
+    // why it is not the same class as `_sessionCapture`.
+    _webView = Platform.isAndroid || Platform.isIOS
+        ? const PluginWebViewController()
+        : const UnsupportedPluginWebViewController();
   }
 
   final Set<SwayvePermission> _grantedPermissions;
@@ -58,8 +65,7 @@ class PluginHostContext
   final SwayveCredentialStore _credentials;
   final SwayvePluginLogger _log;
   final SwayveSettingsView _settings = const _EmptySettingsView();
-  final SwayveWebViewController _webView =
-      const _UnsupportedWebViewController();
+  late final SwayveWebViewController _webView;
   late final SwayveSessionCaptureController _sessionCapture;
 
   @override
@@ -451,44 +457,28 @@ class _EmptySettingsView implements SwayveSettingsView {
 }
 
 // ------------------------------------------------------------------- webview
-
-/// No *interactive* web view is wired up, and this is not the same gap that
-/// [PluginHostContext.supportedEmbedsHere] fills.
-///
-/// Two different surfaces wear the same word in the SDK. `supportedEmbeds` is
-/// about rendering a page the host controls, to play something it cannot
-/// decode — that one exists now, and `video_view.dart` is where it is drawn.
-/// This one is `presentForResult`: hand the user a sign-in page belonging to
-/// somebody else's service, watch the URLs go by, and give the plugin back the
-/// one it was waiting for. It is the `authentication` capability's surface,
-/// nothing renders it, and no plugin this build ships asks for it —
-/// `youtube_music` declares no `authentication` capability.
-///
-/// So this stays an honest refusal rather than becoming a second use of the
-/// player's web view. A sign-in flow needs a chrome, a cancel, a way to read
-/// the address it is really talking to, and a redirect matcher; the playback
-/// surface needs none of those and must never grow them by accident.
-class _UnsupportedWebViewController implements SwayveWebViewController {
-  const _UnsupportedWebViewController();
-
-  @override
-  Future<Uri?> presentForResult(
-    Uri start, {
-    required bool Function(Uri url) isComplete,
-    Duration? timeout,
-  }) {
-    throw const SwayvePluginUnsupportedException(
-      'The in-app web view is not implemented yet.',
-    );
-  }
-}
+//
+// The real, interactive `presentForResult` implementation is
+// `PluginWebViewController` (`plugin_webview_controller.dart`), used on
+// Android/iOS; `UnsupportedPluginWebViewController` (same file) covers every
+// other platform, alongside `_UnsupportedSessionCaptureController` below for
+// the same reason — no web view here to show one in. Two different surfaces
+// wear the word "webview" in the SDK: `supportedEmbeds` below is about
+// rendering a page the host controls to play something it cannot decode
+// (`video_view.dart`); `presentForResult` is handing the user a sign-in page
+// belonging to somebody else's service and watching for the redirect. Kept
+// as genuinely separate classes for the same reason `_sessionCapture` and
+// `_webView` are two fields rather than one: a sign-in flow needs a chrome,
+// a cancel, a way to read the address it is really talking to, and a
+// redirect matcher; the playback surface needs none of those and must never
+// grow them by accident.
 
 /// No `session_capture` surface on a platform `webview_flutter` has no
 /// backend for — see [PluginHostContext.supportedEmbedsHere] and
-/// [_UnsupportedWebViewController], the same refusal for the same reason.
-/// Windows, macOS and Linux get this unconditionally, regardless of what a
-/// plugin's manifest declared, because there is no web view here to show one
-/// in.
+/// `UnsupportedPluginWebViewController`, the same refusal for the same
+/// reason. Windows, macOS and Linux get this unconditionally, regardless of
+/// what a plugin's manifest declared, because there is no web view here to
+/// show one in.
 class _UnsupportedSessionCaptureController
     implements SwayveSessionCaptureController {
   const _UnsupportedSessionCaptureController();

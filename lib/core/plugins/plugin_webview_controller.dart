@@ -1,0 +1,247 @@
+/// The host's real implementation of `SwayveWebViewController` — Android and
+/// iOS only, matching `PluginVideoView`'s and `SessionCaptureController`'s
+/// own "only where there is a web view to render into" rule.
+///
+/// This is the generic half of what `session_capture_controller.dart`
+/// documents at length: `presentForResult` hands a plugin back the URL that
+/// completed a web-view presentation, and does nothing else with it — no
+/// cookie extraction, no page script, no credential ever passes through this
+/// class. What the plugin does with that URL (read a `code` query
+/// parameter, exchange it for a token, whatever) happens entirely on the
+/// plugin's own side of `SwayvePluginContext`, over `context.http`. This is
+/// what makes `SwayveCapability.webview`'s own doc comment true in practice
+/// — "a sign-in flow needs a chrome, a cancel, a way to read the address it
+/// is really talking to, and a redirect matcher" — those four things are
+/// all this class provides, and nothing more.
+///
+/// Was a stub (`_UnsupportedWebViewController`, still in
+/// `plugin_host_context.dart` for desktop) until the SoundCloud plugin
+/// became the first in this codebase to actually call `context.webView`
+/// directly for a real OAuth authorization-code flow — every plugin before
+/// it that declared `webview` used it only for the *capability* (an embedded
+/// playback surface, or the host-owned `session_capture` flow), never this
+/// interface.
+///
+/// Deliberately its own implementation rather than sharing
+/// `SessionCaptureController`'s internals, even though the two solve
+/// overlapping problems (present a web view, find a navigator, handle
+/// dismiss/timeout): that class is already shipped and in active use by the
+/// YouTube Music sign-in flow, and refactoring it to share code with
+/// something new is a regression risk on a working path for no benefit a
+/// user would ever see. The two can be unified later if a third caller ever
+/// makes the duplication actually cost something.
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
+import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
+
+import '../../app/router.dart' show ShellNavigation;
+import '../diagnostics/log.dart';
+import '../diagnostics/log_event.dart';
+import '../widgets/session_capture_view.dart';
+
+/// The real, platform-backed [SwayveWebViewController].
+///
+/// Stateless and shared across every plugin — unlike
+/// [SwayveSessionCaptureController], which is built once per plugin so it
+/// can carry that plugin's own manifest, this class needs nothing plugin-
+/// specific: `isComplete` is supplied fresh on every call.
+class PluginWebViewController implements SwayveWebViewController {
+  const PluginWebViewController();
+
+  @override
+  Future<Uri?> presentForResult(
+    Uri start, {
+    required bool Function(Uri url) isComplete,
+    Duration? timeout,
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    Log.info(
+      LogSubsystem.plugin,
+      'webview: presenting',
+      data: {'start': start.toString(), 'timeoutMs': timeout?.inMilliseconds},
+    );
+    try {
+      return await _present(
+        start,
+        isComplete: isComplete,
+        timeout: timeout,
+        stopwatch: stopwatch,
+      );
+    } catch (error, stack) {
+      // The SDK's own exceptions (a timeout, most often) already say what
+      // happened; this is the backstop for one that was not anticipated —
+      // the same "log the unforeseen, let the SDK's own exceptions speak for
+      // themselves" split `SessionCaptureController` follows.
+      if (error is! SwayvePluginException) {
+        Log.error(
+          LogSubsystem.plugin,
+          'webview: unanticipated exception',
+          data: {
+            'elapsedMs': stopwatch.elapsedMilliseconds,
+            'errorType': error.runtimeType.toString(),
+          },
+          error: error,
+          stack: stack,
+        );
+      }
+      rethrow;
+    }
+  }
+
+  Future<Uri?> _present(
+    Uri start, {
+    required bool Function(Uri url) isComplete,
+    required Duration? timeout,
+    required Stopwatch stopwatch,
+  }) async {
+    final webController = _buildWebViewController();
+    final resultCompleter = Completer<Uri?>();
+    var routePopped = false;
+
+    webController.setNavigationDelegate(
+      NavigationDelegate(
+        onPageFinished: (url) {
+          final target = Uri.tryParse(url);
+          final matched = target != null && isComplete(target);
+          if (resultCompleter.isCompleted || !matched) return;
+          Log.debug(
+            LogSubsystem.plugin,
+            'webview: completion matched',
+            data: {'elapsedMs': stopwatch.elapsedMilliseconds, 'url': url},
+          );
+          resultCompleter.complete(target);
+        },
+      ),
+    );
+    await webController.loadRequest(start);
+
+    final navigator = await _requireShellNavigator(stopwatch);
+    final pushed = navigator.push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => SessionCaptureView(controller: webController),
+      ),
+    );
+    unawaited(
+      pushed.then((_) {
+        routePopped = true;
+        if (!resultCompleter.isCompleted) {
+          Log.info(
+            LogSubsystem.plugin,
+            'webview: dismissed without completing',
+            data: {'elapsedMs': stopwatch.elapsedMilliseconds},
+          );
+          resultCompleter.complete(null);
+        }
+      }),
+    );
+
+    final Uri? result;
+    try {
+      result = timeout == null
+          ? await resultCompleter.future
+          : await resultCompleter.future.timeout(timeout);
+    } on TimeoutException {
+      Log.warn(
+        LogSubsystem.plugin,
+        'webview: timed out',
+        data: {
+          'elapsedMs': stopwatch.elapsedMilliseconds,
+          'limitMs': timeout?.inMilliseconds,
+        },
+      );
+      _popIfStillShowing(navigator, routePopped: routePopped);
+      throw SwayvePluginTimeoutException(
+        'Signing in to ${start.host} timed out.',
+        limit: timeout,
+      );
+    }
+
+    Log.info(
+      LogSubsystem.plugin,
+      'webview: finished',
+      data: {
+        'elapsedMs': stopwatch.elapsedMilliseconds,
+        'completed': result != null,
+      },
+    );
+    _popIfStillShowing(navigator, routePopped: routePopped);
+    return result;
+  }
+
+  WebViewController _buildWebViewController() {
+    final params = switch (WebViewPlatform.instance) {
+      WebKitWebViewPlatform() => WebKitWebViewControllerCreationParams(),
+      AndroidWebViewPlatform() => AndroidWebViewControllerCreationParams(),
+      _ => const PlatformWebViewControllerCreationParams(),
+    };
+    return WebViewController.fromPlatformCreationParams(params)
+      ..setJavaScriptMode(JavaScriptMode.unrestricted);
+  }
+
+  /// A live `Navigator`, reached without a `BuildContext` — see
+  /// `SessionCaptureController`'s matching method for why this class needs
+  /// one at all and why a brief retry (rather than a single read) is what
+  /// makes this reliable across a shell re-registering mid-presentation.
+  Future<NavigatorState> _requireShellNavigator(Stopwatch stopwatch) async {
+    const pollInterval = Duration(milliseconds: 100);
+    const giveUpAfter = Duration(seconds: 3);
+    final deadline = DateTime.now().add(giveUpAfter);
+    while (true) {
+      final navigator = ShellNavigation.current;
+      if (navigator != null) return navigator;
+      if (DateTime.now().isAfter(deadline)) {
+        Log.warn(
+          LogSubsystem.plugin,
+          'webview: gave up waiting for a shell navigator',
+          data: {
+            'elapsedMs': stopwatch.elapsedMilliseconds,
+            'shellRegistered': ShellNavigation.isRegistered,
+            'platform': Platform.operatingSystem,
+          },
+        );
+        throw const SwayvePluginUnavailableException(
+          'The app is not ready to present a sign-in view yet.',
+        );
+      }
+      await Future<void>.delayed(pollInterval);
+    }
+  }
+
+  void _popIfStillShowing(
+    NavigatorState navigator, {
+    required bool routePopped,
+  }) {
+    if (routePopped) return;
+    try {
+      if (navigator.canPop()) navigator.pop();
+    } catch (_) {
+      // Best-effort. Whatever left the navigator in a state this couldn't
+      // pop cleanly is not a reason to turn a finished flow into a crash.
+    }
+  }
+}
+
+/// No web view surface on a platform `webview_flutter` has no backend for —
+/// the same refusal `SessionCaptureController`'s
+/// `_UnsupportedSessionCaptureController` gives, for the same reason.
+class UnsupportedPluginWebViewController implements SwayveWebViewController {
+  const UnsupportedPluginWebViewController();
+
+  @override
+  Future<Uri?> presentForResult(
+    Uri start, {
+    required bool Function(Uri url) isComplete,
+    Duration? timeout,
+  }) {
+    throw const SwayvePluginUnsupportedException(
+      'The in-app web view is not available on this platform.',
+    );
+  }
+}
