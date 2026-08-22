@@ -54,15 +54,25 @@ import '../diagnostics/log.dart';
 import '../diagnostics/log_event.dart';
 import '../widgets/session_capture_view.dart';
 
-/// Whether [host] is one the native YouTube app claims as a Universal Link —
-/// see `onNavigationRequest`'s doc comment in [SessionCaptureController] for
-/// why this matters to a plugin whose sign-in never even mentions YouTube by
-/// name in its manifest: the *host*, not the plugin, is what decides whether
-/// iOS tries to hand a navigation off to an app instead of finishing it here.
-bool _isYouTubeFamilyHost(String host) {
-  final h = host.toLowerCase();
-  return h == 'youtube.com' || h == 'youtu.be' || h.endsWith('.youtube.com');
-}
+/// Whether [host] is the one confirmed live to trigger a Universal Link
+/// hand-off to the native YouTube app mid-sign-in — see
+/// `onNavigationRequest`'s doc comment in [SessionCaptureController] for the
+/// full account.
+///
+/// Deliberately just this one host rather than the whole `youtube.com`
+/// family: an earlier version matched any of them, on the reasoning that the
+/// family is what the native app's Universal Link registration would plausibly
+/// cover. It was too wide. Confirmed live: reissuing `www.youtube.com`'s own
+/// `/feed/library` this way — dropping whatever referrer or in-flight cookie
+/// state a page-driven redirect there carries and a manually re-issued
+/// `loadRequest` does not — put the page into a reload loop that never
+/// resolved, roughly once every 1.5 seconds, until the sheet was dismissed
+/// by hand. `m.youtube.com`'s `identity_prompt`/`channel_switcher` detour is
+/// the only address actually seen handing off to the native app; every other
+/// YouTube-family host the sign-in flow passes through is left to navigate
+/// normally.
+bool _isKnownUniversalLinkHost(String host) =>
+    host.toLowerCase() == 'm.youtube.com';
 
 /// The real, platform-backed [SwayveSessionCaptureController].
 ///
@@ -150,20 +160,23 @@ class SessionCaptureController implements SwayveSessionCaptureController {
         // detour through `m.youtube.com` (an "identity_prompt" /
         // "channel_switcher" step, no less real a part of finishing sign-in
         // than any other) is exactly such an address — one the YouTube app
-        // claims as a Universal Link. Blocking every YouTube-family host
-        // outright would break that legitimate detour rather than the
-        // hand-off; the fix instead is to let the navigation happen, but
-        // never let *iOS* be the one deciding how — cancelling the request
-        // WKWebView received from the page and reissuing the identical URL
-        // through `loadRequest` ourselves is not subject to the same
-        // Universal Link resolution a page-driven navigation is, which is
-        // the standard fix for exactly this WKWebView behaviour. Limited to
-        // the YouTube family rather than applied to every navigation: the
-        // cross-platform request here carries no HTTP method, so blindly
-        // reissuing a page's own form submission (Google's sign-in pages
-        // are full of those — a password, a 2FA code) would silently turn
-        // a `POST` into a lost `GET`. A redirect landing on a YouTube host
-        // is never that.
+        // claims as a Universal Link. Blocking it outright would break that
+        // legitimate detour rather than the hand-off; the fix instead is to
+        // let the navigation happen, but never let *iOS* be the one deciding
+        // how — cancelling the request WKWebView received from the page and
+        // reissuing the identical URL through `loadRequest` ourselves is not
+        // subject to the same Universal Link resolution a page-driven
+        // navigation is, which is the standard fix for exactly this WKWebView
+        // behaviour.
+        //
+        // Scoped to [_isKnownUniversalLinkHost] specifically — see that
+        // function's doc for why casting this wider, to every YouTube-family
+        // host, caused a real regression — rather than to every navigation:
+        // the cross-platform request here carries no HTTP method, so blindly
+        // reissuing a page's own form submission (Google's sign-in pages are
+        // full of those — a password, a 2FA code) would silently turn a
+        // `POST` into a lost `GET`. A redirect landing on this one host is
+        // never that.
         onNavigationRequest: (request) {
           final uri = Uri.tryParse(request.url);
           final scheme = uri?.scheme.toLowerCase();
@@ -180,7 +193,7 @@ class SessionCaptureController implements SwayveSessionCaptureController {
             return NavigationDecision.prevent;
           }
           if (uri != null &&
-              _isYouTubeFamilyHost(uri.host) &&
+              _isKnownUniversalLinkHost(uri.host) &&
               request.url != reissuedUrl) {
             reissuedUrl = request.url;
             Log.debug(
