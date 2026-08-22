@@ -647,18 +647,30 @@ class _SessionCaptureSignInState extends State<_SessionCaptureSignIn> {
       _result = null;
     });
 
+    // Set the moment a finished load lands somewhere `hosts` doesn't
+    // declare — the sign-in flow itself passing through
+    // accounts.google.com and friends. Below, this makes "have we actually
+    // been through that and come back" the completion signal, in place of
+    // the `url != start` proxy that used to stand here: confirmed live, a
+    // YouTube Music sign-in can finish by redirecting straight back to
+    // literally `start` — no query string, no path difference — which the
+    // old check could never recognise as anything but the very first load
+    // repeating, leaving the sheet open with no way to notice a real,
+    // completed sign-in already sitting behind it.
+    var hasLeftDeclaredHosts = false;
+
     final SwayveSessionCaptureResult captured;
     try {
       captured = await widget.pluginContext.sessionCapture
           .presentForSessionCapture(
             start,
-            // Any navigation back to a declared host, other than the very first
-            // load, counts as "done" — the sign-in flow itself passes through
-            // hosts (accounts.google.com and friends) this manifest never
-            // declares, so returning to a declared one is the honest signal that
-            // it finished. Refined, if it needs to be, once a human runs the
-            // real device verification this plan's own checklist calls for.
-            isComplete: (url) => hosts.contains(url.host) && url != start,
+            isComplete: (url) {
+              if (!hosts.contains(url.host)) {
+                hasLeftDeclaredHosts = true;
+                return false;
+              }
+              return hasLeftDeclaredHosts;
+            },
           );
     } on SwayvePluginException catch (error) {
       if (!mounted) return;
