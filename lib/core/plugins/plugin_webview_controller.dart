@@ -47,6 +47,16 @@ import '../diagnostics/log.dart';
 import '../diagnostics/log_event.dart';
 import '../widgets/session_capture_view.dart';
 
+/// A real mobile Safari user agent — see `_buildWebViewController`'s doc for
+/// why this is set explicitly rather than left at WKWebView's own default.
+/// The exact iOS/WebKit point version does not need to track the device's
+/// real one: a site checking for the `Version/x Safari/y` tokens at all is
+/// checking for their presence, not pinning a specific release.
+const String _iosSafariUserAgent =
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) '
+    'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 '
+    'Safari/604.1';
+
 /// The real, platform-backed [SwayveWebViewController].
 ///
 /// Stateless and shared across every plugin — unlike
@@ -282,8 +292,22 @@ class PluginWebViewController implements SwayveWebViewController {
       AndroidWebViewPlatform() => AndroidWebViewControllerCreationParams(),
       _ => const PlatformWebViewControllerCreationParams(),
     };
-    return WebViewController.fromPlatformCreationParams(params)
+    final controller = WebViewController.fromPlatformCreationParams(params)
       ..setJavaScriptMode(JavaScriptMode.unrestricted);
+    // WKWebView's default user agent is real Safari's own string minus the
+    // `Version/x.y Safari/z` tokens — the one difference a site's bot
+    // detection needs to tell "an app's embedded browser" from "Safari
+    // itself" apart, confirmed live against SoundCloud's own sign-in page:
+    // it loads (200, no resource error) and its bundle scripts run, but
+    // `#app` never gets anything mounted into it — a `window.__sc_features`
+    // flag on that same page names DataDome as the thing guarding it.
+    // Presenting as unmodified Safari is the standard way an embedded OAuth
+    // web view avoids being singled out by that check; nothing else about
+    // the request changes.
+    if (Platform.isIOS) {
+      controller.setUserAgent(_iosSafariUserAgent);
+    }
+    return controller;
   }
 
   /// A live `Navigator`, reached without a `BuildContext` — see
