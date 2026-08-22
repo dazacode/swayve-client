@@ -141,6 +141,33 @@ class PluginWebViewController implements SwayveWebViewController {
       );
     }
 
+    // `console.*` is silent by default in a production bundle — most
+    // minifiers strip it — so an uncaught exception that never explicitly
+    // logs itself would produce nothing on either channel above and look
+    // identical to a page that simply chose not to log anything. Neither
+    // `webview_flutter` nor its WebKit implementation exposes `window.onerror`
+    // or `unhandledrejection` directly, so this installs both by hand: a
+    // channel for the page to report through, and the actual hook injected
+    // as early as `onPageStarted` fires (see the delegate below) — before
+    // this page's own bundle scripts have had a chance to run, though not
+    // necessarily before its very first inline `<script>` tag, which is as
+    // early as a cross-process round trip can land.
+    unawaited(
+      webController.addJavaScriptChannel(
+        'SwayveWebViewError',
+        onMessageReceived: (JavaScriptMessage message) {
+          Log.warn(
+            LogSubsystem.plugin,
+            'webview: uncaught JS error',
+            data: {
+              'elapsedMs': stopwatch.elapsedMilliseconds,
+              'payload': message.message,
+            },
+          );
+        },
+      ),
+    );
+
     // Called from `onPageFinished` below — see the comment there for why —
     // and again a couple of times after a delay, since a first probe taken
     // milliseconds after "finished" only proves what the page looked like
@@ -195,6 +222,45 @@ class PluginWebViewController implements SwayveWebViewController {
 
     webController.setNavigationDelegate(
       NavigationDelegate(
+        // Installs the `window.onerror`/`unhandledrejection` hook described
+        // above. `onPageStarted` is as early as this delegate can act —
+        // there is no earlier "before any of the page's own script has run"
+        // callback available cross-platform — so this is a best effort, not
+        // a guarantee: an exception thrown by the page's very first inline
+        // script could in principle still beat this round trip. One later,
+        // thrown from either of the two bundle scripts actually responsible
+        // for mounting `#app`, should not.
+        onPageStarted: (url) {
+          unawaited(
+            webController.runJavaScript('''
+(function () {
+  if (window.__swayveErrorHookInstalled) return;
+  window.__swayveErrorHookInstalled = true;
+  window.onerror = function (message, source, lineno, colno, error) {
+    try {
+      window.SwayveWebViewError.postMessage(JSON.stringify({
+        type: 'onerror',
+        message: String(message),
+        source: String(source),
+        lineno: lineno,
+        colno: colno,
+        stack: error && error.stack ? String(error.stack) : null
+      }));
+    } catch (e) {}
+  };
+  window.addEventListener('unhandledrejection', function (event) {
+    try {
+      var reason = event.reason;
+      window.SwayveWebViewError.postMessage(JSON.stringify({
+        type: 'unhandledrejection',
+        reason: reason && reason.stack ? String(reason.stack) : String(reason)
+      }));
+    } catch (e) {}
+  });
+})();
+'''),
+          );
+        },
         // Logged on every finish, not only a completion match — the
         // completion-only version of this line left "the sheet opened and
         // sat there blank" indistinguishable from "the page never finished
