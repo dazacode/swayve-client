@@ -124,6 +124,32 @@ class SessionCaptureController implements SwayveSessionCaptureController {
 
     webController.setNavigationDelegate(
       NavigationDelegate(
+        // A sign-in page can offer, or itself trigger, a hand-off to a
+        // native app that claims the destination via a custom URL scheme
+        // (`youtube://`, `vnd.youtube:`, the App Store's `itms-apps://`, …)
+        // — confirmed live, completing YouTube Music's sign-in this way
+        // left the user dropped into the native YouTube app instead of
+        // back inside Swayve. `http(s)` is the only thing a sign-in flow
+        // ever legitimately needs to navigate to, so refusing everything
+        // else is safe rather than a guess at which scheme to block: it
+        // cannot break any real page, only stop this app from leaving.
+        onNavigationRequest: (request) {
+          final scheme = Uri.tryParse(request.url)?.scheme.toLowerCase();
+          final allowed = scheme == 'http' || scheme == 'https';
+          Log.debug(
+            LogSubsystem.plugin,
+            'session_capture: navigation request',
+            data: {
+              'elapsedMs': stopwatch.elapsedMilliseconds,
+              'url': request.url,
+              'isMainFrame': request.isMainFrame,
+              'allowed': allowed,
+            },
+          );
+          return allowed
+              ? NavigationDecision.navigate
+              : NavigationDecision.prevent;
+        },
         onPageFinished: (url) {
           final target = Uri.tryParse(url);
           final matched = target != null && isComplete(target);

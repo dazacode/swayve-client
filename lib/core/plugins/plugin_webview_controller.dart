@@ -222,6 +222,33 @@ class PluginWebViewController implements SwayveWebViewController {
 
     webController.setNavigationDelegate(
       NavigationDelegate(
+        // A sign-in page can offer, or itself trigger, a hand-off to a
+        // native app that claims the destination via a custom URL scheme —
+        // confirmed live on the YouTube Music session-capture flow this
+        // class's own sibling drives (see that file's matching comment),
+        // which dropped the user into the native YouTube app instead of
+        // back inside Swayve. `http(s)` is the only thing a sign-in flow
+        // ever legitimately needs, so refusing everything else is safe
+        // rather than a guess at which scheme to block: it cannot break
+        // any real page, only stop this app from leaving.
+        onNavigationRequest: (request) {
+          final scheme = Uri.tryParse(request.url)?.scheme.toLowerCase();
+          final allowed = scheme == 'http' || scheme == 'https';
+          if (!allowed) {
+            Log.debug(
+              LogSubsystem.plugin,
+              'webview: navigation request blocked',
+              data: {
+                'elapsedMs': stopwatch.elapsedMilliseconds,
+                'url': request.url,
+                'isMainFrame': request.isMainFrame,
+              },
+            );
+          }
+          return allowed
+              ? NavigationDecision.navigate
+              : NavigationDecision.prevent;
+        },
         // Installs the `window.onerror`/`unhandledrejection` hook described
         // above. `onPageStarted` is as early as this delegate can act —
         // there is no earlier "before any of the page's own script has run"
