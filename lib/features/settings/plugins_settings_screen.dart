@@ -559,11 +559,14 @@ class _SessionCaptureSignIn extends StatefulWidget {
   final InstalledPlugin plugin;
   final PluginHostContext pluginContext;
 
-  /// Escape hatch to the classic cookie-paste fields, offered once
-  /// [_signIn] has actually failed. Automatic capture is meant to be the
-  /// better path, not the only one — a plugin, platform or device this
-  /// hasn't been exercised against yet should still leave someone able to
-  /// finish signing in, not stuck rereading the same error.
+  /// Escape hatch to the classic cookie-paste fields, offered alongside
+  /// automatic capture rather than only after [_signIn] has actually
+  /// failed. Automatic capture is meant to be the better path, not the
+  /// only one — the webview sign-in can succeed and still leave the host
+  /// unable to detect it (a redirect the completion check doesn't
+  /// recognise, a page that never finishes loading cleanly), and someone
+  /// who has already sat through that once should not have to fail the
+  /// same way again just to find the door out.
   final VoidCallback onUseManualEntry;
 
   @override
@@ -610,19 +613,17 @@ class _SessionCaptureSignInState extends State<_SessionCaptureSignIn> {
               ),
             ),
           ],
-          if (_resultIsError) ...[
-            const SizedBox(height: AppSpace.xxs),
-            GestureDetector(
-              onTap: widget.onUseManualEntry,
-              child: Text(
-                'Enter the cookie manually instead',
-                style: AppType.metadata.copyWith(
-                  color: music.accent,
-                  decoration: TextDecoration.underline,
-                ),
+          const SizedBox(height: AppSpace.xxs),
+          GestureDetector(
+            onTap: widget.onUseManualEntry,
+            child: Text(
+              'Or enter the cookie manually',
+              style: AppType.metadata.copyWith(
+                color: music.accent,
+                decoration: TextDecoration.underline,
               ),
             ),
-          ],
+          ),
         ],
       ),
     );
