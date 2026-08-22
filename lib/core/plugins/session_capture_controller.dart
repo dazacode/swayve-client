@@ -54,25 +54,35 @@ import '../diagnostics/log.dart';
 import '../diagnostics/log_event.dart';
 import '../widgets/session_capture_view.dart';
 
-/// Whether [host] is the one confirmed live to trigger a Universal Link
+/// Whether [uri] is the one confirmed live to trigger a Universal Link
 /// hand-off to the native YouTube app mid-sign-in — see
 /// `onNavigationRequest`'s doc comment in [SessionCaptureController] for the
 /// full account.
 ///
-/// Deliberately just this one host rather than the whole `youtube.com`
-/// family: an earlier version matched any of them, on the reasoning that the
-/// family is what the native app's Universal Link registration would plausibly
-/// cover. It was too wide. Confirmed live: reissuing `www.youtube.com`'s own
-/// `/feed/library` this way — dropping whatever referrer or in-flight cookie
-/// state a page-driven redirect there carries and a manually re-issued
-/// `loadRequest` does not — put the page into a reload loop that never
-/// resolved, roughly once every 1.5 seconds, until the sheet was dismissed
-/// by hand. `m.youtube.com`'s `identity_prompt`/`channel_switcher` detour is
-/// the only address actually seen handing off to the native app; every other
-/// YouTube-family host the sign-in flow passes through is left to navigate
-/// normally.
-bool _isKnownUniversalLinkHost(String host) =>
-    host.toLowerCase() == 'm.youtube.com';
+/// This has narrowed twice now, each time because the wider version actively
+/// broke the flow rather than merely failing to help it:
+///
+/// - Matching the whole `youtube.com` family put `www.youtube.com`'s own
+///   `/feed/library` into a reload loop roughly every 1.5 seconds that never
+///   resolved — reissuing it this way drops whatever referrer or in-flight
+///   cookie state a page-driven redirect there carries, and its own client
+///   treated that as a reason to retry forever.
+/// - Matching *any* request to the bare host `m.youtube.com` reissued
+///   `m.youtube.com/signin` too — a path that was never actually handed off
+///   to the native app, and which 404'd once reissued without the referrer
+///   a real in-page navigation would have carried. A Universal Link is
+///   registered against specific path *patterns*, never "the whole host";
+///   treating the host as the unit to match on was the mistake both times.
+///
+/// The one address actually seen hand off to the native app carried
+/// `mode=identity_prompt` in its query string
+/// (`https://m.youtube.com/?feature=…&mode=identity_prompt&next=…#channel_switcher`).
+/// Matching that specific parameter, not the host alone, is what keeps this
+/// from reaching `/signin` or anything else on the same host that was never
+/// actually at risk.
+bool _isKnownUniversalLinkRequest(Uri uri) =>
+    uri.host.toLowerCase() == 'm.youtube.com' &&
+    uri.queryParameters['mode'] == 'identity_prompt';
 
 /// The real, platform-backed [SwayveSessionCaptureController].
 ///
@@ -283,14 +293,13 @@ class SessionCaptureController implements SwayveSessionCaptureController {
         // navigation is, which is the standard fix for exactly this WKWebView
         // behaviour.
         //
-        // Scoped to [_isKnownUniversalLinkHost] specifically — see that
-        // function's doc for why casting this wider, to every YouTube-family
-        // host, caused a real regression — rather than to every navigation:
-        // the cross-platform request here carries no HTTP method, so blindly
+        // Scoped to [_isKnownUniversalLinkRequest] specifically — see that
+        // function's doc for why casting this wider, twice now, caused a
+        // real regression each time — rather than to every navigation: the
+        // cross-platform request here carries no HTTP method, so blindly
         // reissuing a page's own form submission (Google's sign-in pages are
         // full of those — a password, a 2FA code) would silently turn a
-        // `POST` into a lost `GET`. A redirect landing on this one host is
-        // never that.
+        // `POST` into a lost `GET`. This one exact address is never that.
         onNavigationRequest: (request) {
           final uri = Uri.tryParse(request.url);
           final scheme = uri?.scheme.toLowerCase();
@@ -307,7 +316,7 @@ class SessionCaptureController implements SwayveSessionCaptureController {
             return NavigationDecision.prevent;
           }
           if (uri != null &&
-              _isKnownUniversalLinkHost(uri.host) &&
+              _isKnownUniversalLinkRequest(uri) &&
               request.url != reissuedUrl) {
             reissuedUrl = request.url;
             Log.debug(
