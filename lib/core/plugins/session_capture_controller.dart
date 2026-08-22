@@ -54,6 +54,16 @@ import '../diagnostics/log.dart';
 import '../diagnostics/log_event.dart';
 import '../widgets/session_capture_view.dart';
 
+/// Whether [host] is one the native YouTube app claims as a Universal Link —
+/// see `onNavigationRequest`'s doc comment in [SessionCaptureController] for
+/// why this matters to a plugin whose sign-in never even mentions YouTube by
+/// name in its manifest: the *host*, not the plugin, is what decides whether
+/// iOS tries to hand a navigation off to an app instead of finishing it here.
+bool _isYouTubeFamilyHost(String host) {
+  final h = host.toLowerCase();
+  return h == 'youtube.com' || h == 'youtu.be' || h.endsWith('.youtube.com');
+}
+
 /// The real, platform-backed [SwayveSessionCaptureController].
 ///
 /// One instance per running plugin, built by `PluginHostContext` alongside
@@ -122,20 +132,70 @@ class SessionCaptureController implements SwayveSessionCaptureController {
     final resultCompleter = Completer<SwayveSessionCaptureResult>();
     var routePopped = false;
 
+    // Set to a URL this delegate just reissued itself, via `loadRequest`
+    // below — see `onNavigationRequest`'s doc for why a reissue is needed
+    // at all, and why it has to be told apart from a fresh request for the
+    // same address rather than reissuing forever.
+    String? reissuedUrl;
+
     webController.setNavigationDelegate(
       NavigationDelegate(
-        // A sign-in page can offer, or itself trigger, a hand-off to a
-        // native app that claims the destination via a custom URL scheme
-        // (`youtube://`, `vnd.youtube:`, the App Store's `itms-apps://`, …)
-        // — confirmed live, completing YouTube Music's sign-in this way
-        // left the user dropped into the native YouTube app instead of
-        // back inside Swayve. `http(s)` is the only thing a sign-in flow
-        // ever legitimately needs to navigate to, so refusing everything
-        // else is safe rather than a guess at which scheme to block: it
-        // cannot break any real page, only stop this app from leaving.
+        // A custom URL scheme (`youtube://`, the App Store's
+        // `itms-apps://`, …) is refused outright — a sign-in flow never
+        // legitimately needs anything but `http(s)`, so this can only stop
+        // an app hand-off, never break a real page.
+        //
+        // A plain `https://` address can *still* hand the user to a native
+        // app, though, and confirmed live: YouTube Music's own sign-in
+        // detour through `m.youtube.com` (an "identity_prompt" /
+        // "channel_switcher" step, no less real a part of finishing sign-in
+        // than any other) is exactly such an address — one the YouTube app
+        // claims as a Universal Link. Blocking every YouTube-family host
+        // outright would break that legitimate detour rather than the
+        // hand-off; the fix instead is to let the navigation happen, but
+        // never let *iOS* be the one deciding how — cancelling the request
+        // WKWebView received from the page and reissuing the identical URL
+        // through `loadRequest` ourselves is not subject to the same
+        // Universal Link resolution a page-driven navigation is, which is
+        // the standard fix for exactly this WKWebView behaviour. Limited to
+        // the YouTube family rather than applied to every navigation: the
+        // cross-platform request here carries no HTTP method, so blindly
+        // reissuing a page's own form submission (Google's sign-in pages
+        // are full of those — a password, a 2FA code) would silently turn
+        // a `POST` into a lost `GET`. A redirect landing on a YouTube host
+        // is never that.
         onNavigationRequest: (request) {
-          final scheme = Uri.tryParse(request.url)?.scheme.toLowerCase();
-          final allowed = scheme == 'http' || scheme == 'https';
+          final uri = Uri.tryParse(request.url);
+          final scheme = uri?.scheme.toLowerCase();
+          if (scheme != 'http' && scheme != 'https') {
+            Log.debug(
+              LogSubsystem.plugin,
+              'session_capture: navigation request blocked (scheme)',
+              data: {
+                'elapsedMs': stopwatch.elapsedMilliseconds,
+                'url': request.url,
+                'isMainFrame': request.isMainFrame,
+              },
+            );
+            return NavigationDecision.prevent;
+          }
+          if (uri != null &&
+              _isYouTubeFamilyHost(uri.host) &&
+              request.url != reissuedUrl) {
+            reissuedUrl = request.url;
+            Log.debug(
+              LogSubsystem.plugin,
+              'session_capture: reissuing navigation to dodge a universal '
+              'link',
+              data: {
+                'elapsedMs': stopwatch.elapsedMilliseconds,
+                'url': request.url,
+              },
+            );
+            unawaited(webController.loadRequest(uri));
+            return NavigationDecision.prevent;
+          }
+          if (request.url == reissuedUrl) reissuedUrl = null;
           Log.debug(
             LogSubsystem.plugin,
             'session_capture: navigation request',
@@ -143,12 +203,9 @@ class SessionCaptureController implements SwayveSessionCaptureController {
               'elapsedMs': stopwatch.elapsedMilliseconds,
               'url': request.url,
               'isMainFrame': request.isMainFrame,
-              'allowed': allowed,
             },
           );
-          return allowed
-              ? NavigationDecision.navigate
-              : NavigationDecision.prevent;
+          return NavigationDecision.navigate;
         },
         onPageFinished: (url) {
           final target = Uri.tryParse(url);
