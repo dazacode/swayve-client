@@ -213,7 +213,20 @@ class SessionCaptureController implements SwayveSessionCaptureController {
         // cross-platform callback runs, but a page's very first inline
         // script could in principle still execute before this round trip
         // lands.
+        //
+        // Logged in its own right, too — confirmed live, a rapid run of
+        // redirects between Google and YouTube can interrupt each other
+        // (a `Frame load interrupted` / `-999` pair through
+        // `onWebResourceError` for each one superseded) without any of them
+        // ever reaching `onPageFinished` at all. Without a start logged for
+        // every attempt, that whole sequence — which one began, which one
+        // won — was invisible; only the interruptions were.
         onPageStarted: (url) {
+          Log.debug(
+            LogSubsystem.plugin,
+            'session_capture: page started',
+            data: {'elapsedMs': stopwatch.elapsedMilliseconds, 'url': url},
+          );
           unawaited(
             webController.runJavaScript('''
 (function () {
