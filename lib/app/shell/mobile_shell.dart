@@ -106,7 +106,15 @@ class _MobileShellState extends State<MobileShell>
     // apart provably the same (or a different) shell instance — plain
     // "MobileShell registered" twice tells you it happened twice, not
     // whether the second one replaced the first mid-flow.
-    Log.debug(
+    //
+    // `Log.info` rather than `Log.debug`: `Log.debug` is a silent no-op
+    // unless `Log.verbose` is turned on, which it is not by default — so a
+    // Diagnostics report taken by someone who never flipped that on could
+    // never actually show whether this shell had registered at all. That
+    // gap is exactly what made a real "the shell never registered" failure
+    // indistinguishable from "not enough evidence to tell" the first time
+    // this was diagnosed from a device.
+    Log.info(
       LogSubsystem.ui,
       'MobileShell registered its navigator resolver',
       data: {'instance': identityHashCode(this)},
@@ -130,7 +138,9 @@ class _MobileShellState extends State<MobileShell>
 
   @override
   void dispose() {
-    Log.debug(
+    // `Log.info` for the same reason the matching call in [initState] is —
+    // see that comment.
+    Log.info(
       LogSubsystem.ui,
       'MobileShell unregistered its navigator resolver',
       data: {'instance': identityHashCode(this)},
