@@ -107,16 +107,45 @@ class PluginWebViewController implements SwayveWebViewController {
 
     webController.setNavigationDelegate(
       NavigationDelegate(
+        // Logged on every finish, not only a completion match — the
+        // completion-only version of this line left "the sheet opened and
+        // sat there blank" indistinguishable from "the page never finished
+        // loading at all". Both look identical from the caller's side: no
+        // log line and an eventual manual dismiss.
         onPageFinished: (url) {
           final target = Uri.tryParse(url);
           final matched = target != null && isComplete(target);
-          if (resultCompleter.isCompleted || !matched) return;
           Log.debug(
             LogSubsystem.plugin,
-            'webview: completion matched',
-            data: {'elapsedMs': stopwatch.elapsedMilliseconds, 'url': url},
+            'webview: page finished',
+            data: {
+              'elapsedMs': stopwatch.elapsedMilliseconds,
+              'url': url,
+              'isCompleteMatch': matched,
+              'alreadyCompleted': resultCompleter.isCompleted,
+            },
           );
+          if (resultCompleter.isCompleted || !matched) return;
           resultCompleter.complete(target);
+        },
+        // A main-frame load failure is exactly the other candidate for a
+        // silently blank sheet — logged rather than surfaced, since this
+        // delegate has no way to tell a fatal main-frame failure from a
+        // subresource (an ad tracker, a font) failing on a page that still
+        // renders fine.
+        onWebResourceError: (error) {
+          Log.warn(
+            LogSubsystem.plugin,
+            'webview: resource error',
+            data: {
+              'elapsedMs': stopwatch.elapsedMilliseconds,
+              'isForMainFrame': error.isForMainFrame,
+              'errorType': error.errorType?.name,
+              'errorCode': error.errorCode,
+              'description': error.description,
+              'url': error.url,
+            },
+          );
         },
       ),
     );
