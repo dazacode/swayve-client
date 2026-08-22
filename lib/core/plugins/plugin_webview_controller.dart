@@ -197,15 +197,19 @@ class PluginWebViewController implements SwayveWebViewController {
           // plugin ever sees this; `SwayveWebViewController.presentForResult`
           // still only ever hands one back a completion `Uri`.
           unawaited(probeDom('onPageFinished'));
+          // Guarded on the way out, not just the way in: the sheet can be
+          // dismissed during either delay, and probing a web view whose
+          // route has already been popped would be reading a torn-down
+          // platform view for a probe nobody can act on any more.
           unawaited(
-            Future<void>.delayed(
-              const Duration(seconds: 2),
-            ).then((_) => probeDom('+2s')),
+            Future<void>.delayed(const Duration(seconds: 2)).then((_) {
+              if (!routePopped) unawaited(probeDom('+2s'));
+            }),
           );
           unawaited(
-            Future<void>.delayed(
-              const Duration(seconds: 5),
-            ).then((_) => probeDom('+5s')),
+            Future<void>.delayed(const Duration(seconds: 5)).then((_) {
+              if (!routePopped) unawaited(probeDom('+5s'));
+            }),
           );
           if (resultCompleter.isCompleted || !matched) return;
           resultCompleter.complete(target);
