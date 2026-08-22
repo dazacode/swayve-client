@@ -105,6 +105,41 @@ class PluginWebViewController implements SwayveWebViewController {
     final resultCompleter = Completer<Uri?>();
     var routePopped = false;
 
+    // Called from `onPageFinished` below — see the comment there for why.
+    // Best-effort and diagnostic-only: a script error here (a page that
+    // disallows `evaluateJavaScript`, one CSP is known to do) is logged and
+    // otherwise ignored, never allowed to affect the sign-in flow itself.
+    Future<void> logRenderedContent(String url) async {
+      try {
+        final bodyLength = await webController.runJavaScriptReturningResult(
+          "document.body ? document.body.innerHTML.length : -1",
+        );
+        final title = await webController.runJavaScriptReturningResult(
+          "document.title",
+        );
+        Log.debug(
+          LogSubsystem.plugin,
+          'webview: rendered content probe',
+          data: {
+            'elapsedMs': stopwatch.elapsedMilliseconds,
+            'url': url,
+            'bodyInnerHtmlLength': bodyLength,
+            'title': title,
+          },
+        );
+      } catch (error) {
+        Log.debug(
+          LogSubsystem.plugin,
+          'webview: rendered content probe failed',
+          data: {
+            'elapsedMs': stopwatch.elapsedMilliseconds,
+            'url': url,
+            'errorType': error.runtimeType.toString(),
+          },
+        );
+      }
+    }
+
     webController.setNavigationDelegate(
       NavigationDelegate(
         // Logged on every finish, not only a completion match — the
@@ -125,6 +160,15 @@ class PluginWebViewController implements SwayveWebViewController {
               'alreadyCompleted': resultCompleter.isCompleted,
             },
           );
+          // Distinguishes "the destination never rendered anything" from
+          // "it rendered something the user never saw" — a blank sheet with
+          // no resource error is consistent with either, and they call for
+          // different fixes (the destination itself, versus this app's
+          // WKWebView configuration). Reads the DOM the host's own web view
+          // is already showing, not anything routed through the plugin — no
+          // plugin ever sees this; `SwayveWebViewController.presentForResult`
+          // still only ever hands one back a completion `Uri`.
+          unawaited(logRenderedContent(url));
           if (resultCompleter.isCompleted || !matched) return;
           resultCompleter.complete(target);
         },
