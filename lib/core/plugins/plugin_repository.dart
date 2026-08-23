@@ -469,10 +469,15 @@ class PluginRepositorySource {
           .get(uri, headers: {'accept': accept, 'user-agent': _userAgent})
           .timeout(_timeout);
     } on TimeoutException {
-      throw const PluginRepositoryException('GitHub did not answer in time.');
+      throw const PluginRepositoryException(
+        'GitHub did not answer in time. If this keeps happening, your '
+        'network may not be able to reach it — import the .swayveplugin '
+        'file instead.',
+      );
     } catch (error) {
       throw const PluginRepositoryException(
-        'Could not reach GitHub. Check the connection and try again.',
+        'Could not reach GitHub. Check the connection, or import the '
+        '.swayveplugin file instead.',
       );
     }
   }
