@@ -258,7 +258,12 @@ class PlayerController extends ChangeNotifier {
       // the end of an album would be the one song of that album never recorded
       // as finished. [_judgeOutgoing] consumes what it reads, so a song that
       // reached this and the index change together is still only judged once.
-      if (state.processingState == ProcessingState.completed) _judgeOutgoing();
+      if (state.processingState == ProcessingState.completed) {
+        _judgeOutgoing();
+        // Unawaited: nothing here is on the critical path of this event, and
+        // the songs it queues up have their own round trips to make.
+        unawaited(_maybeKeepGoing());
+      }
       notifyListeners();
     });
 
@@ -337,6 +342,9 @@ class PlayerController extends ChangeNotifier {
 
   /// On unless somebody has turned it off. See [crossfadeLength].
   bool _crossfadeEnabled = true;
+
+  /// On unless somebody has turned it off. See [_maybeKeepGoing].
+  bool _nonstopEnabled = true;
 
   /// The id of the track a crossfade has already been started for, so a
   /// position stream ticking several times a second doesn't call
@@ -420,6 +428,8 @@ class PlayerController extends ChangeNotifier {
   bool get crossfadeSupported => _nativeCrossfade != null;
 
   bool get crossfadeEnabled => _crossfadeEnabled;
+
+  bool get nonstopEnabled => _nonstopEnabled;
 
   /// When playback will stop by itself, or null when no timer is set.
   DateTime? get sleepAt => _sleepAt;
@@ -1323,6 +1333,13 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setNonstopEnabled(bool enabled) async {
+    if (_nonstopEnabled == enabled) return;
+    _nonstopEnabled = enabled;
+    _persist(SettingKeys.nonstopEnabled, '$enabled');
+    notifyListeners();
+  }
+
   /// Arms the native crossfade once the current track has [crossfadePrepareLead]
   /// or less left to run — early enough for the incoming source to be built
   /// and warmed up quietly before the audible [crossfadeLength] ramp needs it.
@@ -1587,6 +1604,96 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  /// How many songs are added at a time once the queue runs dry.
+  ///
+  /// Enough to cover a real stretch of listening without asking the library
+  /// again on almost every boundary — the same "ask once, cover a while"
+  /// shape [_lookAhead] uses for resolving addresses, just sized for tracks
+  /// rather than round trips.
+  static const _nonstopBatchSize = 20;
+
+  /// Refills the queue with more of what's available, rather than letting
+  /// music just stop.
+  ///
+  /// Reachable only at the one moment [ProcessingState.completed] actually
+  /// means "the engine has nowhere left to go" — the same reading the
+  /// queue-end dig card upstairs relies on. A queue set to repeat never
+  /// reaches here at all: [PlayerRepeat.all] and [PlayerRepeat.one] are
+  /// handed straight to just_audio's own `LoopMode`, which loops the engine
+  /// before it ever reports itself finished. The `hasNext`/`repeat` checks
+  /// below are stated anyway, because a mode delegated to another package's
+  /// enum is exactly the kind of fact a future refactor there could quietly
+  /// invalidate.
+  Future<void> _maybeKeepGoing() async {
+    if (!_nonstopEnabled) return;
+    if (_repeat != PlayerRepeat.off) return;
+    if (_queue.isEmpty || hasNext) return;
+
+    final more = _pickMore();
+    if (more.isEmpty) return;
+
+    final startIndex = _queue.length;
+    final extended = [..._queue, ...more];
+    final generation = ++_loadGeneration;
+    _loading = true;
+    _natural = [..._natural, ...more];
+    _queue = extended;
+    notifyListeners();
+
+    try {
+      await _resolveNear(extended, startIndex);
+      if (generation != _loadGeneration) return;
+
+      await _player.setAudioSources(
+        [for (final track in extended) _sourceFor(track)],
+        initialIndex: startIndex,
+      );
+      if (generation != _loadGeneration) return;
+
+      await _applyModes();
+      if (generation != _loadGeneration) return;
+
+      _index = _player.currentIndex ?? startIndex;
+      _loading = false;
+      _requestPlay();
+      _registerPlay();
+
+      Log.info(
+        LogSubsystem.playback,
+        'Nonstop refilled the queue',
+        data: {'added': more.length},
+      );
+    } catch (error, stack) {
+      if (generation == _loadGeneration) {
+        _loading = false;
+        _reportEngineFailure(error, stack: stack, stage: 'continuing nonstop');
+      }
+    }
+    if (generation == _loadGeneration) notifyListeners();
+  }
+
+  /// The next batch of songs nonstop should add, picked from what this device
+  /// can actually play right now — never a network guess about what somebody
+  /// might like, only the same playability [_canPlay] already gates every
+  /// other queue on.
+  ///
+  /// Excludes everything already in this listening session's queue, so a
+  /// refill does not hand back the song that just finished. Once nothing
+  /// playable is left unheard — the whole library has had a turn — the
+  /// exclusion is dropped and the pool opens back up to everything again,
+  /// which is what makes nonstop loop rather than dry up.
+  List<Track> _pickMore() {
+    final pool = _library.tracks.where(_canPlay).toList();
+    if (pool.isEmpty) return const [];
+
+    final heard = {for (final track in _queue) track.id};
+    var candidates = pool.where((track) => !heard.contains(track.id)).toList();
+    if (candidates.isEmpty) candidates = pool;
+
+    candidates.shuffle(_random);
+    return candidates.take(_nonstopBatchSize).toList();
+  }
+
   void clearError() {
     _clearFailure();
     notifyListeners();
@@ -1669,6 +1776,10 @@ class PlayerController extends ChangeNotifier {
     // want is a worse trade than an ignored key.
     _crossfadeEnabled = db.getBoolSetting(
       SettingKeys.crossfadeEnabled,
+      fallback: true,
+    );
+    _nonstopEnabled = db.getBoolSetting(
+      SettingKeys.nonstopEnabled,
       fallback: true,
     );
   }

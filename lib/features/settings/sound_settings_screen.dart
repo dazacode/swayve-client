@@ -49,6 +49,7 @@ class SoundSettingsScreen extends StatelessWidget {
           _ListeningTestSection(),
           _SignalPathSection(),
           _CrossfadeSection(),
+          _NonstopSection(),
           _LaunchSection(),
         ],
       ),
@@ -740,6 +741,30 @@ class _CrossfadeSection extends StatelessWidget {
               'by $seconds seconds, rather than cutting between them.',
           value: player.crossfadeEnabled,
           onChanged: (value) => player.setCrossfadeEnabled(value),
+        ),
+      ],
+    );
+  }
+}
+
+/// Whether the queue keeps itself going once it runs out.
+class _NonstopSection extends StatelessWidget {
+  const _NonstopSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final player = context.watch<PlayerController>();
+
+    return SettingsSection(
+      title: 'Nonstop listening',
+      rows: [
+        SettingsSwitchRow(
+          title: 'Keep playing after the queue ends',
+          subtitle: 'Pulls more music from what you already have, instead of '
+              'stopping cold. Off, the queue plays out and stops the way it '
+              'always has.',
+          value: player.nonstopEnabled,
+          onChanged: (value) => player.setNonstopEnabled(value),
         ),
       ],
     );

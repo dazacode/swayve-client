@@ -2423,6 +2423,14 @@ abstract final class SettingKeys {
   /// and the switch is still there for anybody who disagrees.
   static const crossfadeEnabled = 'player_crossfade_enabled';
 
+  /// Whether the player refills the queue with more music once it runs out,
+  /// rather than stopping cold.
+  ///
+  /// On by default, and written only when somebody uses the switch — the same
+  /// "absent means never asked" rule [crossfadeEnabled] documents, and read
+  /// back the same way in `PlayerController._restorePreferences`.
+  static const nonstopEnabled = 'player_nonstop_enabled';
+
   /// The length a crossfade used to be set to, in milliseconds.
   ///
   /// No longer read or written: there is one length now
