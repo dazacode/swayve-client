@@ -57,6 +57,21 @@ const String _iosSafariUserAgent =
     'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 '
     'Safari/604.1';
 
+/// Parses [rawUrl] and returns it as a [Uri] only if it both parses and
+/// satisfies [isComplete] — mirrors `plugin_webview_controller_desktop.dart`'s
+/// function of the same name; kept as a separate top-level copy rather than a
+/// shared import because the two files otherwise share no code and a
+/// three-line pure function is not worth a coupling between them. Returns
+/// `null` for an unparseable URL or one [isComplete] does not recognise —
+/// both read as "not a completion" to every caller.
+@visibleForTesting
+Uri? matchCompletionUrl(String? rawUrl, bool Function(Uri url) isComplete) {
+  if (rawUrl == null) return null;
+  final target = Uri.tryParse(rawUrl);
+  if (target == null || !isComplete(target)) return null;
+  return target;
+}
+
 /// The real, platform-backed [SwayveWebViewController].
 ///
 /// Stateless and shared across every plugin — unlike
@@ -230,16 +245,45 @@ class PluginWebViewController implements SwayveWebViewController {
 
     webController.setNavigationDelegate(
       NavigationDelegate(
-        // A sign-in page can offer, or itself trigger, a hand-off to a
-        // native app that claims the destination via a custom URL scheme —
-        // confirmed live on the YouTube Music session-capture flow this
-        // class's own sibling drives (see that file's matching comment),
-        // which dropped the user into the native YouTube app instead of
-        // back inside Swayve. `http(s)` is the only thing a sign-in flow
-        // ever legitimately needs, so refusing everything else is safe
-        // rather than a guess at which scheme to block: it cannot break
-        // any real page, only stop this app from leaving.
+        // Checked here, before the browser ever decides whether to render or
+        // download the target, rather than only in `onPageFinished` below —
+        // ported from a real bug found on the desktop sibling of this class
+        // (`DesktopPluginWebViewController`): a redirect target the browser
+        // decides to treat as a *download* rather than a page (any response
+        // whose content type isn't HTML) never fires `onPageFinished` for
+        // that navigation, so a completion check living only there can never
+        // see it, no matter what the user did. No mobile plugin's redirect
+        // target has actually triggered this yet — SoundCloud's and YouTube
+        // Music's both happen to render as real HTML — but the failure mode
+        // is about how the *destination* responds, not about anything mobile
+        // vs. desktop, so it is exactly as latent here. Matching in the
+        // request itself means completion no longer depends on that at all.
         onNavigationRequest: (request) {
+          final completionTarget = matchCompletionUrl(request.url, isComplete);
+          if (completionTarget != null) {
+            Log.debug(
+              LogSubsystem.plugin,
+              'webview: navigation request matched completion',
+              data: {
+                'elapsedMs': stopwatch.elapsedMilliseconds,
+                'url': request.url,
+                'alreadyCompleted': resultCompleter.isCompleted,
+              },
+            );
+            if (!resultCompleter.isCompleted) {
+              resultCompleter.complete(completionTarget);
+            }
+            return NavigationDecision.prevent;
+          }
+          // A sign-in page can offer, or itself trigger, a hand-off to a
+          // native app that claims the destination via a custom URL scheme —
+          // confirmed live on the YouTube Music session-capture flow this
+          // class's own sibling drives (see that file's matching comment),
+          // which dropped the user into the native YouTube app instead of
+          // back inside Swayve. `http(s)` is the only thing a sign-in flow
+          // ever legitimately needs, so refusing everything else is safe
+          // rather than a guess at which scheme to block: it cannot break
+          // any real page, only stop this app from leaving.
           final scheme = Uri.tryParse(request.url)?.scheme.toLowerCase();
           final allowed = scheme == 'http' || scheme == 'https';
           if (!allowed) {

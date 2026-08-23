@@ -15,6 +15,7 @@ import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
 import '../app_info.dart';
 import '../services/plugin_secret_store.dart';
 import 'plugin_webview_controller.dart';
+import 'plugin_webview_controller_desktop.dart';
 import 'session_capture_controller.dart';
 
 /// One plugin's view of the host, built by `PluginManager` at activation time
@@ -50,12 +51,21 @@ class PluginHostContext
             manifest: sessionCaptureManifest,
           )
         : const _UnsupportedSessionCaptureController();
-    // Same platform gate as `_sessionCapture` above, for the same reason —
-    // see `PluginWebViewController`'s doc comment for what this is for and
-    // why it is not the same class as `_sessionCapture`.
-    _webView = Platform.isAndroid || Platform.isIOS
-        ? const PluginWebViewController()
-        : const UnsupportedPluginWebViewController();
+    // Android/iOS get the `webview_flutter`-backed implementation; Windows
+    // and Linux get the `flutter_inappwebview`-backed one — see
+    // `plugin_webview_controller_desktop.dart`'s doc comment for why this is
+    // a separate class rather than a shared one, and why macOS stays on the
+    // unsupported stub (no `macos/` runner project in this repo yet). Unlike
+    // `_sessionCapture` above, this is *not* gated to "only where there is a
+    // web view to render into" any more — there now is one on every platform
+    // this app actually ships a desktop build for.
+    if (Platform.isAndroid || Platform.isIOS) {
+      _webView = const PluginWebViewController();
+    } else if (Platform.isWindows || Platform.isLinux) {
+      _webView = const DesktopPluginWebViewController();
+    } else {
+      _webView = const UnsupportedPluginWebViewController();
+    }
   }
 
   final Set<SwayvePermission> _grantedPermissions;
