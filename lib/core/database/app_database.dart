@@ -2362,6 +2362,17 @@ abstract final class SettingKeys {
   static const autoSync = 'auto_sync';
   static const lastSyncAt = 'last_sync_at';
 
+  /// Whether this computer also answers WebDAV requests at `/dav`, so a
+  /// general WebDAV client can browse and stream the library without
+  /// installing this app's own phone client.
+  static const webdavEnabled = 'webdav_enabled';
+
+  /// WebDAV's own credential pair, generated once the first time sharing is
+  /// turned on. Separate settings from anything the pairing flow writes —
+  /// see `WebDavCredentials` for why the two are kept apart.
+  static const webdavUsername = 'webdav_username';
+  static const webdavPassword = 'webdav_password';
+
   /// The queue of an unfinished sync, so closing the app pauses it rather than
   /// losing it. Absent whenever the last run finished.
   static const pendingSyncRun = 'pending_sync_run';

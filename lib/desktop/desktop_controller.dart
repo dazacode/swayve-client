@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
@@ -27,6 +29,7 @@ import 'scanner/library_scanner.dart';
 import 'server/invite_manager.dart';
 import 'server/library_server.dart';
 import 'server/pairing_manager.dart';
+import 'server/webdav_handler.dart';
 import 'transcode/transcode_service.dart';
 import 'watcher/folder_watcher.dart';
 
@@ -63,6 +66,7 @@ class DesktopController extends ChangeNotifier {
       statusProvider: _currentStatus,
       transcoder: transcoder,
       onLikeChanged: _handleRemoteLike,
+      webdavCredentials: _webdavCredentials,
     );
     _discovery = DiscoveryResponder(statusProvider: _currentStatus);
     _watcher = FolderWatcher(
@@ -146,6 +150,43 @@ class DesktopController extends ChangeNotifier {
   String? get warning => _warning;
   List<String> get addresses => _addresses;
   String? get primaryAddress => _addresses.isEmpty ? null : _addresses.first;
+
+  bool get webdavEnabled => _db.getBoolSetting(SettingKeys.webdavEnabled);
+  String get webdavUsername =>
+      _db.getSetting(SettingKeys.webdavUsername) ?? 'swayve';
+  String? get webdavPassword => _db.getSetting(SettingKeys.webdavPassword);
+
+  /// What [LibraryServer] asks on every `/dav` request. Null — sharing off —
+  /// is indistinguishable from a build with no WebDAV wiring at all, which is
+  /// deliberate: see the callback's own doc comment there.
+  WebDavCredentials? _webdavCredentials() {
+    final password = webdavPassword;
+    if (!webdavEnabled || password == null) return null;
+    return (username: webdavUsername, password: password);
+  }
+
+  /// Turns WebDAV sharing on or off. A username and password are generated
+  /// the first time it is switched on and then kept for good — rotating them
+  /// on every toggle would break a client's saved connection for no reason.
+  void setWebdavEnabled(bool enabled) {
+    if (enabled && webdavPassword == null) {
+      _db.setSetting(SettingKeys.webdavUsername, 'swayve');
+      _db.setSetting(SettingKeys.webdavPassword, _randomWebdavPassword());
+    }
+    _db.setBoolSetting(SettingKeys.webdavEnabled, enabled);
+    notifyListeners();
+  }
+
+  void regenerateWebdavPassword() {
+    _db.setSetting(SettingKeys.webdavPassword, _randomWebdavPassword());
+    notifyListeners();
+  }
+
+  String _randomWebdavPassword() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(18, (_) => random.nextInt(256));
+    return base64Url.encode(bytes).replaceAll('=', '');
+  }
 
   DeviceIdentity get identity => _identity;
   int get libraryVersion => _db.getIntSetting(SettingKeys.libraryVersion);

@@ -19,6 +19,8 @@ import '../../core/utils/file_hash.dart';
 import '../transcode/transcode_service.dart';
 import 'invite_manager.dart';
 import 'pairing_manager.dart';
+import 'ranged_file_response.dart';
+import 'webdav_handler.dart';
 
 /// Result of trying to bring the LAN server up.
 class ServerStartResult {
@@ -47,15 +49,27 @@ class LibraryServer {
     InviteManager? invites,
     TranscodeService? transcoder,
     void Function()? onLikeChanged,
+    WebDavCredentials? Function()? webdavCredentials,
   })  : _db = database,
         _pairing = pairing,
         _invites = invites ?? InviteManager(database),
         _statusProvider = statusProvider,
         _transcoder = transcoder,
-        _onLikeChanged = onLikeChanged;
+        _onLikeChanged = onLikeChanged,
+        _webdavCredentials = webdavCredentials,
+        _webdav = WebDavHandler(database);
 
   final AppDatabase _db;
   final PairingManager _pairing;
+
+  /// Read on every `/dav` request rather than cached, and null when the
+  /// caller never wired WebDAV up at all (every existing test that builds a
+  /// [LibraryServer] doesn't know about it, same reason [transcoder] is
+  /// optional). Returning null from the callback itself is how "the setting
+  /// is off" is expressed — the route then answers 404, so an unauthenticated
+  /// prober cannot tell the feature exists from one that was never built.
+  final WebDavCredentials? Function()? _webdavCredentials;
+  final WebDavHandler _webdav;
 
   /// Resolves and redeems the invites a Library Card points at. Defaults to
   /// one built on the same database when the caller doesn't hand one in —
@@ -139,7 +153,28 @@ class LibraryServer {
       ..get('/api/tracks/<id>/artwork', _authed(_handleArtwork))
       ..post('/api/tracks/<id>/like', _authed(_handleLike))
       ..get(ApiRoutes.artists, _authed(_handleArtists))
-      ..get('/api/artists/<key>/image', _authed(_handleArtistImage));
+      ..get('/api/artists/<key>/image', _authed(_handleArtistImage))
+      ..add('OPTIONS', '/dav', _webdavAuthed((r) => _webdav.handleOptions(r)))
+      ..add(
+        'OPTIONS',
+        '/dav/<path|.*>',
+        _webdavAuthed((r) => _webdav.handleOptions(r)),
+      )
+      ..add(
+        'PROPFIND',
+        '/dav',
+        _webdavAuthed((r) => _webdav.handlePropfind(r, '')),
+      )
+      ..add(
+        'PROPFIND',
+        '/dav/<path|.*>',
+        _webdavAuthed((r) => _webdav.handlePropfind(r, r.params['path'] ?? '')),
+      )
+      ..get('/dav', _webdavAuthed((r) => _webdav.handleGet(r, '')))
+      ..get(
+        '/dav/<path|.*>',
+        _webdavAuthed((r) => _webdav.handleGet(r, r.params['path'] ?? '')),
+      );
     return router;
   }
 
@@ -210,6 +245,61 @@ class LibraryServer {
       _pairing.touch(device, name: request.headers[kDeviceNameHeader]);
       return inner(request, device);
     };
+  }
+
+  /// Wraps a WebDAV handler so it only runs once HTTP Basic auth checks out.
+  ///
+  /// A WebDAV client speaks Basic, not this app's bearer token, so this is a
+  /// second gate rather than a reuse of [_authed] — and a distinct one from
+  /// the pairing/device model entirely, since a WebDAV share has no concept
+  /// of "this phone" to remember or expire.
+  Handler _webdavAuthed(
+    FutureOr<Response> Function(Request) inner,
+  ) {
+    return (Request request) async {
+      final credentials = _webdavCredentials?.call();
+      if (credentials == null) return Response.notFound(null);
+
+      if (!_hasValidBasicAuth(request, credentials)) {
+        return Response(
+          401,
+          headers: {'www-authenticate': 'Basic realm="Swayve"'},
+        );
+      }
+      return inner(request);
+    };
+  }
+
+  bool _hasValidBasicAuth(Request request, WebDavCredentials credentials) {
+    final header = request.headers['authorization'];
+    if (header == null || !header.toLowerCase().startsWith('basic ')) {
+      return false;
+    }
+
+    final String decoded;
+    try {
+      decoded = utf8.decode(base64.decode(header.substring(6).trim()));
+    } catch (_) {
+      return false;
+    }
+
+    final separator = decoded.indexOf(':');
+    if (separator < 0) return false;
+    final user = decoded.substring(0, separator);
+    final pass = decoded.substring(separator + 1);
+    return _constantTimeEquals(user, credentials.username) &&
+        _constantTimeEquals(pass, credentials.password);
+  }
+
+  /// Comparison that doesn't leak how much of the credential matched —
+  /// mirrors [PairingManager]'s own code check, for the same reason.
+  bool _constantTimeEquals(String a, String b) {
+    if (a.length != b.length) return false;
+    var diff = 0;
+    for (var i = 0; i < a.length; i++) {
+      diff |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+    }
+    return diff == 0;
   }
 
   /// Turns away a request to keep a copy from a library that only lends.
@@ -543,7 +633,7 @@ class LibraryServer {
     return _fileResponse(
       request,
       variant.file,
-      contentType: _audioContentType(variant.format),
+      contentType: audioContentType(variant.format),
       filename: '${_safeFilename(track)}.${variant.format}',
       extraHeaders: {
         // Kept for phones that predate variants and check this one.
@@ -704,62 +794,16 @@ class LibraryServer {
     required String contentType,
     required String filename,
     Map<String, String> extraHeaders = const {},
-  }) async {
-    final length = await file.length();
-    final range = _parseRange(request.headers['range'], length);
-
-    final headers = <String, String>{
-      'content-type': contentType,
-      'accept-ranges': 'bytes',
-      'content-disposition': 'inline; filename="$filename"',
-      ...extraHeaders,
-    };
-
-    if (range == null) {
-      return Response.ok(
-        file.openRead(),
-        headers: {...headers, 'content-length': '$length'},
-      );
-    }
-
-    if (range.start >= length) {
-      return Response(
-        416,
-        headers: {...headers, 'content-range': 'bytes */$length'},
-      );
-    }
-
-    final end = range.end.clamp(range.start, length - 1);
-    return Response(
-      206,
-      body: file.openRead(range.start, end + 1),
-      headers: {
-        ...headers,
-        'content-length': '${end - range.start + 1}',
-        'content-range': 'bytes ${range.start}-$end/$length',
+  }) {
+    return rangedFileResponse(
+      request,
+      file,
+      contentType: contentType,
+      extraHeaders: {
+        'content-disposition': 'inline; filename="$filename"',
+        ...extraHeaders,
       },
     );
-  }
-
-  ({int start, int end})? _parseRange(String? header, int length) {
-    if (header == null || !header.startsWith('bytes=')) return null;
-    final spec = header.substring(6).split(',').first.trim();
-    final parts = spec.split('-');
-    if (parts.length != 2) return null;
-
-    if (parts[0].isEmpty) {
-      // Suffix range: "bytes=-500" means the last 500 bytes.
-      final suffix = int.tryParse(parts[1]);
-      if (suffix == null || suffix <= 0) return null;
-      final start = (length - suffix).clamp(0, length - 1);
-      return (start: start, end: length - 1);
-    }
-
-    final start = int.tryParse(parts[0]);
-    if (start == null) return null;
-    final end = parts[1].isEmpty ? length - 1 : int.tryParse(parts[1]);
-    if (end == null) return null;
-    return (start: start, end: end);
   }
 
   Response _json(Map<String, Object?> body, {int status = 200}) => Response(
@@ -810,14 +854,6 @@ class LibraryServer {
         };
       };
 }
-
-String _audioContentType(String format) => switch (format.toLowerCase()) {
-      'mp3' => 'audio/mpeg',
-      'm4a' || 'aac' => 'audio/mp4',
-      'flac' => 'audio/flac',
-      'wav' => 'audio/wav',
-      _ => 'application/octet-stream',
-    };
 
 /// Artwork is stored without an extension, so the type is sniffed from the
 /// magic bytes rather than trusted from the tag.
