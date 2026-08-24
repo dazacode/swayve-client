@@ -315,6 +315,7 @@ Future<void> _run() async {
                 database: database,
                 library: library,
                 paths: paths,
+                plugins: plugins,
               )
             : null,
         mobile: role.isMobile

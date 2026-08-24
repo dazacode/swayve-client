@@ -3,7 +3,12 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/database/app_database.dart';
+import '../../core/metadata/resolver/confidence_scorer.dart';
+import '../../core/metadata/resolver/metadata_candidate.dart';
+import '../../core/metadata/resolver/resolved_metadata.dart';
+import '../../core/metadata/resolver/sources/plugin_metadata_source.dart';
 import '../../core/models/track.dart';
+import '../../core/plugins/plugin_manager.dart';
 import '../../core/models/track_edit.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
@@ -11,7 +16,6 @@ import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/common.dart' hide SectionHeader;
 import '../../design/design.dart';
 import '../../desktop/metadata/metadata_service.dart';
-import '../../core/metadata/musicbrainz.dart';
 
 /// Fixing one song's details, on the computer that owns the library.
 ///
@@ -47,11 +51,15 @@ class _TrackEditorScreenState extends State<TrackEditorScreen> {
   final _year = TextEditingController();
   final _genre = TextEditingController();
 
+  final _pasteUrl = TextEditingController();
+
   bool _loaded = false;
   bool _dirty = false;
 
-  List<RecordingMatch> _matches = const [];
-  bool _searched = false;
+  ResolvedMetadata? _resolved;
+  bool _resolving = false;
+  bool _resolvingUrl = false;
+  String? _urlError;
 
   @override
   void dispose() {
@@ -63,6 +71,7 @@ class _TrackEditorScreenState extends State<TrackEditorScreen> {
     _discNumber.dispose();
     _year.dispose();
     _genre.dispose();
+    _pasteUrl.dispose();
     super.dispose();
   }
 
@@ -131,10 +140,14 @@ class _TrackEditorScreenState extends State<TrackEditorScreen> {
           const _SectionBreak(),
           _LookupSection(
             track: track,
-            matches: _matches,
-            searched: _searched,
-            onSearch: () => _search(track),
-            onApply: (match) => _apply(track, match),
+            resolved: _resolved,
+            resolving: _resolving,
+            onFindMetadata: () => _findMetadata(track),
+            onApply: (candidate) => _applyCandidate(track, candidate),
+            pasteUrl: _pasteUrl,
+            resolvingUrl: _resolvingUrl,
+            urlError: _urlError,
+            onResolveUrl: () => _resolveUrl(track),
           ),
         ],
       ),
@@ -190,64 +203,101 @@ class _TrackEditorScreenState extends State<TrackEditorScreen> {
 
   // ---------------------------------------------------------------- lookups
 
-  Future<void> _search(Track track) async {
+  Future<void> _findMetadata(Track track) async {
     final db = context.read<AppDatabase>();
     if (!db.getBoolSetting(SettingKeys.metadataLookup)) {
       final agreed = await showAdaptiveConfirm(
         context,
         title: 'Look this song up online?',
-        message: 'This sends the song, artist and album name to MusicBrainz, '
-            'the open music encyclopaedia. It is the only part of this app that '
-            'reaches the internet for your library, it sends nothing else, and '
-            'it stays off until you turn it on here.',
+        message: 'This sends the song, artist and album name to MusicBrainz '
+            'and to any installed plugin able to look up metadata. It is the '
+            'only part of this app that reaches the internet for your '
+            'library on its own, it sends nothing else, and it stays off '
+            'until you turn it on here.',
         confirmLabel: 'Turn on and search',
       );
       if (!agreed || !mounted) return;
       db.setBoolSetting(SettingKeys.metadataLookup, true);
     }
 
+    setState(() => _resolving = true);
     final metadata = context.read<MetadataService>();
-    final results = await metadata.searchTrack(track);
+    final resolved = await metadata.resolve(track);
     if (!mounted) return;
 
     setState(() {
-      _matches = results;
-      _searched = true;
+      _resolved = resolved;
+      _resolving = false;
     });
-
-    final error = metadata.error;
-    if (error != null) showAppMessage(context, error, isError: true);
   }
 
-  Future<void> _apply(Track track, RecordingMatch match) async {
-    // The album is worth spelling out. Taking it from the release a recording
-    // was found on can move this song out of the album it currently sits with,
-    // which is a bigger change than the person clicking "use this" is likely to
-    // be picturing.
+  /// Confirms and applies [candidate], from either the ranked results or the
+  /// paste-a-link fallback. Returns whether it actually was applied, so a
+  /// caller that only clears its own state on success — the URL box — knows
+  /// whether the person backed out of the confirmation.
+  Future<bool> _applyCandidate(Track track, MetadataCandidate candidate) async {
+    // The album is worth spelling out. Taking it from a match can move this
+    // song out of the album it currently sits with, which is a bigger change
+    // than the person clicking "Apply" is likely to be picturing.
     final confirmed = await showAdaptiveConfirm(
       context,
-      title: 'Use "${match.title}"?',
+      title: 'Use "${candidate.title}"?',
       message: 'The title, the artist'
-          '${match.album == null ? '' : ', the album "${match.album}"'}'
-          '${match.year == null ? '' : ' and the year ${match.year}'}'
-          ' are taken from this recording. The track and disc numbers are left '
-          'as they are, because a recording sits at a different position on '
-          'every release it appears on. Nothing is written to your files, and '
-          'you can revert it.',
+          '${candidate.album == null ? '' : ', the album "${candidate.album}"'}'
+          '${candidate.year == null ? '' : ' and the year ${candidate.year}'}'
+          ' are taken from this match. The track and disc numbers are left '
+          'as they are, because the same recording sits at a different '
+          'position on every release it appears on. Nothing is written to '
+          'your files, and you can revert it.',
       confirmLabel: 'Apply',
     );
-    if (!confirmed || !mounted) return;
+    if (!confirmed || !mounted) return false;
 
-    context.read<MetadataService>().applyRecording(track: track, match: match);
-    if (!mounted) return;
+    context
+        .read<MetadataService>()
+        .applyResolved(track: track, candidate: candidate);
+    if (!mounted) return false;
 
     setState(() {
       _loaded = false;
       _dirty = false;
-      _matches = const [];
-      _searched = false;
+      _resolved = null;
     });
     showAppMessage(context, 'Updated. Paired phones will pick this up.');
+    return true;
+  }
+
+  Future<void> _resolveUrl(Track track) async {
+    final raw = _pasteUrl.text.trim();
+    final uri = Uri.tryParse(raw);
+    if (raw.isEmpty || uri == null || !uri.hasScheme) {
+      setState(() => _urlError = "That doesn't look like a link.");
+      return;
+    }
+
+    setState(() {
+      _resolvingUrl = true;
+      _urlError = null;
+    });
+    final metadata = context.read<MetadataService>();
+    final resolution = await metadata.resolveUrl(uri);
+    if (!mounted) return;
+    setState(() => _resolvingUrl = false);
+
+    switch (resolution) {
+      case MetadataUrlFound(:final candidate):
+        final applied = await _applyCandidate(track, candidate);
+        if (applied) _pasteUrl.clear();
+      case MetadataUrlEmpty():
+        setState(() {
+          _urlError =
+              'That link was recognised, but nothing was found for it.';
+        });
+      case MetadataUrlNeedsPlugin(:final pluginName):
+        setState(() => _urlError = 'This link requires the $pluginName plugin.');
+      case MetadataUrlNotRecognized():
+        setState(() => _urlError = 'No installed source recognises that link.');
+    }
   }
 }
 
@@ -562,7 +612,10 @@ class _SongFields extends StatelessWidget {
               )
             else
               StatusLabel(
-                EditSource.label(source.source),
+                EditSource.label(
+                  source.source,
+                  pluginName: context.read<PluginManager>().nameFor,
+                ),
                 tone: StatusTone.positive,
               ),
             if (onRevert != null) ...[
@@ -639,60 +692,73 @@ class _Fact extends StatelessWidget {
   }
 }
 
-/// The MusicBrainz half.
+/// What a person calls a resolver source id — `local`, `musicbrainz`, or a
+/// plugin id resolved through [PluginManager.nameFor].
+String sourceDisplayName(String sourceId, PluginManager plugins) => switch (sourceId) {
+      'local' => 'Local library',
+      'musicbrainz' => 'MusicBrainz',
+      final pluginId => plugins.nameFor(pluginId),
+    };
+
+/// Every metadata source at once — the local library, MusicBrainz, and
+/// every running plugin able to search its own catalogue — plus a
+/// paste-a-link fallback for whatever none of them found by name.
 ///
-/// Every candidate is shown and none of them is applied: the search puts
-/// recordings on screen, and a confirmation dialog is still between the row
-/// and the library.
+/// Every candidate is shown and none of them is applied: resolving puts
+/// candidates on screen, and a confirmation dialog is still between a row
+/// and the library. See [MetadataService.resolve].
 class _LookupSection extends StatelessWidget {
   const _LookupSection({
     required this.track,
-    required this.matches,
-    required this.searched,
-    required this.onSearch,
+    required this.resolved,
+    required this.resolving,
+    required this.onFindMetadata,
     required this.onApply,
+    required this.pasteUrl,
+    required this.resolvingUrl,
+    required this.urlError,
+    required this.onResolveUrl,
   });
 
   final Track track;
-  final List<RecordingMatch> matches;
-  final bool searched;
-  final VoidCallback onSearch;
-  final ValueChanged<RecordingMatch> onApply;
-
-  /// How far two running times may differ and still be called the same take.
-  ///
-  /// Rips, fades and a second of silence at the end move a length around by a
-  /// little; a different arrangement moves it by a lot.
-  static const _lengthTolerance = Duration(seconds: 3);
+  final ResolvedMetadata? resolved;
+  final bool resolving;
+  final VoidCallback onFindMetadata;
+  final ValueChanged<MetadataCandidate> onApply;
+  final TextEditingController pasteUrl;
+  final bool resolvingUrl;
+  final String? urlError;
+  final VoidCallback onResolveUrl;
 
   @override
   Widget build(BuildContext context) {
-    final metadata = context.watch<MetadataService>();
     final music = context.music;
+    final result = resolved;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionHeader(title: 'Look it up', expressive: false),
+        const SectionHeader(title: 'Find metadata', expressive: false),
         const SizedBox(height: AppSpace.xs),
         Text(
-          'MusicBrainz — the open music encyclopaedia. No account and no key, '
-          'and nothing leaves this computer until you ask for it.',
+          'MusicBrainz, this library, and any installed plugin able to look '
+          'up a song — all asked at once. No account and no key, and nothing '
+          'leaves this computer until you ask for it.',
           style: AppType.metadata.copyWith(color: music.textSecondary),
         ),
         const SizedBox(height: AppSpace.md),
         Row(
           children: [
             OutlinedButton(
-              onPressed: metadata.isBusy ? null : onSearch,
+              onPressed: resolving ? null : onFindMetadata,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (metadata.isBusy) ...[
+                  if (resolving) ...[
                     const AdaptiveSpinner(size: 14),
                     const SizedBox(width: AppSpace.xs),
                   ],
-                  Text(metadata.isBusy ? 'Searching…' : 'Search MusicBrainz'),
+                  Text(resolving ? 'Searching…' : 'Find metadata'),
                 ],
               ),
             ),
@@ -712,19 +778,23 @@ class _LookupSection extends StatelessWidget {
             ),
           ],
         ),
-        if (searched && matches.isEmpty && !metadata.isBusy) ...[
+        if (result != null) ...[
+          const SizedBox(height: AppSpace.md),
+          _SourceOutcomeRow(sourceOutcomes: result.sourceOutcomes),
+        ],
+        if (result != null && result.isEmpty) ...[
           const SizedBox(height: AppSpace.lg),
           const SizedBox(
             height: 240,
             child: EmptyState(
               headline: 'NO\nMATCHES.',
-              message: 'The title or artist here may be too far off to search '
-                  'with. Correct them above and try again.',
+              message: 'No source recognised this one. Correct the title or '
+                  'artist above and try again, or paste a link below.',
               tone: EmptyTone.warning,
             ),
           ),
         ],
-        if (matches.isNotEmpty) ...[
+        if (result != null && result.candidates.isNotEmpty) ...[
           const SizedBox(height: AppSpace.lg),
           Text(
             'Nothing is applied until you confirm it. The same song is often '
@@ -735,51 +805,126 @@ class _LookupSection extends StatelessWidget {
           ),
           const SizedBox(height: AppSpace.md),
           const Divider(),
-          for (final match in matches)
-            _MatchRow(
-              match: match,
+          for (final scored in result.candidates)
+            _CandidateRow(
+              scored: scored,
               track: track,
-              sameLength: match.length != null &&
-                  (match.length! - track.duration).abs() <= _lengthTolerance,
-              onApply: () => onApply(match),
+              onApply: () => onApply(scored.candidate),
             ),
         ],
+        const _SectionBreak(),
+        _PasteLinkSection(
+          controller: pasteUrl,
+          resolving: resolvingUrl,
+          error: urlError,
+          onResolve: onResolveUrl,
+        ),
       ],
     );
   }
 }
 
-/// One candidate recording, and what accepting it would change.
-class _MatchRow extends StatelessWidget {
-  const _MatchRow({
-    required this.match,
-    required this.track,
-    required this.sameLength,
-    required this.onApply,
-  });
+/// What each source did with the last query — the §18 progress line: "✓
+/// Local library, ✓ MusicBrainz, ✗ SoundCloud — could not be reached."
+class _SourceOutcomeRow extends StatelessWidget {
+  const _SourceOutcomeRow({required this.sourceOutcomes});
 
-  final RecordingMatch match;
-  final Track track;
-  final bool sameLength;
-  final VoidCallback onApply;
+  final Map<String, SourceOutcome> sourceOutcomes;
 
   @override
   Widget build(BuildContext context) {
-    // The track and disc numbers are deliberately absent: [applyRecording]
+    if (sourceOutcomes.isEmpty) return const SizedBox.shrink();
+    final music = context.music;
+    final plugins = context.watch<PluginManager>();
+
+    return Wrap(
+      spacing: AppSpace.md,
+      runSpacing: AppSpace.xs,
+      children: [
+        for (final entry in sourceOutcomes.entries)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                switch (entry.value) {
+                  SourceAnswered() => Icons.check_circle_outline,
+                  SourceNoMatch() => Icons.remove_circle_outline,
+                  SourceFailed() => Icons.error_outline,
+                },
+                size: 14,
+                color: switch (entry.value) {
+                  SourceAnswered() => music.positive,
+                  SourceNoMatch() => music.textDisabled,
+                  SourceFailed() => music.negative,
+                },
+              ),
+              const SizedBox(width: AppSpace.xxs),
+              Text(
+                switch (entry.value) {
+                  SourceAnswered(:final matchCount) =>
+                    '${sourceDisplayName(entry.key, plugins)} · $matchCount',
+                  SourceNoMatch() => sourceDisplayName(entry.key, plugins),
+                  SourceFailed(:final reason) =>
+                    '${sourceDisplayName(entry.key, plugins)} — $reason',
+                },
+                style: AppType.metadata.copyWith(color: music.textSecondary),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+/// One candidate, and what accepting it would change.
+class _CandidateRow extends StatelessWidget {
+  const _CandidateRow({
+    required this.scored,
+    required this.track,
+    required this.onApply,
+  });
+
+  final ScoredCandidate scored;
+  final Track track;
+  final VoidCallback onApply;
+
+  static const _tierTone = {
+    MatchTier.strong: StatusTone.positive,
+    MatchTier.likely: StatusTone.positive,
+    MatchTier.possible: StatusTone.caution,
+    MatchTier.weak: StatusTone.neutral,
+  };
+
+  static const _tierLabel = {
+    MatchTier.strong: 'Strong match',
+    MatchTier.likely: 'Likely match',
+    MatchTier.possible: 'Possible match',
+    MatchTier.weak: 'Weak match',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final candidate = scored.candidate;
+    // The track and disc numbers are deliberately absent: [applyResolved]
     // leaves them alone, so listing them as changes would describe something
     // that is not going to happen.
     final changes = <Widget>[
-      if (match.title != track.title)
-        _ChangeLine(label: 'Title', from: track.title, to: match.title),
-      if (match.artist.isNotEmpty && match.artist != track.artist)
-        _ChangeLine(label: 'Artist', from: track.artist, to: match.artist),
-      if (match.album != null && match.album != track.album)
-        _ChangeLine(label: 'Album', from: track.album, to: match.album!),
-      if (match.year != null && match.year != track.year)
+      if (candidate.title != track.title)
+        _ChangeLine(label: 'Title', from: track.title, to: candidate.title),
+      if (candidate.primaryArtist.isNotEmpty &&
+          candidate.primaryArtist != track.artist)
+        _ChangeLine(
+          label: 'Artist',
+          from: track.artist,
+          to: candidate.artists.join(', '),
+        ),
+      if (candidate.album != null && candidate.album != track.album)
+        _ChangeLine(label: 'Album', from: track.album, to: candidate.album!),
+      if (candidate.year != null && candidate.year != track.year)
         _ChangeLine(
           label: 'Year',
           from: track.year?.toString() ?? '',
-          to: '${match.year}',
+          to: '${candidate.year}',
           mono: true,
         ),
     ];
@@ -792,13 +937,13 @@ class _MatchRow extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Not this song's own cover: the row describes a recording the
-              // archive holds, and borrowing the artwork already on screen
+              // Not this song's own cover: the row describes something a
+              // source holds, and borrowing the artwork already on screen
               // would imply it had been matched to it.
               MusicArtwork(
                 size: AppSizes.rowArtwork,
                 shape: ArtworkShape.album,
-                label: match.album ?? match.title,
+                label: candidate.album ?? candidate.title,
               ),
               const SizedBox(width: AppSpace.md),
               Expanded(
@@ -809,26 +954,25 @@ class _MatchRow extends StatelessWidget {
                       children: [
                         Flexible(
                           child: Text(
-                            match.title,
+                            candidate.title,
                             style: AppType.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        if (sameLength) ...[
-                          const SizedBox(width: AppSpace.sm),
-                          const StatusLabel(
-                            'Same length',
-                            tone: StatusTone.positive,
-                          ),
-                        ],
+                        const SizedBox(width: AppSpace.sm),
+                        StatusLabel(
+                          '${_tierLabel[scored.tier]} · ${scored.confidence}%',
+                          tone: _tierTone[scored.tier]!,
+                        ),
                       ],
                     ),
                     const SizedBox(height: AppSpace.xxs),
                     Text(
-                      match.subtitle.isEmpty
-                          ? match.artist
-                          : '${match.artist} · ${match.subtitle}',
+                      sourceDisplayName(
+                        candidate.sourceId,
+                        context.watch<PluginManager>(),
+                      ),
                       style: AppType.metadata
                           .copyWith(color: context.music.textSecondary),
                       maxLines: 1,
@@ -855,6 +999,78 @@ class _MatchRow extends StatelessWidget {
           ),
         ),
         const Divider(),
+      ],
+    );
+  }
+}
+
+/// "Can't find your track? Paste a link" — spec §15.
+class _PasteLinkSection extends StatelessWidget {
+  const _PasteLinkSection({
+    required this.controller,
+    required this.resolving,
+    required this.error,
+    required this.onResolve,
+  });
+
+  final TextEditingController controller;
+  final bool resolving;
+  final String? error;
+  final VoidCallback onResolve;
+
+  @override
+  Widget build(BuildContext context) {
+    final music = context.music;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          "Can't find your track?",
+          style: AppType.body.copyWith(color: music.textPrimary),
+        ),
+        const SizedBox(height: AppSpace.xxs),
+        Text(
+          'Paste a link from one of your installed sources.',
+          style: AppType.metadata.copyWith(color: music.textSecondary),
+        ),
+        const SizedBox(height: AppSpace.sm),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: TextField(
+                controller: controller,
+                decoration: const InputDecoration(
+                  hintText: 'https://…',
+                  isDense: true,
+                ),
+                onSubmitted: (_) => resolving ? null : onResolve(),
+              ),
+            ),
+            const SizedBox(width: AppSpace.md),
+            OutlinedButton(
+              onPressed: resolving ? null : onResolve,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (resolving) ...[
+                    const AdaptiveSpinner(size: 14),
+                    const SizedBox(width: AppSpace.xs),
+                  ],
+                  Text(resolving ? 'Resolving…' : 'Identify track'),
+                ],
+              ),
+            ),
+          ],
+        ),
+        if (error != null) ...[
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            error!,
+            style: AppType.metadata.copyWith(color: music.negative),
+          ),
+        ],
       ],
     );
   }

@@ -10,6 +10,7 @@ import 'package:music_sync/core/database/app_database.dart';
 import 'package:music_sync/core/models/device.dart';
 import 'package:music_sync/core/models/track.dart';
 import 'package:music_sync/core/networking/protocol.dart';
+import 'package:music_sync/core/plugins/plugin_manager.dart';
 import 'package:music_sync/core/services/app_paths.dart';
 import 'package:music_sync/core/services/library_store.dart';
 import 'package:music_sync/core/utils/file_hash.dart';
@@ -64,6 +65,7 @@ void main() {
         database: desktopDb,
         library: desktopLibrary,
         paths: desktopPaths,
+        plugins: PluginManager(database: desktopDb, paths: desktopPaths),
       );
 
       // A real file, so the desktop can serve it and the phone can hold it.

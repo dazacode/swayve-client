@@ -8,6 +8,7 @@ import 'package:music_sync/core/models/track.dart';
 import 'package:music_sync/core/models/track_edit.dart';
 import 'package:music_sync/core/services/app_paths.dart';
 import 'package:music_sync/core/services/library_store.dart';
+import 'package:music_sync/core/plugins/plugin_manager.dart';
 import 'package:music_sync/desktop/metadata/library_health.dart';
 import 'package:music_sync/desktop/metadata/metadata_service.dart';
 import 'package:music_sync/core/metadata/musicbrainz.dart';
@@ -435,6 +436,7 @@ void main() {
         database: db,
         library: library,
         paths: paths,
+        plugins: PluginManager(database: db, paths: paths),
         client: brainz,
       );
       runner =

@@ -156,6 +156,8 @@ class PluginHostContext
   final List<SwayveCatalogProvider> registeredCatalogProviders = [];
   final List<SwayveStreamProvider> registeredStreamProviders = [];
   final List<SwayveMetadataProvider> registeredMetadataProviders = [];
+  final List<SwayveMetadataSearchProvider> registeredMetadataSearchProviders =
+      [];
   final List<SwayveLyricsProvider> registeredLyricsProviders = [];
   final List<SwayveScrobbleProvider> registeredScrobbleProviders = [];
   final List<SwayveArtworkProvider> registeredArtworkProviders = [];
@@ -180,6 +182,10 @@ class PluginHostContext
   @override
   void registerMetadataProvider(SwayveMetadataProvider provider) =>
       registeredMetadataProviders.add(provider);
+
+  @override
+  void registerMetadataSearchProvider(SwayveMetadataSearchProvider provider) =>
+      registeredMetadataSearchProviders.add(provider);
 
   @override
   void registerLyricsProvider(SwayveLyricsProvider provider) =>

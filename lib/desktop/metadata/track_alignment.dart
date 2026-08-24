@@ -41,6 +41,7 @@ library;
 import 'dart:math' as math;
 
 import '../../core/models/track.dart';
+import '../../core/utils/text_similarity.dart';
 import 'library_health.dart';
 import '../../core/metadata/musicbrainz.dart';
 
@@ -491,47 +492,11 @@ String _mmss(Duration value) {
 /// the ones that matter to a string: case, punctuation and the gap between
 /// `Don't` and `Dont` are all noise here, while `Intro` against `Interlude` is
 /// not.
-double _similarity(String a, String b) {
-  final left = _normalise(a);
-  final right = _normalise(b);
-  if (left.isEmpty || right.isEmpty) return 0;
-  if (left == right) return 1;
-
-  final distance = _levenshtein(left, right);
-  final longest = math.max(left.length, right.length);
-  return math.max(0, 1 - distance / longest);
-}
+double _similarity(String a, String b) =>
+    stringSimilarity(_normalise(a), _normalise(b));
 
 String _normalise(String value) => value
     .toLowerCase()
     .replaceAll(RegExp(r'[^a-z0-9\s]'), '')
     .replaceAll(RegExp(r'\s+'), ' ')
     .trim();
-
-/// Plain Levenshtein over two rows, which is all the memory it needs.
-///
-/// Titles are a few dozen characters and an album is a few dozen titles, so the
-/// whole grid for one album is smaller than a single decoded cover.
-int _levenshtein(String a, String b) {
-  if (a == b) return 0;
-  if (a.isEmpty) return b.length;
-  if (b.isEmpty) return a.length;
-
-  var previous = List<int>.generate(b.length + 1, (i) => i);
-  var current = List<int>.filled(b.length + 1, 0);
-
-  for (var i = 0; i < a.length; i++) {
-    current[0] = i + 1;
-    for (var j = 0; j < b.length; j++) {
-      final cost = a.codeUnitAt(i) == b.codeUnitAt(j) ? 0 : 1;
-      current[j + 1] = math.min(
-        math.min(current[j] + 1, previous[j + 1] + 1),
-        previous[j] + cost,
-      );
-    }
-    final swap = previous;
-    previous = current;
-    current = swap;
-  }
-  return previous[b.length];
-}

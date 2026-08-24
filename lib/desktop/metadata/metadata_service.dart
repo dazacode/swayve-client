@@ -19,6 +19,14 @@ import '../../core/services/app_paths.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/file_hash.dart';
 import '../../core/metadata/musicbrainz.dart';
+import '../../core/metadata/resolver/metadata_candidate.dart';
+import '../../core/metadata/resolver/metadata_query.dart';
+import '../../core/metadata/resolver/metadata_resolver.dart';
+import '../../core/metadata/resolver/resolved_metadata.dart';
+import '../../core/metadata/resolver/sources/local_library_source.dart';
+import '../../core/metadata/resolver/sources/musicbrainz_source.dart';
+import '../../core/metadata/resolver/sources/plugin_metadata_source.dart';
+import '../../core/plugins/plugin_manager.dart';
 import 'track_alignment.dart';
 
 /// The fields an edit can set, as a plain bundle the UI fills in.
@@ -70,15 +78,18 @@ class MetadataService extends ChangeNotifier {
     required AppDatabase database,
     required LibraryStore library,
     required AppPaths paths,
+    required PluginManager plugins,
     MusicBrainzClient? client,
   })  : _db = database,
         _library = library,
         _paths = paths,
+        _plugins = plugins,
         _client = client ?? MusicBrainzClient();
 
   final AppDatabase _db;
   final LibraryStore _library;
   final AppPaths _paths;
+  final PluginManager _plugins;
   final MusicBrainzClient _client;
 
   bool _busy = false;
@@ -320,6 +331,66 @@ class MetadataService extends ChangeNotifier {
       album: match.album,
       year: match.year,
       source: EditSource.musicBrainz,
+    ));
+    _refresh();
+  }
+
+  // --------------------------------------------------- multi-source lookups
+
+  /// Asks every available source what [track] might be — the local library,
+  /// MusicBrainz, and every running plugin that can search its own
+  /// catalogue — and hands back a ranked, provenance-tagged answer.
+  ///
+  /// Unlike [searchTrack], this never assumes MusicBrainz is the only place
+  /// worth asking (spec §1, §3): an extended mix, a bootleg or an
+  /// unreleased track that MusicBrainz has nothing for may still turn up
+  /// through a plugin's own index.
+  Future<ResolvedMetadata> resolve(Track track) async {
+    if (_isPlugin(track)) {
+      return ResolvedMetadata(
+        query: MetadataQuery.fromTrack(track),
+        candidates: const [],
+        sourceOutcomes: const {},
+      );
+    }
+    final resolver = MetadataResolver([
+      LocalLibrarySource(_library, excludeTrackId: track.id),
+      MusicBrainzSource(_client),
+      ...pluginMetadataSources(_plugins),
+    ]);
+    return resolver.resolve(MetadataQuery.fromTrack(track));
+  }
+
+  /// Routes a pasted URL (spec §15) to whichever plugin declared it.
+  Future<MetadataUrlResolution> resolveUrl(Uri url) =>
+      resolveMetadataUrl(url, _plugins);
+
+  /// Writes a resolver [candidate] over one track's metadata.
+  ///
+  /// Same shape as [applyRecording] — title, artist and album-level facts
+  /// only, track/disc number left alone for the same reason. Artwork is
+  /// deliberately not written here yet: a candidate's artwork is a plain
+  /// URL from whichever source found it, and turning that into a cached
+  /// local file needs the same download-and-hash treatment
+  /// [_fetchArtwork] gives MusicBrainz's cover art, generalised beyond one
+  /// source. Left for a later pass rather than half-built here.
+  ///
+  /// Takes the bare [candidate] rather than a [ScoredCandidate] — nothing
+  /// here reads a confidence score, and a candidate resolved from a pasted
+  /// URL (spec §15) never had one to begin with.
+  void applyResolved({required Track track, required MetadataCandidate candidate}) {
+    if (_isPlugin(track)) return;
+    final existing = _db.editFor(track.hash) ?? TrackEdit(hash: track.hash);
+    _db.saveEdit(existing.copyWith(
+      title: candidate.title,
+      artist: candidate.artists.isEmpty ? null : candidate.artists.join(', '),
+      album: candidate.album,
+      year: candidate.year,
+      source: switch (candidate.sourceId) {
+        'musicbrainz' => EditSource.musicBrainz,
+        'local' => EditSource.local,
+        final pluginId => EditSource.plugin(pluginId),
+      },
     ));
     _refresh();
   }

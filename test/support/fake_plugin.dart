@@ -25,6 +25,7 @@ Map<String, Object?> fakeManifestJson({
   bool streamable = true,
   bool downloadable = false,
   List<String> capabilities = const <String>['search', 'streaming'],
+  Set<String>? supportedHosts,
 }) => <String, Object?>{
   'schemaVersion': 1,
   'id': id,
@@ -42,6 +43,12 @@ Map<String, Object?> fakeManifestJson({
     'downloadable': downloadable,
     'offlineCache': false,
   },
+  if (supportedHosts != null)
+    'source': <String, Object?>{
+      'sourceId': id,
+      'displayName': name,
+      'supportedHosts': supportedHosts.toList(),
+    },
 };
 
 /// Writes an installed, enabled plugin row straight into [db].
@@ -57,6 +64,7 @@ InstalledPlugin installFakePlugin(
   bool downloadable = false,
   bool enabled = true,
   List<String> capabilities = const <String>['search', 'streaming'],
+  Set<String>? supportedHosts,
 }) {
   final record = InstalledPlugin(
     id: id,
@@ -68,6 +76,7 @@ InstalledPlugin installFakePlugin(
       streamable: streamable,
       downloadable: downloadable,
       capabilities: capabilities,
+      supportedHosts: supportedHosts,
     ),
     enabled: enabled,
     installedAt: DateTime(2026, 1, 1),
@@ -429,6 +438,57 @@ final class FakeLibraryProvider implements SwayveLibraryProvider {
   }
 }
 
+/// A metadata-search provider that answers from a fixed list, or throws.
+final class FakeMetadataSearchProvider implements SwayveMetadataSearchProvider {
+  FakeMetadataSearchProvider({
+    this.candidates = const <SwayveMetadataCandidate>[],
+    this.urlCandidate,
+    this.failure,
+    this.urlFailure,
+  });
+
+  /// What every [searchTrack] call comes back with.
+  List<SwayveMetadataCandidate> candidates;
+
+  /// What [resolveUrl] comes back with, or null for "recognised, found
+  /// nothing".
+  SwayveMetadataCandidate? urlCandidate;
+
+  /// Thrown instead of answering [searchTrack], when set.
+  Object? failure;
+
+  /// Thrown instead of answering [resolveUrl], when set.
+  Object? urlFailure;
+
+  /// Every query this provider has been asked.
+  final List<SwayveMetadataQuery> queries = <SwayveMetadataQuery>[];
+
+  /// Every URL this provider has been asked to resolve.
+  final List<Uri> urls = <Uri>[];
+
+  @override
+  Future<List<SwayveMetadataCandidate>> searchTrack(
+    SwayveMetadataQuery query, {
+    SwayveCancellationToken? cancel,
+  }) async {
+    queries.add(query);
+    final Object? thrown = failure;
+    if (thrown != null) throw thrown;
+    return candidates;
+  }
+
+  @override
+  Future<SwayveMetadataCandidate?> resolveUrl(
+    Uri url, {
+    SwayveCancellationToken? cancel,
+  }) async {
+    urls.add(url);
+    final Object? thrown = urlFailure;
+    if (thrown != null) throw thrown;
+    return urlCandidate;
+  }
+}
+
 /// A plugin that registers whatever providers a test hands it.
 final class FakePlugin implements SwayvePlugin {
   FakePlugin({
@@ -438,6 +498,7 @@ final class FakePlugin implements SwayvePlugin {
     this.artistActivity,
     this.playlist,
     this.library,
+    this.metadataSearch,
   });
 
   /// Registered when non-null.
@@ -452,6 +513,7 @@ final class FakePlugin implements SwayvePlugin {
   final SwayveArtistActivityProvider? artistActivity;
   final SwayvePlaylistProvider? playlist;
   final SwayveLibraryProvider? library;
+  final FakeMetadataSearchProvider? metadataSearch;
 
   /// The most recently built instance for each plugin id.
   ///
@@ -496,6 +558,9 @@ final class FakePlugin implements SwayvePlugin {
     }
     if (playlist != null) context.registerPlaylistProvider(playlist!);
     if (library != null) context.registerLibraryProvider(library!);
+    if (metadataSearch != null) {
+      context.registerMetadataSearchProvider(metadataSearch!);
+    }
   }
 
   @override
@@ -545,3 +610,24 @@ SwayveTrack fakePluginTrack({
   artwork: artwork == null ? null : SwayveImageRef(uri: artwork),
   availability: SwayveAvailability.streamOnly,
 );
+
+/// One metadata candidate, as a plugin's `metadataSearch` provider would
+/// describe it.
+SwayveMetadataCandidate fakePluginMetadataCandidate({
+  String? providerItemId,
+  String title = 'A Song',
+  List<String> artists = const <String>['An Artist'],
+  String? album,
+  int? year,
+  Duration? duration,
+  Uri? sourceUrl,
+}) =>
+    SwayveMetadataCandidate(
+      providerItemId: providerItemId,
+      title: title,
+      artists: artists,
+      album: album,
+      year: year,
+      duration: duration,
+      sourceUrl: sourceUrl,
+    );

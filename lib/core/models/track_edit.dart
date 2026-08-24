@@ -18,11 +18,43 @@ abstract final class EditSource {
   static const manual = 'manual';
   static const musicBrainz = 'musicbrainz';
 
-  static String label(String? source) => switch (source) {
-        musicBrainz => 'From MusicBrainz',
-        manual => 'Edited here',
-        _ => 'Edited here',
-      };
+  /// Copied from another track already in this library, via the metadata
+  /// resolver's local-library source — not somebody typing.
+  static const local = 'local';
+
+  static const _pluginPrefix = 'plugin:';
+
+  /// The source string for a correction accepted from [pluginId]'s metadata
+  /// search — `plugin:<id>` rather than one enum member per plugin, since the
+  /// set of plugins that can answer a metadata lookup is open-ended and this
+  /// model has no business knowing what any of them are called.
+  static String plugin(String pluginId) => '$_pluginPrefix$pluginId';
+
+  /// The plugin id a `plugin:<id>` source names, or null for every other
+  /// source.
+  static String? pluginIdOf(String? source) =>
+      source != null && source.startsWith(_pluginPrefix)
+          ? source.substring(_pluginPrefix.length)
+          : null;
+
+  /// A sentence naming where [source] came from.
+  ///
+  /// [pluginName] resolves a plugin id to what a person calls it — this
+  /// model has no access to the plugin registry, so the caller supplies it.
+  /// Falls back to the bare id when the caller has none to offer, or when
+  /// the plugin that made the correction has since been removed.
+  static String label(String? source, {String Function(String pluginId)? pluginName}) {
+    final pluginId = pluginIdOf(source);
+    if (pluginId != null) {
+      return 'From ${pluginName?.call(pluginId) ?? pluginId}';
+    }
+    return switch (source) {
+      musicBrainz => 'From MusicBrainz',
+      local => 'From your library',
+      manual => 'Edited here',
+      _ => 'Edited here',
+    };
+  }
 
   const EditSource._();
 }

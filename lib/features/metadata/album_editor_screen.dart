@@ -6,6 +6,7 @@ import '../../core/database/app_database.dart';
 import '../../core/models/collections.dart';
 import '../../core/models/track.dart';
 import '../../core/models/track_edit.dart';
+import '../../core/plugins/plugin_manager.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/adaptive.dart';
@@ -1052,7 +1053,10 @@ class _TrackRow extends StatelessWidget {
                             .copyWith(color: music.textDisabled),
                       )
                     : StatusLabel(
-                        EditSource.label(source.source),
+                        EditSource.label(
+                          source.source,
+                          pluginName: context.read<PluginManager>().nameFor,
+                        ),
                         tone: StatusTone.positive,
                         showDot: false,
                       ),
