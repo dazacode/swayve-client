@@ -112,10 +112,14 @@ class AlbumTile extends StatelessWidget {
     );
 
     // Full albums just get the artist; a single or EP says so, since that is
-    // the one fact about it the title alone does not carry.
+    // the one fact about it the title alone does not carry. Null means the
+    // track count cannot be trusted as the whole release — see
+    // Album.releaseType — and the honest answer there is no badge at all
+    // rather than a specific, possibly wrong one.
     final subtitle = joinParts([
       album.artist,
-      if (album.releaseType != ReleaseType.album) album.releaseType.label,
+      if (album.releaseType case final type? when type != ReleaseType.album)
+        type.label,
     ]);
     final caption = ExcludeSemantics(
       // A caption that walks in a shelf and holds still in a grid, asked of the

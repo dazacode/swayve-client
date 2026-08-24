@@ -101,8 +101,39 @@ class Album {
     return tracks.first.title;
   }
 
-  /// Single, EP or album, purely by track count. See [ReleaseType].
-  ReleaseType get releaseType => ReleaseType.forTrackCount(tracks.length);
+  /// Single, EP or album, purely by track count — or null when that count
+  /// cannot be trusted. See [ReleaseType].
+  ///
+  /// The count-from-tracks convention [ReleaseType.forTrackCount] uses is
+  /// sound for a scanned folder: every file that names a record is already
+  /// in [tracks], so three files really does mean a three-song release.
+  /// It is not sound for a plugin track grouped by [Track.albumKeyFor]'s
+  /// title-and-artist string rather than a confirmed [Track.albumId] — that
+  /// grouping exists because a search or browse result names an album
+  /// without naming which release id it is, and [tracks] then holds only
+  /// whatever this app has happened to ask that plugin about so far. A
+  /// twelve-song record whose lead single somebody searched for would have
+  /// exactly one track in that bucket, and reading a release type from that
+  /// count would call the record a "Single" on evidence that only proves
+  /// one song of it has been seen. Null here is what lets the UI show
+  /// nothing rather than a specific, wrong answer.
+  ///
+  /// A plugin track carrying a confirmed [Track.albumId] — from opening the
+  /// release directly, which asks the plugin for its whole track listing —
+  /// is not this case: [key] then carries [Track.albumKeyIdPrefix], and the
+  /// count is exactly as trustworthy as a local scan's. Nor is a plugin
+  /// track that names no album at all: [Track.albumKey] gives that one a
+  /// key of its own ([Track.albumKeyForTrack]) rather than folding it into
+  /// a title-string bucket with anything else, so its count of one is not
+  /// an undercount of some larger record — there is no record to undercount.
+  ReleaseType? get releaseType {
+    final incomplete = tracks.any(
+          (t) => t.isPluginTrack && t.album.trim().isNotEmpty,
+        ) &&
+        !key.startsWith(Track.albumKeyIdPrefix);
+    if (incomplete) return null;
+    return ReleaseType.forTrackCount(tracks.length);
+  }
 
   String? get artworkPath {
     for (final track in tracks) {

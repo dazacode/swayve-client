@@ -323,7 +323,12 @@ class _AlbumInfo extends StatelessWidget {
           spacing: AppSpace.lg,
           runSpacing: AppSpace.xs,
           children: [
-            UtilityLabel('Type', trailing: album.releaseType.label, color: ink),
+            // Null means the track count here cannot be trusted as the whole
+            // release — see Album.releaseType — so the row is left out
+            // rather than stating a type on evidence that does not support
+            // one.
+            if (album.releaseType case final type?)
+              UtilityLabel('Type', trailing: type.label, color: ink),
             UtilityLabel(
               'Tracks',
               trailing: '${album.tracks.length}',

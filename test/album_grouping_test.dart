@@ -139,4 +139,85 @@ void main() {
       expect(albums.single.displayName, 'Nightdrive');
     });
   });
+
+  /// A plugin track's count is only as complete as what this app has
+  /// happened to ask that plugin about so far — unlike a scanned folder,
+  /// where every file that names a record really is in [Track], and count
+  /// is worth reading a release type from.
+  group('a plugin release counted from what has been seen so far', () {
+    Track pluginTrack(
+      String id, {
+      String title = 'Untitled Track',
+      String artist = 'Some Artist',
+      String album = '',
+      String? albumId,
+      int? trackNumber,
+    }) =>
+        track(
+          id,
+          title: title,
+          artist: artist,
+          album: album,
+          trackNumber: trackNumber,
+        ).copyWith(mediaId: 'media-$id', albumId: albumId);
+
+    test(
+        'one search result naming an album is not called a "Single" on that '
+        'evidence', () {
+      final albums = groupIntoAlbums([
+        pluginTrack('t1', title: 'Lead Single', album: 'Long Way Home'),
+      ]);
+
+      expect(albums.single.displayName, 'Long Way Home');
+      expect(
+        albums.single.releaseType,
+        isNull,
+        reason: 'One track fetched from a named album says nothing about '
+            'how many songs that album actually has.',
+      );
+    });
+
+    test('several results sharing the same named album still cannot be '
+        'trusted as the whole record', () {
+      final albums = groupIntoAlbums([
+        pluginTrack('t1', title: 'Song A', album: 'Long Way Home', artist: 'X'),
+        pluginTrack('t2', title: 'Song B', album: 'Long Way Home', artist: 'X'),
+      ]);
+
+      expect(albums, hasLength(1), reason: 'They do group together.');
+      expect(
+        albums.single.releaseType,
+        isNull,
+        reason: 'Grouped is not the same as complete — a service can still '
+            'hold songs of this record this app has never asked about.',
+      );
+    });
+
+    test('a release opened by its confirmed id is trusted like a local scan',
+        () {
+      final albums = groupIntoAlbums([
+        pluginTrack('t1', title: 'Only Track', album: 'An EP', albumId: 'rel-1'),
+      ]);
+
+      expect(
+        albums.single.releaseType,
+        ReleaseType.single,
+        reason: 'A release fetched whole by its own id really did answer '
+            'with everything it has — the count means what it says.',
+      );
+    });
+
+    test('a track naming no album at all keeps its plain single reading', () {
+      final albums = groupIntoAlbums([
+        pluginTrack('t1', title: 'A Loose Upload'),
+      ]);
+
+      expect(
+        albums.single.releaseType,
+        ReleaseType.single,
+        reason: 'Nothing was undercounted here — this track named no '
+            'record for there to be more songs of.',
+      );
+    });
+  });
 }
