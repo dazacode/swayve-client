@@ -21,6 +21,7 @@ import '../../core/widgets/app_input.dart';
 import '../../core/widgets/app_page.dart';
 import '../../core/widgets/common.dart' hide SectionHeader;
 import '../../design/design.dart';
+import '../library_push/push_library_screen.dart';
 import 'settings_kit.dart';
 
 /// Importing, listing, enabling, disabling and deleting plugins.
@@ -156,6 +157,11 @@ class _PluginRow extends StatelessWidget {
       children: [
         row,
         _PluginAuthPanel(plugin: plugin),
+        if (manager.declaresCapability(
+          plugin.id,
+          SwayveCapability.personalLibraryPush,
+        ))
+          _PushLibraryAction(plugin: plugin),
       ],
     );
   }
@@ -389,6 +395,37 @@ class _PluginAuthPanelState extends State<_PluginAuthPanel> {
     if (!pluginRunning) return 'Turn this plugin on to sign in.';
     if (state == null || !state.isSignedIn) return 'Not signed in.';
     return 'Connected as ${state.accountLabel ?? 'your account'}.';
+  }
+}
+
+/// The "Push your library…" row for a plugin that declared
+/// `personal_library_push`.
+///
+/// Shown only once somebody is actually signed in — a plugin that has
+/// declared the capability but has nobody to push to yet gets nothing here,
+/// the same way [_PluginAuthPanel]'s own sign-out action only appears once
+/// there is an account to sign out of.
+class _PushLibraryAction extends StatelessWidget {
+  const _PushLibraryAction({required this.plugin});
+
+  final InstalledPlugin plugin;
+
+  @override
+  Widget build(BuildContext context) {
+    final catalog = context.watch<PluginCatalog>();
+    final signedIn = catalog.authStateFor(plugin.id)?.isSignedIn ?? false;
+    if (!signedIn) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpace.md),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: SettingsAction(
+          label: 'Push your library…',
+          onPressed: () => openPushLibrary(context, pluginId: plugin.id),
+        ),
+      ),
+    );
   }
 }
 

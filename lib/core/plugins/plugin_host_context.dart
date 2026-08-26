@@ -9,6 +9,7 @@ import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart' show MediaType;
 import 'package:path/path.dart' as p;
 import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
 
@@ -166,6 +167,7 @@ class PluginHostContext
       [];
   final List<SwayveAuthProvider> registeredAuthProviders = [];
   final List<SwayveLibraryProvider> registeredLibraryProviders = [];
+  final List<SwayveLibraryPushProvider> registeredLibraryPushProviders = [];
 
   @override
   void registerSearchProvider(SwayveSearchProvider provider) =>
@@ -214,6 +216,10 @@ class PluginHostContext
   @override
   void registerLibraryProvider(SwayveLibraryProvider provider) =>
       registeredLibraryProviders.add(provider);
+
+  @override
+  void registerLibraryPushProvider(SwayveLibraryPushProvider provider) =>
+      registeredLibraryPushProviders.add(provider);
 
   /// Releases what this context itself owns — the HTTP client's underlying
   /// connections. Not part of `SwayvePluginContext`; `PluginManager` calls
@@ -304,6 +310,36 @@ class _PluginHttpClient implements SwayveHttpClient {
       timeout,
       cancel,
     );
+  }
+
+  @override
+  Future<SwayveHttpResponse> postMultipart(
+    Uri url, {
+    Map<String, String>? headers,
+    required Map<String, String> fields,
+    required SwayveMultipartFile file,
+    Duration? timeout,
+    SwayveCancellationToken? cancel,
+  }) {
+    Future<http.Response> send() async {
+      final request = http.MultipartRequest('POST', url)
+        ..fields.addAll(fields)
+        ..files.add(
+          http.MultipartFile.fromBytes(
+            file.fieldName,
+            file.bytes,
+            filename: file.filename,
+            contentType: file.contentType == null
+                ? null
+                : MediaType.parse(file.contentType!),
+          ),
+        );
+      if (headers != null) request.headers.addAll(headers);
+      final streamed = await _client.send(request);
+      return http.Response.fromStream(streamed);
+    }
+
+    return _send(send, url, timeout, cancel);
   }
 
   Future<SwayveHttpResponse> _send(
