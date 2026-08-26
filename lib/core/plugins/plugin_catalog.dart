@@ -1130,6 +1130,11 @@ class PluginCatalog extends ChangeNotifier {
   /// Which releases have been looked up, so one is fetched once per session.
   final Map<String, _Browse> _albums = {};
 
+  /// Track ids [refreshIfBlankArtist] has already tried once this session, so
+  /// a page that gets rebuilt (rotation, a rebuild the store triggers for an
+  /// unrelated reason) does not search the same title again on every frame.
+  final Set<String> _blankArtistRefreshed = {};
+
   /// Whether [albumId]'s listing is being fetched right now.
   bool isOpeningAlbum(String albumId) => _albums[albumId]?.loading ?? false;
 
@@ -1254,6 +1259,68 @@ class PluginCatalog extends ChangeNotifier {
       unawaited(_fillArtwork(found));
     }
     notifyListeners();
+  }
+
+  /// Re-asks a plugin for one track's own metadata when [track] is filed with
+  /// no artist, and re-files it if a name comes back.
+  ///
+  /// A single names no real release, so [openAlbum] never runs for it — and
+  /// nothing else in this class ever revisits a track once its row exists.
+  /// That is fine for a row a plugin described correctly, and it means a row
+  /// filed with a blank artist — a fetch that landed partway, a row written
+  /// before this plugin published a name for it — carries that gap forever
+  /// with no path back to correct. This is the one place that gives it one.
+  ///
+  /// There is no per-id lookup in the SDK's catalog surface, so the track's
+  /// own title stands in for one: it is searched again and matched back by
+  /// id, which is the same route by which an ordinary re-search already
+  /// overwrites a stale name (`_file`'s upsert never erases a real one with a
+  /// blank one, but a blank can always be replaced). Tried at most once per id
+  /// per session and silent about a failure — this is a small correction
+  /// running behind an already-drawn row, not an operation with a state of
+  /// its own to show.
+  Future<void> refreshIfBlankArtist(Track track) async {
+    if (!track.isPluginTrack || track.artist.trim().isNotEmpty) return;
+    if (!_blankArtistRefreshed.add(track.id)) return;
+
+    final mediaId = SwayveMediaId.tryParse(track.id);
+    final entry = mediaId == null ? null : _entryFor(mediaId.pluginId);
+    if (entry == null) return;
+    final providers = entry.context.registeredSearchProviders;
+    if (providers.isEmpty) return;
+
+    final cancel = _Deadline();
+    try {
+      for (final provider in providers) {
+        final result = await provider
+            .search(
+              SwayveSearchQuery(
+                text: track.title,
+                kinds: const {SwayveSearchKind.track},
+                limit: _searchLimit,
+              ),
+              cancel: cancel,
+            )
+            .timeout(SwayveTimeouts.operation);
+        SwayveTrack? match;
+        for (final candidate in result.tracks) {
+          if (candidate.id.uri == track.id) {
+            match = candidate;
+            break;
+          }
+        }
+        if (match != null && match.artists.isNotEmpty) {
+          _file([(track: match, pluginId: entry.plugin.id)]);
+          notifyListeners();
+          return;
+        }
+      }
+    } catch (_) {
+      // Best-effort. A row that could not be corrected just stays as it was,
+      // the same answer a working plugin gives for a track it truly has no
+      // artist for.
+      cancel.cancel();
+    }
   }
 
   // -------------------------------------------------------- artist activity

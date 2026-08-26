@@ -849,6 +849,136 @@ void main() {
     );
   });
 
+  group('a blank-artist single is refreshed rather than left wrong', () {
+    test('a fresh name from the plugin replaces the blank one', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final search = FakeSearchProvider(
+        tracks: <SwayveTrack>[
+          fakePluginTrack(
+            pluginId: alpha,
+            value: 'one',
+            title: 'Some Song',
+            artist: '',
+          ),
+        ],
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(search: search),
+      });
+
+      // A row filed with a blank artist — a fetch that could not name one at
+      // the time, the same shape a stale cache leaves behind.
+      await catalog.search('some song');
+      final stale = library.trackById('swayve://$alpha/one')!;
+      expect(stale.artist, isEmpty);
+
+      // The plugin can now name the song. A fresh search would find that on
+      // its own; the point of this method is that reopening the track does
+      // too, without anybody typing the query again.
+      search.tracks = <SwayveTrack>[
+        fakePluginTrack(
+          pluginId: alpha,
+          value: 'one',
+          title: 'Some Song',
+          artist: 'Aster Vale',
+        ),
+      ];
+      await catalog.refreshIfBlankArtist(stale);
+
+      expect(library.trackById('swayve://$alpha/one')!.artist, 'Aster Vale');
+      expect(search.queries.last.text, 'Some Song');
+    });
+
+    test('a track that already has an artist is never asked about', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final search = FakeSearchProvider(
+        tracks: <SwayveTrack>[
+          fakePluginTrack(
+            pluginId: alpha,
+            value: 'one',
+            title: 'Some Song',
+            artist: 'Aster Vale',
+          ),
+        ],
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(search: search),
+      });
+
+      await catalog.search('some song');
+      final named = library.trackById('swayve://$alpha/one')!;
+      search.queries.clear();
+
+      await catalog.refreshIfBlankArtist(named);
+
+      expect(
+        search.queries,
+        isEmpty,
+        reason:
+            'A track this app already has a name for has nothing to correct, '
+            'and asking anyway would be a search on every row a plugin ever '
+            'described.',
+      );
+    });
+
+    test('a second visit does not ask again', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final search = FakeSearchProvider(
+        tracks: <SwayveTrack>[
+          fakePluginTrack(
+            pluginId: alpha,
+            value: 'one',
+            title: 'Some Song',
+            artist: '',
+          ),
+        ],
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(search: search),
+      });
+
+      await catalog.search('some song');
+      final stale = library.trackById('swayve://$alpha/one')!;
+      search.queries.clear();
+
+      await catalog.refreshIfBlankArtist(stale);
+      await catalog.refreshIfBlankArtist(stale);
+
+      expect(
+        search.queries,
+        hasLength(1),
+        reason:
+            'A row that stays wrong after one honest attempt would otherwise '
+            'be searched again on every visit to its page.',
+      );
+    });
+
+    test('no match found leaves the row exactly as it was', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final search = FakeSearchProvider(
+        tracks: <SwayveTrack>[
+          fakePluginTrack(
+            pluginId: alpha,
+            value: 'one',
+            title: 'Some Song',
+            artist: '',
+          ),
+        ],
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(search: search),
+      });
+
+      await catalog.search('some song');
+      final stale = library.trackById('swayve://$alpha/one')!;
+
+      search.tracks = const <SwayveTrack>[];
+      await catalog.refreshIfBlankArtist(stale);
+
+      expect(library.trackById('swayve://$alpha/one')!.artist, isEmpty);
+    });
+  });
+
   group('a track naming no release groups under nothing shared', () {
     test('two unrelated singles by the same artist stay two albums', () async {
       installFakePlugin(db, id: alpha, name: 'Alpha');

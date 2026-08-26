@@ -67,6 +67,18 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
           key.substring(Track.albumKeyIdPrefix.length),
         ),
       );
+    } else if (key.startsWith(Track.soloAlbumKeyPrefix)) {
+      // A single names no release, so the branch above never reaches it and
+      // nothing else ever revisits this one track's row. That is invisible
+      // for a track a plugin described correctly and it is how a row filed
+      // with a blank artist — a fetch that landed partway, or one written
+      // before the plugin published a name — would carry that gap forever.
+      final tracks = context.read<LibraryStore>().albumByKey(key)?.tracks;
+      if (tracks != null && tracks.isNotEmpty) {
+        unawaited(
+          context.read<PluginCatalog>().refreshIfBlankArtist(tracks.first),
+        );
+      }
     }
   }
 
