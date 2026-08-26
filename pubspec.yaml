@@ -97,7 +97,7 @@ dependencies:
     git:
       url: https://github.com/dazacode/swayve-plugins.git
       path: packages/swayve_plugin_registry
-      ref: 2510b5b2deaf5e9bfa649c67d7cb4513d7d7ec27
+      ref: ba0c3f70605b56acc3b17f28123c4785e52d38bb
   just_audio: ^0.10.6
   just_audio_background: ^0.0.1-beta.17
   # Already pulled in by just_audio; named here because the sound settings use
@@ -157,20 +157,26 @@ dependencies:
   # throwing `SwayvePluginUnsupportedException` on both — invisible until a
   # plugin actually needed a real interactive OAuth flow there (iBroadcast,
   # SoundCloud) rather than only the mobile-only `session_capture` shortcut.
-  # `flutter_inappwebview` is the one cross-platform package with genuine
-  # Windows (WebView2) and Linux (WPE WebKit) backends behind one API — see
-  # `plugin_webview_controller_desktop.dart` for the implementation this
-  # drives and macOS's deliberate exclusion (no `macos/` runner in this repo
-  # yet).
+  # `flutter_inappwebview` is the cross-platform package used to close that
+  # gap on Windows (WebView2-backed) — see `plugin_webview_controller_desktop.dart`
+  # for the implementation this drives and macOS's deliberate exclusion (no
+  # `macos/` runner in this repo yet).
   #
-  # Pinned to the `6.2.0-beta.3` prerelease rather than the `6.1.5` stable
-  # line deliberately: 6.1.5 has no Linux backend at all — Linux support
-  # (`flutter_inappwebview_linux`, WPE-WebKit-backed) only exists as of this
-  # beta. Windows support itself is stable-quality either way; it is Linux
-  # that forces the beta pin. Building the Linux backend from source needs a
-  # WPE WebKit 2.40+ toolchain most distros don't package ready-made yet —
-  # see that controller file's doc comment for what this trades away.
-  flutter_inappwebview: ^6.2.0-beta.3
+  # Pinned to the `6.1.5` stable line, NOT the `6.2.0-beta` series that added
+  # a Linux backend: that backend (`flutter_inappwebview_linux`) needs
+  # WPE WebKit 2.40+ (`WebKitNetworkSession` and friends) to build, and no
+  # mainstream distro — Ubuntu 22.04 and 24.04 both checked, see
+  # swayve-ci's release workflow history — packages it yet. Federated plugin
+  # implementations are pulled into a platform's build unconditionally once
+  # depended on, whether or not the Dart code ever calls them, so this isn't
+  # something `Platform.isLinux` branching in Dart can route around — the
+  # only way to keep `flutter build linux` working is to not depend on a
+  # version that has a Linux implementation at all. `PluginHostContext`
+  # routes Linux to `UnsupportedPluginWebViewController` accordingly, same as
+  # before this package was added. Revisit once a distro most users are
+  # actually on ships WebKitGTK 2.40+, or `flutter_inappwebview` adds a
+  # backend that doesn't need it.
+  flutter_inappwebview: 6.1.5
 
   # No dynamic_color. Android 12 and later hand out a wallpaper-derived palette,
   # and this app deliberately does not take it: Signal Blue is the product's

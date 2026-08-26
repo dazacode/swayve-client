@@ -1,5 +1,5 @@
-/// The host's real implementation of `SwayveWebViewController` on Windows and
-/// Linux — the desktop counterpart of `plugin_webview_controller.dart`'s
+/// The host's real implementation of `SwayveWebViewController` on Windows —
+/// the desktop counterpart of `plugin_webview_controller.dart`'s
 /// `PluginWebViewController`, which covers Android/iOS.
 ///
 /// `webview_flutter` (the mobile implementation's package) ships no Windows
@@ -11,9 +11,14 @@
 /// still refuses on desktop today (see `plugin_host_context.dart` — that
 /// refusal is unrelated to this class and stays exactly as it is).
 /// `flutter_inappwebview` is the package chosen to close that gap: one API
-/// with genuine Windows (WebView2-backed) and Linux (WPE-WebKit-backed)
-/// platform implementations behind it. macOS is deliberately left on
-/// `UnsupportedPluginWebViewController` — this repo has no `macos/` runner
+/// with a genuine Windows (WebView2-backed) platform implementation behind
+/// it. `flutter_inappwebview` also ships a Linux backend (WPE-WebKit-backed,
+/// added in its `6.2.0-beta` line), but this repo stays pinned to the
+/// `6.1.5` stable line, which has no Linux implementation at all — see that
+/// dependency's doc comment in pubspec.yaml for why (a WebKitGTK 2.40+
+/// toolchain no mainstream distro packages yet). `PluginHostContext` routes
+/// Linux to `UnsupportedPluginWebViewController` accordingly, same as macOS,
+/// which is deliberately left there too — this repo has no `macos/` runner
 /// project to wire a native backend into yet, even though
 /// `flutter_inappwebview` itself also covers macOS.
 ///
@@ -72,9 +77,9 @@ import '../widgets/plugin_webview_desktop_view.dart';
 /// processes (GPU, network service, crashpad, one or more renderers) per
 /// active page — but logging it on every call turns "is this number growing
 /// call over call, and does it fall back down after disposal" from a guess
-/// into something the next Diagnostics export can actually show. Windows only
-/// (`tasklist`); a no-op everywhere else, including Linux, where this same
-/// controller also runs but the failure was never observed.
+/// into something the next Diagnostics export can actually show. Windows
+/// only (`tasklist`); a no-op everywhere else this controller could
+/// theoretically run.
 Future<void> _logWebviewProcessCount(String label, Stopwatch stopwatch) async {
   if (!Platform.isWindows) return;
   try {
@@ -151,7 +156,7 @@ Uri? matchCompletionUrl(String? rawUrl, bool Function(Uri url) isComplete) {
 }
 
 /// The real, `flutter_inappwebview`-backed [SwayveWebViewController] for
-/// Windows and Linux.
+/// Windows.
 ///
 /// Stateless and shared across every plugin, for the same reason
 /// [PluginWebViewController] on mobile is: `isComplete` is supplied fresh on
@@ -313,7 +318,7 @@ class DesktopPluginWebViewController implements SwayveWebViewController {
           'webview: console message',
           data: {
             'elapsedMs': stopwatch.elapsedMilliseconds,
-            'level': consoleMessage.messageLevel.name(),
+            'level': consoleMessage.messageLevel.toString(),
             'message': consoleMessage.message,
           },
         );
@@ -347,7 +352,7 @@ class DesktopPluginWebViewController implements SwayveWebViewController {
           data: {
             'elapsedMs': stopwatch.elapsedMilliseconds,
             'isForMainFrame': request.isForMainFrame,
-            'errorType': error.type.name(),
+            'errorType': error.type.toString(),
             'description': error.description,
             'url': request.url.toString(),
           },

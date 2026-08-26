@@ -53,16 +53,17 @@ class PluginHostContext
           )
         : const _UnsupportedSessionCaptureController();
     // Android/iOS get the `webview_flutter`-backed implementation; Windows
-    // and Linux get the `flutter_inappwebview`-backed one — see
+    // gets the `flutter_inappwebview`-backed one — see
     // `plugin_webview_controller_desktop.dart`'s doc comment for why this is
     // a separate class rather than a shared one, and why macOS stays on the
-    // unsupported stub (no `macos/` runner project in this repo yet). Unlike
-    // `_sessionCapture` above, this is *not* gated to "only where there is a
-    // web view to render into" any more — there now is one on every platform
-    // this app actually ships a desktop build for.
+    // unsupported stub (no `macos/` runner project in this repo yet). Linux
+    // stays on the unsupported stub too, not because there's no web view to
+    // render into, but because `flutter_inappwebview`'s Linux backend needs a
+    // WPE WebKit toolchain no mainstream distro packages yet — see the
+    // `flutter_inappwebview` dependency's doc comment in pubspec.yaml.
     if (Platform.isAndroid || Platform.isIOS) {
       _webView = const PluginWebViewController();
-    } else if (Platform.isWindows || Platform.isLinux) {
+    } else if (Platform.isWindows) {
       _webView = const DesktopPluginWebViewController();
     } else {
       _webView = const UnsupportedPluginWebViewController();
