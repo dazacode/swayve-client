@@ -36,7 +36,7 @@ class AppDatabase {
   /// whatever the first has committed.
   final String? path;
 
-  static const _schemaVersion = 19;
+  static const _schemaVersion = 20;
 
   static AppDatabase open(String path) {
     final db = sqlite3.open(path);
@@ -156,6 +156,7 @@ class AppDatabase {
       ..execute(_createInvitesTable)
       ..execute(_createInvitesShortCodeIndex)
       ..execute(_createPluginsTable)
+      ..execute(_createLyricsCacheTable)
       ..execute('PRAGMA user_version = $_schemaVersion');
   }
 
@@ -488,6 +489,15 @@ class AppDatabase {
         }
       }
     }
+
+    if (from < 20) {
+      // A cache of what was learned the last time this song's lyrics were
+      // looked up — see `_createLyricsCacheTable`. A new table beside the
+      // others, for the same reason `artist_profiles` is one: there is
+      // nowhere on `tracks` this could live that a rescan wouldn't erase, and
+      // lyrics are a property of the *song*, not of any one file naming it.
+      _db.execute(_createLyricsCacheTable);
+    }
   }
 
   /// Corrections made by hand, or accepted from a metadata lookup.
@@ -551,6 +561,36 @@ class AppDatabase {
       manual_fields    TEXT,
       fetched_at       INTEGER,
       edited_at        INTEGER NOT NULL
+    )
+  ''';
+
+  /// What was learned the last time this song's lyrics were looked up.
+  ///
+  /// Keyed by `cache_key` — a normalized `"artist|title"` string built by
+  /// `LyricsService`, deliberately neither [Track.hash] nor [Track.id].
+  /// A hash is per-audio-file-bytes and would miss a cache hit across a
+  /// re-rip or a plugin-streamed copy of the same recording; an id is
+  /// per-device row identity. Lyrics are a property of the *song*, and the
+  /// key follows that rather than either device-local identity.
+  ///
+  /// `synced_lyrics` and `annotations` are JSON-encoded blobs rather than a
+  /// column each, for the same reason `tracks.alternates` is one blob:
+  /// nothing here is ever filtered on in SQL, so extra columns would buy
+  /// nothing and cost a migration every time the shape of an annotation
+  /// changes.
+  static const _createLyricsCacheTable = '''
+    CREATE TABLE IF NOT EXISTS lyrics_cache (
+      cache_key         TEXT PRIMARY KEY,
+      genius_song_id    TEXT,
+      genius_url        TEXT,
+      match_tier        TEXT,
+      match_confidence  INTEGER,
+      plain_lyrics      TEXT,
+      synced_lyrics     TEXT,
+      annotations       TEXT,
+      lyrics_source     TEXT,
+      explicit_content  INTEGER NOT NULL DEFAULT 0,
+      fetched_at        INTEGER NOT NULL
     )
   ''';
 
@@ -1816,6 +1856,57 @@ class AppDatabase {
     }
   }
 
+  // ---------------------------------------------------------- lyrics cache
+
+  /// What was cached for [cacheKey], or null when nothing has been looked
+  /// up yet.
+  LyricsCacheEntry? lyricsCacheEntry(String cacheKey) {
+    final rows = _db.select(
+      'SELECT * FROM lyrics_cache WHERE cache_key = ?',
+      [cacheKey.trim().toLowerCase()],
+    );
+    return rows.isEmpty ? null : LyricsCacheEntry.fromRow(rows.first);
+  }
+
+  /// Stores [entry], replacing whatever was cached under the same key.
+  void saveLyricsCacheEntry(LyricsCacheEntry entry) {
+    _db.execute(
+      'INSERT INTO lyrics_cache (cache_key, genius_song_id, genius_url, '
+      'match_tier, match_confidence, plain_lyrics, synced_lyrics, '
+      'annotations, lyrics_source, explicit_content, fetched_at) '
+      'VALUES (?,?,?,?,?,?,?,?,?,?,?) '
+      'ON CONFLICT(cache_key) DO UPDATE SET '
+      'genius_song_id = excluded.genius_song_id, '
+      'genius_url = excluded.genius_url, '
+      'match_tier = excluded.match_tier, '
+      'match_confidence = excluded.match_confidence, '
+      'plain_lyrics = excluded.plain_lyrics, '
+      'synced_lyrics = excluded.synced_lyrics, '
+      'annotations = excluded.annotations, '
+      'lyrics_source = excluded.lyrics_source, '
+      'explicit_content = excluded.explicit_content, '
+      'fetched_at = excluded.fetched_at',
+      [
+        entry.cacheKey.trim().toLowerCase(),
+        entry.geniusSongId,
+        entry.geniusUrl,
+        entry.matchTier,
+        entry.matchConfidence,
+        entry.plainLyrics,
+        entry.syncedLyrics,
+        entry.annotations,
+        entry.lyricsSource,
+        entry.explicitContent ? 1 : 0,
+        entry.fetchedAt.millisecondsSinceEpoch,
+      ],
+    );
+  }
+
+  void deleteLyricsCacheEntry(String cacheKey) => _db.execute(
+        'DELETE FROM lyrics_cache WHERE cache_key = ?',
+        [cacheKey.trim().toLowerCase()],
+      );
+
   void updateArtworkPath(String id, String? artworkPath) => _db.execute(
         'UPDATE tracks SET artwork_path = ? WHERE id = ?',
         [artworkPath, id],
@@ -2332,6 +2423,79 @@ class ScannedFileState {
       stat.modified.millisecondsSinceEpoch == modifiedMs;
 }
 
+/// One row of `lyrics_cache`, as raw column values.
+///
+/// Deliberately not [SwayveLyrics] or `LyricsDocument` — this is the
+/// database's own idea of what it stores, and assembling it into the
+/// higher-level lyrics model is `LyricsService`'s job, in
+/// `lib/core/lyrics/lyrics_service.dart`, not this file's. Keeping the split
+/// is what lets the database layer stay ignorant of a package
+/// (`swayve_plugin_sdk`) it otherwise has no reason to import.
+class LyricsCacheEntry {
+  const LyricsCacheEntry({
+    required this.cacheKey,
+    required this.fetchedAt,
+    this.geniusSongId,
+    this.geniusUrl,
+    this.matchTier,
+    this.matchConfidence,
+    this.plainLyrics,
+    this.syncedLyrics,
+    this.annotations,
+    this.lyricsSource,
+    this.explicitContent = false,
+  });
+
+  /// Normalized `"artist|title"` — see `_createLyricsCacheTable`'s doc
+  /// comment for why this and neither [Track.hash] nor [Track.id].
+  final String cacheKey;
+
+  /// Genius's id for the verified match, when there was one good enough to
+  /// trust — null whenever only LRCLIB answered.
+  final String? geniusSongId;
+  final String? geniusUrl;
+
+  /// [MatchTier.name] of the Genius match, when there was one.
+  final String? matchTier;
+
+  /// The Genius match's 0-100 confidence, alongside [matchTier].
+  final int? matchConfidence;
+
+  final String? plainLyrics;
+
+  /// Raw LRC text, or a JSON-encoded list of `SwayveLyricLine.toJson()` —
+  /// whichever `LyricsService` chose to store; either way this row is
+  /// opaque about it and only `LyricsService` decodes it.
+  final String? syncedLyrics;
+
+  /// JSON-encoded `List<MappedAnnotation>`-shaped data, or null when no
+  /// annotations were ever fetched for this song.
+  final String? annotations;
+
+  /// Attribution string for the lyric text, e.g. `'LRCLIB'`.
+  final String? lyricsSource;
+
+  final bool explicitContent;
+
+  final DateTime fetchedAt;
+
+  static LyricsCacheEntry fromRow(Row row) => LyricsCacheEntry(
+        cacheKey: row['cache_key'] as String,
+        geniusSongId: row['genius_song_id'] as String?,
+        geniusUrl: row['genius_url'] as String?,
+        matchTier: row['match_tier'] as String?,
+        matchConfidence: row['match_confidence'] as int?,
+        plainLyrics: row['plain_lyrics'] as String?,
+        syncedLyrics: row['synced_lyrics'] as String?,
+        annotations: row['annotations'] as String?,
+        lyricsSource: row['lyrics_source'] as String?,
+        explicitContent: (row['explicit_content'] as int? ?? 0) != 0,
+        fetchedAt: DateTime.fromMillisecondsSinceEpoch(
+          row['fetched_at'] as int? ?? 0,
+        ),
+      );
+}
+
 /// Setting keys, kept in one place so both roles agree on spelling.
 abstract final class SettingKeys {
   /// The sandbox: the one folder the library lives in.
@@ -2479,6 +2643,33 @@ abstract final class SettingKeys {
   /// [artistLookup] gives: agreeing to send an album title to MusicBrainz is
   /// not agreeing to send every title in the library to somebody else.
   static const translateTitles = 'translate_titles';
+
+  /// Whether this device may ask Genius to verify a playing song and fetch
+  /// its crowd-sourced annotations. Off until asked for, like every other
+  /// lookup in here. Deliberately its own switch: agreeing to send a title
+  /// and artist to MusicBrainz is not agreeing to send the same to Genius.
+  /// Lyric *text* itself comes from LRCLIB, which needs no consent gate or
+  /// key — this switch and the token below only govern the annotations half.
+  static const lyricsLookup = 'lyrics_lookup';
+
+  /// The user's own free Genius Client Access Token (genius.com/api-clients).
+  /// Stored the same way `webdavUsername`/`webdavPassword` are — see those
+  /// for why this app keeps user-entered service credentials in the plain
+  /// settings table rather than `SecretStore` (which is Android-pairing-token
+  /// -only and a documented no-op on desktop).
+  static const geniusApiToken = 'genius_api_token';
+
+  /// Whether a synced or plain lyric line also gets an English translation
+  /// underneath it. Its own switch rather than a reuse of [translateTitles]:
+  /// a whole lyric line is a great deal more text than a title, and agreeing
+  /// to send titles is not agreeing to send lyrics.
+  static const translateLyrics = 'translate_lyrics';
+
+  /// Whether a lyric line also gets a romanization underneath it. Needs no
+  /// consent of its own — see `transliterations`, which this reads from: it
+  /// is a pure, offline, deterministic function of the text, nothing leaves
+  /// the device, and there is nothing here to ask permission for.
+  static const lyricsPronunciation = 'lyrics_pronunciation';
 
   /// Which of a song's names the interface shows — original, translated, or
   /// both. See `TitleDisplay`.

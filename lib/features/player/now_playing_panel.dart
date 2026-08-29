@@ -1,12 +1,17 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart' show SwayveLyrics;
 
 import '../../app/router.dart';
+import '../../core/lyrics/lyrics_service.dart';
 import '../../core/models/collections.dart';
 import '../../core/models/track.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
+import '../../core/widgets/adaptive.dart' show AdaptiveSpinner;
 import '../../design/design.dart';
 import '../library/like_actions.dart';
 import 'play_actions.dart';
@@ -172,6 +177,8 @@ class _Body extends StatelessWidget {
         _AboutTheArtist(track: track),
         const SizedBox(height: AppSpace.sm),
         _Details(track: track),
+        const SizedBox(height: AppSpace.sm),
+        _LyricsPreview(track: track),
         const SizedBox(height: AppSpace.sm),
         const _NextInQueue(),
       ],
@@ -469,6 +476,117 @@ class _DetailRow extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// A first taste of the lyrics, with a way straight into the full lyrics
+/// view.
+///
+/// Fetches independently of whatever the full-screen player is doing —
+/// [_Body]'s `key: ValueKey(track.id)` throws this whole widget away and
+/// rebuilds it fresh on every track change, so there is no stale-track guard
+/// to write here.
+class _LyricsPreview extends StatefulWidget {
+  const _LyricsPreview({required this.track});
+
+  final Track track;
+
+  @override
+  State<_LyricsPreview> createState() => _LyricsPreviewState();
+}
+
+class _LyricsPreviewState extends State<_LyricsPreview> {
+  LyricsOutcome? _outcome;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final outcome = await context.read<LyricsService>().lyricsFor(widget.track);
+    if (!mounted) return;
+    setState(() {
+      _outcome = outcome;
+      _loading = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lookupAllowed = context.read<LyricsService>().lookupAllowed;
+
+    return _Card(
+      label: 'Lyrics',
+      action: 'Open',
+      onTap: () => AppNavigator.openNowPlaying(context, openToLyrics: true),
+      child: _body(lookupAllowed),
+    );
+  }
+
+  Widget _body(bool lookupAllowed) {
+    final music = context.music;
+
+    if (_loading) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AdaptiveSpinner(size: 16, color: music.textSecondary),
+          const SizedBox(width: AppSpace.sm),
+          Text(
+            'Finding lyrics…',
+            style: AppType.metadata.copyWith(color: music.textSecondary),
+          ),
+        ],
+      );
+    }
+
+    final outcome = _outcome;
+    if (!lookupAllowed && outcome?.kind != LyricsOutcomeKind.found) {
+      return Text(
+        'Turn on lyrics lookups in Settings for Genius annotations.',
+        style: AppType.metadata.copyWith(color: music.textSecondary),
+      );
+    }
+
+    if (outcome == null || outcome.kind != LyricsOutcomeKind.found) {
+      return Text(
+        'No lyrics found.',
+        style: AppType.metadata.copyWith(color: music.textSecondary),
+      );
+    }
+
+    final lyrics = outcome.document!.lyrics;
+    final preview = _previewLines(lyrics);
+    return Text(
+      preview,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: AppType.metadata.copyWith(color: music.textSecondary),
+    );
+  }
+
+  static String _previewLines(SwayveLyrics lyrics) {
+    if (lyrics.isSynced) {
+      final lines = [
+        for (final line in lyrics.synced!)
+          if (line.text.trim().isNotEmpty) line.text,
+      ].take(2);
+      return lines.join('\n');
+    }
+
+    final plain = lyrics.plain;
+    if (plain != null && plain.isNotEmpty) {
+      final lines = [
+        for (final line in plain.split('\n'))
+          if (line.trim().isNotEmpty) line,
+      ].take(2);
+      return lines.join('\n');
+    }
+
+    return '';
   }
 }
 

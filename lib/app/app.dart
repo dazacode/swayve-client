@@ -8,6 +8,7 @@ import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
 
 import '../core/database/app_database.dart';
 import '../core/localization/translation_service.dart';
+import '../core/lyrics/lyrics_service.dart';
 import '../core/plugins/plugin_catalog.dart';
 import '../core/plugins/plugin_manager.dart';
 import '../core/search/plugin_catalog_gateway.dart';
@@ -155,6 +156,12 @@ class SwayveApp extends StatelessWidget {
         ChangeNotifierProvider<TranslationService>(
           create: (_) => TranslationService(database: database),
         ),
+        // Lyrics, LRCLIB and Genius alike. A plain class rather than a
+        // `ChangeNotifier` — nothing about a lookup is state this app needs to
+        // watch, only something Now Playing calls into — and cross-platform
+        // like the two above it, unlike [ArtistProfileService]: a lyrics view
+        // has to work wherever a song is playing, mobile included.
+        Provider<LyricsService>(create: (_) => LyricsService(database)),
         // The federated search, composed from the things that can answer a
         // query: this device's own library, every plugin that declares it can
         // search, and — only to name the computer an unstamped row came from —

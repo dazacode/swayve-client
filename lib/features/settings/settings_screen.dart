@@ -21,6 +21,7 @@ import 'conversion_settings_screen.dart';
 import 'diagnostics_screen.dart';
 import 'library_settings_screen.dart';
 import 'lookup_settings_screen.dart';
+import 'lyrics_settings_screen.dart';
 import 'plugins_settings_screen.dart';
 import 'settings_kit.dart';
 import 'sharing_settings_screen.dart';
@@ -145,6 +146,12 @@ class _MobileSettingsRoot extends StatelessWidget {
               label: 'Plugins',
               value: pluginCount == 0 ? 'None installed' : '$pluginCount installed',
               onTap: () => AppNavigator.openPlugins(context),
+            ),
+            SettingsNavRow(
+              icon: Icons.lyrics_rounded,
+              iconSeed: _topic(85),
+              label: 'Lyrics & Annotations',
+              onTap: () => AppNavigator.openLyricsSettings(context),
             ),
           ],
         ),
@@ -278,6 +285,11 @@ class _DesktopSettingsBodyState extends State<_DesktopSettingsBody> {
         label: 'Looking things up',
         icon: Icons.travel_explore_rounded,
         builder: (_) => const LookupSettingsScreen(),
+      ),
+      _DesktopCategory(
+        label: 'Lyrics & Annotations',
+        icon: Icons.lyrics_rounded,
+        builder: (_) => const LyricsSettingsScreen(embedded: true),
       ),
       _DesktopCategory(
         label: 'Converting for phones',

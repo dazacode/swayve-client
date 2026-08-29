@@ -28,6 +28,7 @@ import '../features/settings/appearance_settings_screen.dart';
 import '../features/settings/diagnostics_screen.dart';
 import '../features/settings/download_settings_screen.dart';
 import '../features/settings/library_sync_settings_screen.dart';
+import '../features/settings/lyrics_settings_screen.dart';
 import '../features/player/now_playing_screen.dart';
 import '../features/settings/plugins_settings_screen.dart';
 import '../features/settings/settings_screen.dart';
@@ -149,6 +150,14 @@ abstract final class AppNavigator {
   /// The Plugins screen: importing bundles and managing what's installed.
   static Future<void> openPlugins(BuildContext context) {
     return _push(context, _slideRoute((_) => const PluginsSettingsScreen()));
+  }
+
+  /// The Genius annotations switch and token, and where LRCLIB is explained
+  /// as needing neither. Reachable from both platforms, unlike most of the
+  /// "looking things up" settings — see `LyricsSettingsScreen`'s own doc
+  /// comment for why.
+  static Future<void> openLyricsSettings(BuildContext context) {
+    return _push(context, _slideRoute((_) => const LyricsSettingsScreen()));
   }
 
   static Future<void> openAppearance(BuildContext context) {
@@ -278,12 +287,17 @@ abstract final class AppNavigator {
   /// inside the player can start a track, and starting a track is what opens
   /// the player. Without this you would end up looking at the second copy of a
   /// screen you were already on.
-  static Future<void> openNowPlaying(BuildContext context) async {
+  static Future<void> openNowPlaying(
+    BuildContext context, {
+    bool openToLyrics = false,
+  }) async {
     if (_nowPlayingOpen) return;
     _nowPlayingOpen = true;
     try {
       await Navigator.of(context, rootNavigator: true).push(
-        _sheetRoute<void>((_) => const NowPlayingScreen()),
+        _sheetRoute<void>(
+          (_) => NowPlayingScreen(openToLyrics: openToLyrics),
+        ),
       );
     } finally {
       _nowPlayingOpen = false;

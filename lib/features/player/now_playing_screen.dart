@@ -9,6 +9,8 @@ import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
 
 import '../../app/router.dart';
 import '../../core/localization/translatable_text.dart';
+import '../../core/lyrics/genius_match.dart';
+import '../../core/lyrics/lyrics_service.dart';
 import '../../core/models/track.dart';
 import '../../core/plugins/plugin_catalog.dart';
 import '../../core/plugins/plugin_host_context.dart';
@@ -22,6 +24,7 @@ import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/common.dart' show showAppMessage;
 import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
+import 'lyrics_stage.dart';
 import 'queue_end_dig.dart';
 import 'queue_sheet.dart';
 import 'seek_hold.dart';
@@ -48,7 +51,11 @@ import 'watch_stage.dart';
 /// all start on the same vertical rule; the disc and the title are the two
 /// elements allowed to leave the page on the right.
 class NowPlayingScreen extends StatefulWidget {
-  const NowPlayingScreen({super.key});
+  const NowPlayingScreen({this.openToLyrics = false, super.key});
+
+  /// Whether this screen should open straight into the lyrics stage rather
+  /// than the record.
+  final bool openToLyrics;
 
   /// The widest the poster column is allowed to grow.
   ///
@@ -118,16 +125,24 @@ class NowPlayingScreen extends StatefulWidget {
   State<NowPlayingScreen> createState() => _NowPlayingScreenState();
 }
 
+/// Which of the three exclusive views this screen is showing.
+///
+/// A person should not be able to have the video and the lyrics on at once —
+/// "record vs video vs lyrics" is one choice, not two independent toggles —
+/// so this is a single mode rather than two booleans that could disagree.
+enum _Stage { record, video, lyrics }
+
 class _NowPlayingScreenState extends State<NowPlayingScreen> {
-  /// Whether this screen is showing the video rather than the record.
+  /// Which of [_Stage]'s three views is on screen.
   ///
-  /// A mode rather than "an embed is loaded", and the distinction is what makes
-  /// skipping work. Somebody who asked to watch has asked to *keep* watching:
-  /// the queue running on to the next song should bring up that song's video,
-  /// not drop them back onto a record they did not ask for. Holding the mode
-  /// separately from the embed is what lets the next video be resolved while
-  /// the mode stays put.
-  bool _watching = false;
+  /// A mode rather than "an embed is loaded" or "lyrics have arrived", and the
+  /// distinction is what makes skipping work. Somebody who asked to watch or
+  /// to read along has asked to *keep* doing that: the queue running on to
+  /// the next song should bring up that song's video or lyrics, not drop them
+  /// back onto a record they did not ask for. Holding the mode separately
+  /// from the embed and the lyrics fetch is what lets the next song's be
+  /// resolved while the mode stays put.
+  late _Stage _stage;
 
   /// The embed being watched, and the only way to drive it.
   PluginVideoController? _video;
@@ -137,6 +152,21 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
 
   bool _resolving = false;
   String? _videoError;
+
+  /// What the last completed lyrics lookup answered.
+  LyricsOutcome? _lyrics;
+
+  /// Which song [_lyrics] holds, so a skip is noticed — the same guard
+  /// [_videoFor] gives [_video].
+  String? _lyricsFor;
+
+  bool _loadingLyrics = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _stage = widget.openToLyrics ? _Stage.lyrics : _Stage.record;
+  }
 
   @override
   void dispose() {
@@ -174,19 +204,29 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
             );
   }
 
-  Future<void> _setWatching(bool watching, Track track) async {
+  /// Switches between the record, the video and the lyrics.
+  ///
+  /// [_Stage.record] is the only one of the three that can be reached
+  /// directly — a way back to it is what every other stage's own chrome
+  /// offers, mirroring how [_couldWatch] and the lyrics glyph are only ever
+  /// drawn from the record composition in the first place.
+  Future<void> _setStage(_Stage stage, Track track) async {
     Haptics.toggle();
-    if (!watching) {
+    if (stage == _Stage.record) {
       setState(() {
-        _watching = false;
+        _stage = _Stage.record;
         _videoError = null;
       });
       _dropVideo();
       return;
     }
 
-    setState(() => _watching = true);
-    await _ensureVideo(track);
+    setState(() => _stage = stage);
+    if (stage == _Stage.video) {
+      await _ensureVideo(track);
+    } else {
+      unawaited(_ensureLyrics(track));
+    }
   }
 
   /// Resolves the video for [track] and points the stage at it.
@@ -256,6 +296,67 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     _videoFor = null;
   }
 
+  /// Resolves lyrics for [track] and points the stage at them.
+  ///
+  /// Shaped exactly like [_ensureVideo]: called on entering the mode and
+  /// again whenever the queue moves while it is on, and cheap to call twice —
+  /// it returns immediately when what it already holds belongs to the song
+  /// being asked about.
+  Future<void> _ensureLyrics(Track track) async {
+    if (_lyricsFor == track.id && _lyrics != null) return;
+    if (_loadingLyrics) return;
+
+    setState(() => _loadingLyrics = true);
+
+    final outcome = await context.read<LyricsService>().lyricsFor(track);
+    if (!mounted) return;
+
+    setState(() {
+      _loadingLyrics = false;
+      _lyricsFor = track.id;
+      _lyrics = outcome;
+    });
+  }
+
+  /// The "not this song? pick another" override: searches Genius fresh and
+  /// lets the person choose which candidate the annotations should come from.
+  Future<void> _findDifferentLyricsMatch(
+    BuildContext context,
+    Track track,
+  ) async {
+    final matches = await context.read<LyricsService>().searchGeniusMatches(track);
+    if (!context.mounted) return;
+
+    if (matches.isEmpty) {
+      showAppMessage(context, 'No other matches found on Genius.');
+      return;
+    }
+
+    await showAdaptiveMenu(
+      context,
+      title: 'Choose the right song',
+      message: 'Ranked by how well each one matches the song playing.',
+      actions: [
+        for (final match in matches)
+          AdaptiveAction(
+            label: match.hit.title,
+            subtitle: match.hit.primaryArtistName,
+            onPressed: () => _useGeniusMatch(track, match),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _useGeniusMatch(Track track, GeniusMatch match) async {
+    final outcome =
+        await context.read<LyricsService>().useGeniusMatch(track, match);
+    if (!mounted) return;
+    setState(() {
+      _lyrics = outcome;
+      _lyricsFor = track.id;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     // The controller instance never changes; only what it reports does. Reading
@@ -279,27 +380,44 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
       );
     }
 
-    // The queue moved while the video was up. Asked for here rather than from
-    // a listener because this is where the current song is already known, and
-    // the call is a no-op unless it actually changed.
-    if (_watching && _videoFor != track.id) {
+    // The queue moved while the video or the lyrics were up. Asked for here
+    // rather than from a listener because this is where the current song is
+    // already known, and the call is a no-op unless it actually changed.
+    if (_stage == _Stage.video && _videoFor != track.id) {
       unawaited(_ensureVideo(track));
+    }
+    if (_stage == _Stage.lyrics && _lyricsFor != track.id) {
+      unawaited(_ensureLyrics(track));
     }
 
     // Watching is its own composition rather than this one with the record
     // swapped out. See `watch_stage.dart` — a video is the only thing on screen
     // worth looking at, and every mark drawn beside it competes with it.
     final watching = _video;
-    if (_watching && watching != null) {
+    if (_stage == _Stage.video && watching != null) {
       return WatchStage(
         controller: watching,
         track: track,
         resolving: _resolving,
         error: _videoError,
-        onBackToRecord: () => _setWatching(false, track),
+        onBackToRecord: () => _setStage(_Stage.record, track),
         onClose: () => Navigator.of(context).maybePop(),
         onNext: player.next,
         onPrevious: player.previous,
+      );
+    }
+
+    // Reading along is the same full takeover as watching, for the same
+    // reason — see `lyrics_stage.dart`. Shown immediately rather than only
+    // once the lookup lands, because [LyricsStage] owns its own loading state.
+    if (_stage == _Stage.lyrics) {
+      return LyricsStage(
+        track: track,
+        outcome: _lyricsFor == track.id ? _lyrics : null,
+        loading: _loadingLyrics || _lyricsFor != track.id,
+        player: player,
+        onBackToRecord: () => _setStage(_Stage.record, track),
+        onClose: () => Navigator.of(context).maybePop(),
       );
     }
 
@@ -343,10 +461,14 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                 // desktops, and for every song that came off a disk or a
                 // paired computer, the running head is exactly what it was.
                 onWatch: _couldWatch(track)
-                    ? () => _setWatching(true, track)
+                    ? () => _setStage(_Stage.video, track)
                     : null,
-                watching: _watching,
+                watching: _stage == _Stage.video,
                 resolving: _resolving,
+                // Unlike watching, lyrics carry their own consent prompt —
+                // see `lyrics_stage.dart` — so the glyph is offered for every
+                // song rather than only where a plugin has already said yes.
+                onLyrics: () => _setStage(_Stage.lyrics, track),
               ),
               Expanded(
                 child: wide
@@ -465,6 +587,15 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
             subtitle: 'Copies the song\'s page on the service it came from',
             icon: Icons.link_rounded,
             onPressed: () => _copyLink(context, url),
+          ),
+        // Only offered once a lookup has actually happened — before that
+        // there is nothing yet to override.
+        if (_lyrics != null)
+          AdaptiveAction(
+            label: 'Find different lyrics match',
+            subtitle: 'Choose a different song\'s annotations on Genius',
+            icon: Icons.lyrics_outlined,
+            onPressed: () => _findDifferentLyricsMatch(context, track),
           ),
         AdaptiveAction(
           label: player.sleepAt == null
@@ -702,6 +833,7 @@ class _Masthead extends StatelessWidget {
     required this.onWatch,
     required this.watching,
     required this.resolving,
+    required this.onLyrics,
   });
 
   final double gutter;
@@ -724,6 +856,12 @@ class _Masthead extends StatelessWidget {
 
   /// Whether the plugin is being asked for one right now.
   final bool resolving;
+
+  /// Switches to the lyrics view. Unlike [onWatch] this is never null while a
+  /// song is playing — the consent prompt for the Genius half lives inside
+  /// the stage itself, so there is no fact about the plugin to check before
+  /// offering it, and LRCLIB alone is always worth a look.
+  final VoidCallback onLyrics;
 
   @override
   Widget build(BuildContext context) {
@@ -776,6 +914,13 @@ class _Masthead extends StatelessWidget {
               toggled: watching,
               onPressed: resolving ? null : onWatch,
             ),
+          _Glyph(
+            icon: Icons.lyrics_rounded,
+            semanticLabel: 'Show lyrics',
+            iconSize: 22,
+            quiet: true,
+            onPressed: onLyrics,
+          ),
           _Glyph(
             icon: AppIcons.more,
             semanticLabel: 'More actions',
