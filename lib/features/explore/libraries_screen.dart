@@ -20,6 +20,7 @@ import '../../core/widgets/common.dart' hide SectionHeader;
 import '../../design/design.dart';
 import '../../desktop/desktop_controller.dart';
 import '../../mobile/mobile_controller.dart';
+import '../pairing/pair_and_sync.dart';
 import '../settings/plugins_settings_screen.dart' show addPlugin;
 
 /// Every source this player can reach, and the way to add another one.
@@ -134,7 +135,7 @@ class LibrariesScreen extends StatelessWidget {
                   SourceActionRow(
                     icon: Icons.add_rounded,
                     label: LibraryWords.connect,
-                    onTap: () => AppNavigator.openPairing(context),
+                    onTap: () => pairAndSync(context),
                   ),
                   SourceActionRow(
                     icon: Icons.extension_rounded,

@@ -22,6 +22,7 @@ import '../../mobile/mobile_controller.dart';
 import '../../mobile/sync/sync_run.dart';
 import '../explore/explore_screen.dart';
 import '../explore/libraries_screen.dart';
+import '../pairing/pair_and_sync.dart';
 import 'sync_setup_sheet.dart';
 
 /// The phone's sync details screen, reached from the status chip.
@@ -129,16 +130,7 @@ class _MobileSyncScreenState extends State<MobileSyncScreen> {
   /// has already saved — On device and Liked — so sending somebody there to
   /// pick out music they do not have yet would open an empty room.
   Future<void> _pair() async {
-    final paired = await AppNavigator.openPairing(context);
-    if (!paired || !mounted) return;
-
-    final mobile = context.read<MobileController>();
-    if (mobile.hasChosenSyncSetup) {
-      await mobile.refresh(autoDownload: mobile.autoSync);
-      return;
-    }
-
-    final choice = await showSyncSetupSheet(context);
+    final choice = await pairAndSync(context);
     if (choice != SyncSetupChoice.chooseManually || !mounted) return;
     await _openExplore(context);
   }

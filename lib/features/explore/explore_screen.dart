@@ -26,6 +26,7 @@ import '../../mobile/mobile_controller.dart';
 import '../import/import_music_screen.dart';
 import '../library/like_actions.dart';
 import '../library/track_list_view.dart';
+import '../pairing/pair_and_sync.dart';
 import '../player/play_actions.dart';
 import '../settings/plugins_settings_screen.dart' show addPlugin;
 import '../settings/title_display_controller.dart';
@@ -1309,7 +1310,7 @@ class _Browse extends StatelessWidget {
                 SourceActionRow(
                   icon: Icons.add_rounded,
                   label: LibraryWords.connect,
-                  onTap: () => AppNavigator.openPairing(context),
+                  onTap: () => pairAndSync(context),
                 ),
                 SourceActionRow(
                   icon: Icons.extension_rounded,

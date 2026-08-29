@@ -31,6 +31,7 @@ import '../desktop/metadata/artist_service.dart';
 import '../desktop/metadata/metadata_service.dart';
 import '../features/import/import_music_screen.dart';
 import '../features/onboarding/intro_flow.dart';
+import '../features/pairing/pair_and_sync.dart';
 import '../features/settings/plugins_settings_screen.dart' show addPlugin;
 import '../features/settings/title_display_controller.dart';
 import '../features/setup/setup_screen.dart' show openSetup;
@@ -736,7 +737,7 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
         // handed out from inside the flow would be dead by the time the
         // destination used it. These capture this one, which outlives it.
         onImportFromPhone: () => openImportMusic(context),
-        onConnectComputer: () => AppNavigator.openPairing(context),
+        onConnectComputer: () => pairAndSync(context),
         onExplorePlugins: () => addPlugin(context),
       );
     } else {
