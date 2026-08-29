@@ -33,6 +33,7 @@ import '../features/import/import_music_screen.dart';
 import '../features/onboarding/intro_flow.dart';
 import '../features/settings/plugins_settings_screen.dart' show addPlugin;
 import '../features/settings/title_display_controller.dart';
+import '../features/setup/setup_screen.dart' show openSetup;
 import '../main.dart' show applySystemBarsForGround;
 import '../mobile/mobile_controller.dart';
 import 'router.dart';
@@ -702,22 +703,31 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
   /// gesture — and never waits on the pairing, plugin or import flow they may
   /// have opened from it. Backing out of pairing lands in the working app, not
   /// at the start of an introduction they have already been through.
+  ///
+  /// Desktop gets the same two thesis pages and a different ending: a
+  /// computer only ever has one source, so [showDesktopIntro] replaces the
+  /// phone's three-way chooser with a single "let's find your music" that
+  /// opens [openSetup] — see `showDesktopIntro`'s own doc for why that is not
+  /// just `SourceChoice` again.
   Future<void> _introduceTheApp() async {
-    if (!widget.role.isMobile) return;
     final database = context.read<AppDatabase>();
     if (!introNeeded(database)) return;
 
     Log.info(LogSubsystem.ui, 'First-launch introduction shown');
-    await showIntro(
-      context,
-      // Closures rather than tearoffs, and the reason is load-bearing: the
-      // introduction pops itself before opening a destination, so a context
-      // handed out from inside the flow would be dead by the time the
-      // destination used it. These capture this one, which outlives it.
-      onImportFromPhone: () => openImportMusic(context),
-      onConnectComputer: () => AppNavigator.openPairing(context),
-      onExplorePlugins: () => addPlugin(context),
-    );
+    if (widget.role.isMobile) {
+      await showIntro(
+        context,
+        // Closures rather than tearoffs, and the reason is load-bearing: the
+        // introduction pops itself before opening a destination, so a context
+        // handed out from inside the flow would be dead by the time the
+        // destination used it. These capture this one, which outlives it.
+        onImportFromPhone: () => openImportMusic(context),
+        onConnectComputer: () => AppNavigator.openPairing(context),
+        onExplorePlugins: () => addPlugin(context),
+      );
+    } else {
+      await showDesktopIntro(context, onFindMusic: () => openSetup(context));
+    }
   }
 
   /// Offers the listening test once, on the first launch where it could

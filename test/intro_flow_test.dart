@@ -294,4 +294,79 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  group('the desktop ending', () {
+    String? foundMusic;
+
+    Widget desktopHost() => MultiProvider(
+          providers: [Provider<AppDatabase>.value(value: db)],
+          child: MaterialApp(
+            theme: AppTheme.dark(),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showDesktopIntro(
+                    context,
+                    onFindMusic: () async => foundMusic = 'found',
+                  ),
+                  child: const Text('Open the introduction'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+    setUp(() => foundMusic = null);
+
+    Future<void> openDesktopIntro(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1600, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(desktopHost());
+      await tester.tap(find.text('Open the introduction'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('reaches one answer instead of a three-way chooser',
+        (tester) async {
+      await openDesktopIntro(tester);
+      expect(find.text('YOUR MUSIC.\nYOUR SOURCES.\nONE PLAYER.'),
+          findsOneWidget);
+
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+
+      expect(find.text("LET'S FIND\nYOUR MUSIC."), findsOneWidget);
+      expect(find.text("WHERE'S YOUR\nMUSIC?"), findsNothing);
+      expect(find.text('On this phone'), findsNothing);
+    });
+
+    testWidgets("the one button leaves and opens what it was given",
+        (tester) async {
+      await openDesktopIntro(tester);
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text("Let's go"));
+      await tester.pumpAndSettle();
+
+      expect(foundMusic, 'found');
+      expect(introNeeded(db), isFalse);
+      expect(find.text('Open the introduction'), findsOneWidget);
+    });
+
+    testWidgets('skip still works on the desktop ending', (tester) async {
+      await openDesktopIntro(tester);
+      await tester.tap(find.text('Skip'));
+      await tester.pumpAndSettle();
+
+      expect(foundMusic, isNull);
+      expect(introNeeded(db), isFalse);
+    });
+  });
 }

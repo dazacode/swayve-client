@@ -57,6 +57,13 @@
 /// A destination left unset is not an error and not a dead end — the row still
 /// works, and it leaves the introduction and lands in the app, which is the
 /// same place "I'll do this later" goes.
+///
+/// ## The desktop half
+///
+/// [showDesktopIntro] is the same two thesis pages ending on one answer
+/// instead of three. A computer has exactly one source — a folder on itself —
+/// so [SourceChoice] would be asking a PC owner to pick between rows that do
+/// not apply to them; the ending is a single "let's find your music" instead.
 library;
 
 import 'dart:async';
@@ -133,21 +140,26 @@ Future<void> showIntro(
     _introRoute(
       context,
       IntroFlow(
-        onConnectComputer: onConnectComputer ?? _notWired,
-        onExplorePlugins: onExplorePlugins ?? _notWired,
-        onImportFromPhone: onImportFromPhone ?? _notWired,
+        onConnectComputer: onConnectComputer,
+        onExplorePlugins: onExplorePlugins,
+        onImportFromPhone: onImportFromPhone,
       ),
     ),
   );
 }
 
-/// What an unwired destination does, which is nothing at all.
+/// The desktop ending of the same first launch — see the wiring note at the
+/// top of this file.
 ///
-/// The row that called it has already marked the introduction as seen and left
-/// the flow, so "nothing" lands in the working app — the same place "I'll do
-/// this later" goes. A dead row that swallowed the tap and left somebody
-/// looking at the same screen would be the worse failure.
-Future<void> _notWired() async {}
+/// [context] holds the same requirements [showIntro] does.
+Future<void> showDesktopIntro(
+  BuildContext context, {
+  required IntroDestination onFindMusic,
+}) {
+  return Navigator.of(context, rootNavigator: true).push<void>(
+    _introRoute(context, IntroFlow(onFindMusic: onFindMusic)),
+  );
+}
 
 /// How the introduction arrives.
 ///
@@ -172,25 +184,34 @@ Route<void> _introRoute(BuildContext context, Widget child) {
 /// The introduction, as a widget.
 ///
 /// Usable on its own — the flow is a `PageView`, three pages and a footer, and
-/// it needs nothing but an [AppDatabase] above it — but [showIntro] is how the
-/// app should reach it, because the route it wants is part of the design.
+/// it needs nothing but an [AppDatabase] above it — but [showIntro] (or
+/// [showDesktopIntro]) is how the app should reach it, because the route it
+/// wants is part of the design.
 class IntroFlow extends StatefulWidget {
   const IntroFlow({
-    required this.onConnectComputer,
-    required this.onExplorePlugins,
-    required this.onImportFromPhone,
+    this.onConnectComputer,
+    this.onExplorePlugins,
+    this.onImportFromPhone,
+    this.onFindMusic,
     super.key,
   });
 
-  /// Pairing a PC or a server on the same network.
-  final IntroDestination onConnectComputer;
+  /// Pairing a PC or a server on the same network. Unused on the desktop
+  /// ending.
+  final IntroDestination? onConnectComputer;
 
   /// The plugin importer: a streaming service, brought in from a link or a
-  /// file.
-  final IntroDestination onExplorePlugins;
+  /// file. Unused on the desktop ending.
+  final IntroDestination? onExplorePlugins;
 
-  /// Taking in music files that are already on this phone.
-  final IntroDestination onImportFromPhone;
+  /// Taking in music files that are already on this phone. Unused on the
+  /// desktop ending.
+  final IntroDestination? onImportFromPhone;
+
+  /// The desktop ending's one answer: go and look at this computer's own
+  /// folders. Non-null is what tells this widget it is showing the desktop
+  /// ending in place of [SourceChoice] — see [showDesktopIntro].
+  final IntroDestination? onFindMusic;
 
   @override
   State<IntroFlow> createState() => _IntroFlowState();
@@ -256,17 +277,24 @@ class _IntroFlowState extends State<IntroFlow> {
   /// arrives, so the destination has nothing behind it but the shell — which is
   /// where somebody who changes their mind should end up, rather than back at
   /// page one of an introduction they have already read.
-  ///
-  /// The destination is not awaited. This flow is over the moment it pops, and
-  /// the future it hands back to [showIntro] says exactly that.
   void _leaveFor(IntroSource source) {
-    _leave();
     final destination = switch (source) {
       IntroSource.thisPhone => widget.onImportFromPhone,
       IntroSource.computer => widget.onConnectComputer,
       IntroSource.plugins => widget.onExplorePlugins,
       IntroSource.later => null,
     };
+    _leaveAndRun(destination);
+  }
+
+  /// Leaves, then runs whatever was chosen — or nothing, for "I'll do this
+  /// later" and for a destination nobody wired up.
+  ///
+  /// The destination is not awaited. This flow is over the moment it pops, and
+  /// the future it hands back to [showIntro]/[showDesktopIntro] says exactly
+  /// that.
+  void _leaveAndRun(IntroDestination? destination) {
+    _leave();
     if (destination != null) unawaited(destination());
   }
 
@@ -320,11 +348,18 @@ class _IntroFlowState extends State<IntroFlow> {
                       children: [
                         IntroThesisPage(gutter: gutter, columnWidth: width),
                         IntroNoAccountPage(gutter: gutter, columnWidth: width),
-                        SourceChoice(
-                          gutter: gutter,
-                          columnWidth: width,
-                          onChosen: _leaveFor,
-                        ),
+                        if (widget.onFindMusic case final onFindMusic?)
+                          _FindMusicPage(
+                            gutter: gutter,
+                            columnWidth: width,
+                            onContinue: () => _leaveAndRun(onFindMusic),
+                          )
+                        else
+                          SourceChoice(
+                            gutter: gutter,
+                            columnWidth: width,
+                            onChosen: _leaveFor,
+                          ),
                       ],
                     ),
                   ),
@@ -343,6 +378,63 @@ class _IntroFlowState extends State<IntroFlow> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The desktop ending: one answer, because a computer only ever has one.
+///
+/// [SourceChoice] asks "where's your music?" because a phone's music could
+/// genuinely be in any of three places. A computer's cannot — it is somewhere
+/// on this machine, or it does not exist yet — so this page does not ask a
+/// question at all. It says what happens next and offers the one button that
+/// starts it, the same shape [IntroNoAccountPage] already uses for a claim
+/// that needs no chooser under it.
+class _FindMusicPage extends StatelessWidget {
+  const _FindMusicPage({
+    required this.gutter,
+    required this.columnWidth,
+    required this.onContinue,
+  });
+
+  final double gutter;
+  final double columnWidth;
+  final VoidCallback onContinue;
+
+  @override
+  Widget build(BuildContext context) {
+    final music = context.music;
+
+    return IntroPageLayout(
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(gutter, AppSpace.xl, gutter, AppSpace.xl),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                "LET'S FIND\nYOUR MUSIC.",
+                style: AppType.heroFor(columnWidth),
+              ),
+              const SizedBox(height: AppSpace.lg),
+              Text(
+                'Point Swayve at the folders on this computer that already '
+                'hold your music, and it brings them together into one '
+                'library. A phone, a plugin or another library can join it '
+                'later, from Sync and Explore.',
+                style: AppType.body.copyWith(color: music.textSecondary),
+              ),
+              const SizedBox(height: AppSpace.xl),
+              AppButton(
+                label: "Let's go",
+                size: AppButtonSize.large,
+                expand: true,
+                onPressed: onContinue,
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

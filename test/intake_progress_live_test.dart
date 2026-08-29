@@ -4,11 +4,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:music_sync/core/database/app_database.dart';
 import 'package:music_sync/core/models/intake.dart';
+import 'package:music_sync/core/services/library_store.dart';
 import 'package:music_sync/design/design.dart';
 import 'package:music_sync/desktop/intake/intake_service.dart';
 import 'package:music_sync/desktop/intake/music_place.dart';
 import 'package:music_sync/features/setup/intake_progress_view.dart';
 import 'package:path/path.dart' as p;
+import 'package:provider/provider.dart';
 
 /// The progress screen against a transfer that is genuinely happening.
 ///
@@ -129,19 +131,26 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
+    final library = LibraryStore(db)..reload();
+
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.dark(),
         home: Scaffold(
           body: Padding(
             padding: const EdgeInsets.all(24),
-            child: IntakeProgressView(
-              batch: batch,
-              progress: finished,
-              destination: vault.path,
-              onStop: () {},
-              onDone: () {},
-              onUndo: null,
+            // The outcome screen reads the library's own shape once a run is
+            // done, same as the widget tests next door.
+            child: ChangeNotifierProvider<LibraryStore>.value(
+              value: library,
+              child: IntakeProgressView(
+                batch: batch,
+                progress: finished,
+                destination: vault.path,
+                onStop: () {},
+                onDone: () {},
+                onUndo: null,
+              ),
             ),
           ),
         ),

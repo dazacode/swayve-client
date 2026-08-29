@@ -61,6 +61,18 @@ String formatBytes(int bytes) {
 String pluralize(int count, String singular, [String? plural]) =>
     count == 1 ? '$count $singular' : '$count ${plural ?? '${singular}s'}';
 
+/// `1,284`. Four figures is where an unseparated number stops being read as a
+/// quantity and starts being read as an id.
+String formatCount(int value) {
+  final digits = value.abs().toString();
+  final buffer = StringBuffer(value < 0 ? '-' : '');
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) buffer.write(',');
+    buffer.write(digits[i]);
+  }
+  return buffer.toString();
+}
+
 /// Human-friendly relative time: `Just now`, `12 min ago`, `Yesterday`.
 String formatRelativeTime(DateTime when, {DateTime? now}) {
   final reference = now ?? DateTime.now();

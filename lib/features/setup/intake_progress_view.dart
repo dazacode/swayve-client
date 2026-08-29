@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/models/intake.dart';
+import '../../core/services/library_facts.dart';
+import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
 import '../../design/design.dart';
 import '../../desktop/intake/intake_service.dart';
@@ -411,6 +414,12 @@ class _Transferring extends StatelessWidget {
 }
 
 /// The tally, including the parts a progress bar is happy to forget.
+///
+/// Library-wide first, this-run second — the same ordering the phone's own
+/// "music already on this phone" flow uses (`import_music_screen.dart`'s
+/// `_Done`) and for the same reason: the sentence this whole flow exists to
+/// be able to end on is how big the library is now, not how many files this
+/// particular run happened to move.
 class _Outcome extends StatelessWidget {
   const _Outcome({required this.batch});
 
@@ -420,14 +429,33 @@ class _Outcome extends StatelessWidget {
   Widget build(BuildContext context) {
     final music = context.music;
     final verb = batch.mode == IntakeMode.move ? 'moved' : 'copied';
+    final facts = LibraryFacts.of(context.watch<LibraryStore>());
+    final sentence = facts.sentence;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
+          '${formatCount(facts.songs)} '
+          '${facts.songs == 1 ? 'song' : 'songs'} · '
+          '${formatCount(facts.albums)} '
+          '${facts.albums == 1 ? 'album' : 'albums'} · '
+          '${formatCount(facts.artists)} '
+          '${facts.artists == 1 ? 'artist' : 'artists'}',
+          style: AppType.section,
+        ),
+        if (sentence != null) ...[
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            sentence,
+            style: AppType.metadata.copyWith(color: music.textSecondary),
+          ),
+        ],
+        const SizedBox(height: AppSpace.xs),
+        Text(
           '${pluralize(batch.doneFiles, 'song')} $verb · '
           '${formatBytes(batch.doneBytes)}',
-          style: AppType.section,
+          style: AppType.metadata.copyWith(color: music.textSecondary),
         ),
         if (batch.roots.isNotEmpty) ...[
           const SizedBox(height: AppSpace.xs),

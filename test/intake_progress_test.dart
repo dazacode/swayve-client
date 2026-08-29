@@ -1,9 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:music_sync/core/database/app_database.dart';
 import 'package:music_sync/core/models/intake.dart';
+import 'package:music_sync/core/services/library_store.dart';
 import 'package:music_sync/design/design.dart';
 import 'package:music_sync/desktop/intake/intake_service.dart';
 import 'package:music_sync/features/setup/intake_progress_view.dart';
+import 'package:provider/provider.dart';
 
 /// Feedback while somebody's files are being moved.
 ///
@@ -215,10 +218,29 @@ void main() {
   });
 
   group('details', () {
+    late AppDatabase db;
+    late LibraryStore library;
+
+    setUp(() {
+      db = AppDatabase.openInMemory();
+      library = LibraryStore(db)..reload();
+    });
+
+    tearDown(() => db.dispose());
+
     Widget host(Widget child) => MaterialApp(
           theme: AppTheme.dark(),
           home: Scaffold(
-            body: Padding(padding: const EdgeInsets.all(24), child: child),
+            body: Padding(
+              padding: const EdgeInsets.all(24),
+              // The outcome screen reads the library's own shape once a run
+              // is done, same as `phone_import_test.dart`'s host does for the
+              // phone side of the same reveal.
+              child: ChangeNotifierProvider<LibraryStore>.value(
+                value: library,
+                child: child,
+              ),
+            ),
           ),
         );
 

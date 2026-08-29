@@ -8,6 +8,7 @@ import '../../core/database/app_database.dart';
 import '../../core/models/track.dart';
 import '../../core/services/app_paths.dart';
 import '../../core/services/app_role.dart';
+import '../../core/services/library_facts.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/adaptive.dart';
@@ -490,6 +491,9 @@ class _Done extends StatelessWidget {
     final width = MediaQuery.sizeOf(context).width;
     final music = context.music;
     final nothing = result.importedNothing;
+    final facts = nothing
+        ? null
+        : LibraryFacts.of(context.read<LibraryStore>()).sentence;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -508,14 +512,21 @@ class _Done extends StatelessWidget {
                 // the point: it says how big their library is now, not how many
                 // files they just handed over.
                 Text(
-                  '${_grouped(result.librarySongs)} '
+                  '${formatCount(result.librarySongs)} '
                   '${result.librarySongs == 1 ? 'song' : 'songs'} · '
-                  '${_grouped(result.libraryAlbums)} '
+                  '${formatCount(result.libraryAlbums)} '
                   '${result.libraryAlbums == 1 ? 'album' : 'albums'} · '
-                  '${_grouped(result.libraryArtists)} '
+                  '${formatCount(result.libraryArtists)} '
                   '${result.libraryArtists == 1 ? 'artist' : 'artists'}',
                   style: AppType.section,
                 ),
+                if (facts != null) ...[
+                  const SizedBox(height: AppSpace.xs),
+                  Text(
+                    facts,
+                    style: AppType.metadata.copyWith(color: music.textSecondary),
+                  ),
+                ],
                 const SizedBox(height: AppSpace.xs),
                 Text(
                   _thisRun(result),
@@ -569,23 +580,6 @@ class _Done extends StatelessWidget {
         '${result.skipped.length} skipped',
     ];
     return parts.join(' · ');
-  }
-
-  /// `1,284`.
-  ///
-  /// Written here rather than taken from `lib/core/utils/formatting.dart`,
-  /// which has no grouped-integer formatter and is not this feature's file to
-  /// add one to. Four figures is where an unseparated number stops being read
-  /// as a quantity and starts being read as an id, and this line is the one
-  /// place in the flow where the number is the point.
-  static String _grouped(int value) {
-    final digits = value.abs().toString();
-    final buffer = StringBuffer(value < 0 ? '-' : '');
-    for (var i = 0; i < digits.length; i++) {
-      if (i > 0 && (digits.length - i) % 3 == 0) buffer.write(',');
-      buffer.write(digits[i]);
-    }
-    return buffer.toString();
   }
 }
 

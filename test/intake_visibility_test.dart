@@ -17,6 +17,7 @@ import 'package:music_sync/desktop/intake/music_place.dart';
 import 'package:music_sync/features/setup/intake_progress_view.dart';
 import 'package:music_sync/features/setup/setup_controller.dart';
 import 'package:path/path.dart' as p;
+import 'package:provider/provider.dart';
 
 /// Whether somebody watching an intake can tell it is happening.
 ///
@@ -181,6 +182,16 @@ void main() {
   });
 
   group('the screen draws the phase it is in', () {
+    late AppDatabase visibilityDb;
+    late LibraryStore visibilityLibrary;
+
+    setUp(() {
+      visibilityDb = AppDatabase.openInMemory();
+      visibilityLibrary = LibraryStore(visibilityDb)..reload();
+    });
+
+    tearDown(() => visibilityDb.dispose());
+
     IntakeBatch batchOf(IntakeState state) => IntakeBatch(
           id: 'b1',
           mode: IntakeMode.copy,
@@ -236,16 +247,22 @@ void main() {
           home: Scaffold(
             body: Padding(
               padding: const EdgeInsets.all(24),
-              child: IntakeProgressView(
-                batch: batchOf(state),
-                progress: progress,
-                destination: r'D:\Swayve',
-                indexing: indexing,
-                indexedFiles: indexed,
-                indexTotal: indexTotal,
-                onStop: () {},
-                onDone: () {},
-                onUndo: null,
+              // The outcome screen reads the library's own shape once a run
+              // is done — see `intake_progress_test.dart`'s host for the
+              // same wiring.
+              child: ChangeNotifierProvider<LibraryStore>.value(
+                value: visibilityLibrary,
+                child: IntakeProgressView(
+                  batch: batchOf(state),
+                  progress: progress,
+                  destination: r'D:\Swayve',
+                  indexing: indexing,
+                  indexedFiles: indexed,
+                  indexTotal: indexTotal,
+                  onStop: () {},
+                  onDone: () {},
+                  onUndo: null,
+                ),
               ),
             ),
           ),

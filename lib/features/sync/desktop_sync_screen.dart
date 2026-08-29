@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../app/router.dart';
 import '../../core/services/library_store.dart';
@@ -34,10 +33,6 @@ class DesktopSyncScreen extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: AppSpace.xxl),
         children: [
           _ThisComputer(desktop: desktop, trackCount: library.trackCount),
-          if (desktop.pairingSession != null) ...[
-            const SizedBox(height: AppSpace.xl),
-            _PairingSection(desktop: desktop),
-          ],
           const SizedBox(height: AppSpace.xl),
           _PairedPhones(desktop: desktop),
           const SizedBox(height: AppSpace.xl),
@@ -83,10 +78,8 @@ class _ThisComputer extends StatelessWidget {
             const SizedBox(width: AppSpace.md),
             if (running)
               FilledButton(
-                onPressed: desktop.beginPairing,
-                child: Text(
-                  desktop.pairingSession == null ? 'Pair phone' : 'New code',
-                ),
+                onPressed: () => AppNavigator.openDesktopPairing(context),
+                child: const Text('Pair phone'),
               )
             else
               FilledButton(
@@ -131,106 +124,6 @@ class _ThisComputer extends StatelessWidget {
         // `DesktopController.warning` is deliberately not shown here: nothing
         // in the app surfaces it today, and a warning with no way to dismiss
         // it would sit on this screen for ever. See the note in the report.
-      ],
-    );
-  }
-}
-
-/// The code a phone is pointed at.
-class _PairingSection extends StatelessWidget {
-  const _PairingSection({required this.desktop});
-
-  final DesktopController desktop;
-
-  @override
-  Widget build(BuildContext context) {
-    final session = desktop.pairingSession;
-    final payload = desktop.pairingPayload;
-
-    if (session == null) return const SizedBox.shrink();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SectionHeader(title: 'Pair your phone', expressive: false),
-        const SizedBox(height: AppSpace.sm),
-        Text(
-          'Open Swayve on your phone and point it at this code.',
-          style: AppType.body.copyWith(color: context.music.textSecondary),
-        ),
-        const SizedBox(height: AppSpace.lg),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (payload != null)
-              // White on both grounds, because a QR code has to be: the
-              // scanner is reading dark modules against a light field and a
-              // quiet zone, and inverting it for the dark ground would produce
-              // a code some phones simply refuse. This one rectangle is a
-              // machine-readable object rather than a piece of the interface,
-              // which is why it is the only thing on the screen that does not
-              // take its colours from the ground.
-              Container(
-                padding: const EdgeInsets.all(AppSpace.sm),
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: AppRadii.allSmall,
-                ),
-                child: QrImageView(
-                  data: payload.encode(),
-                  size: 190,
-                  backgroundColor: Colors.white,
-                  padding: EdgeInsets.zero,
-                  errorCorrectionLevel: QrErrorCorrectLevel.M,
-                ),
-              )
-            else
-              Container(
-                width: 214,
-                height: 214,
-                decoration: BoxDecoration(
-                  color: context.music.surface,
-                  borderRadius: AppRadii.allSmall,
-                ),
-                alignment: Alignment.center,
-                padding: const EdgeInsets.all(AppSpace.md),
-                child: Text(
-                  'This computer is not on a network yet. Join your Wi‑Fi and '
-                  'the code appears here.',
-                  textAlign: TextAlign.center,
-                  style: AppType.metadata.copyWith(
-                    color: context.music.textSecondary,
-                  ),
-                ),
-              ),
-            const SizedBox(width: AppSpace.xl),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const UtilityLabel('Or type this code'),
-                  const SizedBox(height: AppSpace.xs),
-                  SelectableText(
-                    session.code.split('').join(' '),
-                    style: AppType.heading.copyWith(letterSpacing: 4),
-                  ),
-                  const SizedBox(height: AppSpace.md),
-                  Text(
-                    'Expires in ${formatDuration(session.remaining)}',
-                    style: AppType.caption.copyWith(
-                      color: context.music.textDisabled,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpace.md),
-                  TextButton(
-                    onPressed: desktop.cancelPairing,
-                    child: const Text('Cancel'),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
       ],
     );
   }
