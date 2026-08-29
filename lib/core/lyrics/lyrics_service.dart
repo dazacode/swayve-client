@@ -187,13 +187,30 @@ class LyricsService {
   /// The same ranked candidates [lyricsFor] would use internally, for a
   /// "find a different match" override picker. Returns an empty list when
   /// lookups are off or there is no token — there is nothing to search with.
+  ///
+  /// [MatchTier.weak] hits are dropped before they ever reach the picker.
+  /// Genius's search is a text index rather than this app's scorer — see
+  /// [matchGeniusSong]'s own doc comment — and it will hand back a "50 best
+  /// albums of 2018" community ranking page alongside a real song whenever
+  /// both happen to name the same artist. [useGeniusMatch]'s doc comment
+  /// already trusts whatever a person actually picks regardless of tier;
+  /// this only keeps confidently-wrong pages off the list they're picking
+  /// from. Weak rather than [_minimumAnnotationTier]'s stricter `likely`
+  /// floor, because this picker exists precisely for the borderline cases
+  /// the automatic path wasn't sure enough to trust on its own — narrowing
+  /// it to the same bar the automatic path already clears would leave
+  /// nothing here for a person to actually choose between.
   Future<List<GeniusMatch>> searchGeniusMatches(Track track) async {
     final token = geniusToken;
     if (!lookupAllowed || token == null) return const [];
 
     final client = _geniusClientFactory(token);
     try {
-      return await matchGeniusSong(track, client);
+      final matches = await matchGeniusSong(track, client);
+      return [
+        for (final match in matches)
+          if (match.score.tier != MatchTier.weak) match,
+      ];
     } on GeniusException {
       return const [];
     } finally {

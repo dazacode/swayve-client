@@ -10,6 +10,7 @@ library;
 import '../metadata/resolver/confidence_scorer.dart';
 import '../metadata/resolver/metadata_candidate.dart';
 import '../metadata/resolver/metadata_query.dart';
+import '../metadata/resolver/normalization.dart';
 import '../models/track.dart';
 import 'genius_client.dart';
 import 'genius_models.dart';
@@ -30,7 +31,17 @@ class GeniusMatch {
 /// Genius search answers with an empty list, which is a normal outcome, not
 /// a failure worth throwing over.
 Future<List<GeniusMatch>> matchGeniusSong(Track track, GeniusClient client) async {
-  final hits = await client.search('${track.artist} ${track.title}');
+  // Genius's search is a text index, not this app's scorer — it ranks on
+  // the query's own words, so a query still carrying "(feat. Travis
+  // Scott)" or "(Version 1)" is a query about three things instead of one,
+  // and a Genius Community ranking page that happens to name the same
+  // guest or album can out-rank the real song in Genius's own top results
+  // before this app's scoring ever gets a look at them. [extractVersion]
+  // already exists to solve exactly this shape of problem for the
+  // resolver; reusing it here — rather than sending [track.title]
+  // unmangled — is what keeps the real song reachable in the first place.
+  final title = extractVersion(track.title).core;
+  final hits = await client.search('${track.artist} $title');
   return scoreHits(track, hits);
 }
 
