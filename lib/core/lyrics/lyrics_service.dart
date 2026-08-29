@@ -40,12 +40,26 @@ import 'genius_match.dart';
 import 'genius_models.dart';
 import 'lrc_parser.dart';
 import 'lrclib_client.dart';
+import 'lrclib_match.dart';
 import 'lyrics_document.dart';
 
 /// Below this tier a Genius match is not trusted enough to spend a
 /// `referents` call on — see [LyricsService.lyricsFor]'s doc comment for why
 /// LRCLIB's own lyrics are shown regardless of where this line falls.
 const MatchTier _minimumAnnotationTier = MatchTier.likely;
+
+/// Below this tier, an LRCLIB *search* hit is not trusted as the song
+/// playing — see [LyricsService._fetchLrclibSafely]'s doc comment.
+///
+/// Deliberately the same bar [_minimumAnnotationTier] uses, and for a
+/// stricter reason than that one has: a Genius mismatch at worst attaches
+/// the wrong song's commentary underneath lyrics that are already right, and
+/// a person can see that happened. An LRCLIB search mismatch replaces the
+/// lyrics themselves with a different song's — silently, with nothing on
+/// screen to say the words don't belong to what's playing — so this asks for
+/// the same confidence [LrclibClient.get]'s own exact match effectively
+/// guarantees for free.
+const MatchTier _minimumLrclibSearchTier = MatchTier.likely;
 
 /// How a lookup turned out.
 enum LyricsOutcomeKind {
@@ -361,15 +375,41 @@ class LyricsService {
     return LyricsOutcome.found(document);
   }
 
+  /// Tries LRCLIB's exact lookup first, then its fuzzy search once that
+  /// comes back with nothing.
+  ///
+  /// [LrclibClient.get] is a single cheap round trip and is right for most
+  /// of a well-tagged, English-language library — which is why it stays
+  /// first rather than being replaced. But it 404s the instant
+  /// `artist_name`/`track_name`/`album_name` don't line up almost exactly
+  /// with whatever string LRCLIB itself stored, and that happens far more
+  /// than "LRCLIB genuinely has nothing" for a lot of real libraries: a
+  /// Japanese artist tagged in kana locally against romaji on LRCLIB (or the
+  /// other way round), an album LRCLIB filed as a different edition, a
+  /// duration a couple of seconds off. [LrclibClient.search] is the same
+  /// fuzzy index LRCLIB's own web search uses — the thing that actually
+  /// found those songs in the first place — scored through
+  /// [scoreLrclibHits] exactly the way a Genius hit is, and only trusted at
+  /// [_minimumLrclibSearchTier] or better.
   Future<LrclibTrack?> _fetchLrclibSafely(Track track) async {
     try {
-      return await _lrclib.get(
+      final exact = await _lrclib.get(
         artist: track.artist,
         title: track.title,
         album: track.album,
         durationSeconds:
             track.duration.inSeconds == 0 ? null : track.duration.inSeconds,
       );
+      if (exact != null) return exact;
+
+      final hits = await _lrclib.search(artist: track.artist, title: track.title);
+      final matches = scoreLrclibHits(track, hits);
+      final best = matches.isEmpty ? null : matches.first;
+      // Same "higher index is a worse tier" reading _lyricsWithGenius uses.
+      if (best == null || best.score.tier.index > _minimumLrclibSearchTier.index) {
+        return null;
+      }
+      return best.result.asTrack;
     } on LrclibException {
       return null;
     }
