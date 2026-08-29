@@ -709,9 +709,23 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
   /// phone's three-way chooser with a single "let's find your music" that
   /// opens [openSetup] — see `showDesktopIntro`'s own doc for why that is not
   /// just `SourceChoice` again.
+  ///
+  /// A desktop that already has a folder is never shown it at all. This flag
+  /// did not exist before the desktop half of the introduction did, so every
+  /// existing desktop install reads as "never introduced" the first time this
+  /// build runs — and a library that is already sitting there does not need
+  /// "let's find your music" said to it, only the app it already has. Marked
+  /// seen rather than left to ask again next launch, because the honest
+  /// reading is that this person was onboarded already, just by an older
+  /// build that had nothing to show them.
   Future<void> _introduceTheApp() async {
     final database = context.read<AppDatabase>();
     if (!introNeeded(database)) return;
+
+    if (widget.role.isDesktop && context.read<DesktopController>().hasFolder) {
+      markIntroSeen(database);
+      return;
+    }
 
     Log.info(LogSubsystem.ui, 'First-launch introduction shown');
     if (widget.role.isMobile) {
