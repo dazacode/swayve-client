@@ -13,7 +13,6 @@ import '../core/models/track.dart';
 import '../core/utils/touch.dart';
 import '../features/albums/album_detail_screen.dart';
 import '../features/albums/albums_screen.dart';
-import '../features/artists/artist_about_screen.dart';
 import '../features/artists/artist_detail_screen.dart';
 import '../features/artists/artists_screen.dart';
 import '../features/explore/explore_screen.dart';
@@ -26,7 +25,6 @@ import '../features/metadata/track_editor_screen.dart';
 import '../features/pairing/pairing_screen.dart';
 import '../features/settings/about_settings_screen.dart';
 import '../features/settings/appearance_settings_screen.dart';
-import '../features/settings/artist_notifications_settings_screen.dart';
 import '../features/settings/diagnostics_screen.dart';
 import '../features/settings/download_settings_screen.dart';
 import '../features/settings/library_sync_settings_screen.dart';
@@ -146,17 +144,6 @@ abstract final class AppNavigator {
     return _push(context, _slideRoute((_) => const SoundSettingsScreen()));
   }
 
-  /// The global concert/release toggles and the per-artist rows underneath
-  /// them. Reachable from both platforms, like [openLyricsSettings] — a
-  /// followed artist's notifications are a personal preference, not a
-  /// desktop-only library operation.
-  static Future<void> openArtistNotificationSettings(BuildContext context) {
-    return _push(
-      context,
-      _slideRoute((_) => const ArtistNotificationsSettingsScreen()),
-    );
-  }
-
   static Future<void> openDownloads(BuildContext context) {
     return _push(context, _slideRoute((_) => const DownloadSettingsScreen()));
   }
@@ -235,16 +222,6 @@ abstract final class AppNavigator {
     return _push(
       context,
       _slideRoute((_) => ArtistEditorScreen(artistKey: artist.key)),
-    );
-  }
-
-  /// Everything about an artist that doesn't fit on their own poster page:
-  /// biography, MusicBrainz facts, aliases, relationships and external
-  /// links. See `ArtistAboutScreen`'s own doc comment.
-  static Future<void> openArtistAbout(BuildContext context, Artist artist) {
-    return _push(
-      context,
-      _slideRoute((_) => ArtistAboutScreen(artistKey: artist.key)),
     );
   }
 
