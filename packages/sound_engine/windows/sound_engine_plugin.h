@@ -53,6 +53,12 @@ class SoundEnginePlugin : public flutter::Plugin {
   void EmitCurrentRoute();
   void TickPlayers();
 
+  // The level-meter timer, running only while something is listening on
+  // `sound_levels` — see the event channel's stream handler.
+  void StartLevelsTimer();
+  void StopLevelsTimer();
+  void EmitLevels();
+
   // Learns which window the delegate is actually attached to, and moves the
   // tick timer onto it. Guessing this from the view's HWND gets a different
   // window, whose messages nobody is listening to.
@@ -73,10 +79,13 @@ class SoundEnginePlugin : public flutter::Plugin {
   std::unique_ptr<flutter::EventSink<flutter::EncodableValue>> route_sink_;
   std::unique_ptr<OutputDeviceWatcher> watcher_;
 
+  std::unique_ptr<flutter::EventSink<flutter::EncodableValue>> levels_sink_;
+
   // Read by the Core Audio callback thread, so it must be atomic.
   std::atomic<HWND> window_{nullptr};
   int window_proc_id_ = -1;
   bool timer_running_ = false;
+  bool levels_timer_running_ = false;
   flutter::PluginRegistrarWindows* registrar_ = nullptr;
 };
 

@@ -188,6 +188,13 @@ class SoundEnginePluginImpl {
       fl_value_set_string_take(
           result, "sampleRate",
           rate > 0 ? fl_value_new_float(rate) : fl_value_new_null());
+      // The level-meter tap is ported (see dsp_chain.h/.cc) and SetLevelProgram
+      // below is real, but nothing here yet emits it over a `sound_levels`
+      // event channel — this platform isn't exercised through the app's own
+      // UI yet. Reported false rather than true-with-no-events, so the app
+      // never shows a visualiser entry point that would sit there silent.
+      fl_value_set_string_take(result, "supportsLevels", fl_value_new_bool(false));
+      fl_value_set_string_take(result, "maxLevelBands", fl_value_new_int(0));
       fl_method_call_respond_success(method_call, result, nullptr);
       return;
     }
@@ -231,6 +238,21 @@ class SoundEnginePluginImpl {
 
       chain_.SetProgram(coefficients, band_count, gain, Doubles(args, "crossfeed"),
                         Doubles(args, "limiter"), bypass);
+      fl_method_call_respond_success(method_call, nullptr, nullptr);
+      return;
+    }
+
+    if (method == "setLevelMeter" && has_map) {
+      // Accepted and applied even though `probe` currently says
+      // supportsLevels: false — see that branch's comment. Nothing calls
+      // this yet, since the Dart side never sends it without the capability
+      // flag, but the native half is ready for when a `sound_levels` event
+      // channel is wired up here.
+      const std::vector<double> coefficients = Doubles(args, "coefficients");
+      int band_count = 0;
+      FlValue* band_value = fl_value_lookup_string(args, "bandCount");
+      if (band_value != nullptr) band_count = static_cast<int>(AsInt64(band_value, 0));
+      chain_.SetLevelProgram(coefficients, band_count);
       fl_method_call_respond_success(method_call, nullptr, nullptr);
       return;
     }

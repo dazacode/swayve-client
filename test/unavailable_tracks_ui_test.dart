@@ -8,8 +8,10 @@ import 'package:music_sync/core/models/track.dart';
 import 'package:music_sync/core/services/app_paths.dart';
 import 'package:music_sync/core/services/app_role.dart';
 import 'package:music_sync/core/services/device_identity.dart';
+import 'package:music_sync/core/audio/level_envelope.dart';
 import 'package:music_sync/core/services/library_store.dart';
 import 'package:music_sync/core/services/player_controller.dart';
+import 'package:music_sync/core/services/sound_controller.dart';
 import 'package:music_sync/design/design.dart';
 import 'package:music_sync/features/library/track_list_view.dart';
 import 'package:music_sync/mobile/mobile_controller.dart';
@@ -29,6 +31,7 @@ void main() {
   late LibraryStore library;
   late PlayerController player;
   late MobileController mobile;
+  late SoundController sound;
 
   Track song(String id, {required String title, String? localPath}) {
     return Track(
@@ -79,10 +82,12 @@ void main() {
     // would go hunting for a computer that does not exist and take the whole
     // subnet sweep to find that out.
     await mobile.loadDevices();
+    sound = SoundController(database: db);
   });
 
   tearDown(() {
     player.dispose();
+    sound.dispose();
     db.dispose();
     try {
       sandbox.deleteSync(recursive: true);
@@ -99,6 +104,8 @@ void main() {
         ChangeNotifierProvider<LibraryStore>.value(value: library),
         ChangeNotifierProvider<PlayerController>.value(value: player),
         ChangeNotifierProvider<MobileController>.value(value: mobile),
+        ChangeNotifierProvider<SoundController>.value(value: sound),
+        ChangeNotifierProvider<LevelEnvelope>(create: (_) => LevelEnvelope(sound: sound)),
       ],
       child: MediaQuery(
         data: const MediaQueryData(size: Size(420, 800)),

@@ -26,6 +26,7 @@ import os
 final class DspChain {
   static let maxBands = 10
   static let maxChannels = 8
+  static let maxLevelBands = 8
   private static let coefficientsPerBand = 5
 
   /// Live program. Touched only by the audio thread.
@@ -78,15 +79,66 @@ final class DspChain {
     return pointer
   }()
 
+  // MARK: - Level meter
+  //
+  // An independent listening tap — see `process(buffers:frameCount:)`, which
+  // runs this regardless of `isEnabled`/`activeBypass`. Not folded into the
+  // program above on purpose: that one is gated on both, and this must not be
+  // — a listener with the equaliser switched off has not asked to lose the
+  // visualiser too.
+
+  private var levelActiveBandCount = 0
+  private var levelActiveCoefficients = [Double](repeating: 0,
+                                                 count: maxLevelBands * coefficientsPerBand)
+  private var levelPendingBandCount = 0
+  private var levelPendingCoefficients = [Double](repeating: 0,
+                                                  count: maxLevelBands * coefficientsPerBand)
+  private var levelHasPending = false
+
+  /// Mono filter memory — the level meter watches a downmix, not the stereo
+  /// image, so one sample of state per band rather than one per channel.
+  private var levelState = [Double](repeating: 0, count: maxLevelBands * 2)
+
+  private var latestOverall = 0.0
+  private var latestBands: [Double] = []
+
+  private let levelProgramLock: UnsafeMutablePointer<os_unfair_lock> = {
+    let pointer = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
+    pointer.initialize(to: os_unfair_lock())
+    return pointer
+  }()
+
+  private let levelReadingLock: UnsafeMutablePointer<os_unfair_lock> = {
+    let pointer = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
+    pointer.initialize(to: os_unfair_lock())
+    return pointer
+  }()
+
+  struct LevelReading {
+    var overall = 0.0
+    var bands: [Double] = []
+  }
+
   deinit {
     lock.deinitialize(count: 1)
     lock.deallocate()
+    levelProgramLock.deinitialize(count: 1)
+    levelProgramLock.deallocate()
+    levelReadingLock.deinitialize(count: 1)
+    levelReadingLock.deallocate()
   }
 
   /// Whether the chain is in circuit. Read on the audio thread; a plain Bool is
   /// fine because a torn read of a Bool is not a thing that happens, and being
   /// one buffer late to a bypass is inaudible.
   var isEnabled = false
+
+  /// Whether anything is actually listening on `sound_levels` right now —
+  /// set by the plugin from its event channel's own listen/cancel, so the
+  /// audio thread does zero metering work while the visualiser is closed. A
+  /// plain Bool for the same reason `isEnabled` is: a torn read is not a
+  /// thing that happens, and being one buffer late is inaudible/invisible.
+  var isLevelMeteringEnabled = false
 
   // MARK: - Main thread
 
@@ -120,6 +172,30 @@ final class DspChain {
     pendingLimiterRelease = limiter.count > 1 ? limiter[1] : 0
     hasPending = true
     os_unfair_lock_unlock(lock)
+  }
+
+  /// Hands over a new level-meter filter bank. Same shape as [setProgram].
+  func setLevelProgram(coefficients: [Double], bandCount: Int) {
+    let bands = max(0, min(min(bandCount,
+                               coefficients.count / Self.coefficientsPerBand),
+                           Self.maxLevelBands))
+
+    os_unfair_lock_lock(levelProgramLock)
+    for index in 0..<(bands * Self.coefficientsPerBand) {
+      levelPendingCoefficients[index] = coefficients[index]
+    }
+    levelPendingBandCount = bands
+    levelHasPending = true
+    os_unfair_lock_unlock(levelProgramLock)
+  }
+
+  /// One reading. Safe to call from any thread — off the audio thread, unlike
+  /// everything else in this file.
+  func latestLevels() -> LevelReading {
+    os_unfair_lock_lock(levelReadingLock)
+    let reading = LevelReading(overall: latestOverall, bands: latestBands)
+    os_unfair_lock_unlock(levelReadingLock)
+    return reading
   }
 
   /// Called when the tap is (re)prepared with a given format.
@@ -176,6 +252,15 @@ final class DspChain {
   /// Runs the whole chain over one buffer list, in place.
   func process(buffers: UnsafeMutableAudioBufferListPointer, frameCount: Int) {
     adoptPendingIfReady()
+
+    // Independent of isEnabled/activeBypass below — see the level-meter
+    // section's doc comment. Taken before this chain's own gain stage, so
+    // the reading describes the signal as it arrived rather than as this
+    // listener chose to shape it.
+    let levelChannels = min(min(buffers.count, channelCount), Self.maxChannels)
+    if isLevelMeteringEnabled, frameCount > 0, levelChannels > 0 {
+      processLevels(buffers: buffers, frameCount: frameCount, channelCount: levelChannels)
+    }
 
     guard isEnabled, !activeBypass, frameCount > 0 else { return }
     let count = min(min(buffers.count, channelCount), Self.maxChannels)
@@ -287,5 +372,76 @@ final class DspChain {
         channelSamples[frame] = min(max(channelSamples[frame], -1), 1)
       }
     }
+  }
+
+  /// Picks up any waiting level-meter program without ever blocking. Same
+  /// discipline as [adoptPendingIfReady].
+  private func adoptLevelPendingIfReady() {
+    guard os_unfair_lock_trylock(levelProgramLock) else { return }
+    if levelHasPending {
+      for index in 0..<(levelPendingBandCount * Self.coefficientsPerBand) {
+        levelActiveCoefficients[index] = levelPendingCoefficients[index]
+      }
+      levelActiveBandCount = levelPendingBandCount
+      levelHasPending = false
+    }
+    os_unfair_lock_unlock(levelProgramLock)
+  }
+
+  /// A mono downmix, run through the level-meter's own bank and reduced to
+  /// one overall peak plus a per-band RMS for this buffer. Published for
+  /// [latestLevels] to pick up.
+  private func processLevels(buffers: UnsafeMutableAudioBufferListPointer,
+                             frameCount: Int, channelCount: Int) {
+    adoptLevelPendingIfReady()
+
+    var peak = 0.0
+    var sumSq = [Double](repeating: 0, count: max(1, levelActiveBandCount))
+    let bandCount = levelActiveBandCount
+
+    levelActiveCoefficients.withUnsafeBufferPointer { coefficients in
+      levelState.withUnsafeMutableBufferPointer { memory in
+        for frame in 0..<frameCount {
+          var mono = 0.0
+          var counted = 0
+          for channel in 0..<channelCount {
+            guard let channelSamples = samples(buffers, channel) else { continue }
+            mono += Double(channelSamples[frame])
+            counted += 1
+          }
+          guard counted > 0 else { continue }
+          mono /= Double(counted)
+          peak = max(peak, abs(mono))
+
+          for band in 0..<bandCount {
+            let c = band * Self.coefficientsPerBand
+            let b0 = coefficients[c]
+            let b1 = coefficients[c + 1]
+            let b2 = coefficients[c + 2]
+            let a1 = coefficients[c + 3]
+            let a2 = coefficients[c + 4]
+
+            let s = band * 2
+            let output = b0 * mono + memory[s]
+            memory[s] = b1 * mono - a1 * output + memory[s + 1]
+            memory[s + 1] = b2 * mono - a2 * output
+            sumSq[band] += output * output
+          }
+        }
+      }
+    }
+
+    var bands = [Double](repeating: 0, count: bandCount)
+    for band in 0..<bandCount {
+      bands[band] = (sumSq[band] / Double(frameCount)).squareRoot()
+    }
+
+    // trylock, never lock — same reasoning as adoptPendingIfReady. A skipped
+    // publish is invisible: the polling timer that reads latestLevels() picks
+    // up the next buffer's reading a few milliseconds later.
+    guard os_unfair_lock_trylock(levelReadingLock) else { return }
+    latestOverall = peak
+    latestBands = bands
+    os_unfair_lock_unlock(levelReadingLock)
   }
 }

@@ -86,6 +86,14 @@ double DspChain::Filter(int channel, double sample) {
 void DspChain::Process(float* samples, int frame_count, int channel_count) {
   AdoptPendingIfReady();
 
+  // Independent of enabled_/bypass below — see the class doc comment. Taken
+  // before this chain's own gain stage, so the reading describes the signal
+  // as it arrived rather than as this listener chose to shape it. Gated on
+  // level_metering_enabled_ so this costs nothing while nobody is watching.
+  if (samples != nullptr && level_metering_enabled_.load()) {
+    ProcessLevels(samples, frame_count, channel_count);
+  }
+
   if (!enabled_.load() || active_.bypass || samples == nullptr) return;
   const int channels = std::min(channel_count, kMaxChannels);
   if (channels <= 0 || frame_count <= 0) return;
@@ -150,6 +158,95 @@ void DspChain::Process(float* samples, int frame_count, int channel_count) {
           static_cast<float>(std::clamp(values[channel], -1.0, 1.0));
     }
   }
+}
+
+// ------------------------------------------------------------- level meter
+
+void DspChain::SetLevelProgram(const std::vector<double>& coefficients,
+                                int band_count) {
+  LevelProgram next;
+  next.band_count = std::clamp(
+      std::min(band_count,
+               static_cast<int>(coefficients.size() / kCoefficientsPerBand)),
+      0, kMaxLevelBands);
+
+  for (int index = 0; index < next.band_count * kCoefficientsPerBand; ++index) {
+    next.coefficients[index] = coefficients[index];
+  }
+
+  std::lock_guard<std::mutex> guard(level_program_mutex_);
+  level_pending_ = next;
+  level_has_pending_ = true;
+}
+
+void DspChain::AdoptLevelPendingIfReady() {
+  std::unique_lock<std::mutex> guard(level_program_mutex_, std::try_to_lock);
+  if (!guard.owns_lock() || !level_has_pending_) return;
+  level_active_ = level_pending_;
+  level_has_pending_ = false;
+}
+
+double DspChain::FilterLevelBand(int band, double sample) {
+  const int c = band * kCoefficientsPerBand;
+  const double b0 = level_active_.coefficients[c];
+  const double b1 = level_active_.coefficients[c + 1];
+  const double b2 = level_active_.coefficients[c + 2];
+  const double a1 = level_active_.coefficients[c + 3];
+  const double a2 = level_active_.coefficients[c + 4];
+
+  const int s = band * 2;
+  const double output = b0 * sample + level_state_[s];
+  level_state_[s] = b1 * sample - a1 * output + level_state_[s + 1];
+  level_state_[s + 1] = b2 * sample - a2 * output;
+  return output;
+}
+
+void DspChain::ProcessLevels(const float* samples, int frame_count,
+                              int channel_count) {
+  AdoptLevelPendingIfReady();
+  if (channel_count <= 0 || frame_count <= 0) return;
+
+  // A mono downmix: a visual reacting to loudness has no use for the stereo
+  // image, and running the bands once instead of per-channel is a fraction
+  // of the cost.
+  double peak = 0;
+  std::array<double, kMaxLevelBands> sum_sq{};
+
+  for (int frame = 0; frame < frame_count; ++frame) {
+    const int base = frame * channel_count;
+    double mono = 0;
+    for (int channel = 0; channel < channel_count; ++channel) {
+      mono += samples[base + channel];
+    }
+    mono /= channel_count;
+    peak = std::max(peak, std::abs(mono));
+
+    for (int band = 0; band < level_active_.band_count; ++band) {
+      const double filtered = FilterLevelBand(band, mono);
+      sum_sq[band] += filtered * filtered;
+    }
+  }
+
+  LevelReading reading;
+  reading.overall = peak;
+  reading.band_count = level_active_.band_count;
+  for (int band = 0; band < level_active_.band_count; ++band) {
+    reading.bands[band] = std::sqrt(sum_sq[band] / frame_count);
+  }
+
+  // try_lock, never lock — same reasoning as AdoptPendingIfReady. A skipped
+  // publish is invisible: the polling timer that reads LatestLevels() picks
+  // up the next buffer's reading a few milliseconds later.
+  std::unique_lock<std::mutex> guard(level_reading_mutex_, std::try_to_lock);
+  if (!guard.owns_lock()) return;
+  level_reading_ = reading;
+}
+
+DspChain::LevelReading DspChain::LatestLevels() {
+  // Off the audio thread — a timer firing a few dozen times a second can
+  // afford to actually wait for the lock rather than skip a beat.
+  std::lock_guard<std::mutex> guard(level_reading_mutex_);
+  return level_reading_;
 }
 
 }  // namespace sound_engine

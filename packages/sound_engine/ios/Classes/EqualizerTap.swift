@@ -170,7 +170,6 @@ private func tapProcess(tap: MTAudioProcessingTap,
     .fromOpaque(MTAudioProcessingTapGetStorage(tap))
     .takeUnretainedValue()
   let chain = owner.chain
-  guard chain.isEnabled else { return }
 
   let buffers = UnsafeMutableAudioBufferListPointer(bufferListInOut)
 

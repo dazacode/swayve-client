@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
     show SwayvePlayableKind, SwayvePluginException;
 
+import '../core/audio/level_envelope.dart';
 import '../core/database/app_database.dart';
 import '../core/localization/translation_service.dart';
 import '../core/lyrics/lyrics_service.dart';
@@ -92,6 +93,13 @@ class SwayveApp extends StatelessWidget {
         ChangeNotifierProvider<LibraryStore>.value(value: library),
         ChangeNotifierProvider<PlayerController>.value(value: player),
         ChangeNotifierProvider<SoundController>.value(value: sound),
+        // Built lazily rather than handed in from `main()`: unlike `sound`,
+        // this needs no platform channel touched before the first frame, and
+        // it stays inert — no native metering, no ticking — until a
+        // visualiser widget actually calls `activate()`.
+        ChangeNotifierProvider<LevelEnvelope>(
+          create: (_) => LevelEnvelope(sound: sound),
+        ),
         ChangeNotifierProvider<AccentController>.value(value: accent),
         ChangeNotifierProvider<ThemeController>.value(value: theme),
         if (desktop != null)

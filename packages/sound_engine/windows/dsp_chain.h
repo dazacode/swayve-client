@@ -28,11 +28,20 @@ namespace sound_engine {
 // program at that exact moment the swap simply happens on the next quantum a
 // few milliseconds later, which nobody can hear. Waiting would risk a dropout,
 // which everybody can.
+//
+// A second, independent tap lives here too: the level meter. It is a small
+// bank of band-pass biquads, designed in Dart exactly like the equaliser's own
+// bands (see `lib/core/audio/level_meter.dart`), run over the signal as it
+// arrives — before this chain's own gain, EQ, crossfeed or limiter touch it —
+// so a listener with the equaliser switched off keeps the visualiser. It is
+// deliberately not folded into `Program`/`active_`: that struct is gated on
+// `enabled_`/`bypass`, and the level meter must not be.
 class DspChain {
  public:
   static constexpr int kMaxBands = 10;
   static constexpr int kMaxChannels = 8;
   static constexpr int kCoefficientsPerBand = 5;
+  static constexpr int kMaxLevelBands = 8;
 
   // One designed program, exactly as it arrives over the channel.
   struct Program {
@@ -59,6 +68,12 @@ class DspChain {
   void SetEnabled(bool enabled) { enabled_.store(enabled); }
   bool IsEnabled() const { return enabled_.load(); }
 
+  // Whether anything is actually listening on `sound_levels` right now — set
+  // by the plugin from its event channel's own listen/cancel, so the audio
+  // thread does zero metering work while the visualiser is closed rather than
+  // running continuously for the life of playback.
+  void SetLevelMeteringEnabled(bool enabled) { level_metering_enabled_.store(enabled); }
+
   // Resets filter memory — on a seek or a track change, where carrying state
   // across a discontinuity would ring.
   void Reset();
@@ -69,8 +84,22 @@ class DspChain {
   // than contiguous and each one carries its own filter state.
   void Process(float* samples, int frame_count, int channel_count);
 
+  // Hands over a new level-meter filter bank. Called from the platform
+  // thread, same shape as SetProgram.
+  void SetLevelProgram(const std::vector<double>& coefficients, int band_count);
+
+  // One reading. Safe to call from any thread — see the definition for why
+  // this one small struct is locked rather than built from atomics.
+  struct LevelReading {
+    double overall = 0;
+    int band_count = 0;
+    std::array<double, kMaxLevelBands> bands{};
+  };
+  LevelReading LatestLevels();
+
  private:
   std::atomic<bool> enabled_{false};
+  std::atomic<bool> level_metering_enabled_{false};
 
   // Live program, touched only by the audio thread.
   Program active_;
@@ -92,6 +121,29 @@ class DspChain {
 
   // The biquad cascade for one sample of one channel.
   double Filter(int channel, double sample);
+
+  // --- Level meter. See the class doc comment for why this is separate from
+  // everything above.
+  struct LevelProgram {
+    int band_count = 0;
+    std::array<double, kMaxLevelBands * kCoefficientsPerBand> coefficients{};
+  };
+  LevelProgram level_active_;
+  LevelProgram level_pending_;
+  bool level_has_pending_ = false;
+  std::mutex level_program_mutex_;
+
+  // One sample of memory per band — mono, unlike the equaliser's per-channel
+  // state, because the level meter watches a downmix rather than shaping the
+  // stereo image.
+  std::array<double, kMaxLevelBands * 2> level_state_{};
+
+  std::mutex level_reading_mutex_;
+  LevelReading level_reading_;
+
+  void AdoptLevelPendingIfReady();
+  double FilterLevelBand(int band, double sample);
+  void ProcessLevels(const float* samples, int frame_count, int channel_count);
 };
 
 }  // namespace sound_engine

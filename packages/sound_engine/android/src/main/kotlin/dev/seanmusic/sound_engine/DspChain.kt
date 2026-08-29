@@ -42,6 +42,7 @@ class DspChain {
         const val MAX_BANDS = 10
         const val MAX_CHANNELS = 8
         const val COEFFICIENTS_PER_BAND = 5
+        const val MAX_LEVEL_BANDS = 8
     }
 
     /**
@@ -86,6 +87,12 @@ class DspChain {
     @Volatile
     var isEnabled: Boolean = false
 
+    /** Whether anything is actually listening on `sound_levels` right now —
+     * set by the plugin from its event channel's own listen/cancel, so the
+     * audio thread does zero metering work while the visualiser is closed. */
+    @Volatile
+    var isLevelMeteringEnabled: Boolean = false
+
     /** Live program, touched only by the audio thread. */
     private val active = Program()
 
@@ -104,6 +111,34 @@ class DspChain {
     private val values = DoubleArray(MAX_CHANNELS)
 
     private val lock = ReentrantLock()
+
+    // --- Level meter: an independent listening tap. See [processLevels] for
+    // why it is not folded into [Program]/[active] above.
+
+    private class LevelProgram {
+        var bandCount = 0
+        val coefficients = DoubleArray(MAX_LEVEL_BANDS * COEFFICIENTS_PER_BAND)
+
+        fun copyFrom(other: LevelProgram) {
+            bandCount = other.bandCount
+            System.arraycopy(other.coefficients, 0, coefficients, 0, coefficients.size)
+        }
+    }
+
+    /** One reading, safe to read from any thread — see [latestLevels]. */
+    class LevelReading(val overall: Double, val bands: DoubleArray)
+
+    private val levelActive = LevelProgram()
+    private val levelPending = LevelProgram()
+    private var levelHasPending = false
+    private val levelLock = ReentrantLock()
+
+    /** Mono filter memory — the level meter watches a downmix, not the stereo image. */
+    private val levelState = DoubleArray(MAX_LEVEL_BANDS * 2)
+
+    private val levelReadingLock = ReentrantLock()
+    private var latestOverall = 0.0
+    private var latestBands = DoubleArray(0)
 
     /** Hands over a new program. Called from the platform thread. */
     fun setProgram(
@@ -204,6 +239,14 @@ class DspChain {
     fun process(samples: FloatArray, frameCount: Int, channelCount: Int): Boolean {
         adoptPendingIfReady()
 
+        // Independent of isEnabled/bypass below — a listener with the
+        // equaliser switched off has not asked to lose the visualiser too.
+        // Taken before this chain's own gain, so the reading describes the
+        // signal as it arrived rather than as this listener chose to shape
+        // it. Gated on isLevelMeteringEnabled so this costs nothing while
+        // nobody is watching.
+        if (isLevelMeteringEnabled) processLevels(samples, frameCount, channelCount)
+
         if (!isEnabled || active.bypass) return false
         val channels = minOf(channelCount, MAX_CHANNELS)
         if (channels <= 0 || frameCount <= 0) return false
@@ -268,5 +311,108 @@ class DspChain {
         }
 
         return true
+    }
+
+    // ------------------------------------------------------------- level meter
+
+    /** Hands over a new level-meter filter bank. Called from the platform thread. */
+    fun setLevelProgram(coefficients: DoubleArray, bandCount: Int) {
+        levelLock.lock()
+        try {
+            levelPending.bandCount = minOf(
+                bandCount,
+                coefficients.size / COEFFICIENTS_PER_BAND,
+                MAX_LEVEL_BANDS,
+            ).coerceAtLeast(0)
+
+            val used = levelPending.bandCount * COEFFICIENTS_PER_BAND
+            System.arraycopy(coefficients, 0, levelPending.coefficients, 0, used)
+            java.util.Arrays.fill(levelPending.coefficients, used, levelPending.coefficients.size, 0.0)
+
+            levelHasPending = true
+        } finally {
+            levelLock.unlock()
+        }
+    }
+
+    private fun adoptLevelPendingIfReady() {
+        if (!levelLock.tryLock()) return
+        try {
+            if (!levelHasPending) return
+            levelActive.copyFrom(levelPending)
+            levelHasPending = false
+        } finally {
+            levelLock.unlock()
+        }
+    }
+
+    private fun filterLevelBand(band: Int, input: Double): Double {
+        val c = band * COEFFICIENTS_PER_BAND
+        val b0 = levelActive.coefficients[c]
+        val b1 = levelActive.coefficients[c + 1]
+        val b2 = levelActive.coefficients[c + 2]
+        val a1 = levelActive.coefficients[c + 3]
+        val a2 = levelActive.coefficients[c + 4]
+
+        val s = band * 2
+        val output = b0 * input + levelState[s]
+        levelState[s] = b1 * input - a1 * output + levelState[s + 1]
+        levelState[s + 1] = b2 * input - a2 * output
+        return output
+    }
+
+    /**
+     * A mono downmix, run through [levelActive]'s bank and reduced to one
+     * overall peak plus a per-band RMS for the buffer. Published for
+     * [latestLevels] to pick up — never blocks, same discipline as
+     * [adoptPendingIfReady].
+     */
+    private fun processLevels(samples: FloatArray, frameCount: Int, channelCount: Int) {
+        adoptLevelPendingIfReady()
+        if (channelCount <= 0 || frameCount <= 0) return
+
+        var peak = 0.0
+        val sumSq = DoubleArray(levelActive.bandCount)
+
+        for (frame in 0 until frameCount) {
+            val base = frame * channelCount
+            var mono = 0.0
+            for (channel in 0 until channelCount) {
+                mono += samples[base + channel]
+            }
+            mono /= channelCount
+            val magnitude = kotlin.math.abs(mono)
+            if (magnitude > peak) peak = magnitude
+
+            for (band in 0 until levelActive.bandCount) {
+                val filtered = filterLevelBand(band, mono)
+                sumSq[band] += filtered * filtered
+            }
+        }
+
+        val bands = DoubleArray(levelActive.bandCount) {
+            kotlin.math.sqrt(sumSq[it] / frameCount)
+        }
+
+        // tryLock, never lock — a skipped publish is invisible; the polling
+        // timer that reads [latestLevels] picks up the next buffer's reading
+        // a few milliseconds later.
+        if (!levelReadingLock.tryLock()) return
+        try {
+            latestOverall = peak
+            latestBands = bands
+        } finally {
+            levelReadingLock.unlock()
+        }
+    }
+
+    /** Off the audio thread — a timer firing a few dozen times a second can afford to wait. */
+    fun latestLevels(): LevelReading {
+        levelReadingLock.lock()
+        try {
+            return LevelReading(latestOverall, latestBands)
+        } finally {
+            levelReadingLock.unlock()
+        }
     }
 }

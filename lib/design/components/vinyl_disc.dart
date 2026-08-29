@@ -60,6 +60,7 @@ class VinylDisc extends StatefulWidget {
     this.discImagePath,
     this.spinning = false,
     this.heroTag,
+    this.level = 0,
     super.key,
   });
 
@@ -94,6 +95,12 @@ class VinylDisc extends StatefulWidget {
   /// the record, which is a better idea than the flight it replaces: the sleeve
   /// *becomes* the record rather than shrinking into a label on one.
   final Object? heroTag;
+
+  /// How loud the music is right now, roughly 0–1. Zero — the default — draws
+  /// exactly the disc this widget always drew. Above zero, the pressing's own
+  /// grooves breathe with it: see [_PressingPainter], which holds to the same
+  /// rule as everything else here — field-derived alpha, nothing new.
+  final double level;
 
   @override
   State<VinylDisc> createState() => _VinylDiscState();
@@ -188,11 +195,19 @@ class _VinylDiscState extends State<VinylDisc>
           children: [
             face,
             Positioned.fill(
-              child: CustomPaint(
-                painter: _PressingPainter(
-                  field: field,
-                  ink: ink,
-                  synthetic: !real,
+              // Its own boundary, separate from the face: the pressing is
+              // what repaints as [level] moves, roughly thirty times a
+              // second while the ambient reaction is on, and isolating it
+              // here means that repaint rasterises a handful of hairlines
+              // rather than the record's own decoded artwork alongside them.
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: _PressingPainter(
+                    field: field,
+                    ink: ink,
+                    synthetic: !real,
+                    level: widget.level,
+                  ),
                 ),
               ),
             ),
@@ -259,6 +274,7 @@ class _PressingPainter extends CustomPainter {
     required this.field,
     required this.ink,
     required this.synthetic,
+    this.level = 0,
   });
 
   final Color field;
@@ -268,6 +284,17 @@ class _PressingPainter extends CustomPainter {
   /// grooves and its own label. Then only the rim is drawn — enough to stop the
   /// scan dissolving into a field of a similar colour, and nothing more.
   final bool synthetic;
+
+  /// See [VinylDisc.level]. Clamped on the way in rather than trusted: the
+  /// envelope that feeds this can overshoot 1 on a hot buffer, and an alpha
+  /// past 1 is a paint call away from an assertion, not a louder line.
+  final double level;
+
+  /// How far [level] is allowed to lift a groove's alpha above its rest
+  /// value. Small on purpose — this is a record breathing, not one flashing:
+  /// the grooves are already legible at rest, and the motion should read as
+  /// the same object under more energy rather than as a different drawing.
+  static const _reactiveLift = 0.10;
 
   /// Radii as a fraction of the disc's own radius.
   ///
@@ -283,6 +310,7 @@ class _PressingPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final centre = Offset(size.width / 2, size.height / 2);
     final radius = size.width / 2;
+    final lift = level.clamp(0.0, 1.4) / 1.4 * _reactiveLift;
 
     void ring(double fraction, double alpha) {
       canvas.drawCircle(
@@ -293,7 +321,7 @@ class _PressingPainter extends CustomPainter {
           // A hairline at any density, which is what keeps the pressing
           // readable on a phone and unobtrusive on a desktop.
           ..strokeWidth = 1
-          ..color = field.withValues(alpha: alpha),
+          ..color = field.withValues(alpha: (alpha + lift).clamp(0.0, 1.0)),
       );
     }
 
@@ -315,5 +343,8 @@ class _PressingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PressingPainter old) =>
-      old.field != field || old.ink != ink || old.synthetic != synthetic;
+      old.field != field ||
+      old.ink != ink ||
+      old.synthetic != synthetic ||
+      old.level != level;
 }

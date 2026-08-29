@@ -13,6 +13,13 @@ public class SoundEnginePlugin: NSObject, FlutterPlugin {
   private let tap = EqualizerTap()
   private var routeSink: FlutterEventSink?
 
+  private var levelsSink: FlutterEventSink?
+  private var levelsTimer: Timer?
+
+  /// Roughly video-frame rate — fast enough that a visualiser reads as live,
+  /// not polled. The timer only runs while something is listening.
+  private static let levelsInterval: TimeInterval = 1.0 / 30.0
+
   public static func register(with registrar: FlutterPluginRegistrar) {
     let instance = SoundEnginePlugin()
 
@@ -27,6 +34,12 @@ public class SoundEnginePlugin: NSObject, FlutterPlugin {
       binaryMessenger: registrar.messenger()
     )
     routeChannel.setStreamHandler(instance)
+
+    let levelsChannel = FlutterEventChannel(
+      name: "dev.seanmusic.music_sync/sound_levels",
+      binaryMessenger: registrar.messenger()
+    )
+    levelsChannel.setStreamHandler(LevelsStreamHandler(owner: instance))
 
     instance.start()
   }
@@ -70,6 +83,8 @@ public class SoundEnginePlugin: NSObject, FlutterPlugin {
         "runsChain": true,
         "precisionBits": 64,
         "sampleRate": currentSampleRate(),
+        "supportsLevels": true,
+        "maxLevelBands": DspChain.maxLevelBands,
       ])
 
     case "setEnabled":
@@ -103,6 +118,19 @@ public class SoundEnginePlugin: NSObject, FlutterPlugin {
       // A chain edit is also the moment to catch any item the notification
       // missed, which is what keeps opportunistic discovery honest.
       tap.attachToKnownItems()
+      result(nil)
+
+    case "setLevelMeter":
+      guard let arguments = call.arguments as? [String: Any] else {
+        result(FlutterError(code: "bad_arguments",
+                            message: "setLevelMeter needs a program",
+                            details: nil))
+        return
+      }
+      tap.chain.setLevelProgram(
+        coefficients: doubles(arguments["coefficients"]),
+        bandCount: (arguments["bandCount"] as? Int) ?? 0
+      )
       result(nil)
 
     case "matchSampleRate":
@@ -207,6 +235,57 @@ public class SoundEnginePlugin: NSObject, FlutterPlugin {
   private func emitRoute() {
     guard let sink = routeSink, let route = describeRoute() else { return }
     DispatchQueue.main.async { sink(route) }
+  }
+
+  // MARK: - Levels stream
+
+  fileprivate func startLevels(_ events: @escaping FlutterEventSink) {
+    levelsSink = events
+    tap.chain.isLevelMeteringEnabled = true
+    levelsTimer?.invalidate()
+    levelsTimer = Timer.scheduledTimer(withTimeInterval: Self.levelsInterval, repeats: true) { [weak self] _ in
+      self?.emitLevels()
+    }
+  }
+
+  fileprivate func stopLevels() {
+    levelsTimer?.invalidate()
+    levelsTimer = nil
+    tap.chain.isLevelMeteringEnabled = false
+    levelsSink = nil
+  }
+
+  private func emitLevels() {
+    guard let sink = levelsSink else { return }
+    let reading = tap.chain.latestLevels()
+    sink([
+      "overall": reading.overall,
+      "bands": reading.bands,
+    ])
+  }
+}
+
+// MARK: - Levels stream handler
+//
+// A separate object rather than a second `FlutterStreamHandler` conformance
+// on `SoundEnginePlugin` itself, because Swift allows a type to conform to one
+// protocol once — the route channel already claims that conformance above.
+private final class LevelsStreamHandler: NSObject, FlutterStreamHandler {
+  private weak var owner: SoundEnginePlugin?
+
+  init(owner: SoundEnginePlugin) {
+    self.owner = owner
+  }
+
+  func onListen(withArguments arguments: Any?,
+               eventSink events: @escaping FlutterEventSink) -> FlutterError? {
+    owner?.startLevels(events)
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    owner?.stopLevels()
+    return nil
   }
 }
 

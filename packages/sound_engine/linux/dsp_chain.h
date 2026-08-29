@@ -23,6 +23,7 @@ class DspChain {
   static constexpr int kMaxBands = 10;
   static constexpr int kMaxChannels = 8;
   static constexpr int kCoefficientsPerBand = 5;
+  static constexpr int kMaxLevelBands = 8;
 
   struct Program {
     bool bypass = true;
@@ -52,8 +53,24 @@ class DspChain {
   // streaming thread — see gst_dsp_probe.cc.
   void Process(float* samples, int frame_count, int channel_count);
 
+  // Independent listening tap for the visualiser — see dsp_chain.cc. Ported
+  // from windows/dsp_chain.h/.cpp along with everything above; ready for use,
+  // but the plugin currently reports `supportsLevels: false` in `probe` until
+  // this backend gets exercised through the app's own UI. Flipping that on
+  // later needs no change here.
+  void SetLevelProgram(const std::vector<double>& coefficients, int band_count);
+  void SetLevelMeteringEnabled(bool enabled) { level_metering_enabled_.store(enabled); }
+
+  struct LevelReading {
+    double overall = 0;
+    int band_count = 0;
+    std::array<double, kMaxLevelBands> bands{};
+  };
+  LevelReading LatestLevels();
+
  private:
   std::atomic<bool> enabled_{false};
+  std::atomic<bool> level_metering_enabled_{false};
 
   Program active_;
   Program pending_;
@@ -68,6 +85,24 @@ class DspChain {
 
   void AdoptPendingIfReady();
   double Filter(int channel, double sample);
+
+  struct LevelProgram {
+    int band_count = 0;
+    std::array<double, kMaxLevelBands * kCoefficientsPerBand> coefficients{};
+  };
+  LevelProgram level_active_;
+  LevelProgram level_pending_;
+  bool level_has_pending_ = false;
+  std::mutex level_program_mutex_;
+
+  std::array<double, kMaxLevelBands * 2> level_state_{};
+
+  std::mutex level_reading_mutex_;
+  LevelReading level_reading_;
+
+  void AdoptLevelPendingIfReady();
+  double FilterLevelBand(int band, double sample);
+  void ProcessLevels(const float* samples, int frame_count, int channel_count);
 };
 
 }  // namespace sound_engine

@@ -19,6 +19,7 @@ using flutter::EncodableValue;
 
 constexpr char kSoundChannel[] = "dev.seanmusic.music_sync/sound";
 constexpr char kRouteChannel[] = "dev.seanmusic.music_sync/sound_route";
+constexpr char kLevelsChannel[] = "dev.seanmusic.music_sync/sound_levels";
 constexpr char kPlayerChannel[] = "com.ryanheise.just_audio.methods";
 
 // Posted when Core Audio reports a change, purely to get from its thread onto
@@ -30,6 +31,13 @@ constexpr UINT kRouteChangedMessage = WM_APP + 0x51;
 // enough to notice a track ending, not often enough to animate a seek bar.
 constexpr UINT_PTR kTickTimerId = 0x51;
 constexpr UINT kTickIntervalMs = 250;
+
+// Drives level-meter events, at roughly video-frame rate — fast enough that a
+// visualiser reads as reacting live, not polling. Only running while
+// `sound_levels` is actually listened to, unlike the tick timer above, which
+// is why this is a second timer rather than folded into that one.
+constexpr UINT_PTR kLevelsTimerId = 0x52;
+constexpr UINT kLevelsIntervalMs = 33;
 
 const EncodableValue* ValueOrNull(const EncodableMap& map, const char* key) {
   const auto it = map.find(EncodableValue(key));
@@ -99,6 +107,10 @@ void SoundEnginePlugin::RegisterWithRegistrar(
           raw->TickPlayers();
           return 0;
         }
+        if (message == WM_TIMER && wparam == kLevelsTimerId) {
+          raw->EmitLevels();
+          return 0;
+        }
         return std::nullopt;
       });
 
@@ -136,6 +148,27 @@ void SoundEnginePlugin::RegisterWithRegistrar(
             return nullptr;
           }));
 
+  auto levels_channel = std::make_unique<flutter::EventChannel<EncodableValue>>(
+      registrar->messenger(), kLevelsChannel,
+      &flutter::StandardMethodCodec::GetInstance());
+  levels_channel->SetStreamHandler(
+      std::make_unique<flutter::StreamHandlerFunctions<EncodableValue>>(
+          [raw](const EncodableValue*,
+                std::unique_ptr<flutter::EventSink<EncodableValue>>&& events)
+              -> std::unique_ptr<flutter::StreamHandlerError<EncodableValue>> {
+            raw->levels_sink_ = std::move(events);
+            raw->chain_.SetLevelMeteringEnabled(true);
+            raw->StartLevelsTimer();
+            return nullptr;
+          },
+          [raw](const EncodableValue*)
+              -> std::unique_ptr<flutter::StreamHandlerError<EncodableValue>> {
+            raw->StopLevelsTimer();
+            raw->chain_.SetLevelMeteringEnabled(false);
+            raw->levels_sink_.reset();
+            return nullptr;
+          }));
+
   registrar->AddPlugin(std::move(plugin));
 }
 
@@ -149,6 +182,9 @@ SoundEnginePlugin::~SoundEnginePlugin() {
   if (timer_running_ && window != nullptr) {
     ::KillTimer(window, kTickTimerId);
   }
+  if (levels_timer_running_ && window != nullptr) {
+    ::KillTimer(window, kLevelsTimerId);
+  }
   if (registrar_ != nullptr && window_proc_id_ != -1) {
     registrar_->UnregisterTopLevelWindowProcDelegate(window_proc_id_);
   }
@@ -160,7 +196,12 @@ void SoundEnginePlugin::AdoptWindow(HWND window) {
     ::KillTimer(previous, kTickTimerId);
     timer_running_ = false;
   }
+  if (previous != nullptr && levels_timer_running_) {
+    ::KillTimer(previous, kLevelsTimerId);
+    levels_timer_running_ = false;
+  }
   if (!players_.empty()) StartTimer();
+  if (levels_sink_) StartLevelsTimer();
 }
 
 void SoundEnginePlugin::StartTimer() {
@@ -168,6 +209,36 @@ void SoundEnginePlugin::StartTimer() {
   if (timer_running_ || window == nullptr) return;
   ::SetTimer(window, kTickTimerId, kTickIntervalMs, nullptr);
   timer_running_ = true;
+}
+
+void SoundEnginePlugin::StartLevelsTimer() {
+  const HWND window = window_.load();
+  if (levels_timer_running_ || window == nullptr) return;
+  ::SetTimer(window, kLevelsTimerId, kLevelsIntervalMs, nullptr);
+  levels_timer_running_ = true;
+}
+
+void SoundEnginePlugin::StopLevelsTimer() {
+  const HWND window = window_.load();
+  if (!levels_timer_running_) return;
+  if (window != nullptr) ::KillTimer(window, kLevelsTimerId);
+  levels_timer_running_ = false;
+}
+
+void SoundEnginePlugin::EmitLevels() {
+  if (!levels_sink_) return;
+  const DspChain::LevelReading reading = chain_.LatestLevels();
+
+  EncodableList bands;
+  bands.reserve(reading.band_count);
+  for (int band = 0; band < reading.band_count; ++band) {
+    bands.push_back(EncodableValue(reading.bands[band]));
+  }
+
+  levels_sink_->Success(EncodableValue(EncodableMap{
+      {EncodableValue("overall"), EncodableValue(reading.overall)},
+      {EncodableValue("bands"), EncodableValue(bands)},
+  }));
 }
 
 void SoundEnginePlugin::StartWatching() {
@@ -244,6 +315,9 @@ void SoundEnginePlugin::HandleSoundCall(
         {EncodableValue("precisionBits"), EncodableValue(64)},
         {EncodableValue("sampleRate"),
          EncodableValue(engine_rate > 0 ? engine_rate : device.sample_rate)},
+        {EncodableValue("supportsLevels"), EncodableValue(true)},
+        {EncodableValue("maxLevelBands"),
+         EncodableValue(DspChain::kMaxLevelBands)},
     }));
     return;
   }
@@ -284,6 +358,17 @@ void SoundEnginePlugin::HandleSoundCall(
 
     chain_.SetProgram(coefficients, band_count, gain, Doubles(*args, "crossfeed"),
                       Doubles(*args, "limiter"), bypass);
+    result->Success();
+    return;
+  }
+
+  if (method == "setLevelMeter" && args != nullptr) {
+    const std::vector<double> coefficients = Doubles(*args, "coefficients");
+    int band_count = 0;
+    if (const auto* value = std::get_if<int32_t>(ValueOrNull(*args, "bandCount"))) {
+      band_count = *value;
+    }
+    chain_.SetLevelProgram(coefficients, band_count);
     result->Success();
     return;
   }

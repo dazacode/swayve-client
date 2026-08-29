@@ -2719,6 +2719,15 @@ abstract final class SettingKeys {
   static const soundMatchSampleRate = 'sound_match_sample_rate';
   static const soundPauseOnUnplug = 'sound_pause_on_unplug';
 
+  /// Whether the record on Now Playing breathes with the music. Independent
+  /// of [soundEnabled] — see `SoundController.levelsSupported`'s doc comment.
+  static const soundAmbientVisualizer = 'sound_ambient_visualizer';
+
+  /// Which of `VisualizerStyle.values` the full-screen visualiser stage was
+  /// last left on, by index — so swiping to one and coming back later finds
+  /// it again rather than always reopening on the first style.
+  static const soundVisualizerStyle = 'sound_visualizer_style';
+
   /// Curve for one output kind, e.g. `sound_curve_airPods`.
   ///
   /// Superseded by [soundChainFor], and read only once — when a chain is

@@ -44,6 +44,11 @@ class SoundEnginePlugin :
     private companion object {
         const val METHOD_CHANNEL = "dev.seanmusic.music_sync/sound"
         const val EVENT_CHANNEL = "dev.seanmusic.music_sync/sound_route"
+        const val LEVELS_CHANNEL = "dev.seanmusic.music_sync/sound_levels"
+
+        /** Roughly video-frame rate — fast enough that a visualiser reads as
+         * live, not polled. Only running while something is listening. */
+        const val LEVELS_INTERVAL_MS = 33L
     }
 
     /**
@@ -57,11 +62,22 @@ class SoundEnginePlugin :
 
     private lateinit var methodChannel: MethodChannel
     private lateinit var eventChannel: EventChannel
+    private lateinit var levelsEventChannel: EventChannel
     private lateinit var audioManager: AudioManager
     private val main = Handler(Looper.getMainLooper())
 
     private var routeSink: EventChannel.EventSink? = null
     private var deviceCallback: AudioDeviceCallback? = null
+
+    private var levelsSink: EventChannel.EventSink? = null
+    private var levelsRunning = false
+    private val levelsRunnable = object : Runnable {
+        override fun run() {
+            if (!levelsRunning) return
+            emitLevels()
+            main.postDelayed(this, LEVELS_INTERVAL_MS)
+        }
+    }
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         audioManager = binding.applicationContext
@@ -73,6 +89,22 @@ class SoundEnginePlugin :
         eventChannel = EventChannel(binding.binaryMessenger, EVENT_CHANNEL)
         eventChannel.setStreamHandler(this)
 
+        levelsEventChannel = EventChannel(binding.binaryMessenger, LEVELS_CHANNEL)
+        levelsEventChannel.setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                levelsSink = events
+                levelsRunning = true
+                chain.isLevelMeteringEnabled = true
+                main.post(levelsRunnable)
+            }
+
+            override fun onCancel(arguments: Any?) {
+                levelsRunning = false
+                chain.isLevelMeteringEnabled = false
+                levelsSink = null
+            }
+        })
+
         player.onAttachedToEngine(binding)
     }
 
@@ -81,7 +113,20 @@ class SoundEnginePlugin :
 
         methodChannel.setMethodCallHandler(null)
         eventChannel.setStreamHandler(null)
+        levelsEventChannel.setStreamHandler(null)
+        levelsRunning = false
         stopWatchingDevices()
+    }
+
+    private fun emitLevels() {
+        val sink = levelsSink ?: return
+        val reading = chain.latestLevels()
+        sink.success(
+            mapOf(
+                "overall" to reading.overall,
+                "bands" to reading.bands.toList(),
+            )
+        )
     }
 
     // ---------------------------------------------------------------- methods
@@ -100,6 +145,8 @@ class SoundEnginePlugin :
                     "runsChain" to true,
                     "precisionBits" to 64,
                     "sampleRate" to outputSampleRate(),
+                    "supportsLevels" to true,
+                    "maxLevelBands" to DspChain.MAX_LEVEL_BANDS,
                 )
             )
 
@@ -124,6 +171,14 @@ class SoundEnginePlugin :
                     crossfeed = doubles(call.argument<Any?>("crossfeed")),
                     limiter = doubles(call.argument<Any?>("limiter")),
                     bypass = call.argument<Boolean>("bypass") ?: false,
+                )
+                result.success(null)
+            }
+
+            "setLevelMeter" -> {
+                chain.setLevelProgram(
+                    coefficients = doubles(call.argument<Any?>("coefficients")),
+                    bandCount = call.argument<Number>("bandCount")?.toInt() ?: 0,
                 )
                 result.success(null)
             }

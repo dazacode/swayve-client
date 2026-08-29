@@ -8,6 +8,7 @@ import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
     show SwayveCapability, SwayvePluginException;
 
 import '../../app/router.dart';
+import '../../core/audio/level_envelope.dart';
 import '../../core/localization/translatable_text.dart';
 import '../../core/lyrics/genius_match.dart';
 import '../../core/lyrics/lyrics_service.dart';
@@ -18,6 +19,7 @@ import '../../core/plugins/plugin_manager.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
+import '../../core/services/sound_controller.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/utils/haptics.dart';
 import '../../core/widgets/adaptive.dart';
@@ -30,6 +32,7 @@ import 'queue_sheet.dart';
 import 'seek_hold.dart';
 import 'sleep_timer_sheet.dart';
 import 'video_view.dart';
+import 'visualizer_stage.dart';
 import 'watch_stage.dart';
 
 /// The full-screen player, set as a poster.
@@ -97,29 +100,27 @@ class NowPlayingScreen extends StatefulWidget {
   /// This gap is most of what makes the layout read as a poster.
   static const double _air = 72;
 
-  /// How short a window has to be before the wide composition is refused.
+  /// How short a *portrait-shaped* window has to be before the wide
+  /// composition is refused.
   ///
-  /// [Breakpoint.expanded] starts at 900pt, and the thing 900pt wide that this
-  /// screen meets most often is not a tablet or a desktop window — it is a
-  /// phone turned sideways. An iPhone 15 or 16 Pro Max in landscape is 932 to
-  /// 956 points wide and 430 to 440 tall, so it passed the width test and then
-  /// asked [_WidePoster] to stand a record, a headline, a seek line, a
-  /// transport row and the marginalia in about 370 usable points — roughly 365
-  /// of content before any text scaling, and the app clamps scaling at 1.3×.
-  /// Add the failure line and it is over the edge on a device somebody is
-  /// simply holding the wrong way round.
-  ///
-  /// 600 is chosen to sit clearly between the two populations rather than at
-  /// the edge of either: every iPad in either orientation is 744 or taller and
-  /// keeps the spread, and every phone in landscape is under 500 and gets the
-  /// compact composition, which scrolls and was built to be read on a short
-  /// page. Desktop windows dragged shorter than this land on the compact one
-  /// too, which is the right answer for the same reason.
-  ///
-  /// Locking the orientation instead was considered and rejected: whether this
-  /// app rotates at all is a decision about the whole product, taken in
-  /// `app.dart`, and it is not one a layout bug gets to make on the way past.
+  /// This only ever governs the non-landscape case now — a desktop window
+  /// dragged short, or a tablet held in an orientation this check still
+  /// treats as ambiguous. A phone actually turned sideways no longer goes
+  /// through this number at all: see the landscape branch where [wide] is
+  /// decided, and [_WidePoster]'s own `compact` threshold for how it stays
+  /// legible once let in. That used to be one job — keep a phone in
+  /// landscape out entirely, because an iPhone 15/16 Pro Max's roughly
+  /// 370 usable points there is not enough room for this composition at
+  /// its desktop proportions. It is now two jobs split across two places:
+  /// this constant keeps the *portrait* edge case out, and [_WidePoster]
+  /// compresses itself for the *landscape* one instead of refusing it.
   static const double _wideFloor = 600;
+
+  /// Below this width, even a landscape-shaped window is too narrow to be a
+  /// phone turned sideways rather than some other oddly-proportioned shape —
+  /// a split-screen sliver, say. Comfortably under every phone's landscape
+  /// width; this exists to catch what is left over, not to describe them.
+  static const double _landscapeFloor = 480;
 
   @override
   State<NowPlayingScreen> createState() => _NowPlayingScreenState();
@@ -130,7 +131,7 @@ class NowPlayingScreen extends StatefulWidget {
 /// A person should not be able to have the video and the lyrics on at once —
 /// "record vs video vs lyrics" is one choice, not two independent toggles —
 /// so this is a single mode rather than two booleans that could disagree.
-enum _Stage { record, video, lyrics }
+enum _Stage { record, video, lyrics, visualizer }
 
 class _NowPlayingScreenState extends State<NowPlayingScreen> {
   /// Which of [_Stage]'s three views is on screen.
@@ -162,6 +163,12 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
 
   bool _loadingLyrics = false;
 
+  /// Whether this screen currently holds a [LevelEnvelope] activation — see
+  /// [_syncLevelEnvelope]. Tracked so a toggle in Settings or a stage switch
+  /// only calls `activate`/`deactivate` on an actual transition, the same
+  /// discipline [VinylDisc]'s own `_sync` keeps for its spin.
+  bool _levelsActive = false;
+
   @override
   void initState() {
     super.initState();
@@ -170,8 +177,25 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
 
   @override
   void dispose() {
+    if (_levelsActive) context.read<LevelEnvelope>().deactivate();
     _video?.dispose();
     super.dispose();
+  }
+
+  /// Keeps the native level tap running for exactly as long as this screen
+  /// has something on it that reads it — the full-screen visualiser, or the
+  /// record's own ambient reaction when that's switched on in Settings.
+  /// Neither the mini player nor Now Playing's other stages want it, so
+  /// nothing outside this window ever pays for the native metering.
+  void _syncLevelEnvelope(bool wants) {
+    if (wants == _levelsActive) return;
+    final envelope = context.read<LevelEnvelope>();
+    if (wants) {
+      envelope.activate();
+    } else {
+      envelope.deactivate();
+    }
+    _levelsActive = wants;
   }
 
   /// Whether this song could be watched rather than only heard.
@@ -222,10 +246,14 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     }
 
     setState(() => _stage = stage);
-    if (stage == _Stage.video) {
-      await _ensureVideo(track);
-    } else {
-      unawaited(_ensureLyrics(track));
+    switch (stage) {
+      case _Stage.video:
+        await _ensureVideo(track);
+      case _Stage.lyrics:
+        unawaited(_ensureLyrics(track));
+      case _Stage.visualizer:
+      case _Stage.record:
+        break;
     }
   }
 
@@ -390,6 +418,28 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
       unawaited(_ensureLyrics(track));
     }
 
+    // Selected rather than watched: this screen otherwise has no reason to
+    // rebuild over an equaliser edit or any other `SoundController` change,
+    // only over these two specific facts.
+    final levelsSupported =
+        context.select<SoundController, bool>((s) => s.levelsSupported);
+    final ambientEnabled = context.select<SoundController, bool>(
+      (s) => s.ambientVisualizerEnabled,
+    );
+    _syncLevelEnvelope(
+      levelsSupported &&
+          (_stage == _Stage.visualizer ||
+              (_stage == _Stage.record && ambientEnabled)),
+    );
+
+    if (_stage == _Stage.visualizer) {
+      return VisualizerStage(
+        track: track,
+        onBackToRecord: () => _setStage(_Stage.record, track),
+        onClose: () => Navigator.of(context).maybePop(),
+      );
+    }
+
     // Watching is its own composition rather than this one with the record
     // swapped out. See `watch_stage.dart` — a video is the only thing on screen
     // worth looking at, and every mark drawn beside it competes with it.
@@ -434,11 +484,18 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     // window's width for it, and [Layout.maxContentWidth] is what stops a
     // record-and-text spread from stretching across a 4K display the way an
     // unclamped list would.
-    // Width alone was not enough of a question — see [_wideFloor]. A window
-    // this wide and this short is a phone in landscape, and the spread it asks
-    // for does not fit in it.
-    final wide = breakpoint.isAtLeastExpanded &&
-        media.height >= NowPlayingScreen._wideFloor;
+    // Two different questions depending on the window's shape. A
+    // portrait-or-square window earns the spread by being wide *and* tall
+    // enough — [_wideFloor]'s job, unchanged. A landscape one earns it just
+    // by being landscape and not absurdly narrow: [Breakpoint.medium] is
+    // documented as starting exactly where "a large phone in landscape"
+    // does, and every real phone turned sideways clears [_landscapeFloor]
+    // comfortably. [_WidePoster] is what actually keeps the result legible
+    // at a phone's tighter landscape height — see its own `compact` switch.
+    final landscape = media.width > media.height;
+    final wide = landscape
+        ? breakpoint.isAtLeastMedium && media.width >= NowPlayingScreen._landscapeFloor
+        : breakpoint.isAtLeastExpanded && media.height >= NowPlayingScreen._wideFloor;
     final column = wide
         ? math.min(media.width, Layout.maxContentWidth(breakpoint))
         : math.min(media.width, NowPlayingScreen._column);
@@ -469,6 +526,13 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                 // see `lyrics_stage.dart` — so the glyph is offered for every
                 // song rather than only where a plugin has already said yes.
                 onLyrics: () => _setStage(_Stage.lyrics, track),
+                // Null wherever the native level tap hasn't been ported —
+                // see `SoundController.levelsSupported`'s doc comment — same
+                // "no button that would only ever say no" reasoning as
+                // [_couldWatch].
+                onVisualizer: levelsSupported
+                    ? () => _setStage(_Stage.visualizer, track)
+                    : null,
               ),
               Expanded(
                 child: wide
@@ -746,19 +810,28 @@ class _WidePoster extends StatelessWidget {
             (available * 0.46).clamp(HeroArtwork.disc.floor, discCeiling);
         final infoWidth = math.max(available - disc - _discSpan, 0.0);
 
+        // Below this the column on the right stops being asked to fit a
+        // two-line title, a full-size gap between every element and the
+        // marginalia all at once — the same roughly-370-usable-points an
+        // iPhone 15/16 Pro Max in landscape actually has, per [_wideFloor]'s
+        // history with this exact number. A tighter title, tighter gaps,
+        // still every element present. Not a second composition — the same
+        // one, compressed, the way [AppType.heroFor] already compresses type
+        // for a narrow phone rather than switching to a different face.
+        final compact = constraints.maxHeight < 480;
+        final headlineGap = compact ? AppSpace.sm : AppSpace.lg;
+        final transportGap = compact ? AppSpace.md : AppSpace.xl;
+
         // The same scroll treatment the compact composition has, and for the
-        // same reason: the parts of this spread that can grow — a title that
-        // takes two lines, type scaled to 1.3×, the failure line appearing —
-        // grow downward, and a window that was tall enough for the composition
-        // without them is not tall enough with them. Unlike a page of text this
-        // will not usually scroll at all; the minimum height keeps the spread
-        // vertically centred exactly as it was whenever it fits, and the
-        // scroll exists only for when it does not.
-        //
-        // [_wideFloor] is the other half of this and is not made redundant by
-        // it: a phone in landscape *fits* here in the sense that it can be
-        // scrolled, and still should not be asked to read a spread through a
-        // 430pt slot.
+        // same reason: the parts of this spread that can grow — type scaled
+        // to 1.3×, the failure line appearing — grow downward, and a window
+        // that was tall enough for the composition without them is not tall
+        // enough with them. Unlike a page of text this will not usually
+        // scroll at all; the minimum height keeps the spread vertically
+        // centred exactly as it was whenever it fits, and the scroll exists
+        // only for when it does not — landscape's own tight fit included,
+        // now that [compact] is what keeps that the exception rather than
+        // the rule.
         return SingleChildScrollView(
           // Non-null only inside an iOS sheet, where it makes the
           // drag-to-dismiss gesture defer to the content's own scroll.
@@ -780,17 +853,19 @@ class _WidePoster extends StatelessWidget {
                     // own size and nothing to overflow into.
                     SizedBox(
                       width: disc,
-                      // No carousel here. Pushing a record along is a thumb's
-                      // gesture, and this composition is the one that only
-                      // ever has a pointer in front of it — where the
-                      // transport's own buttons are the shorter route and a
-                      // page view would mostly be something to catch a
-                      // trackpad by accident.
+                      // No carousel here, on a phone in landscape same as on
+                      // a desktop: the record sits in a fixed-size box with
+                      // nothing to overflow into, which is what a page view
+                      // needs to bleed a neighbouring disc into — see
+                      // [_RecordCarousel]'s own `OverflowBox`. The transport's
+                      // skip buttons are still the shorter route to the next
+                      // song here either way.
                       child: _Record(
                         track: track,
                         size: disc,
                         spinning: player.isPlaying,
                         hero: true,
+                        ambient: true,
                       ),
                     ),
                     const SizedBox(width: _discSpan),
@@ -799,10 +874,10 @@ class _WidePoster extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          _Headline(track: track, width: width),
-                          const SizedBox(height: AppSpace.lg),
+                          _Headline(track: track, width: width, compact: compact),
+                          SizedBox(height: headlineGap),
                           _SeekLine(player: player, width: infoWidth),
-                          const SizedBox(height: AppSpace.xl),
+                          SizedBox(height: transportGap),
                           const _Transport(),
                           const SizedBox(height: AppSpace.sm),
                           _Marginalia(player: player, track: track),
@@ -834,6 +909,7 @@ class _Masthead extends StatelessWidget {
     required this.watching,
     required this.resolving,
     required this.onLyrics,
+    required this.onVisualizer,
   });
 
   final double gutter;
@@ -862,6 +938,11 @@ class _Masthead extends StatelessWidget {
   /// the stage itself, so there is no fact about the plugin to check before
   /// offering it, and LRCLIB alone is always worth a look.
   final VoidCallback onLyrics;
+
+  /// Switches to the visualiser stage. Null on a platform whose native level
+  /// tap hasn't been ported yet — see [onWatch]'s doc comment for the same
+  /// reasoning applied to a different capability.
+  final VoidCallback? onVisualizer;
 
   @override
   Widget build(BuildContext context) {
@@ -921,6 +1002,14 @@ class _Masthead extends StatelessWidget {
             quiet: true,
             onPressed: onLyrics,
           ),
+          if (onVisualizer != null)
+            _Glyph(
+              icon: Icons.graphic_eq_rounded,
+              semanticLabel: 'Show visualizer',
+              iconSize: 22,
+              quiet: true,
+              onPressed: onVisualizer,
+            ),
           _Glyph(
             icon: AppIcons.more,
             semanticLabel: 'More actions',
@@ -954,6 +1043,7 @@ class _Record extends StatelessWidget {
     required this.size,
     required this.spinning,
     required this.hero,
+    this.ambient = false,
   });
 
   final Track track;
@@ -965,6 +1055,29 @@ class _Record extends StatelessWidget {
   /// error, and the pages either side of the current one are the same kind of
   /// object drawn for a different song.
   final bool hero;
+
+  /// Whether this is the record actually playing, and so the one allowed to
+  /// read live levels. The carousel builds every page in the queue, current
+  /// or not, and only one of them should ever be subscribed to
+  /// [LevelEnvelope] — the others are motionless stand-ins a thumb is
+  /// dragging past.
+  final bool ambient;
+
+  /// Live loudness for this record, or a constant zero for every page that
+  /// isn't [ambient] — see [VinylDisc.level].
+  ///
+  /// Selected twice rather than watched once: a listener with the ambient
+  /// setting off should not pay for a `LevelEnvelope` subscription this
+  /// widget would then ignore, so [SoundController.ambientVisualizerEnabled]
+  /// is read first and [LevelEnvelope] only reached when it says yes.
+  double _level(BuildContext context) {
+    if (!ambient) return 0;
+    final enabled = context.select<SoundController, bool>(
+      (s) => s.ambientVisualizerEnabled,
+    );
+    if (!enabled) return 0;
+    return context.select<LevelEnvelope, double>((e) => e.overall);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -981,6 +1094,7 @@ class _Record extends StatelessWidget {
           artworkPath: track.artworkPath,
           spinning: spinning,
           heroTag: hero ? 'now-playing-artwork' : null,
+          level: _level(context),
         ),
       ),
     );
@@ -1129,6 +1243,7 @@ class _RecordCarouselState extends State<_RecordCarousel> {
             // of spinning discs off screen is three tickers for one song.
             spinning: playing && page == index,
             hero: page == index,
+            ambient: page == index,
           ),
         ),
       ),
@@ -1143,10 +1258,16 @@ class _RecordCarouselState extends State<_RecordCarousel> {
 /// cut off by the edge of the page reads as print; three dots read as a table
 /// cell that ran out of room.
 class _Headline extends StatelessWidget {
-  const _Headline({required this.track, required this.width});
+  const _Headline({required this.track, required this.width, this.compact = false});
 
   final Track track;
   final double width;
+
+  /// True only inside [_WidePoster]'s own short-landscape squeeze. One line
+  /// instead of two recovers real height in the one place that's short on
+  /// it; the phone composition's own page has room to spare and never sets
+  /// this.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -1184,7 +1305,7 @@ class _Headline extends StatelessWidget {
           track.title,
           translation: track.alternates.translatedTitle,
           style: AppType.heroFor(width).copyWith(color: ink),
-          maxLines: 2,
+          maxLines: compact ? 1 : 2,
           overflow: TextOverflow.clip,
         ),
         // The one thing a streaming app never has to say: where this audio is

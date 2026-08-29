@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../audio/audio_quality.dart';
 import '../audio/dsp_chain.dart';
 import '../audio/equalizer.dart';
+import '../audio/level_meter.dart';
 import '../audio/output_route.dart';
 import '../audio/sound_bridge.dart';
 import '../database/app_database.dart';
@@ -69,6 +70,8 @@ class SoundController extends ChangeNotifier {
   bool _pauseOnUnplug = true;
   bool _tuned = false;
   bool _launchSound = true;
+  bool _ambientVisualizer = true;
+  int _visualizerStyleIndex = 0;
 
   /// The rate the chain was last designed for.
   double _designRate = 48000;
@@ -95,6 +98,45 @@ class SoundController extends ChangeNotifier {
   bool get adaptive => _adaptive;
   bool get matchSampleRate => _matchSampleRate;
   bool get pauseOnUnplug => _pauseOnUnplug;
+
+  /// True when this platform can report [LevelReading]s at all.
+  ///
+  /// Independent of [enabled]/[isProcessing]: the level meter is a listening
+  /// tap, not a shaping stage, so it keeps working whether or not the
+  /// equaliser is switched on — a listener with the equaliser off has not
+  /// asked to lose the visualiser too.
+  bool get levelsSupported => _engine.supportsLevels;
+
+  /// Raw level readings from the native tap, roughly thirty times a second
+  /// while something is listening and never otherwise. See
+  /// [SoundBridge.levelChanges] — most callers want `LevelEnvelope` instead
+  /// of this directly.
+  Stream<LevelReading> levelChanges() => _bridge.levelChanges();
+
+  /// Whether the record on Now Playing is allowed to breathe with the music.
+  /// The full-screen visualiser stage needs no such switch — reaching it is
+  /// itself the opt-in — this is only for motion nobody explicitly asked to
+  /// see.
+  bool get ambientVisualizerEnabled => _ambientVisualizer;
+
+  void setAmbientVisualizerEnabled(bool value) {
+    if (_ambientVisualizer == value) return;
+    _ambientVisualizer = value;
+    _db.setBoolSetting(SettingKeys.soundAmbientVisualizer, value);
+    notifyListeners();
+  }
+
+  /// Which of `VisualizerStyle.values` the full-screen stage was last left
+  /// on. Kept here rather than as local state on `VisualizerStage` so
+  /// leaving and reopening the stage — or the app — finds the same one.
+  int get visualizerStyleIndex => _visualizerStyleIndex;
+
+  void setVisualizerStyleIndex(int index) {
+    if (_visualizerStyleIndex == index) return;
+    _visualizerStyleIndex = index;
+    _db.setIntSetting(SettingKeys.soundVisualizerStyle, index);
+    notifyListeners();
+  }
 
   /// Whether the splash makes a sound.
   ///
@@ -184,6 +226,7 @@ class SoundController extends ChangeNotifier {
     await _listenForRouteChanges();
     await _refreshRoute();
     await _apply();
+    await _applyLevelMeter();
 
     notifyListeners();
   }
@@ -450,9 +493,19 @@ class SoundController extends ChangeNotifier {
   Future<void> _apply() async {
     if (!_engine.available) return;
     _designRate = outputSampleRate;
+    unawaited(_applyLevelMeter());
     await _bridge.setEnabled(_enabled);
     if (!_enabled) return;
     await _bridge.applyChain(chain, sampleRate: _designRate);
+  }
+
+  /// Designs the level-meter filter bank for the current rate and hands it
+  /// over — see [levelsSupported]'s doc comment for why this runs regardless
+  /// of [_enabled]. A platform that hasn't ported the tap yet answers
+  /// [SoundEngineInfo.supportsLevels] false and this is a no-op there.
+  Future<void> _applyLevelMeter() async {
+    if (!_engine.supportsLevels) return;
+    await _bridge.applyLevelMeter(LevelMeterProgram.design(_designRate));
   }
 
   /// Asks the hardware to run at the current file's own sample rate.
@@ -494,6 +547,9 @@ class SoundController extends ChangeNotifier {
         _db.getBoolSetting(SettingKeys.soundPauseOnUnplug, fallback: true);
     _tuned = _db.getBoolSetting(SettingKeys.soundTuned);
     _launchSound = _db.getBoolSetting(SettingKeys.launchSound, fallback: true);
+    _ambientVisualizer =
+        _db.getBoolSetting(SettingKeys.soundAmbientVisualizer, fallback: true);
+    _visualizerStyleIndex = _db.getIntSetting(SettingKeys.soundVisualizerStyle);
 
     for (final kind in OutputKind.values) {
       // The chain's own key first, then the curve key that preceded it. A
