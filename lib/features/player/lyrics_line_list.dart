@@ -17,6 +17,7 @@ import '../../core/database/app_database.dart';
 import '../../core/lyrics/annotation_mapper.dart';
 import '../../core/lyrics/genius_models.dart';
 import '../../core/services/player_controller.dart';
+import '../../core/utils/haptics.dart';
 import '../../design/design.dart';
 import 'annotation_sheet.dart';
 import 'lyrics_subtitles.dart';
@@ -132,9 +133,23 @@ class _LyricsLineListState extends State<LyricsLineList> {
   /// one line that couldn't jump the song. [_showAnnotations] is the
   /// dedicated way to reach the note now: a long-press, on both touch and a
   /// mouse, and the hover rail on a wide, paused desktop window.
-  void _tapLine(SwayveLyricLine line) => unawaited(widget.player.seek(line.at));
+  ///
+  /// Confirmed in the hand, like every other control in the product that
+  /// changes what is coming out of the speaker. It matters more here than on
+  /// a transport button, because a lyric line does not look like a control:
+  /// the tap has no press state to compress and nothing under the finger
+  /// moves, so the only two things that say it landed are the impact and the
+  /// song arriving somewhere else.
+  void _tapLine(SwayveLyricLine line) {
+    Haptics.tap();
+    unawaited(widget.player.seek(line.at));
+  }
 
   void _showAnnotations(List<MappedAnnotation> annotations) {
+    // The long-press pattern [Haptics.press] exists for: the confirmation has
+    // to arrive when the press is *recognised*, which is a moment before the
+    // sheet has anything on screen to say so itself.
+    Haptics.press();
     unawaited(
       showAnnotationSheet(context, [
         for (final mapped in annotations) mapped.annotation,

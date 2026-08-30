@@ -88,12 +88,30 @@ mixin VisualizerClock<T extends StatefulWidget> on State<T>, SingleTickerProvide
     _syncTicker();
   }
 
+  /// Starts the clock, or leaves it alone if it is already running.
+  ///
+  /// The question this asks is [Ticker.isActive] — "has this been started and
+  /// not stopped" — and not [Ticker.isTicking], which was the bug. `isTicking`
+  /// is `isActive` *and* the ticker is unmuted *and* the engine is producing
+  /// frames, so it answers false for a ticker that is perfectly well started
+  /// and merely paused: a `TickerMode` switched off because a sheet or an
+  /// action menu was raised over this route, or an app in the background. Both
+  /// of those arrive here as a dependency change, which is what calls this —
+  /// so raising the queue sheet from the visualiser stage called `start()` on
+  /// a ticker that was already going. That asserts twice over in a debug build
+  /// ("a ticker was started twice", and again on the start time it never
+  /// cleared), and in a release build it silently replaces the ticker's future
+  /// with a second one, leaving the first to hang unresolved for good.
+  ///
+  /// Muting is the framework's own answer to "stop for now, carry on later",
+  /// and it needs nothing from this method: `SingleTickerProviderStateMixin`
+  /// has already set it by the time [didChangeDependencies] reaches here.
   void _syncTicker() {
     if (reduceMotion) {
       _ticker?.stop();
       return;
     }
-    if (_ticker != null && _ticker!.isTicking) return;
+    if (_ticker?.isActive ?? false) return;
     _ticker ??= createTicker((elapsed) => setState(() => _elapsed = elapsed));
     _ticker!.start();
   }

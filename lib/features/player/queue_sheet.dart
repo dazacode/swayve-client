@@ -101,15 +101,21 @@ class _QueueSheetState extends State<QueueSheet> {
           children: [
             const SheetGrabber(),
             _Header(player: _player),
-            if (current != null) ...[
-              const _QueueLabel('Now playing'),
+            // No "Now playing" label over it. [MusicTrackRow] marks a current
+            // row itself — accent type and the equaliser glyph, which the
+            // design suite pins as a rule — so a label above it was the same
+            // fact stated a second time, and it made a three-deep stack of
+            // small uppercase headings (QUEUE / NOW PLAYING / NEXT UP) out of
+            // a sheet holding one row and a list. What separates this row
+            // from the list below is that the list has a heading and this
+            // does not.
+            if (current != null)
               _QueueRow(
                 index: _player.index,
                 player: _player,
                 isCurrent: true,
                 onTap: null,
               ),
-            ],
             _QueueLabel('Next up', count: upcoming.length),
             Flexible(
               child: upcoming.isEmpty
@@ -131,6 +137,14 @@ class _QueueSheetState extends State<QueueSheet> {
                       padding: const EdgeInsets.only(bottom: AppSpace.lg),
                       buildDefaultDragHandles: false,
                       itemCount: upcoming.length,
+                      // Picking a row up and putting it down are two separate
+                      // events and both are worth confirming: the lift is the
+                      // one the long-press has to acknowledge, because until
+                      // the row detaches there is nothing on screen saying the
+                      // press was long enough. [Haptics.press] is the pattern
+                      // named for exactly that moment; the drop keeps the
+                      // lighter tap [_reorder] already fires.
+                      onReorderStart: (_) => Haptics.press(),
                       onReorderItem: _reorder,
                       itemBuilder: (context, position) {
                         final queueIndex = upcoming[position];
@@ -186,7 +200,14 @@ class _Header extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                UtilityLabel('Queue', trailing: '${player.queue.length}'),
+                // No figure beside it. There were two counts on this sheet —
+                // the whole queue here, what is left of it under "Next up" —
+                // and nothing distinguished them, so a person reading `12`
+                // twice with two different meanings had to work out which was
+                // which. Only one of them answers a question anybody asks of
+                // a queue: how much is still coming. That one is kept where
+                // it belongs, on the list it counts.
+                const UtilityLabel('Queue'),
                 const SizedBox(height: AppSpace.xxs),
                 Text(
                   player.queueTitle ?? 'Your library',

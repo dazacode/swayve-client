@@ -200,7 +200,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
 
   @override
   void dispose() {
-    if (_levelsActive) _envelope?.deactivate();
+    _releaseLevelEnvelope();
     _video?.dispose();
     super.dispose();
   }
@@ -210,15 +210,68 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   /// record's own ambient reaction when that's switched on in Settings.
   /// Neither the mini player nor Now Playing's other stages want it, so
   /// nothing outside this window ever pays for the native metering.
+  ///
+  /// Called from `build`, which is why the two directions are not symmetric.
   void _syncLevelEnvelope(bool wants) {
     if (wants == _levelsActive) return;
     final envelope = _envelope ??= context.read<LevelEnvelope>();
+    _levelsActive = wants;
+    // Nothing to defer on the way up: `activate` opens a subscription and
+    // says nothing to anybody. Only [_release] has an audience.
     if (wants) {
       envelope.activate();
-    } else {
-      envelope.deactivate();
+      return;
     }
-    _levelsActive = wants;
+    _release(envelope);
+  }
+
+  /// Hands the activation back, always after the current frame.
+  ///
+  /// [LevelEnvelope.deactivate] ends by calling `notifyListeners` — it has to,
+  /// because dropping to silence is a change every meter on screen has to
+  /// draw — and the listeners it reaches are the ones this screen put there:
+  /// every page [_RecordCarousel] built selects `overall` off that notifier,
+  /// and the visualiser stage watches the whole of it. Both moments this is
+  /// called from are moments when notifying synchronously is not allowed:
+  ///
+  /// * From `build`, by way of [_syncLevelEnvelope], when the stage moves off
+  ///   the record onto lyrics or a video. A notification raised there reaches
+  ///   the provider element *above* this screen and marks it dirty in the
+  ///   middle of the build it is an ancestor of, which the framework refuses
+  ///   as "setState() or markNeedsBuild() called during build".
+  /// * From [dispose], which runs inside `BuildOwner.finalizeTree`, where the
+  ///   notification is delivered to elements part way through their own
+  ///   teardown. A `ChangeNotifier` catches whatever a listener throws and
+  ///   reports it rather than rethrowing, which is how a fault in one arrives
+  ///   in the log as a bare "while finalizing the widget tree" naming nothing
+  ///   on this screen.
+  ///
+  /// Both have the same signature as the crash [_envelope] already exists to
+  /// prevent, and it is the same bug one call further along: not a *lookup*
+  /// against a context that has been detached, but a *broadcast* into a tree
+  /// that is not in a state to hear one. Both also reach only the people who
+  /// had the visualiser or the ambient reaction switched on, which is what
+  /// makes this kind of fault so hard to place from a report.
+  ///
+  /// A post-frame callback is the answer [_RecordCarouselState._retire]
+  /// already gives to the same question on this screen: hand the thing back at
+  /// the first moment nothing is in the way. Holding the envelope across that
+  /// gap is safe because it belongs to the app rather than to this route, and
+  /// the count stays balanced whatever happens in between — a stage that comes
+  /// straight back, or the player reopening, activates first and the pending
+  /// call then takes the count to one rather than to zero.
+  void _release(LevelEnvelope envelope) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => envelope.deactivate());
+  }
+
+  /// The teardown half of [_syncLevelEnvelope], with the same asymmetry: there
+  /// is nothing to hand back unless this screen is actually holding one.
+  void _releaseLevelEnvelope() {
+    if (!_levelsActive) return;
+    final envelope = _envelope;
+    if (envelope == null) return;
+    _levelsActive = false;
+    _release(envelope);
   }
 
   /// Whether this song could be watched rather than only heard.
@@ -762,10 +815,16 @@ class _Poster extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: gutter),
           child: const _Transport(),
         ),
-        // iOS only — [VolumeSlider] renders nothing everywhere else, and the
-        // `if` keeps the gap around it from doing the same: a `SizedBox` of
-        // height alone would still open a seam on a platform with no control
-        // to put in it.
+        // The distance from the transport to the footer, which is one span
+        // whether or not there is a system volume control to spend it on.
+        //
+        // iOS puts the slider inside that span; everywhere else the span is
+        // simply empty. Stated this way round because the alternative — a
+        // fixed gap under the transport plus a fixed gap under the slider —
+        // is what left the marginalia sitting [AppSpace.sm] under 76 points
+        // of play button on every platform [VolumeSlider] draws nothing on,
+        // which reads as the footer having fallen into the transport rather
+        // than as a step down from it.
         if (Platform.isIOS) ...[
           const SizedBox(height: AppSpace.md),
           Padding(
@@ -789,8 +848,9 @@ class _Poster extends StatelessWidget {
               ),
             ),
           ),
-        ],
-        const SizedBox(height: AppSpace.sm),
+          const SizedBox(height: AppSpace.md),
+        ] else
+          const SizedBox(height: AppSpace.lg),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: gutter),
           child: _Marginalia(player: player, track: track),
@@ -1253,12 +1313,21 @@ class _RecordCarouselState extends State<_RecordCarousel> {
       pages.jumpToPage(index);
       return;
     }
+
+    // Under reduce motion [AppMotion.of] collapses to zero, and a zero-length
+    // `animateToPage` is not the cut it looks like: `DrivenScrollActivity`
+    // requires a positive duration and asserts on anything else, so the one
+    // setting that is meant to make this quieter is the one that breaks it.
+    // The jump is what "no animation" means for a scroll position anyway —
+    // the same answer `lyrics_line_list.dart` already gives for its own
+    // auto-follow.
+    final duration = AppMotion.of(context, AppMotion.standard);
+    if (duration == Duration.zero) {
+      pages.jumpToPage(index);
+      return;
+    }
     unawaited(
-      pages.animateToPage(
-        index,
-        duration: AppMotion.of(context, AppMotion.standard),
-        curve: AppMotion.curve,
-      ),
+      pages.animateToPage(index, duration: duration, curve: AppMotion.curve),
     );
   }
 
@@ -1471,6 +1540,22 @@ class _SeekLineState extends State<_SeekLine> {
   /// song. See [SeekHold] for the frame this exists to remove.
   final _held = SeekHold();
 
+  /// The line at rest, and the line with a finger on it.
+  ///
+  /// There is no thumb to grab here and nothing under the touch to compress,
+  /// so without this a scrub begins with nothing on screen acknowledging it:
+  /// the fill only starts moving once the finger does, which means the first
+  /// thing that confirms the gesture was recognised is the song already
+  /// having moved. Thickening under the touch is the confirmation, and it
+  /// arrives on contact rather than on travel.
+  ///
+  /// Six is as far as it goes deliberately. It is a line being held, not a
+  /// slider track appearing — a trough with a thumb in it is the stock
+  /// component this whole control exists instead of, and the poster has no
+  /// register for one.
+  static const double _line = 2;
+  static const double _lineHeld = 6;
+
   double _fractionAt(double dx) =>
       widget.width <= 0 ? 0 : (dx / widget.width).clamp(0.0, 1.0);
 
@@ -1479,6 +1564,7 @@ class _SeekLineState extends State<_SeekLine> {
       milliseconds: (duration.inMilliseconds * fraction).round(),
     );
     _held.hold(target.inMilliseconds.toDouble());
+    Haptics.tap();
     widget.player.seek(target);
   }
 
@@ -1525,6 +1611,7 @@ class _SeekLineState extends State<_SeekLine> {
         final settledMs = _held.resolve(streamed.inMilliseconds.toDouble());
         final fraction = _dragFraction ??
             (totalMs <= 0 ? 0.0 : (settledMs / totalMs).clamp(0.0, 1.0));
+        final held = _dragFraction != null;
         final position = _dragFraction == null
             ? Duration(milliseconds: settledMs.round())
             : Duration(milliseconds: (totalMs * fraction).round());
@@ -1573,7 +1660,16 @@ class _SeekLineState extends State<_SeekLine> {
                       ),
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTapDown: totalMs <= 0
+                // On the way *up*, not on the way down. A drag that begins
+                // anywhere on this line starts with a touch, and seeking on
+                // that touch meant the song jumped to wherever the finger
+                // happened to land before it had moved a pixel — so a scrub
+                // could not be started from anywhere except the position the
+                // song was already at. The gesture arena settles this for
+                // free: a horizontal drag that wins rejects the tap, so
+                // `onTapUp` fires only for a touch that never became a drag,
+                // which is exactly the gesture that means "go here".
+                onTapUp: totalMs <= 0
                     ? null
                     : (details) => _seekTo(
                           _fractionAt(details.localPosition.dx),
@@ -1581,10 +1677,17 @@ class _SeekLineState extends State<_SeekLine> {
                         ),
                 onHorizontalDragStart: totalMs <= 0
                     ? null
-                    : (details) => setState(
-                          () =>
-                              _dragFraction = _fractionAt(details.localPosition.dx),
-                        ),
+                    : (details) {
+                        // The one confirmation available at the moment the
+                        // gesture is recognised — the line thickens on the
+                        // same frame, and neither of those waits for the
+                        // audio engine to answer.
+                        Haptics.tap();
+                        setState(
+                          () => _dragFraction =
+                              _fractionAt(details.localPosition.dx),
+                        );
+                      },
                 onHorizontalDragUpdate: totalMs <= 0
                     ? null
                     : (details) => setState(
@@ -1604,8 +1707,16 @@ class _SeekLineState extends State<_SeekLine> {
                   // The line is two pixels; the target is a thumb.
                   height: AppSizes.minTouchTarget,
                   child: Center(
-                    child: SizedBox(
-                      height: 2,
+                    child: AnimatedContainer(
+                      // [AppMotion.instant]: the growth is press feedback, and
+                      // feedback that can be watched arriving is feedback that
+                      // arrived late. Reduce motion collapses it to a cut,
+                      // which is the right behaviour rather than a special
+                      // case — the line is still thick while held, it simply
+                      // gets there without the ramp.
+                      duration: AppMotion.of(context, AppMotion.instant),
+                      curve: AppMotion.curve,
+                      height: held ? _lineHeld : _line,
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
@@ -1626,8 +1737,21 @@ class _SeekLineState extends State<_SeekLine> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
+                // Two figures, two jobs. The elapsed one is the answer to
+                // "where am I", and while a drag is in flight it is the
+                // number being changed; the one on the right is context for
+                // it. Setting them both at full ink made a pair, and a pair
+                // is read as two equal facts — [PosterPalette.inkSoft] is
+                // measured against the body-text floor on this record's own
+                // field, so stepping the second one back costs nothing in
+                // legibility and buys the first one an emphasis it was doing
+                // without.
                 Text(elapsed, style: AppType.monoSmall.copyWith(color: ink)),
-                Text(left, style: AppType.monoSmall.copyWith(color: ink)),
+                Text(
+                  left,
+                  style: AppType.monoSmall
+                      .copyWith(color: PosterSurface.inkSoftOf(context)),
+                ),
               ],
             ),
           ],
@@ -1872,11 +1996,31 @@ class _GlyphState extends State<_Glyph> {
   }
 }
 
-/// The footer: the like and the queue on the left, the sleep timer on the right
-/// — and, once one is running, how long is left on it.
+/// The footer: the like, the queue and the system output route on the left,
+/// the sleep timer on the right — and, once one is running, how long is left
+/// on it.
 ///
 /// Set at the foot of the page as marginalia, small enough that the transport
 /// above it is unambiguously the thing you reach for.
+///
+/// ## Why these are bare glyphs and not capsules
+///
+/// Both clusters used to sit inside a [GlassSurface] chip, tinted a few
+/// percent off the field so that a translucent capsule would be visible
+/// against an opaque background at all. That tint is the tell. Glass is a
+/// material for letting something show through, and on a poster there is
+/// nothing behind these controls but one flat colour — so the capsule was a
+/// shape drawn to look like a material rather than a material doing a job,
+/// and the tint was the cost of admitting it. [_Transport] states the rule
+/// this footer had quietly stopped keeping: the page has no fills and no
+/// boxes, and a control on it "stays part of the poster rather than sitting
+/// on its own little surface".
+///
+/// Nothing is lost by taking them off. The two clusters are still two
+/// clusters — one at each end of a row, in the stepped-back ink, under a
+/// transport set at three times their scale — because that is what was
+/// grouping them in the first place. The capsules were drawing a boundary
+/// round a group the composition had already made.
 ///
 /// The heart is here rather than in [_Transport], and that is a composition
 /// decision rather than a shortage of room. That row is five glyphs arranged
@@ -1897,16 +2041,6 @@ class _Marginalia extends StatelessWidget {
   /// the [Frontmost] around it reserves this, and the two must not drift.
   static const double _routeGlyph = 22;
 
-  /// A subtle lift off the field colour, so a [GlassSurface] chip reads as a
-  /// raised capsule rather than as an invisible copy of the background it's
-  /// sitting on — plain glass tinted the same as what's behind it is glass
-  /// nobody can see.
-  Color? _chipTint(BuildContext context) {
-    final field = PosterSurface.maybeOf(context)?.field;
-    if (field == null) return null;
-    return Color.lerp(field, PosterSurface.inkOf(context), 0.08);
-  }
-
   @override
   Widget build(BuildContext context) {
     final sleeping =
@@ -1918,81 +2052,69 @@ class _Marginalia extends StatelessWidget {
     // which is one lookup rather than a walk of the liked list.
     final liked =
         context.select<LibraryStore, bool>((s) => s.isLikedHash(track.hash));
-    final tint = _chipTint(context);
 
     return Row(
       children: [
-        GlassSurface(
-          tier: GlassTier.chip,
-          borderRadius: AppRadii.allPill,
-          tint: tint,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpace.xxs),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _Glyph(
-                  // Filled or hollow, never a colour change alone — which is
-                  // also what lets the "on" state be the field's own ink. The
-                  // accent is not available on a poster at all (see
-                  // [_Transport]) and would be the wrong answer if it were: it
-                  // means "this is the live thing", and a like is true of a
-                  // song whether or not it is playing.
-                  icon: liked
-                      ? Icons.favorite_rounded
-                      : Icons.favorite_border_rounded,
-                  semanticLabel: 'Like',
-                  iconSize: 22,
-                  quiet: true,
-                  active: liked,
-                  toggled: liked,
-                  onPressed: () {
-                    Haptics.toggle();
-                    context.read<LibraryStore>().toggleLiked(track.id);
-                  },
-                ),
-                _Glyph(
-                  icon: Icons.queue_music_rounded,
-                  semanticLabel: 'Up next',
-                  iconSize: 22,
-                  quiet: true,
-                  onPressed: () => showQueueSheet(context, player),
-                ),
-                const SizedBox(width: AppSpace.xs),
-                // The second native view on this page, wrapped for the same
-                // reason as the volume slider above it: `AVRoutePickerView` is
-                // a `UiKitView` too, and it sits in the footer — which is the
-                // band of the screen an action sheet's own rows land on.
-                const Frontmost(
-                  width: _routeGlyph,
-                  height: _routeGlyph,
-                  child: OutputRouteButton(size: _routeGlyph),
-                ),
-              ],
+        _Glyph(
+          // Filled or hollow, never a colour change alone — which is also what
+          // lets the "on" state be the field's own ink. The accent is not
+          // available on a poster at all (see [_Transport]) and would be the
+          // wrong answer if it were: it means "this is the live thing", and a
+          // like is true of a song whether or not it is playing.
+          icon: liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+          semanticLabel: 'Like',
+          iconSize: 22,
+          quiet: true,
+          active: liked,
+          toggled: liked,
+          onPressed: () {
+            Haptics.toggle();
+            context.read<LibraryStore>().toggleLiked(track.id);
+          },
+        ),
+        _Glyph(
+          icon: Icons.queue_music_rounded,
+          semanticLabel: 'Up next',
+          iconSize: 22,
+          quiet: true,
+          onPressed: () => showQueueSheet(context, player),
+        ),
+        // The second native view on this page, wrapped for the same reason as
+        // the volume slider above it: `AVRoutePickerView` is a `UiKitView`
+        // too, and it sits in the footer — which is the band of the screen an
+        // action sheet's own rows land on.
+        //
+        // Behind a platform check as well as inside [Frontmost], which reads
+        // as one guard too many and is not. [Frontmost] passes its child
+        // straight through off iOS, and off iOS that child is
+        // [OutputRouteButton]'s own empty box — so the row was reserving a gap
+        // beside a control that renders nothing on every platform but one.
+        // Centred in a target of its own, because the glyphs either side of it
+        // are 22 points inside 44 and a bare 22-point native view set against
+        // them is a control half the size of its neighbours.
+        if (Platform.isIOS)
+          const SizedBox(
+            width: AppSizes.minTouchTarget,
+            height: AppSizes.minTouchTarget,
+            child: Center(
+              child: Frontmost(
+                width: _routeGlyph,
+                height: _routeGlyph,
+                child: OutputRouteButton(size: _routeGlyph),
+              ),
             ),
           ),
-        ),
         const Spacer(),
-        GlassSurface(
-          tier: GlassTier.chip,
-          borderRadius: AppRadii.allPill,
-          tint: tint,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpace.xs,
-              vertical: AppSpace.xxs,
-            ),
-            child: sleeping
-                ? _SleepCountdown(player: player)
-                : _Glyph(
-                    icon: Icons.bedtime_rounded,
-                    semanticLabel: 'Sleep timer',
-                    iconSize: 22,
-                    quiet: true,
-                    onPressed: () => showSleepTimerSheet(context, player),
-                  ),
+        if (sleeping)
+          _SleepCountdown(player: player)
+        else
+          _Glyph(
+            icon: Icons.bedtime_rounded,
+            semanticLabel: 'Sleep timer',
+            iconSize: 22,
+            quiet: true,
+            onPressed: () => showSleepTimerSheet(context, player),
           ),
-        ),
       ],
     );
   }

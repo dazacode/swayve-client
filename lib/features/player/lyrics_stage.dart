@@ -318,6 +318,11 @@ class _PlaybackStrip extends StatelessWidget {
                           final fraction = (details.localPosition.dx /
                                   constraints.maxWidth)
                               .clamp(0.0, 1.0);
+                          // The same confirmation the poster's own scrubber
+                          // gives. A two-pixel line has no press state to
+                          // show, so the impact is the whole of the feedback
+                          // between the tap and the song arriving.
+                          Haptics.tap();
                           unawaited(player.seek(
                             Duration(
                               milliseconds: (totalMs * fraction).round(),
