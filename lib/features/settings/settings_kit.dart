@@ -881,10 +881,21 @@ class _DeviceNameSectionState extends State<DeviceNameSection> {
 /// dozen fixed rows, not a library. The width is capped because a label at one
 /// end of a 3000px window and its value at the other is not a row anybody can
 /// read across.
+///
+/// [SettingsList.sliver] is the same thing as a sliver, which is what
+/// [AppPage] takes now. It is the *whole* of what those fourteen settings
+/// screens had to change to get a real collapsing iOS large title, and the
+/// reason is visible above: this was never a lazy list. It is a `ListView`
+/// holding exactly one child, so nothing is lost by handing that child over
+/// as a `SliverToBoxAdapter` instead — there was no laziness here to give up.
 class SettingsList extends StatelessWidget {
   const SettingsList({required this.children, super.key});
 
   final List<Widget> children;
+
+  /// This list's content as a sliver, for [AppPage]'s `slivers:`.
+  static Widget sliver({required List<Widget> children}) =>
+      _SettingsSliver(children: children);
 
   @override
   Widget build(BuildContext context) {
@@ -904,6 +915,40 @@ class SettingsList extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// [SettingsList] as a sliver — see [SettingsList.sliver].
+///
+/// A widget rather than a function so the bottom padding stays read from the
+/// `BuildContext` at the point it is laid out. That number is the native tab
+/// bar and mini player's measured height on iOS 26, and it changes when
+/// playback starts or a sheet opens; resolving it once in a caller's build
+/// would freeze the clearance at whatever the chrome happened to be then.
+class _SettingsSliver extends StatelessWidget {
+  const _SettingsSliver({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return SliverPadding(
+      padding: EdgeInsets.only(
+        bottom: AppSpace.xxl + MediaQuery.paddingOf(context).bottom,
+      ),
+      sliver: SliverToBoxAdapter(
+        child: Center(
+          child: ConstrainedBox(
+            constraints:
+                const BoxConstraints(maxWidth: AppSizes.maxProseWidth),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

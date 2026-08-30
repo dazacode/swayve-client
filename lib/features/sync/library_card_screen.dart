@@ -131,60 +131,65 @@ class _LibraryCardScreenState extends State<LibraryCardScreen> {
     return AppPage(
       title: 'Share Library',
       subtitle: 'A card for your library, made to be sent.',
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: AppSpace.xxl),
-        children: [
-          Center(
-            child: payload == null
-                ? const Padding(
-                    padding: EdgeInsets.symmetric(vertical: AppSpace.xxl),
-                    child: AdaptiveSpinner(size: 28),
-                  )
-                : RepaintBoundary(
-                    key: _cardKey,
-                    child: LibraryShareCard(
-                      libraryName: libraryName,
-                      trackCount: library.trackCount,
-                      albumCount: library.albumCount,
-                      qrData: payload.encode(),
-                      seed: desktop.identity.id,
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.only(bottom: AppSpace.xxl),
+          sliver: SliverList.list(
+            children: [
+              Center(
+                child: payload == null
+                    ? const Padding(
+                        padding: EdgeInsets.symmetric(vertical: AppSpace.xxl),
+                        child: AdaptiveSpinner(size: 28),
+                      )
+                    : RepaintBoundary(
+                        key: _cardKey,
+                        child: LibraryShareCard(
+                          libraryName: libraryName,
+                          trackCount: library.trackCount,
+                          albumCount: library.albumCount,
+                          qrData: payload.encode(),
+                          seed: desktop.identity.id,
+                        ),
+                      ),
+              ),
+              const SizedBox(height: AppSpace.lg),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: payload == null
+                          ? null
+                          : () => _saveImage(libraryName),
+                      child: const Text('Save Image'),
                     ),
                   ),
-          ),
-          const SizedBox(height: AppSpace.lg),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton(
-                  onPressed: payload == null
-                      ? null
-                      : () => _saveImage(libraryName),
-                  child: const Text('Save Image'),
-                ),
+                  const SizedBox(width: AppSpace.sm),
+                  Expanded(
+                    child: TextButton(
+                      onPressed: invite == null
+                          ? null
+                          : () => _copyInvite(
+                              '$libraryName — ${library.trackCount} tracks, '
+                              '${library.albumCount} albums. Open Swayve → '
+                              // Read by somebody who has the app open in front
+                              // of them and is looking for the words on screen,
+                              // so it has to be the words on screen — see
+                              // [LibraryWords].
+                              '${LibraryWords.connect} → Enter Code: '
+                              '${invite.shortCode}',
+                            ),
+                      child: const Text('Copy Invite'),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: AppSpace.sm),
-              Expanded(
-                child: TextButton(
-                  onPressed: invite == null
-                      ? null
-                      : () => _copyInvite(
-                          '$libraryName — ${library.trackCount} tracks, '
-                          '${library.albumCount} albums. Open Swayve → '
-                          // Read by somebody who has the app open in front of
-                          // them and is looking for the words on screen, so it
-                          // has to be the words on screen — see [LibraryWords].
-                          '${LibraryWords.connect} → Enter Code: '
-                          '${invite.shortCode}',
-                        ),
-                  child: const Text('Copy Invite'),
-                ),
-              ),
+              const SizedBox(height: AppSpace.xl),
+              _ActiveInvites(desktop: desktop),
             ],
           ),
-          const SizedBox(height: AppSpace.xl),
-          _ActiveInvites(desktop: desktop),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

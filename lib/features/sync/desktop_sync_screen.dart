@@ -29,20 +29,24 @@ class DesktopSyncScreen extends StatelessWidget {
     return AppPage(
       title: 'Sync',
       subtitle: 'Your music, on your phone, over Wi‑Fi',
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: AppSpace.xxl),
-        children: [
-          _ThisComputer(desktop: desktop, trackCount: library.trackCount),
-          const SizedBox(height: AppSpace.xl),
-          _PairedPhones(desktop: desktop),
-          const SizedBox(height: AppSpace.xl),
-          _OffLanSharingSection(desktop: desktop),
-          const SizedBox(height: AppSpace.xl),
-          _LibrarySection(desktop: desktop, library: library),
-          const SizedBox(height: AppSpace.xl),
-          _AdvancedSection(desktop: desktop),
-        ],
-      ),
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.only(bottom: AppSpace.xxl),
+          sliver: SliverList.list(
+            children: [
+              _ThisComputer(desktop: desktop, trackCount: library.trackCount),
+              const SizedBox(height: AppSpace.xl),
+              _PairedPhones(desktop: desktop),
+              const SizedBox(height: AppSpace.xl),
+              _OffLanSharingSection(desktop: desktop),
+              const SizedBox(height: AppSpace.xl),
+              _LibrarySection(desktop: desktop, library: library),
+              const SizedBox(height: AppSpace.xl),
+              _AdvancedSection(desktop: desktop),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

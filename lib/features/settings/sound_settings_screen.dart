@@ -40,19 +40,21 @@ class SoundSettingsScreen extends StatelessWidget {
               icon: AppIcons.back,
               onPressed: () => Navigator.of(context).maybePop(),
             ),
-      body: const SettingsList(
-        children: [
-          _OutputSection(),
-          _QualitySection(),
-          _EqualizerSection(),
-          _ChainSection(),
-          _ListeningTestSection(),
-          _SignalPathSection(),
-          _CrossfadeSection(),
-          _NonstopSection(),
-          _LaunchSection(),
-        ],
-      ),
+      slivers: [
+        SettingsList.sliver(
+          children: const [
+            _OutputSection(),
+            _QualitySection(),
+            _EqualizerSection(),
+            _ChainSection(),
+            _ListeningTestSection(),
+            _SignalPathSection(),
+            _CrossfadeSection(),
+            _NonstopSection(),
+            _LaunchSection(),
+          ],
+        ),
+      ],
     );
 
     if (embedded) return page;

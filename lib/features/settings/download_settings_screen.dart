@@ -35,15 +35,17 @@ class DownloadSettingsScreen extends StatelessWidget {
           icon: AppIcons.back,
           onPressed: () => Navigator.of(context).maybePop(),
         ),
-        body: const SettingsList(
-          children: [
-            _OverviewSection(),
-            _QualitySection(),
-            _StorageSection(),
-            _RequoteSection(),
-            _RemoveDownloadsSection(),
-          ],
-        ),
+        slivers: [
+          SettingsList.sliver(
+            children: const [
+              _OverviewSection(),
+              _QualitySection(),
+              _StorageSection(),
+              _RequoteSection(),
+              _RemoveDownloadsSection(),
+            ],
+          ),
+        ],
       ),
     );
   }

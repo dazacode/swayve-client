@@ -22,7 +22,7 @@ class ConversionSettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppPage(
       title: 'Converting for phones',
-      body: const SettingsList(children: [_ConversionSection()]),
+      slivers: [SettingsList.sliver(children: const [_ConversionSection()])],
     );
   }
 }

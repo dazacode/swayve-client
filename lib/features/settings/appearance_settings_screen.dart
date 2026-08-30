@@ -49,14 +49,16 @@ class AppearanceSettingsScreen extends StatelessWidget {
               icon: AppIcons.back,
               onPressed: () => Navigator.of(context).maybePop(),
             ),
-      body: const SettingsList(
-        children: [
-          _AppearanceSection(),
-          _ColourSection(),
-          _SongTitlesSection(),
-          _TranslationSection(),
-        ],
-      ),
+      slivers: [
+        SettingsList.sliver(
+          children: const [
+            _AppearanceSection(),
+            _ColourSection(),
+            _SongTitlesSection(),
+            _TranslationSection(),
+          ],
+        ),
+      ],
     );
 
     if (embedded) return page;

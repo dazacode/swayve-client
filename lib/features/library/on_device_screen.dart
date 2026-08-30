@@ -182,8 +182,16 @@ class OnDeviceScreen extends StatelessWidget {
         // them, so a list padded to the gutter sets its titles 8pt in from
         // every other page's left margin.
         padBody: false,
-        body: tracks.isEmpty
-            ? EmptyState(
+        slivers: [
+          if (tracks.isEmpty)
+            // [EmptyState] centres itself inside a `SingleChildScrollView`, so
+            // it needs the viewport's own height to centre against —
+            // `hasScrollBody: false` is what gives it one. See [AppPage.fill],
+            // which does the same thing for a page that is only an empty
+            // state; this one is a list on its other branch.
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: EmptyState(
                 headline: 'NOTHING\nDOWNLOADED.',
                 // Said as what downloading buys rather than as what is
                 // missing. An empty page here is not a fault — it is a phone
@@ -194,8 +202,17 @@ class OnDeviceScreen extends StatelessWidget {
                 actionLabel: 'Find music',
                 onAction: () =>
                     ShellNavigation.goToTab(ShellNavigation.exploreTab),
-              )
-            : TrackListView(
+              ),
+            )
+          else
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                gutter - AppSpace.xs,
+                0,
+                gutter - AppSpace.xs,
+                listBottomPadding(context).bottom,
+              ),
+              sliver: TrackListSliver(
                 tracks: tracks,
                 queueTitle: _queueTitle,
                 // Every row on this page is held on this phone, so the source
@@ -203,13 +220,9 @@ class OnDeviceScreen extends StatelessWidget {
                 // title, repeated once per row. See the note above on why the
                 // rows here do not name their library.
                 showSource: false,
-                padding: EdgeInsets.fromLTRB(
-                  gutter - AppSpace.xs,
-                  0,
-                  gutter - AppSpace.xs,
-                  listBottomPadding(context).bottom,
-                ),
               ),
+            ),
+        ],
       ),
     );
   }

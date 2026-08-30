@@ -38,13 +38,15 @@ class LyricsSettingsScreen extends StatelessWidget {
               icon: AppIcons.back,
               onPressed: () => Navigator.of(context).maybePop(),
             ),
-      body: const SettingsList(
-        children: [
-          _LyricsLookupSection(),
-          _GeniusTokenSection(),
-          _LyricsTranslationSection(),
-        ],
-      ),
+      slivers: [
+        SettingsList.sliver(
+          children: const [
+            _LyricsLookupSection(),
+            _GeniusTokenSection(),
+            _LyricsTranslationSection(),
+          ],
+        ),
+      ],
     );
 
     if (embedded) return page;

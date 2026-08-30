@@ -19,17 +19,19 @@ class ThisComputerSettingsScreen extends StatelessWidget {
 
     return AppPage(
       title: 'This computer',
-      body: SettingsList(
-        children: [
-          DeviceNameSection(
-            title: 'This computer',
-            hint: 'Shown on your phone when pairing',
-            example: 'My PC',
-            name: desktop.identity.name,
-            onRename: desktop.rename,
-          ),
-        ],
-      ),
+      slivers: [
+        SettingsList.sliver(
+          children: [
+            DeviceNameSection(
+              title: 'This computer',
+              hint: 'Shown on your phone when pairing',
+              example: 'My PC',
+              name: desktop.identity.name,
+              onRename: desktop.rename,
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

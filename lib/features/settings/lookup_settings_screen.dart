@@ -18,7 +18,7 @@ class LookupSettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppPage(
       title: 'Looking things up',
-      body: const SettingsList(children: [_LookupSection()]),
+      slivers: [SettingsList.sliver(children: const [_LookupSection()])],
     );
   }
 }

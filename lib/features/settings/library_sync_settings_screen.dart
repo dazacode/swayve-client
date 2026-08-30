@@ -36,13 +36,15 @@ class LibrarySyncSettingsScreen extends StatelessWidget {
           icon: AppIcons.back,
           onPressed: () => Navigator.of(context).maybePop(),
         ),
-        body: SettingsList(
-          children: [
-            _LibrarySection(mobile: mobile, library: library),
-            const _SyncSection(),
-            const _LockScreenSection(),
-          ],
-        ),
+        slivers: [
+          SettingsList.sliver(
+            children: [
+              _LibrarySection(mobile: mobile, library: library),
+              const _SyncSection(),
+              const _LockScreenSection(),
+            ],
+          ),
+        ],
       ),
     );
   }

@@ -51,7 +51,7 @@ enum _LogFilter {
 /// every line individually selectable so a single one can be copied out and
 /// pasted into a message.
 ///
-/// It is built on [ListView.builder] rather than on a column of every event,
+/// It is built on [SliverList.builder] rather than on a column of every event,
 /// because the ring holds a thousand of them and a thousand `Text` widgets
 /// built on every frame is a screen that janks precisely when somebody is
 /// trying to demonstrate a performance problem.
@@ -156,7 +156,7 @@ class _LogViewerScreenState extends State<LogViewerScreen> {
           onPressed: _copyAll,
         ),
       ],
-      body: _body(context),
+      slivers: _slivers(context),
     );
 
     if (widget.embedded) return page;
@@ -175,13 +175,21 @@ class _LogViewerScreenState extends State<LogViewerScreen> {
     return count == 1 ? '1 line' : '$count lines';
   }
 
-  Widget _body(BuildContext context) {
-    if (_isCrashLog) return _crashBody(context);
+  /// The filter row and the log, as one run of slivers.
+  ///
+  /// The filter used to be pinned chrome — a `Padding` in a `Column` above an
+  /// `Expanded` list — and it is a plain first sliver now, so it scrolls away
+  /// with the lines. That is the right trade on a phone: this screen is read
+  /// by scrolling a long way down and the level is chosen once at the start,
+  /// so three segments holding a permanent 44pt of a small screen is rent the
+  /// control does not pay. Scrolling back to the top to change it is the same
+  /// gesture as scrolling back to the top to re-read the first line.
+  List<Widget> _slivers(BuildContext context) {
+    if (_isCrashLog) return _crashSlivers(context);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
+    return [
+      SliverToBoxAdapter(
+        child: Padding(
           padding: const EdgeInsets.only(bottom: AppSpace.md),
           child: AdaptiveSegmentedControl(
             labels: [for (final filter in _LogFilter.values) filter.label],
@@ -190,57 +198,82 @@ class _LogViewerScreenState extends State<LogViewerScreen> {
                 setState(() => _filter = _LogFilter.values[index]),
           ),
         ),
-        Expanded(child: _eventList(context)),
-      ],
-    );
+      ),
+      ..._eventSlivers(context),
+    ];
   }
 
-  Widget _eventList(BuildContext context) {
+  List<Widget> _eventSlivers(BuildContext context) {
     final events = _events;
     if (events.isEmpty) {
-      return EmptyState(
-        headline: 'NOTHING HERE',
-        message: _filter == _LogFilter.all
-            ? 'The app has not logged anything this session.'
-            : 'Nothing at this level has happened since the app was opened.',
-      );
+      // `hasScrollBody: false` because [EmptyState] centres itself in the
+      // height it is given, and an ordinary sliver would give it only its own.
+      return [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: EmptyState(
+            headline: 'NOTHING HERE',
+            message: _filter == _LogFilter.all
+                ? 'The app has not logged anything this session.'
+                : 'Nothing at this level has happened since the app was '
+                    'opened.',
+          ),
+        ),
+      ];
     }
 
-    return ListView.builder(
-      padding: EdgeInsets.only(
-        bottom: AppSpace.xxl + MediaQuery.paddingOf(context).bottom,
+    return [
+      SliverPadding(
+        padding: EdgeInsets.only(
+          bottom: AppSpace.xxl + MediaQuery.paddingOf(context).bottom,
+        ),
+        sliver: SliverList.builder(
+          itemCount: events.length,
+          itemBuilder: (context, index) {
+            final event = events[index];
+            return _LogLine(
+              text: event.line,
+              ink: _inkFor(context, event.level),
+            );
+          },
+        ),
       ),
-      itemCount: events.length,
-      itemBuilder: (context, index) {
-        final event = events[index];
-        return _LogLine(text: event.line, ink: _inkFor(context, event.level));
-      },
-    );
+    ];
   }
 
-  Widget _crashBody(BuildContext context) {
+  List<Widget> _crashSlivers(BuildContext context) {
     final lines = _crashLines;
     // Nothing at all while the file is being opened, rather than a spinner:
     // reading a file that is almost always a few kilobytes takes one frame,
     // and a spinner that flashes for one frame is a flicker. The page's
     // subtitle already says "Reading…" for the rare slow case.
-    if (lines == null) return const SizedBox.shrink();
+    if (lines == null) return const <Widget>[];
 
     if (lines.isEmpty) {
-      return EmptyState(
-        headline: _crashFailure == null ? 'NO CRASHES' : 'COULD NOT READ IT',
-        message: _crashFailure ??
-            'Nothing has crashed on this device since the app was installed.',
-      );
+      return [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: EmptyState(
+            headline: _crashFailure == null ? 'NO CRASHES' : 'COULD NOT READ IT',
+            message: _crashFailure ??
+                'Nothing has crashed on this device since the app was '
+                    'installed.',
+          ),
+        ),
+      ];
     }
 
-    return ListView.builder(
-      padding: EdgeInsets.only(
-        bottom: AppSpace.xxl + MediaQuery.paddingOf(context).bottom,
+    return [
+      SliverPadding(
+        padding: EdgeInsets.only(
+          bottom: AppSpace.xxl + MediaQuery.paddingOf(context).bottom,
+        ),
+        sliver: SliverList.builder(
+          itemCount: lines.length,
+          itemBuilder: (context, index) => _LogLine(text: lines[index]),
+        ),
       ),
-      itemCount: lines.length,
-      itemBuilder: (context, index) => _LogLine(text: lines[index]),
-    );
+    ];
   }
 
   /// Errors are picked out in the negative ink and warnings in the caution

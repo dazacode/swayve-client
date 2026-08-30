@@ -1786,21 +1786,32 @@ class GenreScreen extends StatelessWidget {
         // them, so a list padded to the gutter sets its titles 8pt in from
         // every other page's left margin.
         padBody: false,
-        body: tracks.isEmpty
-            ? EmptyState(
+        slivers: [
+          if (tracks.isEmpty)
+            // `hasScrollBody: false` rather than an [AppPage.fill] beside a
+            // second [AppPage]: [EmptyState] is a `Center` inside a
+            // `SingleChildScrollView`, so an unbounded sliver would let it
+            // collapse to its intrinsic height and stop centring. One page
+            // either way keeps the title, the bar and the back chevron from
+            // being built twice out of two different constructors.
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: EmptyState(
                 headline: 'NOTHING\nHERE NOW.',
                 message: 'No song you can reach is tagged $genre.',
-              )
-            : TrackListView(
-                tracks: tracks,
-                queueTitle: genre,
-                padding: EdgeInsets.fromLTRB(
-                  gutter - AppSpace.xs,
-                  0,
-                  gutter - AppSpace.xs,
-                  listBottomPadding(context).bottom,
-                ),
               ),
+            )
+          else
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                gutter - AppSpace.xs,
+                0,
+                gutter - AppSpace.xs,
+                listBottomPadding(context).bottom,
+              ),
+              sliver: TrackListSliver(tracks: tracks, queueTitle: genre),
+            ),
+        ],
       ),
     );
   }

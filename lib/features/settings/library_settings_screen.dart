@@ -29,90 +29,92 @@ class YourLibrarySettingsScreen extends StatelessWidget {
 
     return AppPage(
       title: 'Your library',
-      body: SettingsList(
-        children: [
-          SettingsSection(
-            title: 'Your library',
-            rows: [
-              SettingsRow(
-                label: 'Kept in',
-                value: folder == null ? 'Not set up yet' : _shortPath(folder),
-                mono: folder != null,
-                valueColor:
-                    folder == null ? context.music.textDisabled : null,
-              ),
-              SettingsRow(
-                label: 'Songs indexed',
-                value: pluralize(library.trackCount, 'song'),
-              ),
-              const SettingsRow(
-                label: 'Formats',
-                value: 'MP3, M4A, AAC, FLAC, WAV',
-                mono: true,
-              ),
-            ],
-            footer: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SettingsNote(
-                  desktop.hasFolder
-                      // Said plainly because it is the deal this folder makes:
-                      // one place, which is what lets everything downstream —
-                      // cleaning, tagging, syncing — work on a whole library
-                      // rather than on whichever corner of it was pointed at.
-                      ? 'Swayve keeps your whole library in this one folder. '
-                          'Music from anywhere else is brought into it.'
-                      : 'Swayve can look around this computer and bring your '
-                          'music together into one folder.',
+      slivers: [
+        SettingsList.sliver(
+          children: [
+            SettingsSection(
+              title: 'Your library',
+              rows: [
+                SettingsRow(
+                  label: 'Kept in',
+                  value: folder == null ? 'Not set up yet' : _shortPath(folder),
+                  mono: folder != null,
+                  valueColor:
+                      folder == null ? context.music.textDisabled : null,
                 ),
-                const SizedBox(height: AppSpace.md),
-                SettingsActions([
-                  SettingsAction(
-                    label: desktop.hasFolder
-                        ? 'Find more music'
-                        : 'Set up my library',
-                    tone: SettingsActionTone.primary,
-                    onPressed: () => unawaited(openSetup(context)),
+                SettingsRow(
+                  label: 'Songs indexed',
+                  value: pluralize(library.trackCount, 'song'),
+                ),
+                const SettingsRow(
+                  label: 'Formats',
+                  value: 'MP3, M4A, AAC, FLAC, WAV',
+                  mono: true,
+                ),
+              ],
+              footer: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SettingsNote(
+                    desktop.hasFolder
+                        // Said plainly because it is the deal this folder makes:
+                        // one place, which is what lets everything downstream —
+                        // cleaning, tagging, syncing — work on a whole library
+                        // rather than on whichever corner of it was pointed at.
+                        ? 'Swayve keeps your whole library in this one folder. '
+                            'Music from anywhere else is brought into it.'
+                        : 'Swayve can look around this computer and bring your '
+                            'music together into one folder.',
                   ),
-                  if (desktop.hasFolder) ...[
+                  const SizedBox(height: AppSpace.md),
+                  SettingsActions([
                     SettingsAction(
-                      label: 'Change folder',
-                      onPressed: desktop.chooseFolder,
+                      label: desktop.hasFolder
+                          ? 'Find more music'
+                          : 'Set up my library',
+                      tone: SettingsActionTone.primary,
+                      onPressed: () => unawaited(openSetup(context)),
                     ),
-                    SettingsAction(
-                      label: 'Rescan now',
-                      busy: desktop.isScanning,
-                      onPressed: desktop.isScanning ? null : desktop.rescan,
-                    ),
-                    SettingsAction(
-                      label: 'Rebuild library',
-                      tone: SettingsActionTone.quiet,
-                      onPressed: desktop.isScanning
-                          ? null
-                          : () => desktop.rescan(force: true),
-                    ),
-                    SettingsAction(
-                      label: 'Forget',
-                      tone: SettingsActionTone.danger,
-                      onPressed: () => _confirmForget(context, desktop),
-                    ),
-                  ],
-                ]),
-                if (folder != null)
-                  SettingsAdvanced(
-                    rows: [
-                      SettingsRow(
-                        label: 'Full path',
-                        value: folder,
-                        mono: true,
+                    if (desktop.hasFolder) ...[
+                      SettingsAction(
+                        label: 'Change folder',
+                        onPressed: desktop.chooseFolder,
+                      ),
+                      SettingsAction(
+                        label: 'Rescan now',
+                        busy: desktop.isScanning,
+                        onPressed: desktop.isScanning ? null : desktop.rescan,
+                      ),
+                      SettingsAction(
+                        label: 'Rebuild library',
+                        tone: SettingsActionTone.quiet,
+                        onPressed: desktop.isScanning
+                            ? null
+                            : () => desktop.rescan(force: true),
+                      ),
+                      SettingsAction(
+                        label: 'Forget',
+                        tone: SettingsActionTone.danger,
+                        onPressed: () => _confirmForget(context, desktop),
                       ),
                     ],
-                  ),
-              ],
+                  ]),
+                  if (folder != null)
+                    SettingsAdvanced(
+                      rows: [
+                        SettingsRow(
+                          label: 'Full path',
+                          value: folder,
+                          mono: true,
+                        ),
+                      ],
+                    ),
+                ],
+              ),
             ),
-          ),
-        ],
-      ),
+          ],
+        ),
+      ],
     );
   }
 

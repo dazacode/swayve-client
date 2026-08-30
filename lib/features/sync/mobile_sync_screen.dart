@@ -61,19 +61,21 @@ class _MobileSyncScreenState extends State<MobileSyncScreen> {
           semanticLabel: 'Back',
           onPressed: () => Navigator.of(context).maybePop(),
         ),
-        body: mobile.isPaired
-            ? ListView(
-                // The shell's own clearance, not a fixed 48.
-                //
-                // This screen is pushed *inside* the tab navigator, so the mini
-                // player and the tab bar are still on screen underneath it —
-                // about 150 points of chrome that `MobileShell` publishes as
-                // `MediaQuery.padding.bottom`. A hardcoded `AppSpace.xxl` left
-                // the last hundred points of the Advanced drawer permanently
-                // behind the player card, on the one screen somebody opens
-                // *because* something is wrong. Every other in-shell scroller
-                // in the app already reads it — see [listBottomPadding].
-                padding: listBottomPadding(context),
+        slivers: [
+          if (mobile.isPaired)
+            SliverPadding(
+              // The shell's own clearance, not a fixed 48.
+              //
+              // This screen is pushed *inside* the tab navigator, so the mini
+              // player and the tab bar are still on screen underneath it —
+              // about 150 points of chrome that `MobileShell` publishes as
+              // `MediaQuery.padding.bottom`. A hardcoded `AppSpace.xxl` left
+              // the last hundred points of the Advanced drawer permanently
+              // behind the player card, on the one screen somebody opens
+              // *because* something is wrong. Every other in-shell scroller
+              // in the app already reads it — see [listBottomPadding].
+              padding: listBottomPadding(context),
+              sliver: SliverList.list(
                 children: [
                   _ComputerHeader(mobile: mobile),
                   const SizedBox(height: AppSpace.xl),
@@ -92,8 +94,16 @@ class _MobileSyncScreenState extends State<MobileSyncScreen> {
                   const SizedBox(height: AppSpace.xl),
                   _AdvancedSection(mobile: mobile),
                 ],
-              )
-            : EmptyState(
+              ),
+            )
+          else
+            // [EmptyState] centres itself inside a `SingleChildScrollView`, so
+            // it is given the viewport's own height rather than an unbounded
+            // scroll body — otherwise it collapses to its intrinsic height and
+            // stops centring.
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: EmptyState(
                 headline: 'NO LIBRARY\nYET.',
                 // Not "your computer": the machine holding the music may be a
                 // friend's, and this sentence is read by somebody standing in
@@ -108,6 +118,8 @@ class _MobileSyncScreenState extends State<MobileSyncScreen> {
                 actionLabel: LibraryWords.connect,
                 onAction: _pair,
               ),
+            ),
+        ],
       ),
     );
   }

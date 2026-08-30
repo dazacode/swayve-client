@@ -539,6 +539,61 @@ the single most reliable way to make an application look like a template.
 
 ---
 
+## The iOS shell
+
+On iOS 26 the bottom of the screen is not ours. The tab bar is a real
+`UITabBarController` and the mini player is its `UITabAccessory`, both drawn by
+UIKit in a material Flutter cannot reproduce, sitting above everything this app
+renders. Flutter is the window's root; the tab bar controller is embedded as
+its child and overlaid, and all four of its tabs are blank — the one real
+Flutter surface never sits inside the tab bar controller's content area at all.
+`ios/Runner/SceneDelegate.swift` explains why in detail, including the device
+crash that ruled out the obvious arrangement.
+
+Three consequences shape how a screen is written.
+
+* **Nothing positions the chrome, and no screen may try.** It is anchored by
+  the system, it does not scroll, and it is not part of any page's layout.
+  `MobileShell` has no `bottomNavigationBar` at all on iOS 26; the Dart tab bar
+  and mini player are still there for Android and for iOS below 26, behind a
+  runtime flag.
+* **The bottom inset arrives through `MediaQuery`, as it always did.** Native
+  publishes the chrome's *measured* height through `additionalSafeAreaInsets`,
+  so `listBottomPadding(context)` and `SafeArea(bottom: true)` keep working
+  unchanged and no screen has to know which platform it is on. A screen that
+  hard-codes a tab bar height is wrong on every platform, and now wrong twice.
+* **Content scrolls under the chrome.** That is what the material is for.
+  A list that stops short of the bar is a list that has given away the bottom
+  fifth of the screen.
+
+### Where the tab bar goes, and who decides
+
+Not the screens. `app/shell/chrome_policy.dart` classifies every route the app
+pushes, on both the root navigator and each tab's, and tells native. A screen
+opting in by hand is how alerts and prompts went uncovered for as long as they
+did — nothing throws when you forget, the bar is just *there*, on top of the
+sheet.
+
+| State | Where |
+|---|---|
+| **normal** | The four roots, and every ordinary push: Albums, Artists, Genre, Libraries, every Settings leaf, the editors, Sync, Diagnostics. A list you tapped into is not a modal, and Apple's own apps do not take the bar away for one |
+| **focused** | Album and Artist. The bar goes; **the mini player stays** |
+| **recede** | Action sheets, alerts, prompts, menus. Dimmed *and* non-interactive — a bar that still switches tabs out from under an open action sheet is worse than one that never dimmed |
+| **hidden** | Now Playing, pairing, the sound tuner, onboarding, plugin auth, and every sheet |
+
+`focused` is a separate axis rather than a fourth rung, and the case that forces
+it is an action sheet opened *on* an album page: that has to dim the chrome and
+leave the bar hidden, which no single ordering of four states can express.
+
+### The frame above
+
+`AppPage` is a `CupertinoSliverNavigationBar` on the phone, so the large title
+genuinely collapses, stretches and interpolates rather than being faked with a
+scroll listener. Its body is slivers. The title is still set in Geist at the
+display ramp — **the behaviour is Apple's and the voice is the product's**, and
+that division is the whole of what "native" means here. A page that opened with
+San Francisco Bold would be a different product wearing this one's colours.
+
 ## Poster mode — the editorial register
 
 Content pages are **art-directed by the record**, not decorated by it. A yellow
@@ -602,10 +657,38 @@ Composition rules for this register:
 3. **The current track is marked twice** — accent type *and* `EqualizerGlyph`.
 4. **Album track lists pass `showArtwork: false`.** Mixed-source lists keep it.
 5. **Artist art is circular, album art square.** Always, at every size.
-6. **No `BackdropFilter`, no glass, no gradient backgrounds, no big shadows.**
-   Separate with surface value, space and type. This is why the surface ramp
-   matters more than it looks: it is the only thing distinguishing a panel from
-   the page, and on the light ground it has less room to work in.
+6. **Content is flat. No `BackdropFilter`, no glass, no gradient backgrounds,
+   no big shadows — in anything this app *draws*.** Separate with surface
+   value, space and type. This is why the surface ramp matters more than it
+   looks: it is the only thing distinguishing a panel from the page, and on
+   the light ground it has less room to work in.
+
+   The three words at the end are new, and they are the whole of the
+   amendment. The rule used to end at "big shadows", full stop, and was
+   written when everything on screen was drawn by Flutter — so "no glass"
+   and "no glass *in content*" described the same set of pixels and there was
+   no reason to tell them apart. iOS 26 gave a reason: the tab bar is now a
+   real `UITabBarController` that UIKit draws, in a material this app could
+   not reproduce and should not try to.
+
+   What settles it is that Apple's own rule for that material is the same
+   sentence this one already was, arrived at from the other side: *Liquid
+   Glass belongs to the navigation layer that floats above app content, and
+   is never applied to the content itself — lists, tables, media.* So the
+   layer model is:
+
+   ```text
+   artwork / content  →  typography  →  controls  →  system chrome
+   ```
+
+   and it is enforced by construction rather than by taste: nothing Flutter
+   draws is allowed to be glass, so glass can only ever be the outermost
+   layer. A screen made of frosted cards stacked on frosted cards is not a
+   stricter reading of Apple's design language, it is the opposite of it.
+
+   `GlassSurface` survives and is not deprecated. It has two jobs left — the
+   pre-26 frosted fallback, and Android's opaque branch — and one thing it is
+   not, which is a material for a card, a row, a sheet body or a panel.
 7. **No nested cards.** A section is a header and some content on the canvas.
 8. **The accent is rationed.** Play, progress, the current row, the selected
    destination, live sync. If a screen has more than about three accented things,

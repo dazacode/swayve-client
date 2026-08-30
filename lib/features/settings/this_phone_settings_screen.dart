@@ -24,17 +24,19 @@ class ThisPhoneSettingsScreen extends StatelessWidget {
           icon: AppIcons.back,
           onPressed: () => Navigator.of(context).maybePop(),
         ),
-        body: SettingsList(
-          children: [
-            DeviceNameSection(
-              title: 'This phone',
-              hint: 'What your libraries list this phone as',
-              example: 'My iPhone',
-              name: mobile.identity.name,
-              onRename: mobile.rename,
-            ),
-          ],
-        ),
+        slivers: [
+          SettingsList.sliver(
+            children: [
+              DeviceNameSection(
+                title: 'This phone',
+                hint: 'What your libraries list this phone as',
+                example: 'My iPhone',
+                name: mobile.identity.name,
+                onRename: mobile.rename,
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

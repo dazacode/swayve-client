@@ -49,9 +49,19 @@ class PluginsSettingsScreen extends StatelessWidget {
               icon: AppIcons.back,
               onPressed: () => Navigator.of(context).maybePop(),
             ),
-      body: installed.isEmpty
-          ? const _EmptyPlugins()
-          : SettingsList(children: const [_InstalledSection()]),
+      slivers: [
+        if (installed.isEmpty)
+          // `hasScrollBody: false` because [_EmptyPlugins] is an [EmptyState],
+          // which centres itself inside whatever height it is given. An
+          // ordinary sliver would hand it the height of its own content and
+          // the centring would become a no-op.
+          const SliverFillRemaining(
+            hasScrollBody: false,
+            child: _EmptyPlugins(),
+          )
+        else
+          SettingsList.sliver(children: const [_InstalledSection()]),
+      ],
     );
 
     if (embedded) return page;

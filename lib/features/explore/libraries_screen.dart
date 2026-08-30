@@ -89,14 +89,74 @@ class LibrariesScreen extends StatelessWidget {
               onPressed: () => Navigator.of(context).maybePop(),
             ),
       padBody: false,
-      body: CustomScrollView(
-        slivers: [
+      slivers: [
+        SliverPadding(
+          padding: headerPadding,
+          sliver: SliverToBoxAdapter(
+            child: SectionHeader(
+              title: 'Your libraries',
+              count: libraries.length,
+              expressive: false,
+            ),
+          ),
+        ),
+        SliverPadding(
+          padding: rowPadding,
+          sliver: SliverList.builder(
+            itemCount: visible.length,
+            itemBuilder: (context, index) {
+              final library = visible[index];
+              return LibraryRow(
+                key: ValueKey(library.id),
+                library: library,
+                onTap: () => AppNavigator.openLibraryDetail(context, library),
+                // Never for this phone, for the same reason it never is
+                // on mobile — it is the one source that cannot go away.
+                // Never on desktop either, for a different reason: there
+                // is no `MobileController` there to write the flag, and
+                // no desktop equivalent of "libraries this machine reads
+                // from" to hide — the desktop *is* the source, and its
+                // plugins have no hide flow of their own yet either.
+                onHide: mobile == null || library.isOnThisDevice
+                    ? null
+                    : () => library.hidden
+                          ? showLibrary(context, mobile, library)
+                          : hideLibrary(context, mobile, library),
+              );
+            },
+          ),
+        ),
+        SliverPadding(
+          padding: rowPadding,
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              children: [
+                SourceActionRow(
+                  icon: Icons.add_rounded,
+                  label: LibraryWords.connect,
+                  onTap: () => pairAndSync(context),
+                ),
+                SourceActionRow(
+                  icon: Icons.extension_rounded,
+                  label: 'Add a plugin…',
+                  onTap: () => addPlugin(context),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (hidden.isNotEmpty) ...[
           SliverPadding(
-            padding: headerPadding,
+            padding: EdgeInsets.fromLTRB(
+              gutter,
+              AppSpace.lg,
+              gutter,
+              AppSpace.xs,
+            ),
             sliver: SliverToBoxAdapter(
               child: SectionHeader(
-                title: 'Your libraries',
-                count: libraries.length,
+                title: 'Hidden',
+                count: hidden.length,
                 expressive: false,
               ),
             ),
@@ -104,127 +164,65 @@ class LibrariesScreen extends StatelessWidget {
           SliverPadding(
             padding: rowPadding,
             sliver: SliverList.builder(
-              itemCount: visible.length,
+              itemCount: hidden.length,
               itemBuilder: (context, index) {
-                final library = visible[index];
-                return LibraryRow(
-                  key: ValueKey(library.id),
+                final library = hidden[index];
+                return _HiddenLibraryRow(
+                  key: ValueKey('hidden:${library.id}'),
                   library: library,
-                  onTap: () => AppNavigator.openLibraryDetail(context, library),
-                  // Never for this phone, for the same reason it never is
-                  // on mobile — it is the one source that cannot go away.
-                  // Never on desktop either, for a different reason: there
-                  // is no `MobileController` there to write the flag, and
-                  // no desktop equivalent of "libraries this machine reads
-                  // from" to hide — the desktop *is* the source, and its
-                  // plugins have no hide flow of their own yet either.
-                  onHide: mobile == null || library.isOnThisDevice
-                      ? null
-                      : () => library.hidden
-                            ? showLibrary(context, mobile, library)
-                            : hideLibrary(context, mobile, library),
+                  // The same destination a visible row goes to. A hidden
+                  // library is still a library — it has a name, a size, a
+                  // state, songs and downloads — and a row whose only
+                  // possible outcome was un-hiding it was the one entry in
+                  // this screen that could not be opened.
+                  onOpen: () =>
+                      AppNavigator.openLibraryDetail(context, library),
+                  // `mobile` is never null here: nothing on desktop ever
+                  // sets `hidden` (see [LibrariesData.ofDesktop]), so
+                  // `hidden` above is only ever non-empty on the phone.
+                  onShow: () => showLibrary(context, mobile!, library),
                 );
               },
             ),
           ),
           SliverPadding(
-            padding: rowPadding,
+            padding: EdgeInsets.fromLTRB(gutter, AppSpace.xs, gutter, 0),
             sliver: SliverToBoxAdapter(
-              child: Column(
-                children: [
-                  SourceActionRow(
-                    icon: Icons.add_rounded,
-                    label: LibraryWords.connect,
-                    onTap: () => pairAndSync(context),
-                  ),
-                  SourceActionRow(
-                    icon: Icons.extension_rounded,
-                    label: 'Add a plugin…',
-                    onTap: () => addPlugin(context),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (hidden.isNotEmpty) ...[
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                gutter,
-                AppSpace.lg,
-                gutter,
-                AppSpace.xs,
-              ),
-              sliver: SliverToBoxAdapter(
-                child: SectionHeader(
-                  title: 'Hidden',
-                  count: hidden.length,
-                  expressive: false,
+              // The sentence this whole feature turns on, put where
+              // somebody is looking at the consequence of having used it.
+              child: Text(
+                'Hidden libraries stay connected and their songs still '
+                'play. Anything downloaded or liked from them is still '
+                'yours.',
+                style: AppType.caption.copyWith(
+                  color: context.music.textDisabled,
                 ),
               ),
             ),
-            SliverPadding(
-              padding: rowPadding,
-              sliver: SliverList.builder(
-                itemCount: hidden.length,
-                itemBuilder: (context, index) {
-                  final library = hidden[index];
-                  return _HiddenLibraryRow(
-                    key: ValueKey('hidden:${library.id}'),
-                    library: library,
-                    // The same destination a visible row goes to. A hidden
-                    // library is still a library — it has a name, a size, a
-                    // state, songs and downloads — and a row whose only
-                    // possible outcome was un-hiding it was the one entry in
-                    // this screen that could not be opened.
-                    onOpen: () =>
-                        AppNavigator.openLibraryDetail(context, library),
-                    // `mobile` is never null here: nothing on desktop ever
-                    // sets `hidden` (see [LibrariesData.ofDesktop]), so
-                    // `hidden` above is only ever non-empty on the phone.
-                    onShow: () => showLibrary(context, mobile!, library),
-                  );
-                },
-              ),
-            ),
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(gutter, AppSpace.xs, gutter, 0),
-              sliver: SliverToBoxAdapter(
-                // The sentence this whole feature turns on, put where
-                // somebody is looking at the consequence of having used it.
-                child: Text(
-                  'Hidden libraries stay connected and their songs still '
-                  'play. Anything downloaded or liked from them is still '
-                  'yours.',
-                  style: AppType.caption.copyWith(
-                    color: context.music.textDisabled,
-                  ),
-                ),
-              ),
-            ),
-          ],
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(gutter, AppSpace.md, gutter, 0),
-            sliver: SliverToBoxAdapter(
-              child: _Reach(
-                thisDevice: data.thisDeviceLibrary,
-                availableCount: data.availableTrackCount,
-                reachableCount: data.reachableLibraryCount,
-                // One library means this phone on its own, and "across 1
-                // library" is a sentence about nothing.
-                showReach: libraries.length > 1,
-                // Both of the figures above exclude hidden libraries, so
-                // somebody who has just hidden one watches a total drop.
-                // Naming the reason is the difference between an explained
-                // number and a wrong one.
-                hiddenCount: hidden.length,
-              ),
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: SizedBox(height: listBottomPadding(context).bottom),
           ),
         ],
-      ),
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(gutter, AppSpace.md, gutter, 0),
+          sliver: SliverToBoxAdapter(
+            child: _Reach(
+              thisDevice: data.thisDeviceLibrary,
+              availableCount: data.availableTrackCount,
+              reachableCount: data.reachableLibraryCount,
+              // One library means this phone on its own, and "across 1
+              // library" is a sentence about nothing.
+              showReach: libraries.length > 1,
+              // Both of the figures above exclude hidden libraries, so
+              // somebody who has just hidden one watches a total drop.
+              // Naming the reason is the difference between an explained
+              // number and a wrong one.
+              hiddenCount: hidden.length,
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: SizedBox(height: listBottomPadding(context).bottom),
+        ),
+      ],
     );
 
     if (embedded) return page;

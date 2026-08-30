@@ -81,18 +81,31 @@ class LikedSongsScreen extends StatelessWidget {
         // them, so a list padded to the gutter sets its titles 8pt in from
         // every other page's left margin.
         padBody: false,
-        body: tracks.isEmpty
-            ? const _NothingLiked()
-            : TrackListView(
+        slivers: [
+          if (tracks.isEmpty)
+            // [_NothingLiked] is an [EmptyState], which centres itself inside
+            // a `SingleChildScrollView` — so it has to be given the viewport's
+            // height to centre against rather than an unbounded scroll body,
+            // or it collapses to its intrinsic height and sits under the
+            // title.
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: _NothingLiked(),
+            )
+          else
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                gutter - AppSpace.xs,
+                0,
+                gutter - AppSpace.xs,
+                listBottomPadding(context).bottom,
+              ),
+              sliver: TrackListSliver(
                 tracks: tracks,
                 queueTitle: _queueTitle,
-                padding: EdgeInsets.fromLTRB(
-                  gutter - AppSpace.xs,
-                  0,
-                  gutter - AppSpace.xs,
-                  listBottomPadding(context).bottom,
-                ),
               ),
+            ),
+        ],
       ),
     );
   }

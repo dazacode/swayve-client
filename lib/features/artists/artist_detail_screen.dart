@@ -1068,7 +1068,7 @@ class _ArtistActivityListScreen extends StatelessWidget {
     if (tracks.isEmpty) {
       return Scaffold(
         backgroundColor: context.music.canvas,
-        body: AppPage(
+        body: AppPage.fill(
           title: title,
           leading: AppIconButton(
             icon: AppIcons.back,
@@ -1098,43 +1098,41 @@ class _ArtistActivityListScreen extends StatelessWidget {
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         padBody: false,
-        body: CustomScrollView(
-          slivers: [
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                rowGutter,
-                AppSpace.xs,
-                rowGutter,
-                hasMore ? AppSpace.md : listBottomPadding(context).bottom,
-              ),
-              sliver: TrackListSliver(tracks: tracks, queueTitle: queueTitle),
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              rowGutter,
+              AppSpace.xs,
+              rowGutter,
+              hasMore ? AppSpace.md : listBottomPadding(context).bottom,
             ),
-            if (hasMore)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    gutter,
-                    0,
-                    gutter,
-                    listBottomPadding(context).bottom,
-                  ),
-                  child: Center(
-                    child: AppButton(
-                      label: 'Load more',
-                      variant: AppButtonVariant.ghost,
-                      busy: loading,
-                      onPressed: loading
-                          ? null
-                          : () => catalog.loadMoreArtistActivity(
-                              artistMediaId,
-                              reposts: reposts,
-                            ),
-                    ),
+            sliver: TrackListSliver(tracks: tracks, queueTitle: queueTitle),
+          ),
+          if (hasMore)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  gutter,
+                  0,
+                  gutter,
+                  listBottomPadding(context).bottom,
+                ),
+                child: Center(
+                  child: AppButton(
+                    label: 'Load more',
+                    variant: AppButtonVariant.ghost,
+                    busy: loading,
+                    onPressed: loading
+                        ? null
+                        : () => catalog.loadMoreArtistActivity(
+                            artistMediaId,
+                            reposts: reposts,
+                          ),
                   ),
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }

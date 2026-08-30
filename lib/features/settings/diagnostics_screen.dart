@@ -133,19 +133,21 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
           onPressed: _refresh,
         ),
       ],
-      body: SettingsList(
-        children: [
-          _appSection(report),
-          _deviceSection(report),
-          _librarySection(report),
-          _sourcesSection(report),
-          _playbackSection(report),
-          _errorsSection(context, report),
-          _crashesSection(context, report),
-          _recordingSection(context),
-          _exportSection(context, report),
-        ],
-      ),
+      slivers: [
+        SettingsList.sliver(
+          children: [
+            _appSection(report),
+            _deviceSection(report),
+            _librarySection(report),
+            _sourcesSection(report),
+            _playbackSection(report),
+            _errorsSection(context, report),
+            _crashesSection(context, report),
+            _recordingSection(context),
+            _exportSection(context, report),
+          ],
+        ),
+      ],
     );
 
     if (widget.embedded) return page;
@@ -657,20 +659,24 @@ class _ReportTextScreen extends StatelessWidget {
             },
           ),
         ],
-        body: ListView(
-          padding: EdgeInsets.only(
-            bottom: AppSpace.xxl + MediaQuery.paddingOf(context).bottom,
-          ),
-          children: [
-            SelectableText(
-              text,
-              style: AppType.monoSmall.copyWith(
-                color: context.music.textSecondary,
-                height: 1.4,
-              ),
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.only(
+              bottom: AppSpace.xxl + MediaQuery.paddingOf(context).bottom,
             ),
-          ],
-        ),
+            sliver: SliverList.list(
+              children: [
+                SelectableText(
+                  text,
+                  style: AppType.monoSmall.copyWith(
+                    color: context.music.textSecondary,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -20,9 +20,11 @@ class SharingSettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppPage(
       title: 'Sharing',
-      body: const SettingsList(
-        children: [_SharingSection(), _WebDavSection()],
-      ),
+      slivers: [
+        SettingsList.sliver(
+          children: const [_SharingSection(), _WebDavSection()],
+        ),
+      ],
     );
   }
 }

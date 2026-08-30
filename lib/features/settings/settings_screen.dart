@@ -65,7 +65,7 @@ class SettingsScreen extends StatelessWidget {
               icon: AppIcons.back,
               onPressed: () => Navigator.of(context).maybePop(),
             ),
-      body: const _MobileSettingsRoot(),
+      slivers: const [_MobileSettingsRoot()],
     );
 
     if (embedded) return page;
@@ -78,6 +78,13 @@ class SettingsScreen extends StatelessWidget {
 // rounded cards on Android, both from `AdaptiveSettingsGroup`.
 // ---------------------------------------------------------------------------
 
+/// The root menu, as a sliver.
+///
+/// It builds a sliver rather than a box because [AppPage] takes slivers now,
+/// and because keeping it a widget — rather than inlining its `SettingsList`
+/// into [SettingsScreen.build] — is what keeps the five controllers it watches
+/// out of the page's own build. A rebuild when the plugin count changes should
+/// not rebuild the navigation bar above it.
 class _MobileSettingsRoot extends StatelessWidget {
   const _MobileSettingsRoot();
 
@@ -111,7 +118,7 @@ class _MobileSettingsRoot extends StatelessWidget {
             ? '${mobile.connectedCount} of ${mobile.devices.length}'
             : mobile.server!.name;
 
-    return SettingsList(
+    return SettingsList.sliver(
       children: [
         AdaptiveSettingsGroup(
           rows: [
@@ -342,7 +349,11 @@ class _DesktopSettingsBodyState extends State<_DesktopSettingsBody> {
       }
     }
 
-    return AppPage(
+    // [AppPage.fill] rather than slivers: the body is two panes side by side,
+    // not a list. The right-hand pane builds a whole `AppPage` of its own — one
+    // per category — so this is a page nested inside a page, which is exactly
+    // what `fill` is for and why the outer title here does not collapse.
+    return AppPage.fill(
       title: 'Settings',
       padBody: false,
       body: Row(

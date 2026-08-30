@@ -33,7 +33,7 @@ class AboutSettingsScreen extends StatelessWidget {
               icon: AppIcons.back,
               onPressed: () => Navigator.of(context).maybePop(),
             ),
-      body: const SettingsList(children: [_AboutSection()]),
+      slivers: [SettingsList.sliver(children: const [_AboutSection()])],
     );
 
     if (embedded) return page;

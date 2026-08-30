@@ -253,182 +253,180 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
           ],
         ],
         padBody: false,
-        body: CustomScrollView(
-          slivers: [
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.lg),
+            sliver: SliverToBoxAdapter(
+              child: _Standing(library: live, mobile: mobile),
+            ),
+          ),
+          if (albums.isNotEmpty) ...[
             SliverPadding(
-              padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.lg),
+              padding: headerPadding,
               sliver: SliverToBoxAdapter(
-                child: _Standing(library: live, mobile: mobile),
+                child: SectionHeader(
+                  title: 'Albums',
+                  count: albums.length,
+                  expressive: false,
+                ),
               ),
             ),
-            if (albums.isNotEmpty) ...[
-              SliverPadding(
-                padding: headerPadding,
-                sliver: SliverToBoxAdapter(
-                  child: SectionHeader(
-                    title: 'Albums',
-                    count: albums.length,
-                    expressive: false,
-                  ),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: MediaShelf(
-                  itemCount: albums.length,
-                  padding: EdgeInsets.symmetric(horizontal: gutter),
-                  itemBuilder: (context, index, width) {
-                    final album = albums[index];
-                    return AlbumTile(
-                      album: album,
-                      width: width,
-                      onTap: () => AppNavigator.openAlbum(context, album),
-                      like: AlbumLikeButton(album: album),
-                    );
-                  },
-                ),
-              ),
-              const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xl)),
-            ],
-            if (artists.isNotEmpty) ...[
-              SliverPadding(
-                padding: headerPadding,
-                sliver: SliverToBoxAdapter(
-                  child: SectionHeader(
-                    title: 'Artists',
-                    count: artists.length,
-                    expressive: false,
-                  ),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: MediaShelf(
-                  itemCount: artists.length,
-                  padding: EdgeInsets.symmetric(horizontal: gutter),
-                  centeredLabels: true,
-                  itemBuilder: (context, index, width) => ArtistTile(
-                    artist: artists[index],
+            SliverToBoxAdapter(
+              child: MediaShelf(
+                itemCount: albums.length,
+                padding: EdgeInsets.symmetric(horizontal: gutter),
+                itemBuilder: (context, index, width) {
+                  final album = albums[index];
+                  return AlbumTile(
+                    album: album,
                     width: width,
-                    onTap: () =>
-                        AppNavigator.openArtist(context, artists[index]),
-                  ),
+                    onTap: () => AppNavigator.openAlbum(context, album),
+                    like: AlbumLikeButton(album: album),
+                  );
+                },
+              ),
+            ),
+            const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xl)),
+          ],
+          if (artists.isNotEmpty) ...[
+            SliverPadding(
+              padding: headerPadding,
+              sliver: SliverToBoxAdapter(
+                child: SectionHeader(
+                  title: 'Artists',
+                  count: artists.length,
+                  expressive: false,
                 ),
               ),
-              const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xl)),
-            ],
-            // A service's own record of what its user liked — a different
-            // feed from the browse above, and one only a plugin that
-            // declared [SwayveCapability.personalLibrary] and is signed in
-            // ever answers. Absent, rather than empty, for every other
-            // library: this phone's own folder and a paired computer have no
-            // such feed to ask.
-            if (pluginId != null)
-              ..._likedMusicSection(
-                context,
-                pluginId: pluginId,
-                library: live,
-                gutter: gutter,
-                headerPadding: headerPadding,
+            ),
+            SliverToBoxAdapter(
+              child: MediaShelf(
+                itemCount: artists.length,
+                padding: EdgeInsets.symmetric(horizontal: gutter),
+                centeredLabels: true,
+                itemBuilder: (context, index, width) => ArtistTile(
+                  artist: artists[index],
+                  width: width,
+                  onTap: () =>
+                      AppNavigator.openArtist(context, artists[index]),
+                ),
               ),
-            // Offered only where there is genuinely a second catalogue. A
-            // paired computer holds a music folder and nothing else, and a
-            // control with one real answer in it is a control that teaches
-            // somebody to stop reading controls.
-            if (_videos.isNotEmpty)
+            ),
+            const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xl)),
+          ],
+          // A service's own record of what its user liked — a different
+          // feed from the browse above, and one only a plugin that
+          // declared [SwayveCapability.personalLibrary] and is signed in
+          // ever answers. Absent, rather than empty, for every other
+          // library: this phone's own folder and a paired computer have no
+          // such feed to ask.
+          if (pluginId != null)
+            ..._likedMusicSection(
+              context,
+              pluginId: pluginId,
+              library: live,
+              gutter: gutter,
+              headerPadding: headerPadding,
+            ),
+          // Offered only where there is genuinely a second catalogue. A
+          // paired computer holds a music folder and nothing else, and a
+          // control with one real answer in it is a control that teaches
+          // somebody to stop reading controls.
+          if (_videos.isNotEmpty)
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                gutter,
+                0,
+                gutter,
+                AppSpace.md,
+              ),
+              sliver: SliverToBoxAdapter(
+                child: AdaptiveSegmentedControl(
+                  labels: <String>[
+                    'Songs (${_songs.length})',
+                    'Videos (${_videos.length})',
+                  ],
+                  index: _showingVideos ? 1 : 0,
+                  onChanged: (next) =>
+                      setState(() => _showingVideos = next == 1),
+                ),
+              ),
+            ),
+          if (tracks.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: browse == null
+                  ? EmptyState(
+                      headline: 'NOTHING\nMIRRORED YET.',
+                      message: live.isOnThisDevice
+                          ? 'Songs you download are kept here, and play with '
+                              'every library switched off.'
+                          : 'This library has not sent its songs to this '
+                              'phone yet. Connect to ${live.name} and they '
+                              'will appear.',
+                    )
+                  : _PluginStanding(
+                      library: live,
+                      standing: browse,
+                      onRetry: () => context
+                          .read<PluginCatalog>()
+                          .browse(pluginId!),
+                    ),
+            )
+          else ...[
+            SliverPadding(
+              padding: headerPadding,
+              sliver: SliverToBoxAdapter(
+                child: SectionHeader(
+                  // Named after what is being shown. With the pill above it
+                  // the two would otherwise disagree — a header saying
+                  // "Songs" over a list of videos — and of the two the header
+                  // is the one nobody would think to doubt.
+                  title: _showingVideos ? 'Videos' : 'Songs',
+                  count: tracks.length,
+                  expressive: false,
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: rowPadding,
+              sliver: TrackListSliver(
+                tracks: tracks,
+                queueTitle: live.name,
+                // Every song on this page belongs to the library the page is
+                // named after, so a line under each of them repeating that
+                // name is the title said once per row rather than
+                // information. Only the name is withheld: a song that cannot
+                // be played still says so on its own row, which is what keeps
+                // a page of dimmed songs from being dimmed and nothing else.
+                showSource: false,
+              ),
+            ),
+            // The rest of the service, when there is a rest of it. A feed is
+            // endless and a phone is not, so the page takes a shelf at a
+            // time and says so rather than scrolling forever on its own.
+            if (browse != null && (browse.loading || browse.hasMore))
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(
                   gutter,
-                  0,
+                  AppSpace.lg,
                   gutter,
-                  AppSpace.md,
+                  0,
                 ),
                 sliver: SliverToBoxAdapter(
-                  child: AdaptiveSegmentedControl(
-                    labels: <String>[
-                      'Songs (${_songs.length})',
-                      'Videos (${_videos.length})',
-                    ],
-                    index: _showingVideos ? 1 : 0,
-                    onChanged: (next) =>
-                        setState(() => _showingVideos = next == 1),
+                  child: _MoreFromPlugin(
+                    library: live,
+                    standing: browse,
+                    onMore: () =>
+                        context.read<PluginCatalog>().browseMore(pluginId!),
                   ),
                 ),
               ),
-            if (tracks.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: browse == null
-                    ? EmptyState(
-                        headline: 'NOTHING\nMIRRORED YET.',
-                        message: live.isOnThisDevice
-                            ? 'Songs you download are kept here, and play with '
-                                'every library switched off.'
-                            : 'This library has not sent its songs to this '
-                                'phone yet. Connect to ${live.name} and they '
-                                'will appear.',
-                      )
-                    : _PluginStanding(
-                        library: live,
-                        standing: browse,
-                        onRetry: () => context
-                            .read<PluginCatalog>()
-                            .browse(pluginId!),
-                      ),
-              )
-            else ...[
-              SliverPadding(
-                padding: headerPadding,
-                sliver: SliverToBoxAdapter(
-                  child: SectionHeader(
-                    // Named after what is being shown. With the pill above it
-                    // the two would otherwise disagree — a header saying
-                    // "Songs" over a list of videos — and of the two the header
-                    // is the one nobody would think to doubt.
-                    title: _showingVideos ? 'Videos' : 'Songs',
-                    count: tracks.length,
-                    expressive: false,
-                  ),
-                ),
-              ),
-              SliverPadding(
-                padding: rowPadding,
-                sliver: TrackListSliver(
-                  tracks: tracks,
-                  queueTitle: live.name,
-                  // Every song on this page belongs to the library the page is
-                  // named after, so a line under each of them repeating that
-                  // name is the title said once per row rather than
-                  // information. Only the name is withheld: a song that cannot
-                  // be played still says so on its own row, which is what keeps
-                  // a page of dimmed songs from being dimmed and nothing else.
-                  showSource: false,
-                ),
-              ),
-              // The rest of the service, when there is a rest of it. A feed is
-              // endless and a phone is not, so the page takes a shelf at a
-              // time and says so rather than scrolling forever on its own.
-              if (browse != null && (browse.loading || browse.hasMore))
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    gutter,
-                    AppSpace.lg,
-                    gutter,
-                    0,
-                  ),
-                  sliver: SliverToBoxAdapter(
-                    child: _MoreFromPlugin(
-                      library: live,
-                      standing: browse,
-                      onMore: () =>
-                          context.read<PluginCatalog>().browseMore(pluginId!),
-                    ),
-                  ),
-                ),
-            ],
-            SliverToBoxAdapter(
-              child: SizedBox(height: listBottomPadding(context).bottom),
-            ),
           ],
-        ),
+          SliverToBoxAdapter(
+            child: SizedBox(height: listBottomPadding(context).bottom),
+          ),
+        ],
       ),
     );
   }
@@ -1037,7 +1035,7 @@ class _PluginLikedSongsScreen extends StatelessWidget {
     if (tracks.isEmpty) {
       return Scaffold(
         backgroundColor: context.music.canvas,
-        body: AppPage(
+        body: AppPage.fill(
           title: 'Liked Music',
           leading: AppIconButton(
             icon: AppIcons.back,
@@ -1071,44 +1069,42 @@ class _PluginLikedSongsScreen extends StatelessWidget {
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         padBody: false,
-        body: CustomScrollView(
-          slivers: [
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                rowGutter,
-                AppSpace.xs,
-                rowGutter,
-                hasMore ? AppSpace.md : listBottomPadding(context).bottom,
-              ),
-              sliver: TrackListSliver(
-                tracks: tracks,
-                queueTitle: 'Liked Music',
-                showSource: false,
-              ),
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              rowGutter,
+              AppSpace.xs,
+              rowGutter,
+              hasMore ? AppSpace.md : listBottomPadding(context).bottom,
             ),
-            if (hasMore)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    gutter,
-                    0,
-                    gutter,
-                    listBottomPadding(context).bottom,
-                  ),
-                  child: Center(
-                    child: AppButton(
-                      label: 'Load more',
-                      variant: AppButtonVariant.ghost,
-                      busy: loading,
-                      onPressed: loading
-                          ? null
-                          : () => catalog.syncMoreLikedSongs(pluginId),
-                    ),
+            sliver: TrackListSliver(
+              tracks: tracks,
+              queueTitle: 'Liked Music',
+              showSource: false,
+            ),
+          ),
+          if (hasMore)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  gutter,
+                  0,
+                  gutter,
+                  listBottomPadding(context).bottom,
+                ),
+                child: Center(
+                  child: AppButton(
+                    label: 'Load more',
+                    variant: AppButtonVariant.ghost,
+                    busy: loading,
+                    onPressed: loading
+                        ? null
+                        : () => catalog.syncMoreLikedSongs(pluginId),
                   ),
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
