@@ -14,6 +14,7 @@ import 'core/diagnostics/cli_diagnostics.dart';
 import 'core/diagnostics/crash_reporter.dart';
 import 'core/diagnostics/log.dart';
 import 'core/diagnostics/log_event.dart';
+import 'core/native/native_player_state_bridge.dart';
 import 'core/plugins/plugin_catalog.dart';
 import 'core/plugins/plugin_downloader.dart';
 import 'core/plugins/plugin_manager.dart';
@@ -270,6 +271,14 @@ Future<void> _run() async {
     // before the first frame — otherwise the window paints Signal Blue and then
     // turns, which reads as a bug rather than as a design.
     final accent = AccentController(player: player, database: database);
+    // The mini player's real state, relayed to iOS 26's native accessory
+    // through `NativePlayerStateBridge.swift` — built here, beside the
+    // accent, for the same reason: it has to already be listening before
+    // native's first request for the current state arrives. A complete
+    // no-op below iOS 26 and on every non-Apple platform — see
+    // `NativePlayerStateRelay`'s own doc comment.
+    NativePlayerStateRelay(player: player);
+    NativePlayerStateInbound.install(player);
     // Read before the first frame for the same reason as the accent, and more
     // urgently: a window that paints dark and then turns white is not a
     // transition, it is a flash in a dark room.

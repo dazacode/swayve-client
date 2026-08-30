@@ -1,0 +1,100 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+
+import '../../app/router.dart';
+import '../services/player_controller.dart';
+
+/// The Dart half of `NativePlayerStateBridge.swift` — the main engine's side
+/// of `dev.seanmusic.music_sync/native_player_state`.
+///
+/// This is the one channel this engine has any part in; the accessory
+/// engine's own state and its inbound taps are a separate channel that
+/// native relays into this one, so from here the only two things that exist
+/// are "push the real snapshot out" ([NativePlayerStateRelay]) and "answer
+/// when native asks this engine to act on a tap" ([NativePlayerStateInbound]).
+/// Neither knows the accessory engine exists at all — see
+/// `ios/Runner/NativePlayerStateBridge.swift` for the native relay that sits
+/// between the two.
+///
+/// On iOS below 26, and on every non-Apple platform, there is no accessory
+/// and no channel registered for it. Nothing here checks the OS version or
+/// platform first, following the same idiom `NativeTabBarBridge` already
+/// uses for a native surface that may or may not exist: [NativePlayerStateRelay]
+/// just makes the call and swallows the failure, and
+/// [NativePlayerStateInbound]'s handler simply never gets invoked because
+/// nothing native ever calls it.
+const MethodChannel _channel = MethodChannel(
+  'dev.seanmusic.music_sync/native_player_state',
+);
+
+/// Pushes [PlayerController]'s state to native every time it notifies.
+///
+/// Built once in `main()`, right alongside `AccentController` — for the same
+/// reason that class gives for building itself outside the widget tree: it
+/// has to already be listening before native (and, through it, a
+/// late-attaching accessory engine) can ask for the current state, and there
+/// is no widget build to construct it inside of this early.
+///
+/// No `dispose()`. `PlayerController` and `AccentController` both live for
+/// the whole process today — `main.dart` never tears either down — and a
+/// listener with the same lifetime needs no removal path that has no
+/// precedent anywhere else at this point in the app's life.
+class NativePlayerStateRelay {
+  NativePlayerStateRelay({required PlayerController player}) : _player = player {
+    _player.addListener(_playerChanged);
+    // Seeds native immediately rather than waiting for the first change —
+    // `ChangeNotifier` only notifies on an actual change, and by the time
+    // this constructor runs `PlayerController` may already have nothing (or
+    // something) loaded that native has never been told about.
+    _playerChanged();
+  }
+
+  final PlayerController _player;
+
+  void _playerChanged() {
+    final track = _player.current;
+    unawaited(
+      _channel
+          .invokeMethod<void>('updateState', <String, Object?>{
+            'visible': track != null,
+            'title': track?.title ?? '',
+            'artist': track?.artist ?? '',
+            'artworkPath': track?.artworkPath,
+            'isPlaying': _player.isPlaying,
+            'isBuffering': _player.isBuffering,
+          })
+          .catchError((Object _) {}),
+    );
+  }
+}
+
+/// Answers native's `togglePlayPause`/`openNowPlaying` calls on this same
+/// channel — the other half of why the accessory never gets a play/pause
+/// button that pretends to work on its own: every tap it reports is relayed
+/// by native all the way back here, to the one real controller and the one
+/// real navigation stack.
+abstract final class NativePlayerStateInbound {
+  /// Registers the handler. Call once, from `main()`, right beside where
+  /// [NativePlayerStateRelay] is built.
+  static void install(PlayerController player) {
+    _channel.setMethodCallHandler((call) async {
+      switch (call.method) {
+        case 'togglePlayPause':
+          await player.togglePlayPause();
+        case 'openNowPlaying':
+          // No shell registered (a screen under test standing on its own,
+          // or a moment before the shell has attached its navigator) — do
+          // nothing rather than reach for some other navigator, exactly the
+          // guard `ShellNavigation.current`'s own doc comment describes.
+          final context = ShellNavigation.current?.context;
+          if (context != null) {
+            await AppNavigator.openNowPlaying(context);
+          }
+      }
+      return null;
+    });
+  }
+
+  const NativePlayerStateInbound._();
+}

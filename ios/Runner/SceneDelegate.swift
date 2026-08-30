@@ -67,6 +67,17 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
   /// alive.
   private var tabBarBridge: NativeTabBarBridge?
 
+  /// Held so [updateAccessoryVisibility] can show or hide it without
+  /// rebuilding it — its `contentView` never changes, only whether the tab
+  /// bar controller is holding onto it.
+  private var bottomAccessory: Any?
+
+  /// Weak: `SceneDelegate` doesn't own the tab bar controller's lifetime any
+  /// more here than `NativeTabBarBridge` does (see its own doc comment for
+  /// the same reasoning) — this is only kept to flip `bottomAccessory` on and
+  /// off as `NativePlayerStateBridge` reports the mini player's visibility.
+  private weak var tabBarControllerForAccessory: UITabBarController?
+
   /// Set for the duration of the snap-back reassignment inside
   /// `tabBarController(_:didSelect:)`. Long-standing, widely-documented
   /// UIKit behaviour is that this delegate callback only fires for a
@@ -167,9 +178,10 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
     // bridge is verified on-device (see this file's own doc comment).
 
     let engine = FlutterEngine(name: "accessory")
-    // No plugin registration: this engine runs a self-contained static
-    // mock with no platform-channel dependencies, so there is nothing for
-    // `GeneratedPluginRegistrant` to wire up.
+    // No plugin registration: this engine's one platform-channel dependency
+    // is `NativePlayerStateBridge`'s accessory channel, attached directly
+    // below rather than through `GeneratedPluginRegistrant` — there is
+    // nothing else here for that registrant to wire up.
     engine.run(withEntrypoint: "accessoryMain")
     accessoryEngine = engine
 
@@ -181,9 +193,56 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
     accessoryViewController = accessoryVC
 
     let accessory = UITabAccessory(contentView: contentView)
-    tabBarController.bottomAccessory = accessory
+    bottomAccessory = accessory
+    tabBarControllerForAccessory = tabBarController
+
+    // The mini player's real state, relayed across from the main engine —
+    // see NativePlayerStateBridge's own doc comment. Attached here, not from
+    // `AppDelegate`, because the accessory engine doesn't exist until this
+    // method builds it.
+    NativePlayerStateBridge.shared.attachAccessory(messenger: engine.binaryMessenger)
+    NativePlayerStateBridge.shared.onVisibilityChanged = { [weak self] visible in
+      self?.updateAccessoryVisibility(visible)
+    }
+
+    // iOS's own signal for whether this accessory's content view is running
+    // expanded or minimized/inline with the tab bar — a real, documented
+    // trait (`UITraitTabAccessoryEnvironment`), not a guess. Registering
+    // only fires on a later *change*, so the current value is also read and
+    // forwarded once immediately below, the same reason `attachAccessory`
+    // pushes its own cached state right away rather than waiting.
+    accessoryVC.registerForTraitChanges(
+      [UITraitTabAccessoryEnvironment.self]
+    ) { (viewController: FlutterViewController, _: UITraitCollection) in
+      NativePlayerStateBridge.shared.updateCompact(
+        viewController.traitCollection.tabAccessoryEnvironment == .inline
+      )
+    }
+    NativePlayerStateBridge.shared.updateCompact(
+      accessoryVC.traitCollection.tabAccessoryEnvironment == .inline
+    )
+
+    // Matches `MiniPlayer`'s own "only exists while something is loaded"
+    // rule: nothing has played yet in a fresh launch, so this starts hidden
+    // and `updateAccessoryVisibility` brings it back the moment
+    // `PlayerController` reports a track.
+    updateAccessoryVisibility(NativePlayerStateBridge.shared.isVisible)
 
     window.rootViewController = tabBarController
+  }
+
+  /// Shows or hides the whole accessory rather than leaving an empty bar
+  /// occupying space when nothing is playing — see `NativePlayerStateBridge
+  /// .onVisibilityChanged`'s own doc comment for where this is called from.
+  ///
+  /// Reassigns `bottomAccessory` to the same `UITabAccessory` instance built
+  /// in `installNativeTabBar` rather than rebuilding one, since its
+  /// `contentView` never changes either way.
+  @available(iOS 26.0, *)
+  private func updateAccessoryVisibility(_ visible: Bool) {
+    tabBarControllerForAccessory?.bottomAccessory = visible
+      ? (bottomAccessory as? UITabAccessory)
+      : nil
   }
 
   /// Builds one of the three inert placeholder tabs: an empty view carrying

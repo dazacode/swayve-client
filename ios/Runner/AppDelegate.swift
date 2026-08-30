@@ -61,5 +61,12 @@ import UIKit
     HapticsBridge.attach(
       to: engineBridge.pluginRegistry.registrar(forPlugin: "HapticsBridge")
     )
+
+    // The mini player's real state, relayed to the accessory engine (once
+    // `SceneDelegate` attaches it) and back again for taps. See
+    // NativePlayerStateBridge's own doc comment.
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "NativePlayerStateBridge") {
+      NativePlayerStateBridge.shared.attachMain(messenger: registrar.messenger())
+    }
   }
 }
