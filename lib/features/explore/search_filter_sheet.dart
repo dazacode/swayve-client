@@ -33,7 +33,6 @@ import 'package:cupertino_ui/cupertino_ui.dart' show showCupertinoModalPopup;
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/platform.dart';
-import '../../core/native/chrome_bridge.dart';
 import '../../core/search/search_model.dart';
 import '../../core/utils/haptics.dart';
 import '../../core/widgets/adaptive.dart';
@@ -63,19 +62,17 @@ Future<void> showSearchFilterSheet(
   required List<SearchSource> sources,
   required ValueChanged<SearchFilters> onChanged,
   List<String> languages = const [],
-}) async {
-  ChromeBridge.push(ChromePresentationKind.popover);
-  try {
-    await _showSearchFilterSheet(
-      context,
-      filters: filters,
-      sources: sources,
-      onChanged: onChanged,
-      languages: languages,
-    );
-  } finally {
-    ChromeBridge.pop();
-  }
+}) {
+  // No `ChromeBridge` call here any more: both branches below present a
+  // `PopupRoute`, and `ChromeRouteObserver` recognises those on sight. See
+  // `app/shell/chrome_policy.dart`.
+  return _showSearchFilterSheet(
+    context,
+    filters: filters,
+    sources: sources,
+    onChanged: onChanged,
+    languages: languages,
+  );
 }
 
 Future<void> _showSearchFilterSheet(

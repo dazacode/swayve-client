@@ -94,6 +94,16 @@ final class ChromeCoordinator: NSObject {
   /// but never wrong — the chrome still ends up off-screen.
   var chromeHeightProvider: (() -> CGFloat)?
 
+  /// Whether the tab bar row itself should be taken away while the
+  /// mini-player accessory stays — see `SceneDelegate.applyTabBarHidden`.
+  private(set) var isMinimized = false
+
+  /// Called when [isMinimized] changes. `SceneDelegate` owns the actual
+  /// `setTabBarHidden` call for the same reason it owns the `bottomAccessory`
+  /// mutation: this class deliberately touches nothing but its own
+  /// `chromeView`.
+  var onMinimizeChanged: ((Bool) -> Void)?
+
   private init(channel: FlutterMethodChannel, chromeView: UIView) {
     self.channel = channel
     self.chromeView = chromeView
@@ -129,8 +139,24 @@ final class ChromeCoordinator: NSObject {
       // A dedicated keyboard-aware chrome behaviour is a follow-up, not
       // answered here — see `chrome_bridge.dart`'s own doc comment.
       result(nil)
+    case "setTabBarMinimized":
+      // A second, independent axis rather than another value of
+      // `setVisibility`'s state string, because the two genuinely compose:
+      // opening an action sheet on an album page has to dim the chrome
+      // (`recede`) *without* bringing back the tab bar that page had already
+      // taken away. Folding them into one enum forced a strictness ordering
+      // between two things that aren't ordered, and whichever way that
+      // ordering fell, one of the two cases came out wrong.
+      let minimized = (call.arguments as? Bool) ?? false
+      if minimized != isMinimized {
+        isMinimized = minimized
+        onMinimizeChanged?(minimized)
+      }
+      result(nil)
     case "debugCurrentState":
       result(currentState)
+    case "debugMinimized":
+      result(isMinimized)
     default:
       result(FlutterMethodNotImplemented)
     }

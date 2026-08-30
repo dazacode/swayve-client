@@ -218,6 +218,9 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
       guard let self, let tabBarController, let container = self.chromeContainer else { return 0 }
       return self.measuredChromeHeight(tabBarController, in: container)
     }
+    chromeCoordinator?.onMinimizeChanged = { [weak self] minimized in
+      self?.applyTabBarHidden(minimized)
+    }
     chromeCoordinator?.onStateChanged = { [weak self] in
       // Chrome state is one of two inputs to whether the accessory should
       // show — see `updateAccessoryVisibility`'s own doc comment — so a
@@ -404,6 +407,43 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
     } else {
       apply()
     }
+  }
+
+  /// Takes the tab bar row away while leaving the mini-player accessory
+  /// exactly where it is — the `setTabBarMinimized` axis, used by the album
+  /// and artist pages so a record's artwork gets the whole screen without the
+  /// playing track disappearing along with the bar.
+  ///
+  /// `setTabBarHidden(_:animated:)` is `UITabBarController`'s own supported
+  /// API, in the same family as `selectedIndex` and `bottomAccessory` — not
+  /// the direct `UITabBar` mutation that threw
+  /// `NSInternalInconsistencyException` on a device's first launch. That
+  /// crash's rule is "never touch the bar the controller manages"; asking the
+  /// controller itself is how you are meant to do this.
+  ///
+  /// It is deliberately *not* `tabBarMinimizeBehavior`, despite that being
+  /// the API this state is named after. Minimize behaviour is driven by UIKit
+  /// observing a real `UIScrollView`, and this app has none for it to watch:
+  /// Flutter renders its own scrolling internally and never creates one, so
+  /// there is nothing for `.onScrollDown` to hook into and no supported way
+  /// to force the minimized state by hand. What that would have bought is the
+  /// pill-shaped collapse animation; what this buys instead is the same
+  /// outcome — bar gone, accessory kept — with UIKit's ordinary hide
+  /// transition. Worth revisiting if Flutter ever exposes a real scroll view
+  /// to the platform.
+  @available(iOS 26.0, *)
+  private func applyTabBarHidden(_ hidden: Bool) {
+    guard let tabBarController = tabBarControllerForAccessory,
+          tabBarController.isTabBarHidden != hidden
+    else { return }
+    if let failure = RunCatchingObjCException({
+      tabBarController.setTabBarHidden(hidden, animated: true)
+    }) {
+      print("SceneDelegate.applyTabBarHidden(\(hidden)) failed: \(failure)")
+    }
+    // The bar leaving or returning changes how much of Flutter's bottom edge
+    // is covered, and by more than the accessory toggle does.
+    updateFlutterSafeArea()
   }
 
   /// How tall the native chrome actually is right now, measured from the top

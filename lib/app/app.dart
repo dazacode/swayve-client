@@ -40,6 +40,7 @@ import '../features/setup/setup_screen.dart' show openSetup;
 import '../main.dart' show applySystemBarsForGround;
 import '../mobile/mobile_controller.dart';
 import 'router.dart';
+import 'shell/chrome_policy.dart';
 import 'shell/desktop_shell.dart';
 import 'shell/mobile_shell.dart';
 import 'splash.dart';
@@ -267,6 +268,14 @@ class SwayveApp extends StatelessWidget {
       // clamp-and-glow elsewhere. Applied at the root so every list in the
       // app agrees without each one remembering to ask.
       scrollBehavior: const AppScrollBehavior(),
+      // Tells iOS 26's native tab bar what Flutter is presenting, for every
+      // route that goes to the *root* navigator — Now Playing, pairing, and
+      // every dialog, prompt and action sheet in the app. The four per-tab
+      // navigators install the same observer themselves; see
+      // `MobileShell.build` and `app/shell/chrome_policy.dart`. Inert
+      // everywhere the chrome channel isn't registered, which is every
+      // platform but iOS 26.
+      navigatorObservers: [rootChromeObserver],
       // WinUI's controls need their own translations — the navigation view's
       // tooltips, the dialogs' default labels. MaterialApp keeps its own
       // delegates alongside this one.

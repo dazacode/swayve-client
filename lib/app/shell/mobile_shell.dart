@@ -17,6 +17,7 @@ import '../../features/settings/settings_screen.dart';
 import '../../mobile/mobile_controller.dart';
 import '../router.dart';
 import '../theme/platform.dart';
+import 'chrome_policy.dart';
 import 'nav_destination.dart';
 
 /// Phone layout: four tabs, a floating player card above the tab bar, and sync
@@ -82,6 +83,13 @@ class _MobileShellState extends State<MobileShell>
 
   late final List<GlobalKey<NavigatorState>> _navigatorKeys = [
     for (var i = 0; i < _pages.length; i++) GlobalKey<NavigatorState>(),
+  ];
+
+  /// One per tab, and they cannot be shared: `Navigator` asserts that an
+  /// observer handed to it is not already serving another one. Built once
+  /// here rather than in `build`, which runs on every tab change.
+  late final List<ChromeRouteObserver> _chromeObservers = [
+    for (var i = 0; i < _pages.length; i++) ChromeRouteObserver(),
   ];
 
   /// Whether iOS 26's real `UITabBarController` shell is actually running
@@ -315,6 +323,13 @@ class _MobileShellState extends State<MobileShell>
             onPopWithResult: (_) => _navigatorKeys[i].currentState?.maybePop(),
             child: Navigator(
               key: _navigatorKeys[i],
+              // Tells iOS 26's native tab bar about the pages pushed *inside*
+              // this tab — which is where the album and artist posters live,
+              // and they are the only in-tab pushes that ask the chrome for
+              // anything. One observer per navigator, because `Navigator`
+              // asserts that an observer is not already serving another; see
+              // `chrome_policy.dart`.
+              observers: [_chromeObservers[i]],
               // Zero, and it stays zero, but not for the reason it looks like.
               //
               // This builder only ever produces a tab's *root* page — it

@@ -33,7 +33,6 @@ import 'package:provider/provider.dart';
 import '../../core/audio/sync_profile.dart';
 import '../../core/database/app_database.dart';
 import '../../core/models/track.dart';
-import '../../core/native/chrome_bridge.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/adaptive.dart';
@@ -63,19 +62,15 @@ Future<SyncSetupChoice?> showSyncSetupSheet(BuildContext context) async {
   final pending = mobile.refresh();
 
   // Reached straight from the shell once pairing's own sheet has already
-  // closed (see this function's own doc comment for when) — a standalone
-  // presentation, the same shape as `showSearchFilterSheet`'s own note.
-  ChromeBridge.push(ChromePresentationKind.popover);
-  try {
-    return await showModalBottomSheet<SyncSetupChoice>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetContext) => _SyncSetupSheet(loading: pending),
-    );
-  } finally {
-    ChromeBridge.pop();
-  }
+  // closed (see this function's own doc comment for when). The chrome answers
+  // this on its own: `showModalBottomSheet` presents a `PopupRoute`, which
+  // `ChromeRouteObserver` reads as a popover.
+  return showModalBottomSheet<SyncSetupChoice>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (sheetContext) => _SyncSetupSheet(loading: pending),
+  );
 }
 
 /// The library's name as the first word of a sentence.
