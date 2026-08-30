@@ -81,4 +81,34 @@ abstract final class NativeTabBarBridge {
     final index = call.arguments as int?;
     if (index != null) _onNativeTabSelected?.call(index);
   }
+
+  /// Whether the real 4-tab native shell exists for *this* run — iOS 26+, and
+  /// only once `SceneDelegate.installNativeTabBar` actually ran and created
+  /// this channel — rather than `MobileShell` guessing from the OS version on
+  /// its own.
+  ///
+  /// This is a pull, not a push, and deliberately so. Native's
+  /// `installNativeTabBar` runs synchronously inside
+  /// `scene(willConnectTo:)`, moments after Flutter's implicit engine is
+  /// created — but Dart's own `main()` still has real async work to do
+  /// (`DeviceIdentity.load`, `LibraryStore.reload()`, ...) before `runApp`
+  /// ever runs, and `MobileShell.initState` later still. So by the time
+  /// anything here could ask, native's handler is essentially guaranteed to
+  /// already be registered. A native push arriving before Dart's own handler
+  /// was registered could be silently dropped; Dart asking after it is
+  /// already listening for the reply has no such race.
+  ///
+  /// Swallows failure exactly like the rest of this bridge: on iOS below 26,
+  /// and on every non-Apple platform, `installNativeTabBar` never ran, this
+  /// channel was never created, and `invokeMethod` throws
+  /// [MissingPluginException] — which reads as `false`, the same "feature not
+  /// present" answer a real "no" would give.
+  static Future<bool> isActive() async {
+    try {
+      final result = await _channel.invokeMethod<bool>('isActive');
+      return result == true;
+    } catch (_) {
+      return false;
+    }
+  }
 }

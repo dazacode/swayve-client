@@ -77,6 +77,13 @@ final class NativeTabBarBridge: NSObject {
         setSelectedIndex(index)
       }
       result(nil)
+    case "isActive":
+      // No stored flag needed: this channel is only ever created inside
+      // `installNativeTabBar` (iOS 26+, and only once that method actually
+      // ran) — see `NativeTabBarBridge.dart`'s own doc comment for why that
+      // makes a bare `true` here, and `MissingPluginException` on every other
+      // platform, the whole answer.
+      result(true)
     default:
       result(FlutterMethodNotImplemented)
     }

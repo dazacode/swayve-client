@@ -82,9 +82,29 @@ class _MobileShellState extends State<MobileShell>
     for (var i = 0; i < _pages.length; i++) GlobalKey<NavigatorState>(),
   ];
 
+  /// Whether iOS 26's real `UITabBarController` shell is actually running
+  /// underneath this widget right now — not just "the OS is new enough to
+  /// support it", but that `SceneDelegate.installNativeTabBar` actually ran
+  /// and stood up its channel.
+  ///
+  /// Starts `false` deliberately: that is the safe default while
+  /// [NativeTabBarBridge.isActive] hasn't resolved yet, and it renders the
+  /// first frame exactly as every build before this one did — the Dart tab
+  /// bar and mini player both visible. See [build] for what flips once this
+  /// becomes `true`.
+  bool _nativeShellActive = false;
+
   @override
   void initState() {
     super.initState();
+    // Asked, not waited for — see [NativeTabBarBridge.isActive]'s own doc
+    // comment for why a query started here, this late, cannot lose the race
+    // that a native push arriving earlier could have. Not awaited: nothing
+    // before the first frame should block on it, and the safe `false`
+    // default already covers that frame.
+    NativeTabBarBridge.isActive().then((active) {
+      if (mounted) setState(() => _nativeShellActive = active);
+    });
     _arrival = AnimationController(vsync: this, duration: _tabFade, value: 1);
     // The tab bar draws [mobileDestinations] and this list answers for it, so
     // the two lengths are a contract rather than a coincidence. A destination
@@ -307,13 +327,31 @@ class _MobileShellState extends State<MobileShell>
       // `SafeArea(top: false)` reserves the home-indicator strip, and it is
       // the last thing in the column, which is the only place that strip can
       // honestly be reserved.
-      bottomNavigationBar: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SafeArea(top: false, bottom: false, child: MiniPlayer()),
-          _TabBar(index: _index, onSelect: _select),
-        ],
-      ),
+      //
+      // `null` once iOS 26's native shell is actually active
+      // (`_nativeShellActive`): native now owns both the tab bar (Wave 1) and
+      // the mini player (Wave 2's `bottomAccessory`), so drawing this Dart
+      // pair on top would be a second, redundant navigation system stacked
+      // under the first, which is exactly what this wave exists to stop.
+      // With no `bottomNavigationBar` child, standard `UIKit` containment —
+      // the same ordinary mechanism that already made a single-tab-wrapped
+      // `FlutterViewController` report a sane `safeAreaInsets.bottom` before
+      // any of this native-shell work started — is what the body's own
+      // `MediaQuery.padding.bottom` (and therefore `listBottomPadding`) picks
+      // up instead: `Scaffold`'s `extendBody` layout takes
+      // `max(rawSafeAreaBottom, bottomWidgetsHeight)`, and with no
+      // `bottomNavigationBar` child `bottomWidgetsHeight` is `0`, so the raw
+      // number UIKit reports for the real tab bar + accessory passes straight
+      // through unmodified.
+      bottomNavigationBar: _nativeShellActive
+          ? null
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SafeArea(top: false, bottom: false, child: MiniPlayer()),
+                _TabBar(index: _index, onSelect: _select),
+              ],
+            ),
     );
   }
 }
