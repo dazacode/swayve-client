@@ -1,7 +1,9 @@
+import 'package:cupertino_ui/cupertino_ui.dart' show showCupertinoModalPopup;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
+import '../../app/theme/platform.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
@@ -12,7 +14,30 @@ import '../../design/design.dart';
 import '../library/like_actions.dart';
 
 /// Shows what's playing and what's coming, and lets the queue be edited.
+///
+/// On Apple platforms this rises through [showCupertinoModalPopup] — the same
+/// primitive [showAdaptiveMenu] already uses for an action sheet — rather
+/// than Material's own bottom sheet, so the barrier, the dismiss-by-tapping-
+/// outside behaviour and the transition are all genuinely Cupertino's rather
+/// than a Material widget drawn on top of an iOS page. [QueueSheet] itself is
+/// unchanged either way: it already sizes itself to its own content rather
+/// than to the sheet, so nothing about the drag-to-reorder list has to know
+/// which shell it is sitting in.
 void showQueueSheet(BuildContext context, PlayerController player) {
+  if (AppPlatform.isCupertino) {
+    showCupertinoModalPopup<void>(
+      context: context,
+      builder: (popupContext) => ClipRRect(
+        borderRadius: AppRadii.topLarge,
+        child: ColoredBox(
+          color: popupContext.music.surface,
+          child: QueueSheet(player: player),
+        ),
+      ),
+    );
+    return;
+  }
+
   showModalBottomSheet<void>(
     context: context,
     backgroundColor: context.music.surface,

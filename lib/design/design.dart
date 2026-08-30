@@ -34,6 +34,7 @@ export 'components/status_label.dart';
 export 'components/transport_controls.dart';
 export 'components/utility_label.dart';
 export 'components/vinyl_disc.dart';
+export 'components/volume_slider.dart';
 export 'theme/accent_palette.dart';
 export 'theme/app_theme.dart';
 export 'theme/contrast.dart';

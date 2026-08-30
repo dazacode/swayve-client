@@ -19,6 +19,7 @@ import '../core/services/app_paths.dart';
 import '../core/services/app_role.dart';
 import '../core/services/library_store.dart';
 import '../core/services/player_controller.dart';
+import '../core/services/reduce_motion.dart';
 import '../core/services/sound_controller.dart';
 import '../core/services/theme_controller.dart';
 import '../core/services/window_frame.dart';
@@ -284,80 +285,98 @@ class SwayveApp extends StatelessWidget {
           // the Fluent theme is here: this closure is below `MaterialApp`, so
           // the ground it reads is the one that was actually chosen rather
           // than the setting that asked for it.
-          child: MediaQuery(
-            data: MediaQuery.of(context).copyWith(textScaler: scaler),
-            child: ReinforcedGround(
-              seed: seed,
-              child: Builder(
-                builder: (context) {
-                  // Read below the reinforced theme, so everything from here
-                  // down agrees about which ground it is standing on.
-                  final theme = Theme.of(context);
-                  final ground = GroundPalette.of(
-                    theme.brightness,
-                    highContrast: MediaQuery.highContrastOf(context),
-                  );
-
-                  // The status and navigation bars are drawn by the operating
-                  // system, over a canvas this app paints, so they are the one
-                  // part of the interface that cannot read the theme for
-                  // itself — it has to be told. Here rather than anywhere
-                  // higher for the same reason the Fluent theme is here: this
-                  // is the first point that knows the ground actually in
-                  // force, after `themeMode` has resolved against the platform
-                  // and after `ReinforcedGround` has had its say about high
-                  // contrast. Told from any higher up, the answer is the
-                  // setting rather than the result, and `ThemeMode.system` on
-                  // a light phone paints white icons onto a white page.
-                  //
-                  // Safe to call from `build`: `setSystemUIOverlayStyle`
-                  // compares against the style already in force and only sends
-                  // a platform message when it differs, so the repeated calls
-                  // a rebuild produces cost nothing.
-                  applySystemBarsForGround(ground.brightness);
-
-                  Widget below = content;
-
-                  // Windows draws with WinUI's controls, which need their
-                  // theme above them. It sits inside MaterialApp rather than
-                  // replacing it: the screens either half of the app shares
-                  // are built on Material, and a FluentApp would leave them
-                  // without the ancestor they require.
-                  //
-                  // Both halves are read out of the Material theme rather
-                  // than out of this widget's arguments, and that is what
-                  // keeps them honest under `ThemeMode.system`: this closure
-                  // runs below `MaterialApp`, so `Theme.of` has already
-                  // resolved which of the two themes the platform actually
-                  // chose. Passing `mode` down and branching on it here would
-                  // leave WinUI dark on a light machine every time the
-                  // setting said "system".
-                  if (AppPlatform.isFluent) {
-                    below = fluent.FluentTheme(
-                      data: buildFluentTheme(
-                        accent: theme.colorScheme.primary,
-                        ground: ground,
-                      ),
-                      child: below,
+          //
+          // `disableAnimations` is OR'd with `ReduceMotionSignal` rather than
+          // replaced by it: Android's own platform flag already carries the
+          // truth and has no reason to be second-guessed, and OR is what
+          // still reduces motion correctly on the one platform whose flag is
+          // wrong (see that class's own doc for why iOS needs the help at
+          // all). Listened to here, once, rather than by each animated
+          // widget individually — the same reasoning `AppMotion.of` already
+          // applies to the ambient flag, just fed a corrected input.
+          child: ValueListenableBuilder<bool>(
+            valueListenable: ReduceMotionSignal.instance,
+            builder: (context, reduceMotionOverride, _) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: scaler,
+                disableAnimations:
+                    MediaQuery.of(context).disableAnimations ||
+                    reduceMotionOverride,
+              ),
+              child: ReinforcedGround(
+                seed: seed,
+                child: Builder(
+                  builder: (context) {
+                    // Read below the reinforced theme, so everything from here
+                    // down agrees about which ground it is standing on.
+                    final theme = Theme.of(context);
+                    final ground = GroundPalette.of(
+                      theme.brightness,
+                      highContrast: MediaQuery.highContrastOf(context),
                     );
-                  }
 
-                  // Everything below this line may contain widgets that
-                  // still import `package:flutter/material.dart`, and as of
-                  // Flutter 3.47 that is a different library from the one
-                  // this app is built against.
-                  //
-                  // Five dependencies are in that position — fluent_ui,
-                  // qr_flutter, mobile_scanner, webview_flutter and
-                  // flutter_staggered_grid_view — and none of them can see
-                  // the `ThemeData` or the localizations `MaterialApp` is
-                  // now publishing, because those are `material_ui` types.
-                  // The bridge maps them across. It is deprecated on arrival
-                  // and is meant to be: it comes out the day the last of
-                  // those five ships a migrated version.
-                  // ignore: deprecated_member_use
-                  return MaterialUiCompatibilityBridge(child: below);
-                },
+                    // The status and navigation bars are drawn by the
+                    // operating system, over a canvas this app paints, so
+                    // they are the one part of the interface that cannot
+                    // read the theme for itself — it has to be told. Here
+                    // rather than anywhere higher for the same reason the
+                    // Fluent theme is here: this is the first point that
+                    // knows the ground actually in force, after `themeMode`
+                    // has resolved against the platform and after
+                    // `ReinforcedGround` has had its say about high
+                    // contrast. Told from any higher up, the answer is the
+                    // setting rather than the result, and `ThemeMode.system`
+                    // on a light phone paints white icons onto a white page.
+                    //
+                    // Safe to call from `build`: `setSystemUIOverlayStyle`
+                    // compares against the style already in force and only
+                    // sends a platform message when it differs, so the
+                    // repeated calls a rebuild produces cost nothing.
+                    applySystemBarsForGround(ground.brightness);
+
+                    Widget below = content;
+
+                    // Windows draws with WinUI's controls, which need their
+                    // theme above them. It sits inside MaterialApp rather
+                    // than replacing it: the screens either half of the app
+                    // shares are built on Material, and a FluentApp would
+                    // leave them without the ancestor they require.
+                    //
+                    // Both halves are read out of the Material theme rather
+                    // than out of this widget's arguments, and that is what
+                    // keeps them honest under `ThemeMode.system`: this
+                    // closure runs below `MaterialApp`, so `Theme.of` has
+                    // already resolved which of the two themes the platform
+                    // actually chose. Passing `mode` down and branching on
+                    // it here would leave WinUI dark on a light machine
+                    // every time the setting said "system".
+                    if (AppPlatform.isFluent) {
+                      below = fluent.FluentTheme(
+                        data: buildFluentTheme(
+                          accent: theme.colorScheme.primary,
+                          ground: ground,
+                        ),
+                        child: below,
+                      );
+                    }
+
+                    // Everything below this line may contain widgets that
+                    // still import `package:flutter/material.dart`, and as
+                    // of Flutter 3.47 that is a different library from the
+                    // one this app is built against.
+                    //
+                    // Five dependencies are in that position — fluent_ui,
+                    // qr_flutter, mobile_scanner, webview_flutter and
+                    // flutter_staggered_grid_view — and none of them can see
+                    // the `ThemeData` or the localizations `MaterialApp` is
+                    // now publishing, because those are `material_ui`
+                    // types. The bridge maps them across. It is deprecated
+                    // on arrival and is meant to be: it comes out the day
+                    // the last of those five ships a migrated version.
+                    // ignore: deprecated_member_use
+                    return MaterialUiCompatibilityBridge(child: below);
+                  },
+                ),
               ),
             ),
           ),

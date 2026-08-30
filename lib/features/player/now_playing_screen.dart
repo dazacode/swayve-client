@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -736,6 +737,17 @@ class _Poster extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: gutter),
           child: const _Transport(),
         ),
+        // iOS only — [VolumeSlider] renders nothing everywhere else, and the
+        // `if` keeps the gap around it from doing the same: a `SizedBox` of
+        // height alone would still open a seam on a platform with no control
+        // to put in it.
+        if (Platform.isIOS) ...[
+          const SizedBox(height: AppSpace.md),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: gutter),
+            child: VolumeSlider(color: PosterSurface.inkOf(context)),
+          ),
+        ],
         const SizedBox(height: AppSpace.sm),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: gutter),

@@ -32,11 +32,34 @@ import UIKit
       )
     }
 
+    // The system volume slider — the other half of Apple's own output
+    // controls, alongside the route picker above. See
+    // VolumeSliderPickerView's own doc comment for why it is a separate view
+    // rather than a second mode of the same one.
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "VolumeSliderPicker") {
+      registrar.register(
+        VolumeSliderPickerViewFactory(messenger: registrar.messenger()),
+        withId: "dev.seanmusic.music_sync/volume_slider"
+      )
+    }
+
     // A plugin's own credentials (session cookies, tokens), Keychain-backed.
     // See SecretsBridge's doc comment for why this needs no entitlements
     // file.
     SecretsBridge.attach(
       to: engineBridge.pluginRegistry.registrar(forPlugin: "SecretsBridge")
+    )
+
+    // Reduce Motion, which `MediaQuery.disableAnimations` does not carry on
+    // this platform. See ReduceMotionBridge's own doc comment.
+    ReduceMotionBridge.attach(
+      to: engineBridge.pluginRegistry.registrar(forPlugin: "ReduceMotionBridge")
+    )
+
+    // The two feedback-generator families Flutter's own HapticFeedback does
+    // not expose. See HapticsBridge's own doc comment.
+    HapticsBridge.attach(
+      to: engineBridge.pluginRegistry.registrar(forPlugin: "HapticsBridge")
     )
   }
 }
