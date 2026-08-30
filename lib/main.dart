@@ -201,6 +201,13 @@ Future<void> _run() async {
     // leaves the in-memory ring running — the Diagnostics screen still has the
     // session, and only the part that survives a relaunch is lost.
     await Log.attachFile(paths.root);
+    // `paths.root` lives under Application Support, which the Files app
+    // cannot browse even with file sharing enabled — only Documents is
+    // exposed there. This second sink is what makes a severe failure
+    // actually retrievable by someone without Xcode when the app never
+    // reaches Settings → Diagnostics at all. See `Log.attachCrashMirror`'s
+    // own doc comment.
+    await Log.attachCrashMirror();
 
     final database = AppDatabase.open(paths.databaseFile);
     Log.info(LogSubsystem.database, 'Library database opened');

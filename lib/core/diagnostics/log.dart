@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../app_info.dart';
 import 'log_event.dart';
@@ -259,6 +260,71 @@ abstract final class Log {
     }
   }
 
+  /// A second, minimal copy of error/fatal lines, kept independently of
+  /// [attachFile]'s directory.
+  ///
+  /// [attachFile] writes under `getApplicationSupportDirectory()` (see
+  /// `AppPaths`), which iOS's Files app cannot browse even with
+  /// `UIFileSharingEnabled` set — only the Documents directory is exposed
+  /// there. A launch that fails before Settings → Diagnostics is ever
+  /// reachable would otherwise leave a real log sitting on the phone with no
+  /// way for anyone to actually read it. This mirror is that escape hatch:
+  /// severe events only (the ones already judged worth flushing immediately),
+  /// in Documents, so they survive a crash the app itself never got to show.
+  static Directory? _mirrorDirectory;
+
+  /// Resolves and creates the Documents-directory mirror. Safe to never call
+  /// — [_mirrorSevere] is a no-op until this has run, same as [attachFile]'s
+  /// own file sink before it is attached.
+  ///
+  /// Deliberately resolves its own directory rather than taking one as a
+  /// parameter: unlike [attachFile], which is handed `paths.root` because
+  /// that choice belongs to whoever decides where the rest of the app's
+  /// storage lives, this mirror's location is not a choice at all — it has to
+  /// be Documents, specifically, or Files-app retrieval does not work — so
+  /// there is nothing for a caller to usefully decide.
+  static Future<void> attachCrashMirror() async {
+    try {
+      final directory = await getApplicationDocumentsDirectory();
+      await directory.create(recursive: true);
+      _mirrorDirectory = directory;
+    } catch (_) {
+      _mirrorDirectory = null;
+    }
+  }
+
+  static const String _mirrorName = 'swayve-crash-log.txt';
+
+  /// Appends one severe event to the mirror file, outside [_pending]/[flush]'s
+  /// own batching.
+  ///
+  /// A plain, unbounded append rather than anything cleverer: this file only
+  /// ever receives error and fatal events, which in every session this
+  /// project has looked at is a handful of lines, not a stream — the
+  /// rotation/ring-capacity machinery the main log needs has no job to do
+  /// here. Each write opens, appends and flushes to disk on its own, because
+  /// at this severity a write that might not land before the next crash is a
+  /// worse trade than one extra synchronous-ish disk operation.
+  static void _mirrorSevere(LogEvent event) {
+    final directory = _mirrorDirectory;
+    if (directory == null) return;
+    unawaited(
+      Future(() async {
+        try {
+          final file = File(p.join(directory.path, _mirrorName));
+          await file.writeAsString(
+            '${event.lineWithStack}\n',
+            mode: FileMode.append,
+            flush: true,
+          );
+        } catch (_) {
+          // Same rule as everywhere else in this class: losing the mirror is
+          // acceptable, taking the app down to protect it is not.
+        }
+      }),
+    );
+  }
+
   /// The rotated log as one string, oldest first. Empty when no file sink.
   ///
   /// The previous file comes first because "oldest first" is the only order a
@@ -326,6 +392,7 @@ abstract final class Log {
     _timer?.cancel();
     _timer = null;
     _directory = null;
+    _mirrorDirectory = null;
     _writes = Future<void>.value();
     _echo = false;
     verbose = false;
@@ -384,6 +451,7 @@ abstract final class Log {
         _pending.writeln(event.lineWithStack);
         if (severe) unawaited(flush());
       }
+      if (severe) _mirrorSevere(event);
     } catch (_) {
       // Deliberately empty. See the class comment: this is the one call in the
       // app that is allowed to lose its own work rather than raise.

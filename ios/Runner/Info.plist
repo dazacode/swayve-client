@@ -27,16 +27,13 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<!-- Exposes this app's Documents directory in the Files app / Finder file
-	     sharing, so the diagnostics log (see Log.attachFile in lib/main.dart)
-	     can be pulled off a device that never gets far enough to open Settings
-	     → Diagnostics. NOTE: as of this commit AppPaths.init resolves its
-	     `paths.root` (and therefore where Log.attachFile actually writes) to
-	     getApplicationSupportDirectory(), NOT the Documents directory these two
-	     keys expose — see lib/core/services/app_paths.dart. Files app / Finder
-	     sharing can only browse Documents, so on iOS this pair alone does not
-	     yet make the log retrievable; it is added regardless because it is
-	     harmless, standard practice, and correct the day the log (or a copy of
-	     it) lives under Documents instead. -->
+	     sharing. The main diagnostics log (Log.attachFile in lib/main.dart)
+	     lives under getApplicationSupportDirectory() instead, which these two
+	     keys cannot expose — Files app / Finder sharing can only browse
+	     Documents. `Log.attachCrashMirror` is what actually lands something
+	     here: a small Documents-directory copy of error/fatal log lines only,
+	     specifically so a severe failure is retrievable via the Files app on a
+	     device that never gets far enough to open Settings → Diagnostics. -->
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
