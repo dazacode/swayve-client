@@ -111,6 +111,17 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
   /// and to read the tab bar's own laid-out height for `updateFlutterSafeArea`.
   private weak var tabBarControllerForAccessory: UITabBarController?
 
+  /// The transparent-to-touch container the tab bar controller's view is
+  /// pinned inside — see `ChromeContainerView`'s own doc comment for the two
+  /// problems it solves. Held so its `onLayoutChanged` closure survives.
+  private var chromeContainer: ChromeContainerView?
+
+  /// The last bottom inset actually handed to Flutter. `updateFlutterSafeArea`
+  /// is now driven by layout as well as by explicit calls, and assigning
+  /// `additionalSafeAreaInsets` itself triggers a layout pass — so without a
+  /// comparison here the two would feed each other every frame.
+  private var lastPublishedBottom: CGFloat?
+
   override func scene(
     _ scene: UIScene,
     willConnectTo session: UISceneSession,
@@ -203,6 +214,10 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
       messenger: flutterViewController.binaryMessenger,
       chromeView: tabBarController.view
     )
+    chromeCoordinator?.chromeHeightProvider = { [weak self, weak tabBarController] in
+      guard let self, let tabBarController, let container = self.chromeContainer else { return 0 }
+      return self.measuredChromeHeight(tabBarController, in: container)
+    }
     chromeCoordinator?.onStateChanged = { [weak self] in
       // Chrome state is one of two inputs to whether the accessory should
       // show — see `updateAccessoryVisibility`'s own doc comment — so a
@@ -213,15 +228,34 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
 
     // Standard UIKit child-view-controller containment: `tabBarController`
     // becomes a child of `flutterViewController` rather than the other way
-    // around. Pinned to Flutter's full bounds with autoresizing rather than
-    // Auto Layout constraints — this view's frame is being driven by a plain
-    // `addSubview` onto a view whose own layout Flutter itself owns, and
-    // autoresizing is the lighter-weight tool for "always match my
-    // superview's bounds" when no other layout relationship is needed.
+    // around.
+    //
+    // What sits between them is `ChromeContainerView`, and it is not
+    // decoration — without it this whole arrangement swallows every touch on
+    // the screen, and the chrome's slide-away animation is undefined
+    // behaviour on rotation. Both reasons are written out in that class's own
+    // doc comment. The container is the view pinned to Flutter's bounds by
+    // autoresizing; the tab bar controller's view is pinned to the container
+    // by Auto Layout, because that is the half `ChromeCoordinator` transforms.
+    let container = ChromeContainerView(frame: flutterViewController.view.bounds)
+    container.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    container.backgroundColor = .clear
+    container.tabBar = tabBarController.tabBar
+    container.onLayoutChanged = { [weak self] in
+      self?.updateFlutterSafeArea(animated: false)
+    }
+    chromeContainer = container
+
     flutterViewController.addChild(tabBarController)
-    tabBarController.view.frame = flutterViewController.view.bounds
-    tabBarController.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    flutterViewController.view.addSubview(tabBarController.view)
+    container.addSubview(tabBarController.view)
+    tabBarController.view.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      tabBarController.view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+      tabBarController.view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+      tabBarController.view.topAnchor.constraint(equalTo: container.topAnchor),
+      tabBarController.view.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+    ])
+    flutterViewController.view.addSubview(container)
     tabBarController.didMove(toParent: flutterViewController)
 
     // The native tab bar is deliberately left visible rather than hidden,
@@ -243,6 +277,10 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
     contentView.translatesAutoresizingMaskIntoConstraints = false
     contentView.heightAnchor.constraint(equalToConstant: 64).isActive = true
     accessoryViewController = accessoryVC
+    // Touches inside the mini player have to survive the container's
+    // pass-through filter, which returns `nil` for everything that isn't
+    // chrome. See `ChromeContainerView.hitTest`.
+    container.accessoryContentView = contentView
 
     let accessory = UITabAccessory(contentView: contentView)
     bottomAccessory = accessory
@@ -280,40 +318,124 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
   /// read it the same way they read any other safe-area source — see the
   /// long comment above `bottomNavigationBar` in `mobile_shell.dart`.
   ///
-  /// Deferred one run-loop turn rather than read synchronously: called right
-  /// after building the tab bar controller and right after toggling the
-  /// accessory, both moments where `tabBarController.tabBar.frame` has not
-  /// necessarily been through a layout pass yet and could still report a
-  /// stale or zero height.
+  /// ## What the number is, and why it is not the tab bar's height
+  ///
+  /// `additionalSafeAreaInsets` is *added to* the safe area the device
+  /// already reports, and what Flutter ends up reading as
+  /// `MediaQuery.padding.bottom` is the sum of the two. So the value owed
+  /// here is the chrome's height **minus the home indicator strip Flutter has
+  /// already been told about**, not the chrome's height outright. Handing
+  /// over the raw `tabBar.frame.height` counts that strip twice — a tab bar
+  /// frame runs to the bottom of the screen and contains it — and leaves
+  /// roughly 34pt of dead band under the last row of every list on a notched
+  /// phone.
+  ///
+  /// The chrome's own height is measured rather than assembled from
+  /// constants. Summing `tabBar.frame.height` and a hard-coded accessory
+  /// height gets the inter-element spacing wrong in the expanded state and is
+  /// simply untrue once the bar minimises and the accessory moves inline, so
+  /// what is taken instead is the distance from the top edge of whichever
+  /// piece of chrome reaches highest down to the bottom of the container.
+  ///
+  /// The device strip is read off the window rather than off
+  /// `flutterViewController.view`, which would be a feedback loop: that
+  /// view's `safeAreaInsets` is the very thing this method is writing to.
   ///
   /// When `ChromeCoordinator` has faded/slid the chrome fully out of the way
   /// (`currentState == "hidden"` — a sheet or the immersive Now Playing
-  /// screen), the bottom inset drops to 0 rather than the tab bar's own
-  /// height: the chrome is off-screen, so nothing is actually covering that
-  /// space any more, and Flutter's content underneath should be able to use
-  /// it. `"recede"` (a popover/action sheet) leaves the inset alone — the
-  /// chrome is still there, just dimmed, so the space it occupies hasn't
-  /// changed. Animated in the same span as `ChromeCoordinator`'s own
-  /// fade/slide so the two settle together rather than one snapping ahead of
-  /// the other.
+  /// screen), the bottom inset drops to 0: the chrome is off-screen, so
+  /// nothing is covering that space any more and Flutter's content should be
+  /// able to use it. `"recede"` (a popover/action sheet) leaves the inset
+  /// alone — the chrome is still there, just dimmed, so the space it occupies
+  /// hasn't changed.
+  ///
+  /// Two entry points, and they want different things. An explicit call —
+  /// install, an accessory appearing, a chrome-state change — is deferred one
+  /// run-loop turn, because `tabBar.frame` at those moments has not
+  /// necessarily been through a layout pass and can still read zero, and it
+  /// animates in the same span as `ChromeCoordinator`'s own fade so the two
+  /// settle together. A call arriving from `ChromeContainerView`'s layout
+  /// (rotation, a window resize, the accessory changing height) is neither
+  /// deferred nor animated: the frames are already correct by then, and
+  /// animating an inset mid-rotation is how the content ends up lagging
+  /// behind the bar. [lastPublishedBottom] is what stops the layout-driven
+  /// half from re-entering — assigning `additionalSafeAreaInsets` provokes
+  /// another layout pass, which would otherwise call straight back in here.
   @available(iOS 26.0, *)
-  private func updateFlutterSafeArea() {
-    DispatchQueue.main.async { [weak self] in
-      guard let self, let tabBarController = self.tabBarControllerForAccessory else { return }
-      let bottom: CGFloat
-      if self.chromeCoordinator?.currentState == "hidden" {
-        bottom = 0
-      } else {
-        let accessoryHeight: CGFloat = tabBarController.bottomAccessory != nil ? 64 : 0
-        bottom = tabBarController.tabBar.frame.height + accessoryHeight
-      }
-      UIView.animate(withDuration: ChromeCoordinator.animationDuration) {
-        self.flutterViewController?.additionalSafeAreaInsets = UIEdgeInsets(
-          top: 0, left: 0, bottom: bottom, right: 0
-        )
-        self.flutterViewController?.view.layoutIfNeeded()
-      }
+  private func updateFlutterSafeArea(animated: Bool = true) {
+    guard animated else {
+      applyFlutterSafeArea(animated: false)
+      return
     }
+    DispatchQueue.main.async { [weak self] in
+      self?.applyFlutterSafeArea(animated: true)
+    }
+  }
+
+  @available(iOS 26.0, *)
+  private func applyFlutterSafeArea(animated: Bool) {
+    guard let tabBarController = tabBarControllerForAccessory,
+          let container = chromeContainer,
+          let flutterViewController
+    else { return }
+
+    let bottom: CGFloat
+    if chromeCoordinator?.currentState == "hidden" {
+      bottom = 0
+    } else {
+      let deviceBottom = container.window?.safeAreaInsets.bottom ?? 0
+      bottom = max(0, measuredChromeHeight(tabBarController, in: container) - deviceBottom)
+    }
+
+    // Half a point, because these are measured values rather than round
+    // constants and an exact comparison would let sub-pixel noise re-enter
+    // the layout loop this guard exists to break.
+    if let last = lastPublishedBottom, abs(last - bottom) < 0.5 { return }
+    lastPublishedBottom = bottom
+
+    let apply = {
+      flutterViewController.additionalSafeAreaInsets = UIEdgeInsets(
+        top: 0, left: 0, bottom: bottom, right: 0
+      )
+      flutterViewController.view.layoutIfNeeded()
+    }
+    if animated {
+      UIView.animate(withDuration: ChromeCoordinator.animationDuration, animations: apply)
+    } else {
+      apply()
+    }
+  }
+
+  /// How tall the native chrome actually is right now, measured from the top
+  /// edge of whichever piece reaches highest down to the bottom of the screen
+  /// — home indicator strip included, since the tab bar's own frame runs into
+  /// it.
+  ///
+  /// Everything is converted into `container`'s coordinate space so the bar
+  /// and the accessory are measured against one origin regardless of how they
+  /// happen to be nested this frame: the accessory is a sibling of the bar
+  /// while the bar is expanded and a descendant of it once the bar minimises,
+  /// and neither arrangement should need a different sum here.
+  ///
+  /// Views not yet in a window are skipped rather than measured. Their frames
+  /// are not meaningful before the first layout pass, and a zero read would
+  /// be published as a real inset.
+  @available(iOS 26.0, *)
+  private func measuredChromeHeight(
+    _ tabBarController: UITabBarController,
+    in container: UIView
+  ) -> CGFloat {
+    var chromeTop = container.bounds.maxY
+    let bar = tabBarController.tabBar
+    if bar.window != nil {
+      chromeTop = min(chromeTop, bar.convert(bar.bounds, to: container).minY)
+    }
+    if tabBarController.bottomAccessory != nil,
+       let accessory = accessoryViewController?.view,
+       accessory.window != nil {
+      chromeTop = min(chromeTop, accessory.convert(accessory.bounds, to: container).minY)
+    }
+    return max(0, container.bounds.maxY - chromeTop)
   }
 
   /// Shows or hides the whole accessory rather than leaving an empty bar

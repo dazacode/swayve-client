@@ -81,6 +81,19 @@ final class ChromeCoordinator: NSObject {
   /// class owns has moved.
   var onStateChanged: (() -> Void)?
 
+  /// How far down `hidden` has to slide the chrome to clear the screen.
+  ///
+  /// Asked for rather than derived from `chromeView.bounds`, which is the
+  /// whole screen: that view is pinned over Flutter's full bounds and only
+  /// paints pixels along its bottom edge, so translating it by its own height
+  /// sends the bar a screen-length away in 0.28s to travel the ~150pt that
+  /// actually matters. `SceneDelegate` already measures the real chrome
+  /// height for the safe-area inset and answers with the same number.
+  ///
+  /// Falls back to the view's own height when unset, which is wrong-looking
+  /// but never wrong — the chrome still ends up off-screen.
+  var chromeHeightProvider: (() -> CGFloat)?
+
   private init(channel: FlutterMethodChannel, chromeView: UIView) {
     self.channel = channel
     self.chromeView = chromeView
@@ -145,11 +158,21 @@ final class ChromeCoordinator: NSObject {
       translationY = 0
     case "hidden":
       alpha = 0
-      translationY = chromeView.bounds.height
+      translationY = chromeHeightProvider?() ?? chromeView.bounds.height
     default:
       alpha = 1
       translationY = 0
     }
+
+    // Interaction is not the same question as opacity, and conflating them is
+    // what left the original bug half-fixed. `recede` was introduced for the
+    // "Add a plugin" action sheet stacking underneath a tab bar that was both
+    // *visible* and *interactive*; dimming to 0.55 answered only the first
+    // half, and a dimmed bar that still switches tabs out from under an open
+    // action sheet is arguably worse than one that never dimmed. At `hidden`
+    // the alpha reaches 0 and UIKit stops hit-testing the view anyway, so
+    // this is belt and braces there and load-bearing at `recede`.
+    chromeView.isUserInteractionEnabled = (state != "recede" && state != "hidden")
 
     let apply = {
       chromeView.alpha = alpha

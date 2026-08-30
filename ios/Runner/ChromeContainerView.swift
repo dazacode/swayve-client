@@ -1,0 +1,85 @@
+import UIKit
+
+/// The view that holds the native tab bar controller's own view on top of
+/// Flutter, and the reason a tap on a Flutter button still reaches Flutter.
+///
+/// ## Why this exists
+///
+/// `SceneDelegate.installNativeTabBar` embeds `UITabBarController` as a child
+/// of the app's one real `FlutterViewController` and pins the tab bar
+/// controller's view over Flutter's full bounds — see that file's own doc
+/// comment for why the containment runs in that direction rather than the
+/// usual one. That arrangement gets the tab bar drawn in the right place, and
+/// on its own it also swallows every touch on the screen.
+///
+/// The reason is ordinary `UIView` hit-testing rather than anything exotic.
+/// `hitTest(_:with:)` returns the deepest subview containing the point, and
+/// failing that returns *the view itself* as long as it is interactive and
+/// not hidden — a clear background does not change that. So a tap anywhere in
+/// the tab bar controller's content region, which is the whole screen above
+/// the bar, resolves to the tab bar controller's own container view and stops
+/// there. Nothing below it in Flutter's view is ever offered the touch,
+/// because `hitTest` has already found a taker. Disabling interaction on the
+/// four blank placeholder view controllers is not enough by itself: it stops
+/// the *placeholders* from taking the touch and leaves the container above
+/// them taking it instead.
+///
+/// This class is the answer: a plain container whose only job is to be
+/// transparent to hit-testing everywhere the chrome does not actually paint.
+/// Anything landing on the tab bar row or inside the accessory is a real
+/// press on real chrome and is returned; everything else returns `nil`, which
+/// is `hitTest`'s way of saying "not mine", and UIKit carries on to the next
+/// sibling — Flutter's own view, sitting directly underneath.
+///
+/// ## Why the tab bar controller's view is constrained rather than autoresized
+///
+/// `ChromeCoordinator` animates the chrome away by setting a `transform` on
+/// it. A view whose `frame` is being driven by an `autoresizingMask` while it
+/// carries a non-identity `transform` is explicitly undefined behaviour in
+/// UIKit — `frame` is not meaningful once a transform is applied, and
+/// autoresizing writes `frame`. Rotating the device with the chrome hidden
+/// under a sheet is exactly that combination.
+///
+/// So the two responsibilities are split. *This* view is the one pinned to
+/// Flutter's bounds with an autoresizing mask, and it never carries a
+/// transform. The tab bar controller's view is pinned to *this* view with
+/// Auto Layout, which drives `center` and `bounds` rather than `frame` and is
+/// therefore safe to transform on top of.
+final class ChromeContainerView: UIView {
+  /// The tab bar row. Touches on it, or on anything inside it, belong to
+  /// UIKit. Weak because `UITabBarController` owns it.
+  weak var tabBar: UITabBar?
+
+  /// The accessory's content view — the mini player's own Flutter surface.
+  /// Held separately from [tabBar] because the accessory is a sibling of the
+  /// bar rather than a subview of it while it is expanded, and becomes a
+  /// descendant of it once the bar minimises. The descendant check below
+  /// covers both without needing to know which state it is in.
+  weak var accessoryContentView: UIView?
+
+  /// Fired whenever this view lays out or its safe area changes — the two
+  /// moments the chrome's real height can have moved without anybody asking
+  /// it to. `SceneDelegate` uses it to re-publish the bottom inset, which is
+  /// otherwise read once at install time and never again.
+  var onLayoutChanged: (() -> Void)?
+
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    guard let hit = super.hitTest(point, with: event) else { return nil }
+    if let tabBar, hit === tabBar || hit.isDescendant(of: tabBar) { return hit }
+    if let accessoryContentView,
+       hit === accessoryContentView || hit.isDescendant(of: accessoryContentView) {
+      return hit
+    }
+    return nil
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    onLayoutChanged?()
+  }
+
+  override func safeAreaInsetsDidChange() {
+    super.safeAreaInsetsDidChange()
+    onLayoutChanged?()
+  }
+}

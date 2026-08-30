@@ -243,11 +243,18 @@ class _MobileShellState extends State<MobileShell>
     // Keeps iOS 26's native `UITabBar` highlight in sync whenever Flutter
     // changes tab on its own — a Dart tab-bar tap, or a
     // `ShellNavigation.goToTab` call from elsewhere. Harmless, not a loop,
-    // when this call itself originated from the native bar: native's own
-    // `setSelectedIndex` handler sets `UITabBar.selectedItem` directly
-    // rather than going through `UITabBarControllerDelegate`, so re-sending
-    // the index it already has is a no-op rather than a re-entrant
-    // selection. See `NativeTabBarBridge.swift` for the native half.
+    // when this call itself originated from the native bar, and the loop is
+    // broken twice over. Native's `setSelectedIndex` returns early unless the
+    // index actually differs from the one already selected; and UIKit does
+    // not call `UITabBarControllerDelegate.tabBarController(_:didSelect:)`
+    // for a selection made in code rather than by a tap. See
+    // `NativeTabBarBridge.swift` for the native half.
+    //
+    // (It used to say the handler assigned `UITabBar.selectedItem` directly.
+    // It did, and that is precisely what threw
+    // `NSInternalInconsistencyException` on a real device's first launch —
+    // it now goes through `UITabBarController.selectedIndex`, the only
+    // supported way. The conclusion survived the fix; the reason did not.)
     NativeTabBarBridge.setSelectedIndex(next);
     if (!_fadesBetweenTabs) return;
     // Read through [AppMotion.of] rather than trusting the controller's own
