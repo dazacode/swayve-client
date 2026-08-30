@@ -1,4 +1,6 @@
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoModalPopupRoute;
 import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart' show ModalBottomSheetRoute;
 
 import '../../core/native/chrome_bridge.dart';
 
@@ -71,6 +73,24 @@ abstract final class ChromePolicy {
   static ChromePresentationKind? kindOf(Route<dynamic> route) {
     final tagged = _tags[route];
     if (tagged != null) return tagged;
+
+    // Bottom-anchored modals hide the chrome; centred ones only dim it. The
+    // dividing question is simply whether the thing being presented occupies
+    // the same edge of the screen as the tab bar does.
+    //
+    // Both branches below are `PopupRoute`s, and classifying them together —
+    // which is what this did at first — is what let the Filters sheet come up
+    // with the tab bar sitting on top of its bottom row of controls, dimmed to
+    // 55% and still covering them. Dimming is the right answer for an alert
+    // floating in the middle of the screen, where the bar is visible but not
+    // in the way; it is no answer at all for a sheet that rises from the same
+    // edge the bar is anchored to.
+    //
+    // `showMenu`'s route is private, so it cannot be named here and falls
+    // through to `popover` — which is what a menu wants anyway.
+    if (route is ModalBottomSheetRoute || route is CupertinoModalPopupRoute) {
+      return ChromePresentationKind.sheet;
+    }
     if (route is PopupRoute) return ChromePresentationKind.popover;
     return null;
   }

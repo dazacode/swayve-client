@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/diagnostics/log.dart';
 import '../../core/diagnostics/log_event.dart';
+import '../../core/native/chrome_bridge.dart';
 import '../../core/native/native_tab_bar_bridge.dart';
 import '../../core/utils/haptics.dart';
 import '../../core/utils/touch.dart';
@@ -165,6 +166,10 @@ class _MobileShellState extends State<MobileShell>
     // and `_select` exists to answer a *Dart* tab-bar tap, which this is
     // not.
     NativeTabBarBridge.register(this, _showTab);
+    // The four tabs now exist, so the bar that navigates them may appear. It
+    // has been held off since `main` — see `ChromeBridge.holdForBoot` for what
+    // it was covering up until this moment.
+    ChromeBridge.shellMounted(this);
     // Forces native's own highlighted item back in line with this instance's
     // actual starting tab (always 0 — see `_index`'s own field). This is not
     // redundant with `_showTab`'s own call to `setSelectedIndex`: this shell
@@ -240,6 +245,10 @@ class _MobileShellState extends State<MobileShell>
     ShellNavigation.unregister(this);
     ShellNavigation.unregisterTabs(this);
     NativeTabBarBridge.unregister(this);
+    // Take the bar back with the shell it belongs to. Whatever replaces this
+    // — the introduction remounting it, a rebuild of the root — will release
+    // it again from its own `initState`.
+    ChromeBridge.shellDisposed(this);
     WidgetsBinding.instance.removeObserver(this);
     _arrival.dispose();
     super.dispose();

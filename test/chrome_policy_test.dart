@@ -17,6 +17,7 @@
 // as they did.
 import 'dart:async';
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoModalPopupRoute;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -93,6 +94,52 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(calls, isEmpty);
+  });
+
+  testWidgets('a bottom sheet hides the chrome rather than dimming it', (
+    tester,
+  ) async {
+    final navigator = await pumpShell(tester);
+
+    // The Filters regression, and the reason `kindOf` distinguishes two kinds
+    // of `PopupRoute`. This sheet rises from the same edge the tab bar is
+    // anchored to, so a bar dimmed to 55% is still a bar sitting on top of the
+    // sheet's bottom row of controls — which is exactly what a device
+    // screenshot showed.
+    unawaited(
+      navigator.push(
+        ModalBottomSheetRoute<void>(
+          builder: (_) => const SizedBox.shrink(),
+          isScrollControlled: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(lastState(), 'hidden');
+
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(lastState(), 'normal');
+  });
+
+  testWidgets('a Cupertino modal popup hides the chrome too', (tester) async {
+    final navigator = await pumpShell(tester);
+
+    // `showAdaptiveMenu`, `showQueueSheet` and the filter sheet all present
+    // through this on Apple platforms.
+    unawaited(
+      navigator.push(
+        CupertinoModalPopupRoute<void>(
+          builder: (_) => const SizedBox.shrink(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(lastState(), 'hidden');
+
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(lastState(), 'normal');
   });
 
   testWidgets('a dialog recedes the chrome and restores it', (tester) async {
@@ -204,6 +251,42 @@ void main() {
 
     navigator.popUntil((route) => route.isFirst);
     await tester.pumpAndSettle();
+    expect(lastState(), 'normal');
+  });
+
+  testWidgets('the chrome is held off until a tab shell mounts', (
+    tester,
+  ) async {
+    // Native builds the tab bar during `willConnectTo`, long before Dart has
+    // decided what to show — so without this the bar is up and fully lit over
+    // the launch animation and the introduction, both of which are
+    // full-screen moments with nowhere to navigate to.
+    ChromeBridge.holdForBoot();
+    expect(lastState(), 'hidden');
+
+    final shell = Object();
+    ChromeBridge.shellMounted(shell);
+    expect(lastState(), 'normal');
+
+    ChromeBridge.shellDisposed(shell);
+    expect(lastState(), 'hidden');
+  });
+
+  testWidgets('a superseded shell cannot take the bar back from its '
+      'replacement', (tester) async {
+    // Flutter builds a replacement shell's `initState` *before* running the
+    // outgoing shell's `dispose`, and the mobile shell is confirmed to remount
+    // once, moments after the introduction hands off to it. Unguarded, the
+    // outgoing `dispose` re-hides the bar immediately after its replacement
+    // released it, and it never comes back for the rest of the process.
+    ChromeBridge.holdForBoot();
+    final outgoing = Object();
+    ChromeBridge.shellMounted(outgoing);
+
+    final replacement = Object();
+    ChromeBridge.shellMounted(replacement);
+    ChromeBridge.shellDisposed(outgoing);
+
     expect(lastState(), 'normal');
   });
 

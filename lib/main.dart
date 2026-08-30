@@ -14,6 +14,7 @@ import 'core/diagnostics/cli_diagnostics.dart';
 import 'core/diagnostics/crash_reporter.dart';
 import 'core/diagnostics/log.dart';
 import 'core/diagnostics/log_event.dart';
+import 'core/native/chrome_bridge.dart';
 import 'core/native/native_player_state_bridge.dart';
 import 'core/plugins/plugin_catalog.dart';
 import 'core/plugins/plugin_downloader.dart';
@@ -294,6 +295,17 @@ Future<void> _run() async {
     NativePlayerStateRelay(player: player);
     NativePlayerStateInbound.install(player);
     Log.info(LogSubsystem.playback, 'NativePlayerStateRelay started');
+    // How much of the bottom edge iOS 26's native tab bar and mini player are
+    // covering. Started here rather than from a widget so the handler is
+    // installed before native's first measurement lands — that arrives right
+    // after the tab bar's first layout pass, which is comfortably before
+    // anything has built a `MediaQuery`. A no-op everywhere the channel does
+    // not exist.
+    ChromeBridge.listen();
+    // And keep the bar off the launch animation and the introduction. Native
+    // built it during `willConnectTo`, well before this line runs, so it is
+    // already on screen by now — see `ChromeBridge.holdForBoot`.
+    ChromeBridge.holdForBoot();
     // Read before the first frame for the same reason as the accent, and more
     // urgently: a window that paints dark and then turns white is not a
     // transition, it is a flash in a dark room.

@@ -101,6 +101,90 @@ abstract final class ChromeBridge {
   /// As [_lastSent], for the independent minimize axis.
   static bool? _lastMinimized;
 
+  /// How many logical pixels of the app's bottom edge the native chrome is
+  /// currently covering, as native measures it.
+  ///
+  /// Native reports this rather than writing it into
+  /// `additionalSafeAreaInsets`, and the reason is not stylistic — see
+  /// `SceneDelegate.updateFlutterSafeArea`. The short version is that the tab
+  /// bar controller is a *child* of the `FlutterViewController`, safe area
+  /// propagates downwards, and an inset imposed for Flutter's benefit was
+  /// therefore inherited by the native chrome that produced it: the bar lifted
+  /// itself clear of a safe area nothing occupied, then measured taller, then
+  /// lifted again. Reporting the number leaves each side owning its own
+  /// geometry, which is the only arrangement in which that cannot happen.
+  ///
+  /// Zero on every platform but iOS 26, where nothing sends it — and zero is
+  /// the right answer there, because on those the chrome is Flutter's own
+  /// `bottomNavigationBar` and `Scaffold` already publishes its height. See
+  /// `app.dart`, which folds this into `MediaQuery.padding.bottom` with a
+  /// `max` so whichever mechanism is in force wins.
+  static final ValueNotifier<double> chromeInset = ValueNotifier<double>(0);
+
+  /// Installed once, lazily, by [_ensureHandler] — the channel is otherwise
+  /// outbound-only and there is nothing to listen for until something has
+  /// asked.
+  static bool _handlerInstalled = false;
+
+  static void _ensureHandler() {
+    if (_handlerInstalled) return;
+    _handlerInstalled = true;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'chromeInset') {
+        final value = (call.arguments as num?)?.toDouble() ?? 0;
+        // Guarded rather than assigned blindly: `ValueNotifier` notifies on
+        // every set, and native re-publishes on each layout pass.
+        if (value != chromeInset.value) chromeInset.value = value;
+      }
+    });
+  }
+
+  /// Starts listening for the inset. Called once from `main`, before the app
+  /// builds, so the first frame already has the number if native has one.
+  static void listen() => _ensureHandler();
+
+  /// Stands for "the tab shell is not on screen yet".
+  static final Object _boot = Object();
+
+  /// Keeps the chrome away until something has actually mounted the four tabs.
+  ///
+  /// Native builds the tab bar during `scene(_:willConnectTo:options:)`, which
+  /// is long before Dart has decided what to show — so without this the bar is
+  /// up, fully lit, over the launch animation and over the introduction, both
+  /// of which are full-screen moments with nowhere to navigate to. A row of
+  /// destinations across the bottom of a welcome screen invites somebody to
+  /// leave it.
+  ///
+  /// Held from `main`, released by the shell that mounts the tabs, and taken
+  /// back when that shell goes away.
+  static void holdForBoot() => enter(_boot, ChromePresentationKind.immersive);
+
+  /// Whichever shell currently owns the tabs, or null while none does.
+  static Object? _shell;
+
+  /// Called by the tab shell's `initState`: the four destinations now exist,
+  /// so the bar that navigates them may appear.
+  static void shellMounted(Object owner) {
+    _shell = owner;
+    leave(_boot);
+  }
+
+  /// Called by the tab shell's `dispose`, and ownership-guarded for a reason
+  /// this codebase has already been bitten by once.
+  ///
+  /// Flutter builds a replacement shell's `initState` *before* running the
+  /// outgoing shell's `dispose`, and the mobile shell is confirmed to remount
+  /// exactly once — moments after the first-launch introduction hands off to
+  /// it. Unguarded, the outgoing shell's `dispose` would re-hold the bar
+  /// immediately after its replacement had just released it, and the tab bar
+  /// would stay hidden for the rest of the process. `ShellNavigation` and
+  /// `NativeTabBarBridge` both carry the same guard, for the same incident.
+  static void shellDisposed(Object owner) {
+    if (_shell != owner) return;
+    _shell = null;
+    holdForBoot();
+  }
+
   /// Declares that `token` has put a presentation of `kind` on screen.
   ///
   /// Callers do not normally reach for this: [ChromeRouteObserver] calls it
@@ -219,8 +303,10 @@ abstract final class ChromeBridge {
   @visibleForTesting
   static void resetForTesting() {
     _entries.clear();
+    _shell = null;
     _lastSent = null;
     _lastMinimized = null;
     _lastKeyboardVisible = null;
+    chromeInset.value = 0;
   }
 }

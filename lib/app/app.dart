@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:material_ui/material_ui.dart';
@@ -306,13 +307,38 @@ class SwayveApp extends StatelessWidget {
           // applies to the ambient flag, just fed a corrected input.
           child: ValueListenableBuilder<bool>(
             valueListenable: ReduceMotionSignal.instance,
-            builder: (context, reduceMotionOverride, _) => MediaQuery(
-              data: MediaQuery.of(context).copyWith(
-                textScaler: scaler,
-                disableAnimations:
-                    MediaQuery.of(context).disableAnimations ||
-                    reduceMotionOverride,
-              ),
+            builder: (context, reduceMotionOverride, _) =>
+                ValueListenableBuilder<double>(
+              // What iOS 26's native tab bar and mini player are covering,
+              // as native measures it. Applied here, into the one
+              // `MediaQuery` the whole app already inherits, because that is
+              // where every existing consumer is already looking:
+              // `listBottomPadding` reads `MediaQuery.paddingOf`, every
+              // `SafeArea(bottom: true)` reads the same, and `Scaffold`'s
+              // `extendBody` republishes it to a body. Nothing downstream
+              // had to learn a new idiom.
+              //
+              // `max` rather than assignment, and that is what makes one
+              // expression correct on four platforms. On iOS 26 the native
+              // number is the larger and wins. Everywhere else nothing sends
+              // one, it stays 0, and the platform's own inset — plus, on
+              // Android, the Dart tab bar's height that `Scaffold` publishes
+              // — is untouched. A stale or zero report can therefore only
+              // ever fall back to the truth, never under-pad a list.
+              valueListenable: ChromeBridge.chromeInset,
+              builder: (context, chromeInset, _) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  textScaler: scaler,
+                  disableAnimations:
+                      MediaQuery.of(context).disableAnimations ||
+                      reduceMotionOverride,
+                  padding: MediaQuery.of(context).padding.copyWith(
+                        bottom: math.max(
+                          MediaQuery.of(context).padding.bottom,
+                          chromeInset,
+                        ),
+                      ),
+                ),
               child: ReinforcedGround(
                 seed: seed,
                 child: Builder(
@@ -399,6 +425,7 @@ class SwayveApp extends StatelessWidget {
                   },
                 ),
               ),
+            ),
             ),
           ),
         );

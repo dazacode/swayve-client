@@ -72,7 +72,9 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../app/shell/chrome_policy.dart';
 import '../../core/database/app_database.dart';
+import '../../core/native/chrome_bridge.dart';
 import '../../core/widgets/app_button.dart';
 import '../../design/design.dart';
 import 'intro_pages.dart';
@@ -169,15 +171,24 @@ Future<void> showDesktopIntro(
 /// reads as a second, unrelated thing happening. Opaque, because it covers
 /// every pixel and there is no reason to keep painting the shell behind it.
 Route<void> _introRoute(BuildContext context, Widget child) {
-  return PageRouteBuilder<void>(
-    transitionDuration: AppMotion.of(context, AppMotion.expressive),
-    reverseTransitionDuration: AppMotion.of(context, AppMotion.standard),
-    opaque: true,
-    pageBuilder: (context, animation, _) => child,
-    transitionsBuilder: (context, animation, _, child) => FadeTransition(
-      opacity: CurvedAnimation(parent: animation, curve: AppMotion.curve),
-      child: child,
+  return ChromePolicy.tag(
+    PageRouteBuilder<void>(
+      transitionDuration: AppMotion.of(context, AppMotion.expressive),
+      reverseTransitionDuration: AppMotion.of(context, AppMotion.standard),
+      opaque: true,
+      pageBuilder: (context, animation, _) => child,
+      transitionsBuilder: (context, animation, _, child) => FadeTransition(
+        opacity: CurvedAnimation(parent: animation, curve: AppMotion.curve),
+        child: child,
+      ),
     ),
+    // Nobody being introduced to the app has anywhere to go yet, and four
+    // destinations across the bottom of a welcome screen invite somebody to
+    // leave it. This is a `PageRoute` rather than a popup, so nothing else
+    // about it tells the chrome policy that — an ordinary push is the one
+    // shape that deliberately leaves the tab bar alone, and without this tag
+    // the introduction is exactly that.
+    ChromePresentationKind.immersive,
   );
 }
 

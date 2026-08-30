@@ -104,6 +104,34 @@ final class ChromeCoordinator: NSObject {
   /// `chromeView`.
   var onMinimizeChanged: ((Bool) -> Void)?
 
+  /// The last bottom obstruction reported to Dart, so a layout pass that
+  /// re-measures the same number does not send it again.
+  private var lastInset: CGFloat?
+
+  /// Tells Flutter how many points of its own bottom edge the native chrome is
+  /// covering, in logical pixels.
+  ///
+  /// This replaced setting `additionalSafeAreaInsets` on the
+  /// `FlutterViewController`, and the reason is the whole of why the tab bar
+  /// used to float halfway up the screen. Safe area propagates *down* a view
+  /// hierarchy, and the tab bar controller is a child of that very view
+  /// controller — so an inset published for Flutter's benefit was inherited by
+  /// the native chrome that produced it, and `UITabBarController` dutifully
+  /// lifted its bar clear of a safe area that did not exist. Worse, it fed
+  /// back: a higher bar measures as taller chrome, which publishes a larger
+  /// inset, which raises the bar again.
+  ///
+  /// Reporting rather than imposing breaks that loop by giving each side sole
+  /// ownership of its own geometry. UIKit positions the bar against the
+  /// window's real safe area and nothing ever writes to that chain; Flutter is
+  /// *told* the obstruction and decides for itself what to do about it — which
+  /// is what `ChromeBridge`'s listener and `app.dart`'s `MediaQuery` do.
+  func publishInset(_ bottom: CGFloat) {
+    if let lastInset, abs(lastInset - bottom) < 0.5 { return }
+    lastInset = bottom
+    channel.invokeMethod("chromeInset", arguments: bottom)
+  }
+
   private init(channel: FlutterMethodChannel, chromeView: UIView) {
     self.channel = channel
     self.chromeView = chromeView
