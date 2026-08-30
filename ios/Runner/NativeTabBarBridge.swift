@@ -29,6 +29,15 @@ import UIKit
 /// sync — when Flutter changes tab on its own (`ShellNavigation.goToTab` from
 /// a deep link, or a freshly (re)mounted shell catching native up to its real
 /// starting index), native's highlighted item has to follow along.
+///
+/// [setBadge] is the other thing the Dart bar drew that native has to be told
+/// about. `MobileShell`'s own `_Badge` puts the number of songs still waiting
+/// to be fetched on the Library tab, and that number simply vanished the moment
+/// the native shell took the bar over — a person mid-sync had no way at all of
+/// telling from the bottom edge that anything was still on its way. It is
+/// carried as a formatted string rather than a count because `badgeValue` is
+/// one: "99+" is a decision about what a bar this size can legibly hold, and
+/// the Dart half already makes it for the bar it draws itself.
 final class NativeTabBarBridge: NSObject {
   static let channelName = "dev.seanmusic.music_sync/native_tab_bar"
 
@@ -83,6 +92,15 @@ final class NativeTabBarBridge: NSObject {
         setSelectedIndex(index)
       }
       result(nil)
+    case "setBadge":
+      let args = call.arguments as? [String: Any]
+      if let index = args?["index"] as? Int {
+        // A missing `value` is the clear, not a malformed call: Dart sends
+        // `null` for "nothing waiting", which is exactly what `badgeValue`
+        // wants to be set to.
+        setBadge(index, value: args?["value"] as? String)
+      }
+      result(nil)
     case "isActive":
       // No stored flag needed: this channel is only ever created inside
       // `installNativeTabBar` (iOS 26+, and only once that method actually
@@ -126,6 +144,41 @@ final class NativeTabBarBridge: NSObject {
 
     if let failure = RunCatchingObjCException({ tabBarController.selectedIndex = index }) {
       print("NativeTabBarBridge.setSelectedIndex(\(index)) failed: \(failure)")
+    }
+  }
+
+  /// Puts `value` in the badge on tab `index`, or clears it when `value` is
+  /// `nil`.
+  ///
+  /// Goes through the *view controller's* own `tabBarItem` rather than through
+  /// `tabBarController.tabBar.items`, and the distinction is the same one that
+  /// runs through this whole file. `UITabBar`'s `items`/`selectedItem` are the
+  /// state a `UITabBarController` manages, and touching them is what threw
+  /// `NSInternalInconsistencyException` on a real device's first launch; an
+  /// item's own `badgeValue` is not that state. It is the property Apple's own
+  /// documentation demonstrates setting from a view controller, it changes
+  /// nothing about how many destinations exist or which one is selected, and
+  /// it is the only supported way to badge a tab at all.
+  ///
+  /// The system's own badge colour is kept rather than tinted to the app's
+  /// accent. A badge is the one piece of this bar that is not navigation — it
+  /// is the platform saying "there is something here" in the vocabulary every
+  /// other app on the phone already uses, and repainting it in Swayve's colour
+  /// would make it read as decoration on the Library tab instead.
+  private func setBadge(_ index: Int, value: String?) {
+    guard let tabBarController,
+          let controllers = tabBarController.viewControllers,
+          index >= 0, index < controllers.count
+    else { return }
+
+    // Defensive for the same reason [setSelectedIndex] is, and no more: this
+    // is a `UITabBarController` composited with a real `bottomAccessory` on an
+    // OS with no prior examples to check against, and a badge that fails to
+    // appear is a cosmetic loss where an uncaught `NSException` is the process.
+    if let failure = RunCatchingObjCException({
+      controllers[index].tabBarItem.badgeValue = value
+    }) {
+      print("NativeTabBarBridge.setBadge(\(index)) failed: \(failure)")
     }
   }
 

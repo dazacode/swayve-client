@@ -41,8 +41,11 @@ import UIKit
 /// our own in here would be a second, worse material stacked on the real one.
 /// Colours are `.label`/`.secondaryLabel` so the accessory tracks the system's
 /// own vibrancy the way Apple's do; the app's accent, when one is known, is
-/// used for the play button's tint and the progress line only — the two places
-/// it reads as Swayve's identity rather than as fighting the platform.
+/// used for the transport control and the progress line only — the two places
+/// it reads as Swayve's identity rather than as fighting the platform. The
+/// buffering spinner counts as the transport control rather than as a third
+/// place for the accent to appear: it stands exactly where the glyph was and
+/// is the same control still thinking.
 ///
 /// Height is carried as a real `intrinsicContentSize` because
 /// `UITabAccessory` puts its content into an Auto Layout hierarchy and asks
@@ -69,6 +72,44 @@ final class NowPlayingAccessoryView: UIView {
     pointSize: 22,
     weight: .medium
   )
+
+  /// The title's own cut: `.subheadline`'s size in semibold, scaled through
+  /// `UIFontMetrics` so Dynamic Type still moves it.
+  ///
+  /// `.preferredFont(forTextStyle: .subheadline)` alone is regular weight,
+  /// which left the record and its maker separated by three points of size and
+  /// a label colour and nothing else — at the distance a strip along the
+  /// bottom edge is actually read from, that is two equal lines. Weight is the
+  /// distinction that survives being glanced at.
+  ///
+  /// Computed rather than stored, unlike [glyphConfiguration]: a scaled font
+  /// held in a `static let` is resolved once for whatever text size the app
+  /// happened to launch at, and this is asked for once per view.
+  private static var titleFont: UIFont {
+    UIFontMetrics(forTextStyle: .subheadline)
+      .scaledFont(for: .systemFont(ofSize: 15, weight: .semibold))
+  }
+
+  /// How long the transport glyph takes to swap — see [setGlyph]. Long enough
+  /// to be seen, short enough that the button still answers a tap rather than
+  /// acknowledging it afterwards.
+  private static let glyphCrossfade: TimeInterval = 0.18
+
+  /// The largest forward step the progress line will glide across rather than
+  /// snap to. One second of a three-minute record is about half a percent;
+  /// anything an order of magnitude past that is a seek or a new track, and a
+  /// seek that slides is a line pretending the music is still where it was.
+  private static let progressGlideLimit: Float = 0.05
+
+  /// How far the card dims under a finger. Deep enough to be visible against
+  /// Liquid Glass, which carries plenty of luminance variation of its own, and
+  /// stopping short of the dim that would read as a disabled control.
+  private static let pressedAlpha: CGFloat = 0.55
+
+  /// Down faster than up. A press wants to be acknowledged as quickly as the
+  /// finger lands; the release is the half that should look unhurried.
+  private static let pressDownDuration: TimeInterval = 0.08
+  private static let pressUpDuration: TimeInterval = 0.22
 
   /// Tapping anywhere that isn't the play button opens the full Now Playing
   /// screen; the button toggles playback. Both travel back to the real
@@ -98,6 +139,18 @@ final class NowPlayingAccessoryView: UIView {
   private let playPauseButton = UIButton(type: .system)
   private let spinner = UIActivityIndicatorView(style: .medium)
   private let progressView = UIProgressView(progressViewStyle: .bar)
+
+  /// The title and artist column, held as a property rather than built as a
+  /// local in [build] so [setCardPressed] can dim exactly what a press on
+  /// [cardButton] is about — the record — and leave the transport at full
+  /// strength beside it. Dimming the whole row would say the play button was
+  /// being pressed too, which is the one thing the card deliberately is not.
+  private let textColumn = UIStackView()
+
+  /// The symbol name currently in [playPauseButton], so its cross-dissolve
+  /// runs on a real change and not on every position tick. `nil` is a value
+  /// this holds rather than an absence: buffering resolves to no glyph at all.
+  private var glyphName: String?
 
   /// Which artwork the view is currently showing or fetching, so a decode or
   /// download that finishes after the track already changed is dropped instead
@@ -137,13 +190,24 @@ final class NowPlayingAccessoryView: UIView {
     artworkView.backgroundColor = .tertiarySystemFill
     artworkView.tintColor = .secondaryLabel
     artworkView.isAccessibilityElement = false
+    // Covers arrive at whatever size their source published, and a 1400pt
+    // sleeve landing in a 44pt square is the ordinary case rather than the
+    // exception. The default filter aliases fine detail badly at that ratio —
+    // a sleeve with type on it shimmers as the row redraws. Trilinear costs
+    // one mipmap and is the difference between a small sleeve and a noisy one.
+    artworkView.layer.minificationFilter = .trilinear
 
-    titleLabel.font = .preferredFont(forTextStyle: .subheadline)
+    titleLabel.font = Self.titleFont
     titleLabel.adjustsFontForContentSizeCategory = true
     titleLabel.textColor = .label
     titleLabel.lineBreakMode = .byTruncatingTail
 
-    artistLabel.font = .preferredFont(forTextStyle: .caption1)
+    // `.footnote` rather than the `.caption1` this held. Caption is the size
+    // the system uses for text that annotates something else; the artist is
+    // not an annotation on the title, it is the second half of what is
+    // playing, and a single step down from the title says that where two
+    // steps said it was a footnote to it.
+    artistLabel.font = .preferredFont(forTextStyle: .footnote)
     artistLabel.adjustsFontForContentSizeCategory = true
     artistLabel.textColor = .secondaryLabel
     artistLabel.lineBreakMode = .byTruncatingTail
@@ -163,18 +227,30 @@ final class NowPlayingAccessoryView: UIView {
     spinner.hidesWhenStopped = true
     spinner.color = .secondaryLabel
 
-    progressView.trackTintColor = .clear
+    // A faint rail behind the fill, where this used to leave the track clear.
+    // With nothing behind it the accent segment floats with no extent to
+    // measure itself against and reads as a stray mark along the bottom edge;
+    // with a rail the same two points of height say how far through a record
+    // you are. `.quaternaryLabel` is the system's own faintest fill, which is
+    // as much rail as chrome this size can carry.
+    progressView.trackTintColor = .quaternaryLabel
     progressView.progressTintColor = .tertiaryLabel
     // Hidden until a duration is actually known. A progress line pinned at
     // zero for a live stream is a worse answer than no line at all.
     progressView.isHidden = true
 
-    let text = UIStackView(arrangedSubviews: [titleLabel, artistLabel])
-    text.axis = .vertical
-    text.alignment = .leading
-    text.spacing = 1
+    textColumn.axis = .vertical
+    textColumn.alignment = .leading
+    // Two rather than one. A single point set the title on top of the artist
+    // with no gap at all at default text size, which reads as one wrapped line
+    // rather than two facts; two is still tight enough that they stay a pair.
+    textColumn.spacing = 2
+    textColumn.addArrangedSubview(titleLabel)
+    textColumn.addArrangedSubview(artistLabel)
 
-    let row = UIStackView(arrangedSubviews: [artworkView, text, playPauseButton])
+    let row = UIStackView(
+      arrangedSubviews: [artworkView, textColumn, playPauseButton]
+    )
     row.axis = .horizontal
     row.alignment = .center
     row.spacing = 10
@@ -189,6 +265,22 @@ final class NowPlayingAccessoryView: UIView {
     // play button so that keeps its own.
     cardButton.translatesAutoresizingMaskIntoConstraints = false
     cardButton.addTarget(self, action: #selector(cardPressed), for: .touchUpInside)
+    // A `.custom` button with no title, no image and no background has no
+    // press appearance of its own, so until this the largest tap target in the
+    // app answered a finger with nothing at all — the full player simply
+    // arrived, and a tap that missed looked identical to one that landed.
+    // Both edges of the drag are wired, so sliding a thumb off the card and
+    // back tracks the same way every other iOS control does.
+    cardButton.addTarget(
+      self,
+      action: #selector(cardPressDown),
+      for: [.touchDown, .touchDragEnter]
+    )
+    cardButton.addTarget(
+      self,
+      action: #selector(cardPressUp),
+      for: [.touchUpInside, .touchUpOutside, .touchDragExit, .touchCancel]
+    )
     addSubview(cardButton)
 
     spinner.translatesAutoresizingMaskIntoConstraints = false
@@ -255,15 +347,10 @@ final class NowPlayingAccessoryView: UIView {
     // across underneath the spinner, so a tap meant for the transport would
     // open the full player instead. It also stays enabled: stopping a track
     // that is still buffering is a thing people legitimately want to do.
-    playPauseButton.setImage(
-      state.isBuffering
-        ? nil
-        : UIImage(
-            systemName: state.isPlaying ? "pause.fill" : "play.fill",
-            withConfiguration: Self.glyphConfiguration
-          ),
-      for: .normal
-    )
+    let glyph: String? = state.isBuffering
+      ? nil
+      : (state.isPlaying ? "pause.fill" : "play.fill")
+    setGlyph(glyph)
     playPauseButton.accessibilityLabel = state.isPlaying ? "Pause" : "Play"
     if state.isBuffering {
       spinner.startAnimating()
@@ -273,15 +360,29 @@ final class NowPlayingAccessoryView: UIView {
 
     if let accent = state.accentColor {
       playPauseButton.tintColor = accent
+      spinner.color = accent
       progressView.progressTintColor = accent.withAlphaComponent(0.85)
     } else {
       playPauseButton.tintColor = .label
+      spinner.color = .secondaryLabel
       progressView.progressTintColor = .tertiaryLabel
     }
 
     if state.duration > 0 {
       progressView.isHidden = false
-      progressView.progress = Float(min(1, max(0, state.position / state.duration)))
+      let target = Float(min(1, max(0, state.position / state.duration)))
+      // Position reaches here about once a second — `NativeNowPlayingRelay`
+      // samples it that hard on the way out, because ten channel round trips a
+      // second for a two-point line is traffic spent on nothing. Assigning it
+      // outright steps the line forward in visible jumps at that rate; gliding
+      // the step covers the gap the sampler leaves.
+      //
+      // Only a small *forward* move glides. A seek, a track change and a
+      // restart all land as large or backward jumps, and a line that slides
+      // into those is a line insisting the music is still where it was.
+      let step = target - progressView.progress
+      let advancing = step > 0 && step < Self.progressGlideLimit
+      progressView.setProgress(target, animated: advancing)
     } else {
       progressView.isHidden = true
     }
@@ -354,6 +455,74 @@ final class NowPlayingAccessoryView: UIView {
   private func show(_ image: UIImage) {
     artworkView.contentMode = .scaleAspectFill
     artworkView.image = image
+  }
+
+  /// Puts `name`'s symbol in the transport button, cross-dissolving when the
+  /// glyph genuinely changed.
+  ///
+  /// The guard on [glyphName] is not an optimisation. `apply` runs on every
+  /// relayed update, position ticks included, so an unguarded transition would
+  /// dissolve the same glyph into itself once a second — a button that shimmers
+  /// while nothing at all is happening.
+  ///
+  /// The dissolve earns its place because play and pause are near-identical
+  /// silhouettes at 22pt: two shapes of the same weight in the same box, told
+  /// apart by a notch. A hard swap between them is genuinely easy to miss on a
+  /// target the thumb is already covering, and the motion is what says the tap
+  /// was the thing that changed it. The first glyph of a session is not
+  /// animated — there is nothing for it to have come from — and Reduce Motion
+  /// takes the swap straight, matching what `ReduceMotionBridge` already
+  /// promises the Dart side.
+  private func setGlyph(_ name: String?) {
+    guard name != glyphName else { return }
+    let replacing = glyphName != nil
+    glyphName = name
+
+    var image: UIImage?
+    if let name {
+      image = UIImage(systemName: name, withConfiguration: Self.glyphConfiguration)
+    }
+    let paint = { self.playPauseButton.setImage(image, for: .normal) }
+
+    guard replacing, !UIAccessibility.isReduceMotionEnabled else {
+      paint()
+      return
+    }
+    UIView.transition(
+      with: playPauseButton,
+      duration: Self.glyphCrossfade,
+      options: [.transitionCrossDissolve, .allowUserInteraction],
+      animations: paint
+    )
+  }
+
+  /// The card's press appearance — the record dimming under a finger.
+  ///
+  /// `.beginFromCurrentState` is what makes a fast double-tap look like two
+  /// presses rather than one long one: without it the second press down starts
+  /// from wherever the first release *would* have finished, not from the alpha
+  /// actually on screen. `.allowUserInteraction` keeps the play button live
+  /// while the dim is running, which matters because the two controls sit a few
+  /// points apart.
+  private func setCardPressed(_ pressed: Bool) {
+    let alpha: CGFloat = pressed ? Self.pressedAlpha : 1
+    UIView.animate(
+      withDuration: pressed ? Self.pressDownDuration : Self.pressUpDuration,
+      delay: 0,
+      options: [.beginFromCurrentState, .allowUserInteraction],
+      animations: {
+        self.artworkView.alpha = alpha
+        self.textColumn.alpha = alpha
+      }
+    )
+  }
+
+  @objc private func cardPressDown() {
+    setCardPressed(true)
+  }
+
+  @objc private func cardPressUp() {
+    setCardPressed(false)
   }
 
   @objc private func cardPressed() {

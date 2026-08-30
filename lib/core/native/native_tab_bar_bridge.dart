@@ -50,6 +50,35 @@ abstract final class NativeTabBarBridge {
     );
   }
 
+  /// Puts `value` in the badge on native tab `index`, or clears it when
+  /// `value` is null.
+  ///
+  /// The Dart-drawn bar has always carried the number of songs still waiting
+  /// to be fetched on the Library tab (`MobileShell`'s own `_Badge`), and that
+  /// number disappeared entirely the moment iOS 26's native bar took over —
+  /// leaving somebody mid-sync with nothing along the bottom edge to say
+  /// anything was still on its way. This is how it comes back, drawn by
+  /// `UITabBarItem.badgeValue` rather than by us.
+  ///
+  /// Takes the text rather than a count, because `badgeValue` is text and
+  /// because deciding what a badge can legibly hold — "99+" past a hundred —
+  /// is a question about the bar, which the shell that draws the other bar has
+  /// already answered. Passing the number would mean answering it twice, in
+  /// two languages.
+  ///
+  /// Fire-and-forget for exactly the reasons [setSelectedIndex] is: see its
+  /// own doc comment.
+  static void setBadge(int index, String? value) {
+    unawaited(
+      _channel
+          .invokeMethod<void>('setBadge', <String, Object?>{
+            'index': index,
+            'value': value,
+          })
+          .catchError((Object _) {}),
+    );
+  }
+
   /// Called by the current shell's `initState` to learn when a person taps
   /// the *native* tab bar directly — one of iOS 26's four blank tabs, per
   /// `SceneDelegate.swift`'s own doc comment.

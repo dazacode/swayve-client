@@ -105,6 +105,18 @@ class _MobileShellState extends State<MobileShell>
   /// becomes `true`.
   bool _nativeShellActive = false;
 
+  /// The controller whose pending-download count the native tab bar's Library
+  /// badge is following, and the last count actually sent to it.
+  ///
+  /// Held rather than read at each use because this is a subscription that has
+  /// to be taken down again in [dispose], and because it is the only way to
+  /// tell a genuine change of controller from a rebuild. The count is
+  /// remembered for a plainer reason: `MobileController` notifies for every
+  /// step of a sync, and a channel call per notification to say "still three"
+  /// is traffic that buys nothing.
+  MobileController? _mobile;
+  int? _relayedPending;
+
   @override
   void initState() {
     super.initState();
@@ -218,6 +230,41 @@ class _MobileShellState extends State<MobileShell>
     );
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Subscribed to directly rather than read through `context.select` in
+    // [build], because the thing that has to change is not in the widget tree:
+    // once iOS 26's native shell is active this widget draws no tab bar at
+    // all, so no rebuild would ever be scheduled by the count moving, and the
+    // one frame that did rebuild would be the wrong place to make a platform
+    // call from anyway.
+    final mobile = context.read<MobileController>();
+    if (identical(mobile, _mobile)) return;
+    _mobile?.removeListener(_pendingChanged);
+    _mobile = mobile;
+    mobile.addListener(_pendingChanged);
+    _pendingChanged();
+  }
+
+  /// Keeps the native Library tab badged with however many songs are still on
+  /// their way — the one thing [_Badge] draws on the Dart bar that the native
+  /// bar would otherwise simply drop.
+  ///
+  /// Formatted through [_badgeText] rather than sent as a number so both bars
+  /// round off at the same place; see that function and
+  /// [NativeTabBarBridge.setBadge]. Harmless everywhere there is no native bar
+  /// listening, which is every platform but iOS 26.
+  void _pendingChanged() {
+    final count = _mobile?.pendingCount ?? 0;
+    if (count == _relayedPending) return;
+    _relayedPending = count;
+    NativeTabBarBridge.setBadge(
+      ShellNavigation.libraryTab,
+      count > 0 ? _badgeText(count) : null,
+    );
+  }
+
   /// Shows a tab, from outside the tab bar.
   ///
   /// The tab is returned to its root on the way, because arriving somewhere by
@@ -249,6 +296,7 @@ class _MobileShellState extends State<MobileShell>
     // — the introduction remounting it, a rebuild of the root — will release
     // it again from its own `initState`.
     ChromeBridge.shellDisposed(this);
+    _mobile?.removeListener(_pendingChanged);
     WidgetsBinding.instance.removeObserver(this);
     _arrival.dispose();
     super.dispose();
@@ -666,6 +714,16 @@ class _Tab extends StatelessWidget {
   }
 }
 
+/// What a tab badge says for `count`.
+///
+/// The cut-off is about the bar rather than about the number: four figures on
+/// a glyph at the bottom edge of a phone is not a number anybody reads, it is
+/// a smear, and past a hundred the exact count has stopped being the point —
+/// "a lot, still going" is the whole message. Shared with the native bar
+/// through [NativeTabBarBridge.setBadge] so both round off in the same place;
+/// a `UITabBarItem` badge is text, and this is the text.
+String _badgeText(int count) => count > 99 ? '99+' : '$count';
+
 /// How many songs are still on their way, on the Library tab.
 class _Badge extends StatelessWidget {
   const _Badge({required this.count});
@@ -682,7 +740,7 @@ class _Badge extends StatelessWidget {
         borderRadius: AppRadii.allPill,
       ),
       child: Text(
-        count > 99 ? '99+' : '$count',
+        _badgeText(count),
         textAlign: TextAlign.center,
         style: AppType.caption.copyWith(
           color: context.music.onAccentField,
