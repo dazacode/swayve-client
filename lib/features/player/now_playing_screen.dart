@@ -37,22 +37,27 @@ import 'watch_stage.dart';
 
 /// The full-screen player, set as a poster.
 ///
-/// The whole screen is a [PosterField] — one flat field in the record's own
-/// colour, edge to edge and behind the status bar, with every mark on it drawn
-/// in that field's ink. There is no wash, no blur, no scrim and no card: the
-/// hierarchy is scale and space, the way it is on a printed page.
+/// The whole screen is a [PosterEnvironment]: a heavily blurred pass of the
+/// record's own cover, a gradient scrim deepening to one flat field in the
+/// record's colour, edge to edge and behind the status bar, with every mark
+/// on it drawn in that field's ink. The blur and gradient only ever occupy
+/// headroom above the composition below — everything meant to be read sits
+/// on the flat field the scrim settles into, which is where [PosterField]'s
+/// own legibility guarantee still applies unchanged. Scale and space, not a
+/// card or a wash, still carry the hierarchy once you're past that headroom.
 ///
 /// The dominant idea is **the record as an object**. A black disc with the
-/// cover as its label, large enough to run off the right edge of the page, sits
-/// over an oversized title. Everything else — artist, times, transport, the
-/// queue and sleep marginalia — is set small and left-anchored to the same
-/// column, so the disc and the title are the only two things the eye is asked
-/// to look at.
+/// cover as its label, large enough to run off both edges of the page, sits
+/// centred above an oversized title, floating over that blurred-and-scrimmed
+/// backdrop rather than a bare colour field. Everything else — artist, times,
+/// transport, the queue and sleep marginalia — is set small and left-anchored
+/// to the same column, so the disc and the title are the only two things the
+/// eye is asked to look at.
 ///
-/// Composition: **left-anchored throughout**, one column, one gutter. The disc,
-/// the artist line, the title, the progress line, the transport and the footer
-/// all start on the same vertical rule; the disc and the title are the two
-/// elements allowed to leave the page on the right.
+/// Composition: the disc is centred; everything under it — the artist line,
+/// the title, the progress line, the transport and the footer — is
+/// **left-anchored**, one column, one gutter, and the title is the one
+/// element among them still allowed to leave the page on the right.
 class NowPlayingScreen extends StatefulWidget {
   const NowPlayingScreen({this.openToLyrics = false, super.key});
 
@@ -503,6 +508,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     return PosterScaffold(
       artworkPath: track.artworkPath,
       seed: track.albumKey,
+      background: PosterBackground.environment,
       body: Center(
         child: SizedBox(
           width: column,
@@ -712,7 +718,7 @@ class _Poster extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: AppSpace.md),
-        _RecordCarousel(player: player, size: disc, gutter: gutter),
+        _RecordCarousel(player: player, size: disc),
         const Spacer(flex: 4),
         Padding(
           // No right gutter: the title is allowed to reach the edge of the
@@ -1031,6 +1037,13 @@ class _Masthead extends StatelessWidget {
 /// exactly what a record is, and a painter would only make the same shapes
 /// harder to read.
 ///
+/// Centred rather than left-anchored-and-bleeding, which is how this used to
+/// sit before the poster's background gained an environment of its own: a
+/// disc big enough to overflow the page read as an object photographed on
+/// blank paper, and blank paper is exactly what the flat field behind it no
+/// longer is. Centred is also just what "the largest thing on the screen" asks
+/// for once there is real depth behind it instead of a wall to crop against.
+///
 /// The [Hero] stays on the square cover inside the label, not on the disc: the
 /// mini player's artwork is a square, so a square is what has to fly. The
 /// circular crop is applied by an ancestor of the hero, which means the flight
@@ -1084,9 +1097,10 @@ class _Record extends StatelessWidget {
     return SizedBox(
       height: size,
       // The disc is wider than the column it sits in on a phone, so it is laid
-      // out at its own size and anchored left; the page edge crops the rest.
+      // out at its own size and centred; whatever doesn't fit is cropped
+      // evenly at the page edge on either side rather than only on the right.
       child: OverflowBox(
-        alignment: Alignment.centerLeft,
+        alignment: Alignment.center,
         maxWidth: double.infinity,
         child: VinylDisc(
           size: size,
@@ -1126,16 +1140,10 @@ class _RecordCarousel extends StatefulWidget {
   const _RecordCarousel({
     required this.player,
     required this.size,
-    required this.gutter,
   });
 
   final PlayerController player;
   final double size;
-
-  /// Left inset for the record itself. Held here rather than applied by the
-  /// caller so the gesture keeps the full width: a page indented by a padding
-  /// is a page whose first sixteen points do not answer a thumb.
-  final double gutter;
 
   @override
   State<_RecordCarousel> createState() => _RecordCarouselState();
@@ -1217,12 +1225,12 @@ class _RecordCarouselState extends State<_RecordCarousel> {
         controller: _pages,
         itemCount: queue.length,
         // Clipped, which is the default and is deliberate. The record runs off
-        // the right of the column it sits in, and the scroll view this used to
-        // live in cropped it at exactly that boundary — the page view's own
-        // viewport is the same box, so keeping the clip keeps the composition
-        // identical at rest. Turning it off would let the *previous* page's
-        // overflow reach back into view from the left, which is a record
-        // hanging in the margin of the one being played.
+        // both edges of the column it sits in, and the page view's own
+        // viewport is the same box the composition has always cropped
+        // against, so keeping the clip keeps it identical at rest. Turning it
+        // off would let a *neighbouring* page's overflow reach into view from
+        // either side, which is a record hanging in the margin of the one
+        // being played.
         onPageChanged: (page) async {
           if (page == widget.player.index) return;
           Haptics.tap();
@@ -1233,18 +1241,15 @@ class _RecordCarouselState extends State<_RecordCarousel> {
             _drivingPlayer = false;
           }
         },
-        itemBuilder: (context, page) => Padding(
-          padding: EdgeInsets.only(left: widget.gutter),
-          child: _Record(
-            track: queue[page],
-            size: widget.size,
-            // Only the record actually making sound turns. The two either side
-            // are built by the page view before they are reached, and a stack
-            // of spinning discs off screen is three tickers for one song.
-            spinning: playing && page == index,
-            hero: page == index,
-            ambient: page == index,
-          ),
+        itemBuilder: (context, page) => _Record(
+          track: queue[page],
+          size: widget.size,
+          // Only the record actually making sound turns. The two either side
+          // are built by the page view before they are reached, and a stack
+          // of spinning discs off screen is three tickers for one song.
+          spinning: playing && page == index,
+          hero: page == index,
+          ambient: page == index,
         ),
       ),
     );
@@ -1811,6 +1816,16 @@ class _Marginalia extends StatelessWidget {
   final PlayerController player;
   final Track track;
 
+  /// A subtle lift off the field colour, so a [GlassSurface] chip reads as a
+  /// raised capsule rather than as an invisible copy of the background it's
+  /// sitting on — plain glass tinted the same as what's behind it is glass
+  /// nobody can see.
+  Color? _chipTint(BuildContext context) {
+    final field = PosterSurface.maybeOf(context)?.field;
+    if (field == null) return null;
+    return Color.lerp(field, PosterSurface.inkOf(context), 0.08);
+  }
+
   @override
   Widget build(BuildContext context) {
     final sleeping =
@@ -1822,46 +1837,73 @@ class _Marginalia extends StatelessWidget {
     // which is one lookup rather than a walk of the liked list.
     final liked =
         context.select<LibraryStore, bool>((s) => s.isLikedHash(track.hash));
+    final tint = _chipTint(context);
 
     return Row(
       children: [
-        _Glyph(
-          // Filled or hollow, never a colour change alone — which is also what
-          // lets the "on" state be the field's own ink. The accent is not
-          // available on a poster at all (see [_Transport]) and would be the
-          // wrong answer if it were: it means "this is the live thing", and a
-          // like is true of a song whether or not it is playing.
-          icon: liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-          semanticLabel: 'Like',
-          iconSize: 22,
-          quiet: true,
-          active: liked,
-          toggled: liked,
-          onPressed: () {
-            Haptics.toggle();
-            context.read<LibraryStore>().toggleLiked(track.id);
-          },
-        ),
-        _Glyph(
-          icon: Icons.queue_music_rounded,
-          semanticLabel: 'Up next',
-          iconSize: 22,
-          quiet: true,
-          onPressed: () => showQueueSheet(context, player),
-        ),
-        const SizedBox(width: AppSpace.xs),
-        const OutputRouteButton(),
-        const Spacer(),
-        if (sleeping)
-          _SleepCountdown(player: player)
-        else
-          _Glyph(
-            icon: Icons.bedtime_rounded,
-            semanticLabel: 'Sleep timer',
-            iconSize: 22,
-            quiet: true,
-            onPressed: () => showSleepTimerSheet(context, player),
+        GlassSurface(
+          tier: GlassTier.chip,
+          borderRadius: AppRadii.allPill,
+          tint: tint,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.xxs),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _Glyph(
+                  // Filled or hollow, never a colour change alone — which is
+                  // also what lets the "on" state be the field's own ink. The
+                  // accent is not available on a poster at all (see
+                  // [_Transport]) and would be the wrong answer if it were: it
+                  // means "this is the live thing", and a like is true of a
+                  // song whether or not it is playing.
+                  icon: liked
+                      ? Icons.favorite_rounded
+                      : Icons.favorite_border_rounded,
+                  semanticLabel: 'Like',
+                  iconSize: 22,
+                  quiet: true,
+                  active: liked,
+                  toggled: liked,
+                  onPressed: () {
+                    Haptics.toggle();
+                    context.read<LibraryStore>().toggleLiked(track.id);
+                  },
+                ),
+                _Glyph(
+                  icon: Icons.queue_music_rounded,
+                  semanticLabel: 'Up next',
+                  iconSize: 22,
+                  quiet: true,
+                  onPressed: () => showQueueSheet(context, player),
+                ),
+                const SizedBox(width: AppSpace.xs),
+                const OutputRouteButton(),
+              ],
+            ),
           ),
+        ),
+        const Spacer(),
+        GlassSurface(
+          tier: GlassTier.chip,
+          borderRadius: AppRadii.allPill,
+          tint: tint,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpace.xs,
+              vertical: AppSpace.xxs,
+            ),
+            child: sleeping
+                ? _SleepCountdown(player: player)
+                : _Glyph(
+                    icon: Icons.bedtime_rounded,
+                    semanticLabel: 'Sleep timer',
+                    iconSize: 22,
+                    quiet: true,
+                    onPressed: () => showSleepTimerSheet(context, player),
+                  ),
+          ),
+        ),
       ],
     );
   }

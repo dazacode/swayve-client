@@ -22,19 +22,21 @@ import '../library/like_actions.dart';
 import '../library/track_list_view.dart';
 import '../player/play_actions.dart';
 
-/// One album, as a poster.
+/// One album, as a record introducing its own page.
 ///
-/// The record art-directs the page. [PosterField] takes the sleeve's own colour
-/// as the entire background — not a hero band with the songs on the ordinary
-/// page below it, one field from the status bar to the last row — and hands
-/// down the ink that actually reads on it.
+/// The record art-directs the *header*: [PosterHeader] takes the sleeve's own
+/// colour, blurs it into a backdrop, and hands down the ink that reads on it
+/// — the cover, the title and the play/shuffle/like row all sit inside that
+/// field, set large enough to feel like the record rather than a caption
+/// under it. Nothing there is a card, and nothing there chooses a colour:
+/// every value comes from [PosterSurface.inkOf].
 ///
-/// The composition is the cover. It is set large enough to *be* the page rather
-/// than to introduce it, the title runs at display scale beneath it, and the
-/// controls are flat ink shapes on the field. Nothing here is a card, and
-/// nothing here chooses a colour: every value comes from
-/// [PosterSurface.inkOf], because a yellow sleeve makes a yellow screen and the
-/// app's own text tokens vanish on one.
+/// The header then lets go. Its own foot fades into the ordinary ground
+/// canvas — see [PosterHeader]'s doc for why that is a fixed gradient rather
+/// than something tied to scroll position — and the track list below it is
+/// an ordinary list on an ordinary page: [MusicTrackRow] reads ink the same
+/// way it does in the library or a search result, because past the header
+/// there is no [PosterSurface] telling it otherwise.
 class AlbumDetailScreen extends StatefulWidget {
   const AlbumDetailScreen({required this.albumKey, super.key});
 
@@ -117,36 +119,49 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
 
     final gutter = Layout.gutter(Layout.of(context));
 
-    return PosterScaffold(
-      artworkPath: album.artworkPath,
-      seed: album.key,
-      safeAreaBottom: false,
+    // A [PosterHeader], not a [PosterScaffold]: the record introduces the
+    // page and then lets go of it, rather than becoming the whole page the
+    // way Now Playing does. Below the header this is an ordinary list on the
+    // ordinary canvas — `MusicTrackRow`'s ink already resolves to the
+    // ground's own tokens the moment nothing above it provides a
+    // [PosterSurface], which is exactly what happens once the header's
+    // subtree ends. No screen below has to be told the field went away.
+    return Scaffold(
+      backgroundColor: context.music.canvas,
       body: CustomScrollView(
         slivers: [
-          const SliverToBoxAdapter(child: PosterBackButton()),
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              gutter,
-              AppSpace.md,
-              gutter,
-              AppSpace.xl,
+          SliverToBoxAdapter(
+            child: PosterHeader(
+              artworkPath: album.artworkPath,
+              seed: album.key,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // The header paints edge to edge, behind the status bar —
+                  // the same effect [PosterScaffold] got from a `SafeArea`
+                  // wrapping a full-bleed field. There is no field here to
+                  // wrap; the inset is spent explicitly instead, so the
+                  // gradient above it still reaches the top of the screen.
+                  SizedBox(height: MediaQuery.paddingOf(context).top),
+                  const PosterBackButton(),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      gutter,
+                      AppSpace.md,
+                      gutter,
+                      AppSpace.xl,
+                    ),
+                    child: _AlbumPoster(album: album),
+                  ),
+                ],
+              ),
             ),
-            sliver: SliverToBoxAdapter(child: _AlbumPoster(album: album)),
           ),
           SliverPadding(
             padding: EdgeInsets.fromLTRB(
               gutter - AppSpace.xs,
-              0,
+              AppSpace.md,
               gutter - AppSpace.xs,
-              // No mini-player height added on top, despite `safeAreaBottom:
-              // false` above. This screen is pushed *inside* the tab's own
-              // navigator, not over the shell — that is what keeps the player
-              // and the tabs on screen while you read a record — so it sits in
-              // the shell `Scaffold`'s body, which is already inset above the
-              // whole block of chrome. The clearance the poster gave up by
-              // switching its bottom `SafeArea` off is the home indicator's,
-              // and that is what `listBottomPadding` reads from the
-              // `MediaQuery` it is handed.
               listBottomPadding(context).bottom,
             ),
             // Inside one album every row would carry the same cover, so the

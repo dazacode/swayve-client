@@ -12,6 +12,7 @@ import '../../core/audio/equalizer.dart';
 import '../../core/audio/output_route.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/services/sound_controller.dart';
+import '../../core/utils/haptics.dart';
 import '../../design/design.dart';
 import 'sound_tuner_diagrams.dart';
 
@@ -166,7 +167,7 @@ class _SoundTunerScreenState extends State<SoundTunerScreen> {
   /// is the mechanism of the whole screen, not a vote being cast, so nothing
   /// here is one-way and nothing is written down.
   void _hear(int index) {
-    if (_heard != index) HapticFeedback.selectionClick();
+    if (_heard != index) Haptics.toggle();
     setState(() => _heard = index);
     unawaited(_sound.audition(_candidateAt(index)));
   }
@@ -252,7 +253,7 @@ class _SoundTunerScreenState extends State<SoundTunerScreen> {
     // Set before the await rather than after: [dispose] can run while adopt is
     // still in flight, and it must not undo the thing that is being adopted.
     _adopted = true;
-    HapticFeedback.mediumImpact();
+    Haptics.press();
     await _sound.adopt(_result);
     if (!mounted) return;
     Navigator.of(context).maybePop();

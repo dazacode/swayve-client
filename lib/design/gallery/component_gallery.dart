@@ -53,6 +53,9 @@ class ComponentGallery extends StatelessWidget {
             _TrackRowSection(),
             _TileSection(),
             _PosterSection(),
+            _EnvironmentSection(),
+            _GlassSection(),
+            _MiniPlayerMockSection(),
             _EmptySection(),
             SizedBox(height: AppSpace.xxxl),
           ],
@@ -94,6 +97,17 @@ Track _track({
 
 // ------------------------------------------------------------------ sections
 
+/// Typography, grouped by where drama is earned rather than stacked as one
+/// undifferentiated scale.
+///
+/// The two hero/display lines used to sit directly above the functional
+/// roles with nothing marking the line between them — accurate to how the
+/// type ramp is built, misleading about how it is *used*. Hero and display
+/// belong to a handful of editorial moments (Home's greeting, an artist's
+/// name at the top of their page); the other seven roles are what the rest
+/// of the application — every button, row and label — actually looks like.
+/// Splitting the two groups here is what stops a future screen reaching for
+/// hero scale because the gallery showed it first.
 class _TypeSection extends StatelessWidget {
   const _TypeSection();
 
@@ -102,63 +116,228 @@ class _TypeSection extends StatelessWidget {
     final width = MediaQuery.sizeOf(context).width;
     return _Section(
       'Typography',
-      'Geist. Editorial scale — the jump between roles is the composition.',
+      'Geist. Drama is earned, not default — most of the app is the second '
+          'group below.',
       [
+        Text(
+          'EDITORIAL MOMENTS — RARE',
+          style: AppType.utility.copyWith(color: context.music.textDisabled),
+        ),
+        const SizedBox(height: AppSpace.sm),
         Text('YOUR\nLIBRARY', style: AppType.heroFor(width)),
+        const SizedBox(height: AppSpace.xxs),
+        Text(
+          'Hero — a page that is a poster: a greeting, a record\'s own title',
+          style: AppType.caption.copyWith(color: context.music.textDisabled),
+        ),
         const SizedBox(height: AppSpace.md),
         Text('Kendrick Lamar', style: AppType.displayFor(width)),
+        const SizedBox(height: AppSpace.xxs),
+        Text(
+          'Display — an artist or an album, once per page, at the top',
+          style: AppType.caption.copyWith(color: context.music.textDisabled),
+        ),
+        const SizedBox(height: AppSpace.xl),
+        Text(
+          'FUNCTIONAL UI — MOST OF THE APP',
+          style: AppType.utility.copyWith(color: context.music.textDisabled),
+        ),
         const SizedBox(height: AppSpace.sm),
-        const Text('Heading — page titles', style: AppType.heading),
-        const Text('Section — a run of content', style: AppType.section),
-        const Text('Title — a song in a row', style: AppType.title),
-        const Text('Body — running text and control labels', style: AppType.body),
-        Text('Metadata — the second line of a row',
-            style: AppType.metadata
-                .copyWith(color: context.music.textSecondary)),
-        Text('Caption — supporting only',
-            style:
-                AppType.caption.copyWith(color: context.music.textDisabled)),
+        _TypeRow('Heading', 'Major page titles', AppType.heading),
+        _TypeRow('Section', 'Grouping a run of content', AppType.section),
+        _TypeRow('Title', 'A track, an album, an artist in a row', AppType.title),
+        _TypeRow('Body', 'Running text and control labels', AppType.body),
+        _TypeRow(
+          'Metadata',
+          'Secondary information — the second line of a row',
+          AppType.metadata.copyWith(color: context.music.textSecondary),
+        ),
+        _TypeRow(
+          'Caption',
+          'Supporting text only, never the only thing on a row',
+          AppType.caption.copyWith(color: context.music.textDisabled),
+        ),
         const SizedBox(height: AppSpace.xs),
         const UtilityLabel('Utility label', trailing: '12'),
         const SizedBox(height: AppSpace.xs),
         Text('FLAC / 24-BIT / 96 KHZ',
             style: AppType.mono.copyWith(color: context.music.textSecondary)),
+        const SizedBox(height: AppSpace.xxs),
+        Text(
+          'Utility / mono — supporting technical information',
+          style: AppType.caption.copyWith(color: context.music.textDisabled),
+        ),
       ],
     );
   }
 }
 
+/// One functional type role, shown with what it is actually for.
+class _TypeRow extends StatelessWidget {
+  const _TypeRow(this.label, this.usage, this.style);
+
+  final String label;
+  final String usage;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpace.xs),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          Text('$label — ', style: style),
+          Expanded(
+            child: Text(
+              usage,
+              style: AppType.caption.copyWith(color: context.music.textDisabled),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Colour, shown as the four systems it actually is rather than as one flat
+/// swatch grid.
+///
+/// The grid this replaced said "one accent" and showed Signal Blue, which is
+/// true of exactly one state — nothing playing — and reads as the whole
+/// system to anyone who has not also read `MusicTheme`'s own doc comment.
+/// This section exists so that reading is optional: the idle accent and an
+/// artwork accent sit side by side, so the transition between them is
+/// something you can see rather than something you have to be told about.
 class _ColorSection extends StatelessWidget {
   const _ColorSection();
+
+  /// Seeds chosen to spread `AccentPalette`'s walk across its real range
+  /// rather than to look pretty: a saturated warm hue, a cool one, a dark
+  /// jewel tone, a bright one near the lightness ceiling, and a
+  /// near-greyscale cover that falls all the way back to the brand accent —
+  /// see `AccentPalette.from`'s own `_minSaturation` guard.
+  static const _artworkSeeds = <(String, double, double, double)>[
+    ('Warm', 18, 0.7, 0.45),
+    ('Cool', 205, 0.6, 0.4),
+    ('Dark jewel', 265, 0.55, 0.22),
+    ('Bright', 95, 0.5, 0.62),
+    ('Low-saturation', 40, 0.05, 0.5),
+  ];
 
   @override
   Widget build(BuildContext context) {
     final music = context.music;
+    final ground = Theme.of(context).brightness == Brightness.dark
+        ? GroundPalette.dark
+        : GroundPalette.light;
+
     return _Section(
       'Colour',
-      'One accent. Signal Blue means "this is the live thing" and nothing else.',
+      'One contextual accent. Signal Blue at rest; artwork-derived while '
+          'music is active.',
       [
-        Wrap(
-          spacing: AppSpace.sm,
-          runSpacing: AppSpace.sm,
-          // The *live* palette rather than the constants. The gallery is the
-          // one screen whose entire job is to show what the design system is
-          // currently doing, so a swatch grid frozen on the dark defaults would
-          // be the single most misleading thing in the product — it would say
-          // "canvas is #090909" while standing on a white page.
-          children: [
+        _SwatchGroup(
+          'Neutral — the stable foundation',
+          [
             _Swatch('canvas', music.canvas),
             _Swatch('surface', music.surface),
             _Swatch('surfaceRaised', music.surfaceRaised),
             _Swatch('divider', music.divider),
-            _Swatch('accent', music.accent),
+          ],
+        ),
+        _SwatchGroup(
+          'Brand — the idle accent',
+          [
+            _Swatch('accent (idle)', music.accent),
+            _Swatch('accentHover', music.accentHover),
             _Swatch('accentPressed', music.accentPressed),
+          ],
+          note: 'What the interface wears when nothing is playing, the '
+              'record is monochrome, or the artwork accent is off. The '
+              'dynamic accent borrows this slot; it does not replace it.',
+        ),
+        _SwatchGroup(
+          'Artwork accent — while music is active',
+          [
+            for (final (label, hue, sat, light) in _artworkSeeds)
+              _Swatch(
+                label,
+                AccentPalette.from(
+                  HSLColor.fromAHSL(1, hue, sat, light).toColor(),
+                  ground: ground,
+                ).base,
+              ),
+          ],
+          note: 'Taken from `AccentPalette.from(seed)` — the same call that '
+              'colours the mini player and the shelf card for the same '
+              'record, walked for contrast on this ground.',
+        ),
+        _SwatchGroup(
+          'Poster environment — immersive artwork surfaces',
+          [
+            for (final (label, hue, sat, light) in _artworkSeeds.take(3))
+              _Swatch(
+                label,
+                PosterPalette.fromTint(
+                  HSLColor.fromAHSL(1, hue, sat, light).toColor(),
+                ).field,
+              ),
+          ],
+          note: 'Generated through `PosterPalette` for Now Playing, an '
+              'album, an artist — full-bleed fields the mark colour above '
+              'never has to be. See "Poster environment" below for how deep '
+              'it goes on Now Playing specifically.',
+        ),
+        _SwatchGroup(
+          'Semantic — independent of artwork',
+          [
             _Swatch('positive', music.positive),
             _Swatch('caution', music.caution),
             _Swatch('negative', music.negative),
           ],
+          note: 'Synced, on-device, offline, failed. Never borrowed for '
+              'decoration, and never replaced by whatever the record is '
+              'wearing.',
         ),
       ],
+    );
+  }
+}
+
+/// A labelled cluster of swatches — one row per colour system, so the
+/// section reads as "here are the four systems" rather than as one
+/// undifferentiated grid a caption has to explain from outside it.
+class _SwatchGroup extends StatelessWidget {
+  const _SwatchGroup(this.label, this.swatches, {this.note});
+
+  final String label;
+  final List<Widget> swatches;
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpace.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: AppType.control.copyWith(color: context.music.textPrimary)),
+          const SizedBox(height: AppSpace.xs),
+          Wrap(spacing: AppSpace.sm, runSpacing: AppSpace.sm, children: swatches),
+          if (note != null) ...[
+            const SizedBox(height: AppSpace.xs),
+            SizedBox(
+              width: 420,
+              child: Text(
+                note!,
+                style: AppType.caption.copyWith(color: context.music.textDisabled),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -594,6 +773,250 @@ class _PosterSection extends StatelessWidget {
         const SizedBox(
           height: 90,
           child: BleedHeadline('KENDRICK LAMAR'),
+        ),
+      ],
+    );
+  }
+}
+
+class _EnvironmentSection extends StatelessWidget {
+  const _EnvironmentSection();
+
+  /// A saturated warm hue, a pale one, and a near-neutral one — the three
+  /// worst cases for the scrim's legibility contract: a strong colour that
+  /// has to read as atmosphere without becoming a wash, a pale field where
+  /// the top-of-screen gradient stops must not read as a colour shift, and a
+  /// case with almost nothing for the blur to say.
+  static const _swatches = <(String, double, double)>[
+    ('Saturated red', 8, 0.55),
+    ('Pale yellow', 55, 0.88),
+    ('Near-greyscale', 0, 0.04),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    const size = Size(220, 400);
+    return _Section(
+      'Poster environment',
+      'The most immersive of the artwork-driven surfaces (see "Colour" '
+          'above). Now Playing only, for now. The same field poster mode '
+          'uses, but with a blurred backdrop and a gradient scrim fading '
+          'down into it — fixture swatches have no artwork file, so only '
+          'the scrim and field are exercised here, not the blur layer. '
+          'Everything below the scrim line sits on the flat field poster '
+          'mode already proves legible.',
+      [
+        Wrap(
+          spacing: AppSpace.sm,
+          runSpacing: AppSpace.sm,
+          children: [
+            for (final (label, hue, saturation) in _swatches)
+              SizedBox.fromSize(
+                size: size,
+                child: ClipRRect(
+                  borderRadius: AppRadii.allMedium,
+                  child: MediaQuery(
+                    // `PosterEnvironment` sizes its backdrop from the ambient
+                    // screen, because it is built to be the whole screen on
+                    // Now Playing. Overriding the size here is what lets a
+                    // gallery swatch preview it at a fraction of that.
+                    data: MediaQuery.of(context).copyWith(size: size),
+                    child: PosterEnvironment(
+                      fallback: PosterPalette.fromTint(
+                        HSLColor.fromAHSL(1, hue, saturation, 0.3).toColor(),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(AppSpace.md),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Builder(
+                              builder: (context) => UtilityLabel(
+                                label,
+                                color: PosterSurface.inkOf(context),
+                              ),
+                            ),
+                            const Text('Go Ghost', style: AppType.heading),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// [GlassSurface]'s three tiers, over a backdrop with something behind it to
+/// blur — a flat swatch tells you nothing about a material whose entire
+/// point is what it does to what's underneath.
+///
+/// This machine renders the honest, platform-conditional answer: on
+/// Cupertino it's frosted blur or Liquid Glass depending on
+/// `AppPlatform.usesLiquidGlass`; everywhere else `GlassSurface` is
+/// deliberately an opaque fill with no blur pass, because blurred chrome is
+/// an Apple idiom (see the tab bar's own note). That is not a gap in this
+/// screenshot — it's the component working as designed on this platform.
+class _GlassSection extends StatelessWidget {
+  const _GlassSection();
+
+  @override
+  Widget build(BuildContext context) {
+    return _Section(
+      'Glass surfaces',
+      'Translucent chrome for controls, menus and sheets — never for '
+          'ordinary cards. Renders as opaque fill outside Cupertino; see the '
+          'note in `GlassSurface` for why.',
+      [
+        SizedBox(
+          height: 160,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        HSLColor.fromAHSL(1, 18, 0.65, 0.42).toColor(),
+                        HSLColor.fromAHSL(1, 265, 0.55, 0.3).toColor(),
+                      ],
+                    ),
+                    borderRadius: AppRadii.allMedium,
+                  ),
+                ),
+              ),
+              Positioned(
+                left: AppSpace.md,
+                top: AppSpace.md,
+                child: GlassSurface(
+                  tier: GlassTier.chip,
+                  borderRadius: AppRadii.allPill,
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: AppSpace.sm,
+                      vertical: AppSpace.xs,
+                    ),
+                    child: Text('chip', style: AppType.control),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: AppSpace.md,
+                top: 64,
+                child: GlassSurface(
+                  tier: GlassTier.sheet,
+                  borderRadius: AppRadii.allMedium,
+                  child: const Padding(
+                    padding: EdgeInsets.all(AppSpace.sm),
+                    child: Text('sheet', style: AppType.control),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 140,
+                top: AppSpace.md,
+                child: GlassSurface(
+                  tier: GlassTier.nav,
+                  border: true,
+                  borderRadius: AppRadii.allMedium,
+                  child: const Padding(
+                    padding: EdgeInsets.all(AppSpace.sm),
+                    child: Text('nav', style: AppType.control),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The mini player's own visual treatment, reconstructed from tokens rather
+/// than the live widget — [MiniPlayer] reads a real [PlayerController], which
+/// this dev-only screen has no reason to stand up. Same radius, same fill
+/// strategy (artwork accent plus the lit-edge gradient, not a blur), same
+/// type. If the real card and this one ever look different, this one is
+/// wrong.
+class _MiniPlayerMockSection extends StatelessWidget {
+  const _MiniPlayerMockSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final ground = Theme.of(context).brightness == Brightness.dark
+        ? GroundPalette.dark
+        : GroundPalette.light;
+    final accent = AccentPalette.from(
+      HSLColor.fromAHSL(1, 265, 0.55, 0.4).toColor(),
+      ground: ground,
+    );
+
+    return _Section(
+      'Mini player, using the live accent',
+      'The one saturated object in the phone\'s chrome, coloured by the '
+          'record currently playing — not by a fixed brand blue.',
+      [
+        Container(
+          height: AppSizes.miniPlayerHeight,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color.lerp(accent.field, accent.onField, 0.06)!,
+                accent.field,
+              ],
+              stops: const [0, 0.6],
+            ),
+            borderRadius: AppRadii.allLarge,
+          ),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpace.xs,
+            vertical: AppSpace.xxs,
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: AppSizes.miniPlayerArtwork,
+                height: AppSizes.miniPlayerArtwork,
+                decoration: BoxDecoration(
+                  color: accent.onField.withValues(alpha: 0.14),
+                  borderRadius: AppRadii.allSmall,
+                ),
+              ),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Go Ghost',
+                      style: AppType.title.copyWith(color: accent.onField),
+                      maxLines: 1,
+                    ),
+                    Text(
+                      'TV Girl',
+                      style: AppType.metadata.copyWith(
+                        color: accent.onField.withValues(alpha: 0.72),
+                      ),
+                      maxLines: 1,
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.pause_rounded, size: 28, color: accent.onField),
+              const SizedBox(width: AppSpace.xs),
+            ],
+          ),
         ),
       ],
     );

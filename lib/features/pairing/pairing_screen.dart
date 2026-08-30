@@ -12,6 +12,7 @@ import '../../core/models/music_library.dart';
 import '../../core/networking/discovery.dart';
 import '../../core/networking/protocol.dart';
 import '../../core/utils/formatting.dart';
+import '../../core/utils/haptics.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_input.dart';
@@ -201,7 +202,7 @@ class _PairingScreenState extends State<PairingScreen> {
 
     // Felt the instant a code is read, before any of the network work — the
     // phone has recognised something and should say so in the hand.
-    HapticFeedback.mediumImpact();
+    Haptics.press();
 
     switch (scanned) {
       case ScannedPairing(:final payload):
@@ -313,7 +314,7 @@ class _PairingScreenState extends State<PairingScreen> {
     final mobile = context.read<MobileController>();
     final device = mobile.server;
 
-    HapticFeedback.heavyImpact();
+    Haptics.success();
     setState(() {
       // `pairWith` and `pairManually` both make the computer they just accepted
       // the active one before returning true, so `server` is the library that

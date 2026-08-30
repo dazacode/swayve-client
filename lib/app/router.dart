@@ -585,12 +585,37 @@ PageRouteBuilder<T> _slideUpRoute<T>(WidgetBuilder builder) {
         // same duration.
         reverseCurve: AppMotion.exit,
       );
+
+      // The card the finger just left, painted over the incoming screen and
+      // faded away across the same curve the slide uses. The artwork already
+      // flies as a `Hero`; this is what makes the *colour* travel too, so the
+      // page reads as growing out of the card rather than as a new screen
+      // that happens to slide up in front of it. Read once, here, rather than
+      // watched — the colour this fades *from* is the mini player's, at the
+      // moment the player opened, and has no reason to track a theme change
+      // mid-transition.
+      //
+      // Cupertino's `CupertinoSheetRoute` doesn't expose a `transitionsBuilder`
+      // the same way, so this is a Material/Android-only enhancement for now
+      // — the iOS sheet keeps its plain slide-up, colour included.
+      final startColor = context.music.accentField;
+
       return SlideTransition(
         position: Tween(
           begin: const Offset(0, 1),
           end: Offset.zero,
         ).animate(curved),
-        child: child,
+        child: Stack(
+          children: [
+            child,
+            IgnorePointer(
+              child: FadeTransition(
+                opacity: Tween(begin: 1.0, end: 0.0).animate(curved),
+                child: ColoredBox(color: startColor),
+              ),
+            ),
+          ],
+        ),
       );
     },
   );

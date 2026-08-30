@@ -143,7 +143,24 @@ class MiniPlayer extends StatelessWidget {
                 child: Container(
                   height: _cardHeight,
                   decoration: BoxDecoration(
-                    color: music.accentField,
+                    // A lit top edge rather than a blur — see the class doc
+                    // for why this card stays opaque. A few percent of
+                    // lightness folded into the top of the fill is what a
+                    // "glass" surface actually contributes over a flat one
+                    // once you take the blur away: a sense that light is
+                    // catching the top of an object, not a colour change
+                    // anyone would name. Cheap, and it costs no scroll-time
+                    // GPU pass because it is baked into the one decoration
+                    // this card already paints.
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color.lerp(music.accentField, music.onAccentField, 0.06)!,
+                        music.accentField,
+                      ],
+                      stops: const [0, 0.6],
+                    ),
                     // [AppRadii.large] and no larger, which is the same radius
                     // the desktop shell's panels take. This is a card on a
                     // page; a pill-shaped player is a different product.
@@ -203,45 +220,57 @@ class MiniPlayer extends StatelessWidget {
                             ),
                             const SizedBox(width: AppSpace.sm),
                             Expanded(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    track.title,
-                                    // Every text style in the product carries
-                                    // no colour, which normally means the
-                                    // ambient `textPrimary` — near-white, and
-                                    // invisible on a pale record. On this card
-                                    // the colour is never inherited.
-                                    style: AppType.title.copyWith(
-                                      color: music.onAccentField,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  // Only when there is one. An untagged file —
-                                  // which is most of what a person's own music
-                                  // turns out to be — has an empty artist, and
-                                  // an empty string still occupies a full line
-                                  // of type: the column centres a two-line
-                                  // block, and the title it is centring sits
-                                  // visibly above the middle of the card with
-                                  // a band of nothing under it. Dropping the
-                                  // line lets the one piece of information
-                                  // there is centre itself.
-                                  if (track.artist.isNotEmpty)
+                              // Cross-fades the whole title/artist block
+                              // whenever the track identity changes, instead
+                              // of the title cutting from one song's name to
+                              // the next mid-frame. Keyed on the track rather
+                              // than on the title string alone, so replaying
+                              // the same song still reads as a fresh arrival
+                              // rather than nothing happening.
+                              child: AnimatedSwitcher(
+                                duration: AppMotion.of(context, AppMotion.fast),
+                                child: Column(
+                                  key: ValueKey(track.id),
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
                                     Text(
-                                      track.artist,
-                                      style: AppType.metadata.copyWith(
-                                        color: music.onAccentField.withValues(
-                                          alpha: _secondaryInk,
-                                        ),
+                                      track.title,
+                                      // Every text style in the product
+                                      // carries no colour, which normally
+                                      // means the ambient `textPrimary` —
+                                      // near-white, and invisible on a pale
+                                      // record. On this card the colour is
+                                      // never inherited.
+                                      style: AppType.title.copyWith(
+                                        color: music.onAccentField,
                                       ),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
-                                ],
+                                    // Only when there is one. An untagged
+                                    // file — which is most of what a
+                                    // person's own music turns out to be —
+                                    // has an empty artist, and an empty
+                                    // string still occupies a full line of
+                                    // type: the column centres a two-line
+                                    // block, and the title it is centring
+                                    // sits visibly above the middle of the
+                                    // card with a band of nothing under it.
+                                    // Dropping the line lets the one piece
+                                    // of information there is centre itself.
+                                    if (track.artist.isNotEmpty)
+                                      Text(
+                                        track.artist,
+                                        style: AppType.metadata.copyWith(
+                                          color: music.onAccentField
+                                              .withValues(alpha: _secondaryInk),
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                  ],
+                                ),
                               ),
                             ),
                             const SizedBox(width: AppSpace.xs),

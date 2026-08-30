@@ -27,19 +27,22 @@ import '../library/like_actions.dart';
 import '../library/track_list_view.dart';
 import '../player/play_actions.dart';
 
-/// One artist, as a poster.
+/// One artist, introduced by their own portrait.
 ///
-/// The page takes its colour from their picture and holds it edge to edge, and
-/// the name is set at hero scale and allowed to run off the right edge rather
-/// than be shrunk to fit. That crop is the point: a name sized to the container
-/// reads as a field in a form, and a name that leaves the page reads as a
-/// printed spread. [BleedHeadline] carries the whole string in semantics, so
-/// nothing is lost by the pixels being cut.
+/// The header takes its colour from their picture and holds it edge to edge —
+/// see [PosterHeader] — and the name is set at hero scale and allowed to run
+/// off the right edge rather than be shrunk to fit. That crop is the point: a
+/// name sized to the container reads as a field in a form, and a name that
+/// leaves the page reads as a printed spread. [BleedHeadline] carries the
+/// whole string in semantics, so nothing is lost by the pixels being cut. The
+/// Wikipedia and photographer credits sit inside that same header field, in
+/// its ink, because they are part of the terms the picture is here under.
 ///
-/// Everything below — the biography, the records, the songs — sits on the same
-/// field, in the same ink. The Wikipedia and photographer credits are part of
-/// the terms the text and the picture are here under, so they are recoloured
-/// for the field and never dropped.
+/// Everything below the header — the records, the songs, what's coming up,
+/// reposts, likes — is an ordinary page on the ordinary canvas.
+/// [PosterSurface.inkOf] already resolves to the ground's own text tokens the
+/// moment nothing above it provides a palette, so none of those sections
+/// needed to change for the hand-off from the header's field to be correct.
 /// How many picks this page asks [digCandidatesForArtist] for — see the call
 /// site below for why it is not that function's own three-pick default.
 const int _digWalkablePoolSize = 9;
@@ -283,21 +286,43 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
     final somethingFollowsSongs =
         digPicks.isNotEmpty || _pluginArtistMediaId != null;
 
-    return PosterScaffold(
-      artworkPath: artist.artworkPath,
-      seed: artist.key,
-      safeAreaBottom: false,
+    // A [PosterHeader], not a [PosterScaffold]: the portrait introduces the
+    // page — see that widget's own doc — and everything under it (Albums,
+    // Songs, Dig, Upcoming releases and shows, Reposts, Likes) is an ordinary
+    // list on the ordinary canvas. Every one of those sections already reads
+    // its ink through [PosterSurface.inkOf]/[inkSoftOf], which resolve to the
+    // ground's own tokens the moment nothing above them provides a palette —
+    // so nothing below the header changes to make this correct; it already
+    // was.
+    return Scaffold(
+      backgroundColor: context.music.canvas,
       body: CustomScrollView(
         slivers: [
-          const SliverToBoxAdapter(child: PosterBackButton()),
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              gutter,
-              AppSpace.md,
-              gutter,
-              AppSpace.xl,
+          SliverToBoxAdapter(
+            child: PosterHeader(
+              artworkPath: artist.artworkPath,
+              seed: artist.key,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Edge to edge behind the status bar, the same effect
+                  // [PosterScaffold] got from a `SafeArea` wrapping a
+                  // full-bleed field — see the identical note in
+                  // `AlbumDetailScreen`.
+                  SizedBox(height: MediaQuery.paddingOf(context).top),
+                  const PosterBackButton(),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      gutter,
+                      AppSpace.md,
+                      gutter,
+                      AppSpace.xl,
+                    ),
+                    child: _ArtistPoster(artist: artist),
+                  ),
+                ],
+              ),
             ),
-            sliver: SliverToBoxAdapter(child: _ArtistPoster(artist: artist)),
           ),
 
           if (albums.length > 1) ...[

@@ -7,6 +7,7 @@ import '../theme/music_theme.dart';
 import '../tokens/app_motion.dart';
 import '../tokens/app_space.dart';
 import '../tokens/app_type.dart';
+import 'poster_environment.dart' show PosterEnvironment;
 import 'pressable.dart';
 
 /// A region that takes its entire colour from the record it is showing.
@@ -109,58 +110,67 @@ class PosterField extends StatefulWidget {
   State<PosterField> createState() => _PosterFieldState();
 }
 
-class _PosterFieldState extends State<PosterField> {
-  late PosterPalette _palette = _seed();
+/// The palette state machine shared by every surface that paints artwork
+/// colour: seed synchronously from cache, resolve async, cross-fade, and
+/// react to reduce-motion/contrast/brightness changes.
+///
+/// [PosterField] and [PosterEnvironment] (see `poster_environment.dart`) are
+/// two different *paint* strategies — one flat field, one a blurred-artwork
+/// environment with a scrim — but they read the same [PosterPalette] the
+/// same way, and that bookkeeping used to live only in [PosterField]'s own
+/// state. Pulled out here so a second renderer does not have to copy it.
+///
+/// A mixing class supplies [artworkPath], [paletteSeed] and
+/// [paletteFallback] by delegating to its own widget, and calls
+/// [handleArtworkPathChanged] from `didUpdateWidget` when [artworkPath]
+/// moves.
+mixin PosterPaletteResolution<T extends StatefulWidget> on State<T> {
+  /// The cover this surface takes its colour from.
+  String? get artworkPath;
+
+  /// Distinguishes one release from another when there is no artwork.
+  String get paletteSeed;
+
+  /// Pins a specific palette regardless of artwork, e.g. for an empty state.
+  PosterPalette? get paletteFallback;
+
+  /// The palette currently on screen (the fade's destination).
+  late PosterPalette palette = seedPalette();
 
   /// Where the current fade started.
   ///
-  /// Held because the fade now interpolates whole palettes rather than one
-  /// colour, and an interpolation needs both ends. Seeded to the first palette
-  /// so the opening frame is a fade from itself — that is, no fade at all.
-  late PosterPalette _from = _palette;
+  /// Held because the fade interpolates whole palettes rather than one
+  /// colour, and an interpolation needs both ends. Seeded to the first
+  /// palette so the opening frame is a fade from itself — no fade at all.
+  late PosterPalette paletteFrom = palette;
+
+  bool highContrast = false;
+  Brightness paletteBrightness = Brightness.dark;
 
   /// Begins a fade towards [next], from whatever is on screen right now.
-  void _fadeTo(PosterPalette next) {
-    if (next == _palette) return;
+  void fadePaletteTo(PosterPalette next) {
+    if (next == palette) return;
     setState(() {
-      _from = _palette;
-      _palette = next;
+      paletteFrom = palette;
+      palette = next;
     });
   }
 
-  /// Whether the system has asked for reinforced contrast.
-  ///
-  /// Read here rather than inside [PosterPalette] because it is a `MediaQuery`
-  /// fact, and the palette is a pure function that has no context to ask. Until
-  /// this existed the poster register was the only surface in the product that
-  /// ignored the setting: `AccentPalette` has moved its floor from 4.6 to 7 for
-  /// as long as the light ground has existed, while a record's page — one of
-  /// the three screens somebody actually reads — stayed where it was.
-  bool _highContrast = false;
-
-  /// Which ground this field is standing on.
-  ///
-  /// Read the same way [_highContrast] is — from `didChangeDependencies`,
-  /// before the first build — so the field's own lean (see
-  /// [PosterPalette.fromTint]) is right from the opening frame rather than
-  /// correcting itself a frame after the ground switches.
-  Brightness _brightness = Brightness.dark;
-
-  PosterPalette _seed() {
+  PosterPalette seedPalette() {
     final cached = PosterPalette.cached(
-      widget.artworkPath,
-      highContrast: _highContrast,
-      brightness: _brightness,
+      artworkPath,
+      highContrast: highContrast,
+      brightness: paletteBrightness,
     );
     if (cached != null) return cached;
-    if (widget.fallback != null) return widget.fallback!;
+    if (paletteFallback != null) return paletteFallback!;
 
-    final path = widget.artworkPath;
+    final path = artworkPath;
     return (path == null || path.isEmpty)
         ? PosterPalette.seeded(
-            widget.seed,
-            highContrast: _highContrast,
-            brightness: _brightness,
+            paletteSeed,
+            highContrast: highContrast,
+            brightness: paletteBrightness,
           )
         : PosterPalette.neutral;
   }
@@ -168,7 +178,7 @@ class _PosterFieldState extends State<PosterField> {
   @override
   void initState() {
     super.initState();
-    _resolve();
+    resolvePalette();
   }
 
   @override
@@ -178,66 +188,79 @@ class _PosterFieldState extends State<PosterField> {
     // right floor rather than being corrected a frame later.
     final wantedContrast = MediaQuery.highContrastOf(context);
     final wantedBrightness = Theme.of(context).brightness;
-    final contrastChanged = wantedContrast != _highContrast;
-    final brightnessChanged = wantedBrightness != _brightness;
+    final contrastChanged = wantedContrast != highContrast;
+    final brightnessChanged = wantedBrightness != paletteBrightness;
     if (!contrastChanged && !brightnessChanged) return;
 
-    _highContrast = wantedContrast;
-    _brightness = wantedBrightness;
+    highContrast = wantedContrast;
+    paletteBrightness = wantedBrightness;
 
     if (contrastChanged) {
       // Deliberately a cut rather than a fade. Somebody toggling the system
       // setting is asking to see the difference, and cross-fading between two
       // legibility floors would show them a third of a second of neither.
       setState(() {
-        _palette = _seed();
-        _from = _palette;
+        palette = seedPalette();
+        paletteFrom = palette;
       });
     } else {
       // A brightness change alone follows the fade every other slot in
       // `MusicTheme` already takes when `ThemeMode` switches, rather than
-      // cutting like the contrast toggle above — the light/dark switch is
-      // meant to read as one cross-fade across the whole interface, not as a
-      // poster field jumping ahead of it.
-      _fadeTo(_seed());
+      // cutting like the contrast toggle above.
+      fadePaletteTo(seedPalette());
     }
-    _resolve();
+    resolvePalette();
   }
+
+  /// Call from `didUpdateWidget` when [artworkPath] has moved.
+  void handleArtworkPathChanged() {
+    fadePaletteTo(seedPalette());
+    resolvePalette();
+  }
+
+  Future<void> resolvePalette() async {
+    final path = artworkPath;
+
+    // An explicit fallback pins the palette regardless of artwork — resolving
+    // anyway would overwrite it the moment this future completes, which is
+    // precisely what that parameter exists to prevent.
+    if ((path == null || path.isEmpty) && paletteFallback != null) return;
+
+    final wantedContrast = highContrast;
+    final wantedBrightness = paletteBrightness;
+    final resolved = await PosterPalette.resolve(
+      path,
+      seed: paletteSeed,
+      highContrast: wantedContrast,
+      brightness: wantedBrightness,
+    );
+    // The track can change while a cover is being decoded, and landing a
+    // stale colour on the new record is worse than never having resolved at
+    // all. The same goes for either setting moving mid-decode.
+    if (!mounted ||
+        path != artworkPath ||
+        wantedContrast != highContrast ||
+        wantedBrightness != paletteBrightness) {
+      return;
+    }
+    fadePaletteTo(resolved);
+  }
+}
+
+class _PosterFieldState extends State<PosterField>
+    with PosterPaletteResolution<PosterField> {
+  @override
+  String? get artworkPath => widget.artworkPath;
+  @override
+  String get paletteSeed => widget.seed;
+  @override
+  PosterPalette? get paletteFallback => widget.fallback;
 
   @override
   void didUpdateWidget(PosterField oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.artworkPath == widget.artworkPath) return;
-    _fadeTo(_seed());
-    _resolve();
-  }
-
-  Future<void> _resolve() async {
-    final path = widget.artworkPath;
-
-    // An explicit fallback pins the palette regardless of artwork — resolving
-    // anyway would overwrite it the moment this future completes, which is
-    // precisely what that parameter exists to prevent.
-    if ((path == null || path.isEmpty) && widget.fallback != null) return;
-
-    final wantedContrast = _highContrast;
-    final wantedBrightness = _brightness;
-    final resolved = await PosterPalette.resolve(
-      path,
-      seed: widget.seed,
-      highContrast: wantedContrast,
-      brightness: wantedBrightness,
-    );
-    // The track can change while a cover is being decoded, and landing a stale
-    // colour on the new record is worse than never having resolved at all. The
-    // same goes for either setting moving mid-decode.
-    if (!mounted ||
-        path != widget.artworkPath ||
-        wantedContrast != _highContrast ||
-        wantedBrightness != _brightness) {
-      return;
-    }
-    _fadeTo(resolved);
+    handleArtworkPathChanged();
   }
 
   /// How far the hairline is stepped back from the ink it is made of.
@@ -305,21 +328,21 @@ class _PosterFieldState extends State<PosterField> {
     return TweenAnimationBuilder<double>(
       // Keyed on the destination so a new record restarts the fade rather than
       // continuing the previous one from wherever it had got to.
-      key: ValueKey(_palette.field.toARGB32()),
+      key: ValueKey(palette.field.toARGB32()),
       tween: Tween<double>(begin: 0, end: 1),
       duration: AppMotion.of(context, AppMotion.expressive),
       curve: AppMotion.curve,
       builder: (context, t, child) {
-        final palette = PosterPalette.lerp(_from, _palette, t);
+        final resolved = PosterPalette.lerp(paletteFrom, palette, t);
         return _paint(
-          palette,
+          resolved,
           PosterSurface(
-            palette: palette,
+            palette: resolved,
             // The ink is pushed into the default text style as well as the
             // inherited surface, so a plain `Text` inside a poster is legible
             // without every caller remembering to colour it.
             child: DefaultTextStyle.merge(
-              style: TextStyle(color: palette.ink),
+              style: TextStyle(color: resolved.ink),
               child: child!,
             ),
           ),
@@ -328,6 +351,18 @@ class _PosterFieldState extends State<PosterField> {
       child: widget.child,
     );
   }
+}
+
+/// Which renderer a [PosterScaffold] paints its background with.
+enum PosterBackground {
+  /// [PosterField]: one flat field, edge to edge. The default, and unchanged
+  /// for every screen that used [PosterScaffold] before this existed.
+  flat,
+
+  /// [PosterEnvironment]: a blurred backdrop and gradient scrim deepening to
+  /// the same flat field. Opt in per screen — see that class's doc for why
+  /// this is a sibling renderer rather than a property of the palette.
+  environment,
 }
 
 /// The shared shell for a full-screen poster: Now Playing, an album, an
@@ -347,6 +382,7 @@ class PosterScaffold extends StatelessWidget {
     required this.body,
     this.fallback,
     this.safeAreaBottom = true,
+    this.background = PosterBackground.flat,
     super.key,
   });
 
@@ -356,9 +392,9 @@ class PosterScaffold extends StatelessWidget {
   /// Distinguishes one release from another when there is no artwork.
   final String seed;
 
-  /// Passed through to [PosterField] to pin a specific palette regardless of
-  /// artwork — an empty state has no record to read a colour from, so it
-  /// pins [PosterPalette.neutral] rather than resolving one.
+  /// Passed through to the field renderer to pin a specific palette
+  /// regardless of artwork — an empty state has no record to read a colour
+  /// from, so it pins [PosterPalette.neutral] rather than resolving one.
   final PosterPalette? fallback;
 
   /// What sits inside the [SafeArea].
@@ -369,8 +405,14 @@ class PosterScaffold extends StatelessWidget {
   /// would only add dead space above the mini player.
   final bool safeAreaBottom;
 
+  /// Which renderer paints this scaffold's background. See
+  /// [PosterBackground].
+  final PosterBackground background;
+
   @override
   Widget build(BuildContext context) {
+    final content = SafeArea(bottom: safeAreaBottom, child: body);
+
     return Scaffold(
       // Never seen — the field paints over all of it — but it keeps the frame
       // on the ground's own colour for the one frame between the route opening
@@ -379,12 +421,20 @@ class PosterScaffold extends StatelessWidget {
       // would flash: a black frame for one frame on a white page is exactly the
       // flicker this line exists to prevent, with the sign reversed.
       backgroundColor: context.music.canvas,
-      body: PosterField(
-        artworkPath: artworkPath,
-        seed: seed,
-        fallback: fallback,
-        child: SafeArea(bottom: safeAreaBottom, child: body),
-      ),
+      body: switch (background) {
+        PosterBackground.flat => PosterField(
+          artworkPath: artworkPath,
+          seed: seed,
+          fallback: fallback,
+          child: content,
+        ),
+        PosterBackground.environment => PosterEnvironment(
+          artworkPath: artworkPath,
+          seed: seed,
+          fallback: fallback,
+          child: content,
+        ),
+      },
     );
   }
 }

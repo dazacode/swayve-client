@@ -26,5 +26,12 @@ abstract final class Haptics {
     if (_supported) HapticFeedback.mediumImpact();
   }
 
+  /// A significant success — a library finished pairing, not just a tap that
+  /// registered. Heavier than [press] because this is the one moment the
+  /// phone confirms it *gained* something rather than that it heard you.
+  static void success() {
+    if (_supported) HapticFeedback.heavyImpact();
+  }
+
   const Haptics._();
 }

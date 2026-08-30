@@ -1,5 +1,3 @@
-import 'dart:ui' as ui;
-
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -337,7 +335,7 @@ bool get _fadesBetweenTabs => AppTouch.isPhone && !AppPlatform.isAppleDevice;
 /// not meant to be", on the grounds that labels over passing album artwork sit
 /// on whatever colour happens to be underneath. That objection is real and is
 /// answered rather than ignored: the fill is still [MusicTheme.playerSurface],
-/// still opaque enough ([_frostedFill] / [_glassFill]) to hold the label
+/// still opaque enough (see [GlassSurface]'s `nav` tier) to hold the label
 /// contrast on its own, and the blur is what stops the artwork behind it from
 /// contributing any edge for the type to compete with. What the old note got
 /// wrong is that it was arguing against translucency while the bar was also
@@ -349,7 +347,8 @@ bool get _fadesBetweenTabs => AppTouch.isPhone && !AppPlatform.isAppleDevice;
 /// [AppleMaterial.liquidGlass] is iOS 26's, which is the same blur pushed
 /// further, saturated so colour survives the blur, thinner in fill, and lit
 /// along its leading edge. Running either on the other's OS looks wrong in
-/// opposite directions, so this asks rather than picks.
+/// opposite directions, so this asks rather than picks — [GlassSurface] is
+/// what actually decides between them now.
 ///
 /// **Android.** Opaque [MusicTheme.playerSurface] and a hairline: exactly what
 /// stood here before, kept deliberately. Blurred chrome is an Apple idiom, and
@@ -370,7 +369,6 @@ class _TabBar extends StatelessWidget {
     final pending = context.select<MobileController, int>(
       (controller) => controller.pendingCount,
     );
-    final music = context.music;
 
     // `SafeArea` here rather than around the whole bar: it insets the labels
     // and reserves the home-indicator strip, while the decoration outside it
@@ -404,109 +402,16 @@ class _TabBar extends StatelessWidget {
       ),
     );
 
-    if (!AppPlatform.isCupertino) {
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          color: music.playerSurface,
-          border: Border(top: BorderSide(color: music.playerBorder)),
-        ),
-        child: row,
-      );
-    }
-
-    final glass = AppPlatform.usesLiquidGlass;
-    // Clipped, because a `BackdropFilter` with nothing bounding it filters the
-    // entire layer behind it rather than its own rectangle — the whole screen
-    // goes soft and the cost goes with it.
-    return ClipRect(
-      child: BackdropFilter(
-        filter: glass ? _liquidGlassFilter : _frostedBlurFilter,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: music.playerSurface.withValues(
-              alpha: glass ? _glassFill : _frostedFill,
-            ),
-            border: Border(
-              top: BorderSide(
-                // Glass is lit along its edge rather than outlined: a hairline
-                // of near-white at [_glassEdgeInk] reads as light catching the
-                // lip of the material, where `playerBorder` — a divider colour
-                // — reads as a rule drawn on top of it. Frosted blur keeps the
-                // rule, because flat translucency is a surface and surfaces
-                // have borders.
-                color: glass
-                    ? music.textPrimary.withValues(alpha: _glassEdgeInk)
-                    : music.playerBorder,
-              ),
-            ),
-          ),
-          child: row,
-        ),
-      ),
+    // The material itself — sigma, fill, saturation, the Liquid-Glass-vs-
+    // frosted-blur-vs-opaque split — lives in `GlassSurface` now, shared with
+    // whatever else in the product wants the same treatment. `nav` keeps this
+    // bar's own numbers unchanged.
+    return GlassSurface(
+      tier: GlassTier.nav,
+      border: true,
+      child: row,
     );
   }
-}
-
-/// The Apple materials, built once rather than per frame.
-///
-/// Sigmas are logical pixels of blur radius. 18 is enough that a 44pt album
-/// cover passing behind the bar has no recognisable edge left; 28 is the
-/// heavier pass iOS 26 uses, where the material is thinner in fill and the
-/// blur is doing more of the separating.
-const double _frostedSigma = 18;
-const double _glassSigma = 28;
-
-/// How much of the surface survives. Thinner glass is the point of Liquid
-/// Glass — it is meant to look like a lens rather than a panel — and the
-/// saturation below is what stops the thinner fill washing the colour out.
-const double _frostedFill = 0.78;
-const double _glassFill = 0.58;
-
-/// The lit lip on Liquid Glass, as an alpha over [MusicTheme.textPrimary].
-const double _glassEdgeInk = 0.12;
-
-final ui.ImageFilter _frostedBlurFilter = ui.ImageFilter.blur(
-  sigmaX: _frostedSigma,
-  sigmaY: _frostedSigma,
-);
-
-/// Blur, then saturate.
-///
-/// The order matters and it is the reason this is a compose rather than two
-/// widgets: blurring averages neighbouring pixels, which desaturates, so a
-/// heavy blur over a record sleeve returns grey. Pushing saturation back up
-/// *after* the average is what gives Liquid Glass its tinted look — the bar
-/// takes on the colour of what is behind it instead of turning it to fog.
-///
-/// 1.4 is a stretch you can see on a sleeve and cannot see on a grey list —
-/// past about 1.6 a saturated cover starts bleeding colour up into the labels.
-const double _glassSaturation = 1.4;
-
-final ui.ImageFilter _liquidGlassFilter = ui.ImageFilter.compose(
-  outer: ui.ColorFilter.matrix(_saturationMatrix(_glassSaturation)),
-  inner: ui.ImageFilter.blur(sigmaX: _glassSigma, sigmaY: _glassSigma),
-);
-
-/// The standard luminance-preserving saturation matrix, written out rather
-/// than pasted as twenty magic numbers.
-///
-/// Rec. 709 weights. Every row is `lum * (1 - s)` with `s` added on the
-/// diagonal, which is what makes it luminance-preserving: a grey input comes
-/// out unchanged and only chroma is stretched, so the bar over a black-and-
-/// white sleeve looks exactly as it did before.
-List<double> _saturationMatrix(double s) {
-  const lumR = 0.2126;
-  const lumG = 0.7152;
-  const lumB = 0.0722;
-  final r = lumR * (1 - s);
-  final g = lumG * (1 - s);
-  final b = lumB * (1 - s);
-  return <double>[
-    r + s, g, b, 0, 0, //
-    r, g + s, b, 0, 0, //
-    r, g, b + s, 0, 0, //
-    0, 0, 0, 1, 0, //
-  ];
 }
 
 /// The ripple, on Android only.
