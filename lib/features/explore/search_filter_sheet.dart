@@ -33,6 +33,7 @@ import 'package:cupertino_ui/cupertino_ui.dart' show showCupertinoModalPopup;
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/platform.dart';
+import '../../core/native/chrome_bridge.dart';
 import '../../core/search/search_model.dart';
 import '../../core/utils/haptics.dart';
 import '../../core/widgets/adaptive.dart';
@@ -50,7 +51,34 @@ import '../../design/design.dart';
 ///
 /// Resolves when the sheet closes. There is nothing to return — every change
 /// has already been handed to [onChanged].
+///
+/// Standalone from Explore, unlike the player's own sheets — reachable
+/// straight from a tab with no other modal already open, so this is exactly
+/// the shape of presentation that left the native tab bar sitting on top of
+/// the "Add a plugin" action sheet before `ChromeBridge` existed. See its own
+/// doc comment.
 Future<void> showSearchFilterSheet(
+  BuildContext context, {
+  required SearchFilters filters,
+  required List<SearchSource> sources,
+  required ValueChanged<SearchFilters> onChanged,
+  List<String> languages = const [],
+}) async {
+  ChromeBridge.push(ChromePresentationKind.popover);
+  try {
+    await _showSearchFilterSheet(
+      context,
+      filters: filters,
+      sources: sources,
+      onChanged: onChanged,
+      languages: languages,
+    );
+  } finally {
+    ChromeBridge.pop();
+  }
+}
+
+Future<void> _showSearchFilterSheet(
   BuildContext context, {
   required SearchFilters filters,
   required List<SearchSource> sources,

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/diagnostics/log.dart';
 import '../../core/diagnostics/log_event.dart';
 import '../../core/lyrics/genius_models.dart';
+import '../../core/native/chrome_bridge.dart';
 import '../../core/utils/external_url.dart';
 import '../../core/widgets/common.dart' show SheetGrabber;
 import '../../design/design.dart';
@@ -24,6 +25,10 @@ Future<void> showAnnotationSheet(
 ) {
   if (annotations.isEmpty) return Future<void>.value();
 
+  // Usually opens from inside Now Playing/lyrics, already `immersive` — see
+  // `ChromeBridge`'s own doc comment for why a nested `popover` on top of
+  // that is harmless. Wired anyway for the same reason `showQueueSheet` is.
+  ChromeBridge.push(ChromePresentationKind.popover);
   return showModalBottomSheet<void>(
     context: context,
     backgroundColor: context.music.surface,
@@ -60,7 +65,7 @@ Future<void> showAnnotationSheet(
         ),
       ),
     ),
-  );
+  ).whenComplete(ChromeBridge.pop);
 }
 
 /// One note: the text, who wrote it and how the community voted, and a way

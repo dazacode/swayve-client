@@ -18,6 +18,7 @@ import '../../design/theme/music_theme.dart';
 // file that has to speak to three platforms at once.
 import '../../design/tokens/app_space.dart' show AppRadii, AppSpace;
 import '../../design/tokens/app_type.dart' show AppType;
+import '../native/chrome_bridge.dart';
 import '../utils/haptics.dart';
 import '../utils/touch.dart';
 import 'app_input.dart';
@@ -51,9 +52,26 @@ Future<void> showAdaptiveMenu(
   required List<AdaptiveAction> actions,
   String? title,
   String? message,
-}) {
-  if (actions.isEmpty) return Future<void>.value();
+}) async {
+  if (actions.isEmpty) return;
 
+  // Declared once, here, rather than by each of this function's many call
+  // sites — see `ChromeBridge`'s own doc comment for why this is one of the
+  // two places every sheet/menu in the app already funnels through.
+  ChromeBridge.push(ChromePresentationKind.popover);
+  try {
+    await _showAdaptiveMenu(context, actions: actions, title: title, message: message);
+  } finally {
+    ChromeBridge.pop();
+  }
+}
+
+Future<void> _showAdaptiveMenu(
+  BuildContext context, {
+  required List<AdaptiveAction> actions,
+  String? title,
+  String? message,
+}) {
   if (AppPlatform.isCupertino) {
     return showCupertinoModalPopup<void>(
       context: context,

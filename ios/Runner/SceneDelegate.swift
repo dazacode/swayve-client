@@ -94,6 +94,11 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
   /// alive.
   private var tabBarBridge: NativeTabBarBridge?
 
+  /// Owns the `dev.seanmusic.music_sync/chrome` channel once the real 4-tab
+  /// bar exists — see its own doc comment for what it coordinates and why.
+  /// Held for the same reason `tabBarBridge` is.
+  private var chromeCoordinator: ChromeCoordinator?
+
   /// Held so [updateAccessoryVisibility] can show or hide it without
   /// rebuilding it — its `contentView` never changes, only whether the tab
   /// bar controller is holding onto it.
@@ -191,6 +196,21 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
       tabBarController: tabBarController
     )
 
+    // `tabBarController.view` is the one thing `ChromeCoordinator` is safe to
+    // animate directly — see its own doc comment for why that's true of this
+    // view and not of anything `UITabBarController` itself manages.
+    chromeCoordinator = ChromeCoordinator.attach(
+      messenger: flutterViewController.binaryMessenger,
+      chromeView: tabBarController.view
+    )
+    chromeCoordinator?.onStateChanged = { [weak self] in
+      // Chrome state is one of two inputs to whether the accessory should
+      // show — see `updateAccessoryVisibility`'s own doc comment — so a
+      // change here has to re-run that combination, not just re-apply
+      // whatever `NativePlayerStateBridge` last reported on its own.
+      self?.updateAccessoryVisibility(NativePlayerStateBridge.shared.isVisible)
+    }
+
     // Standard UIKit child-view-controller containment: `tabBarController`
     // becomes a child of `flutterViewController` rather than the other way
     // around. Pinned to Flutter's full bounds with autoresizing rather than
@@ -265,27 +285,57 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
   /// accessory, both moments where `tabBarController.tabBar.frame` has not
   /// necessarily been through a layout pass yet and could still report a
   /// stale or zero height.
+  ///
+  /// When `ChromeCoordinator` has faded/slid the chrome fully out of the way
+  /// (`currentState == "hidden"` — a sheet or the immersive Now Playing
+  /// screen), the bottom inset drops to 0 rather than the tab bar's own
+  /// height: the chrome is off-screen, so nothing is actually covering that
+  /// space any more, and Flutter's content underneath should be able to use
+  /// it. `"recede"` (a popover/action sheet) leaves the inset alone — the
+  /// chrome is still there, just dimmed, so the space it occupies hasn't
+  /// changed. Animated in the same span as `ChromeCoordinator`'s own
+  /// fade/slide so the two settle together rather than one snapping ahead of
+  /// the other.
   @available(iOS 26.0, *)
   private func updateFlutterSafeArea() {
     DispatchQueue.main.async { [weak self] in
       guard let self, let tabBarController = self.tabBarControllerForAccessory else { return }
-      let accessoryHeight: CGFloat = tabBarController.bottomAccessory != nil ? 64 : 0
-      let bottom = tabBarController.tabBar.frame.height + accessoryHeight
-      self.flutterViewController?.additionalSafeAreaInsets = UIEdgeInsets(
-        top: 0, left: 0, bottom: bottom, right: 0
-      )
+      let bottom: CGFloat
+      if self.chromeCoordinator?.currentState == "hidden" {
+        bottom = 0
+      } else {
+        let accessoryHeight: CGFloat = tabBarController.bottomAccessory != nil ? 64 : 0
+        bottom = tabBarController.tabBar.frame.height + accessoryHeight
+      }
+      UIView.animate(withDuration: ChromeCoordinator.animationDuration) {
+        self.flutterViewController?.additionalSafeAreaInsets = UIEdgeInsets(
+          top: 0, left: 0, bottom: bottom, right: 0
+        )
+        self.flutterViewController?.view.layoutIfNeeded()
+      }
     }
   }
 
   /// Shows or hides the whole accessory rather than leaving an empty bar
   /// occupying space when nothing is playing — see `NativePlayerStateBridge
-  /// .onVisibilityChanged`'s own doc comment for where this is called from.
+  /// .onVisibilityChanged`'s own doc comment for where `hasTrack` comes from.
+  ///
+  /// The accessory now has two independent inputs, combined here rather than
+  /// in two separate places that would each reach for
+  /// `tabBarController.bottomAccessory` on their own: whether a track is
+  /// loaded (`hasTrack`) and whether `ChromeCoordinator` currently allows
+  /// chrome to show at all (`currentState != "hidden"` — a sheet or the
+  /// immersive player hides the accessory along with the tab bar, since the
+  /// full player replaces the mini one). Both must be true for the accessory
+  /// to actually show.
   ///
   /// Reassigns `bottomAccessory` to the same `UITabAccessory` instance built
   /// in `installNativeTabBar` rather than rebuilding one, since its
   /// `contentView` never changes either way.
   @available(iOS 26.0, *)
-  private func updateAccessoryVisibility(_ visible: Bool) {
+  private func updateAccessoryVisibility(_ hasTrack: Bool) {
+    let chromeAllowsAccessory = chromeCoordinator?.currentState != "hidden"
+    let visible = hasTrack && chromeAllowsAccessory
     tabBarControllerForAccessory?.bottomAccessory = visible
       ? (bottomAccessory as? UITabAccessory)
       : nil

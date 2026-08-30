@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
 import '../../app/theme/platform.dart';
+import '../../core/native/chrome_bridge.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
@@ -24,8 +25,15 @@ import '../library/like_actions.dart';
 /// than to the sheet, so nothing about the drag-to-reorder list has to know
 /// which shell it is sitting in.
 void showQueueSheet(BuildContext context, PlayerController player) {
+  // Usually opens from inside Now Playing, which has already pushed
+  // `immersive` — see `ChromeBridge`'s own doc comment for why a nested
+  // `popover` on top of that is harmless (the stricter entry keeps winning).
+  // Wired anyway so this stays correct if the queue is ever reachable on its
+  // own.
+  ChromeBridge.push(ChromePresentationKind.popover);
+  final Future<void> presentation;
   if (AppPlatform.isCupertino) {
-    showCupertinoModalPopup<void>(
+    presentation = showCupertinoModalPopup<void>(
       context: context,
       builder: (popupContext) => ClipRRect(
         borderRadius: AppRadii.topLarge,
@@ -35,16 +43,16 @@ void showQueueSheet(BuildContext context, PlayerController player) {
         ),
       ),
     );
-    return;
+  } else {
+    presentation = showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: context.music.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: AppRadii.topLarge),
+      builder: (_) => QueueSheet(player: player),
+    );
   }
-
-  showModalBottomSheet<void>(
-    context: context,
-    backgroundColor: context.music.surface,
-    isScrollControlled: true,
-    shape: const RoundedRectangleBorder(borderRadius: AppRadii.topLarge),
-    builder: (_) => QueueSheet(player: player),
-  );
+  presentation.whenComplete(ChromeBridge.pop);
 }
 
 /// The queue as a working list rather than a read-only preview.

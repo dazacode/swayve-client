@@ -30,6 +30,7 @@
 		7D5A010100000000000000BB /* NativeTabBarBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D5A010100000000000000AD /* NativeTabBarBridge.swift */; };
 		7D5A010100000000000000BC /* NativePlayerStateBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D5A010100000000000000AE /* NativePlayerStateBridge.swift */; };
 		7D5A010100000000000000BD /* ExceptionCatcher.m in Sources */ = {isa = PBXBuildFile; fileRef = 7D5A010100000000000000B0 /* ExceptionCatcher.m */; };
+		7D5A010100000000000000C3 /* ChromeCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D5A010100000000000000C2 /* ChromeCoordinator.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -106,6 +107,7 @@
 		7D5A010100000000000000AE /* NativePlayerStateBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePlayerStateBridge.swift; sourceTree = "<group>"; };
 		7D5A010100000000000000AF /* ExceptionCatcher.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ExceptionCatcher.h; sourceTree = "<group>"; };
 		7D5A010100000000000000B0 /* ExceptionCatcher.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ExceptionCatcher.m; sourceTree = "<group>"; };
+		7D5A010100000000000000C2 /* ChromeCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromeCoordinator.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -200,6 +202,7 @@
 				7D5A010100000000000000AE /* NativePlayerStateBridge.swift */,
 				7D5A010100000000000000AF /* ExceptionCatcher.h */,
 				7D5A010100000000000000B0 /* ExceptionCatcher.m */,
+				7D5A010100000000000000C2 /* ChromeCoordinator.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
@@ -402,6 +405,7 @@
 				7D5A010100000000000000BB /* NativeTabBarBridge.swift in Sources */,
 				7D5A010100000000000000BC /* NativePlayerStateBridge.swift in Sources */,
 				7D5A010100000000000000BD /* ExceptionCatcher.m in Sources */,
+				7D5A010100000000000000C3 /* ChromeCoordinator.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

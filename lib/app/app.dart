@@ -10,6 +10,7 @@ import '../core/audio/level_envelope.dart';
 import '../core/database/app_database.dart';
 import '../core/localization/translation_service.dart';
 import '../core/lyrics/lyrics_service.dart';
+import '../core/native/chrome_bridge.dart';
 import '../core/plugins/plugin_catalog.dart';
 import '../core/plugins/plugin_manager.dart';
 import '../core/search/plugin_catalog_gateway.dart';
@@ -333,6 +334,17 @@ class SwayveApp extends StatelessWidget {
                     // sends a platform message when it differs, so the
                     // repeated calls a rebuild produces cost nothing.
                     applySystemBarsForGround(ground.brightness);
+
+                    // Same reasoning as above, for the same reason:
+                    // `ChromeBridge.setKeyboardVisible` only sends a platform
+                    // message when the value actually changes, so calling it
+                    // on every rebuild costs nothing. This is the one place
+                    // that already reads `MediaQuery` for the whole app, so
+                    // it is where keyboard visibility is observed centrally
+                    // rather than by each screen that opens one.
+                    ChromeBridge.setKeyboardVisible(
+                      MediaQuery.viewInsetsOf(context).bottom > 0,
+                    );
 
                     Widget below = content;
 

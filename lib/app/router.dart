@@ -10,6 +10,7 @@ import '../mobile/mobile_controller.dart';
 import '../core/models/collections.dart';
 import '../core/models/music_library.dart';
 import '../core/models/track.dart';
+import '../core/native/chrome_bridge.dart';
 import '../core/utils/touch.dart';
 import '../features/albums/album_detail_screen.dart';
 import '../features/albums/albums_screen.dart';
@@ -204,10 +205,15 @@ abstract final class AppNavigator {
   /// still showing a different song, a tab bar inviting them elsewhere — is
   /// something for their attention to go to instead. It is a modal moment in
   /// the same sense Now Playing and pairing are.
-  static Future<void> openSoundTuner(BuildContext context) {
-    return Navigator.of(context, rootNavigator: true).push(
-      _sheetRoute<void>((_) => const SoundTunerScreen()),
-    );
+  static Future<void> openSoundTuner(BuildContext context) async {
+    ChromeBridge.push(ChromePresentationKind.sheet);
+    try {
+      await Navigator.of(context, rootNavigator: true).push(
+        _sheetRoute<void>((_) => const SoundTunerScreen()),
+      );
+    } finally {
+      ChromeBridge.pop();
+    }
   }
 
   /// The metadata editor for one album. Desktop only — the computer owns the
@@ -271,9 +277,15 @@ abstract final class AppNavigator {
     final mobile = context.read<MobileController>();
     final before = mobile.devices.length;
 
-    final paired = await Navigator.of(context, rootNavigator: true).push<bool>(
-      _sheetRoute<bool>((_) => const PairingScreen()),
-    );
+    bool? paired;
+    ChromeBridge.push(ChromePresentationKind.sheet);
+    try {
+      paired = await Navigator.of(context, rootNavigator: true).push<bool>(
+        _sheetRoute<bool>((_) => const PairingScreen()),
+      );
+    } finally {
+      ChromeBridge.pop();
+    }
     if (paired ?? false) return true;
     return mobile.devices.length > before;
   }
@@ -281,10 +293,15 @@ abstract final class AppNavigator {
   /// The desktop side of the same moment: this computer's own code, shown as
   /// a page rather than a section of Sync. See [DesktopPairingScreen]'s own
   /// doc for why.
-  static Future<void> openDesktopPairing(BuildContext context) {
-    return Navigator.of(context, rootNavigator: true).push<void>(
-      _sheetRoute<void>((_) => const DesktopPairingScreen()),
-    );
+  static Future<void> openDesktopPairing(BuildContext context) async {
+    ChromeBridge.push(ChromePresentationKind.sheet);
+    try {
+      await Navigator.of(context, rootNavigator: true).push<void>(
+        _sheetRoute<void>((_) => const DesktopPairingScreen()),
+      );
+    } finally {
+      ChromeBridge.pop();
+    }
   }
 
   /// True while the full player is on screen.
@@ -303,6 +320,7 @@ abstract final class AppNavigator {
   }) async {
     if (_nowPlayingOpen) return;
     _nowPlayingOpen = true;
+    ChromeBridge.push(ChromePresentationKind.immersive);
     try {
       await Navigator.of(context, rootNavigator: true).push(
         _sheetRoute<void>(
@@ -310,6 +328,7 @@ abstract final class AppNavigator {
         ),
       );
     } finally {
+      ChromeBridge.pop();
       _nowPlayingOpen = false;
     }
   }
