@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -8,6 +10,7 @@ import '../../core/services/library_store.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/utils/haptics.dart';
 import '../../core/utils/touch.dart';
+import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_page.dart';
 import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
@@ -568,11 +571,63 @@ class _ElsewhereNote extends StatelessWidget {
   }
 }
 
+/// How the list is ordered, and the control that changes it.
+///
+/// Two presentations, and they are not two styles of the same menu — they are
+/// the platform's own two answers to "offer me a short exclusive choice".
+///
+/// **On a phone** it is the adaptive sheet every other menu in the product
+/// opens: an action sheet on iOS, a bottom sheet elsewhere. What stood here
+/// before was Material's `showMenu` — a small panel that materialises next to
+/// the glyph it was opened from — presented on iOS as well, which is one of the
+/// clearest tells that an app was built somewhere else, and it is the tell that
+/// made this screen read as a web page rather than as a music app. The glyph
+/// itself is now a [TransportButton] rather than an [InkWell] with 8pt of
+/// padding round a 20pt icon: at 36 points that was the smallest target in a
+/// toolbar of 40s, sitting between two of them and visibly a shade too small.
+///
+/// The order in force is stated in words rather than by a tick beside the row.
+/// An iOS action sheet draws a label and nothing else — no icon, no subtitle —
+/// so a check glyph is a mark that exists on one platform and vanishes on the
+/// one this app mostly ships to. The sheet's own message says which order is
+/// running, which is legible on both and is also the sentence a screen reader
+/// gets.
+///
+/// **On the desktop** it is unchanged, including the `showMenu` call, because a
+/// popup anchored to the control that opened it is what a pointer expects and
+/// the desktop build is finished.
 class _SortMenu extends StatelessWidget {
   const _SortMenu({required this.sort, required this.onSelected});
 
   final _SongSort sort;
   final ValueChanged<_SongSort> onSelected;
+
+  /// Chooses an order, and confirms the choice in the hand.
+  ///
+  /// The selection click rather than an impact, and only when the order
+  /// actually moves: re-picking the order already running is a sheet being
+  /// dismissed, and buzzing for it would say something changed when nothing
+  /// did — the same rule [_GenreChips] follows for the same reason.
+  void _choose(_SongSort next) {
+    if (next == sort) return;
+    Haptics.toggle();
+    onSelected(next);
+  }
+
+  Future<void> _openSheet(BuildContext context) {
+    return showAdaptiveMenu(
+      context,
+      title: 'Sort songs',
+      message: 'Sorted by ${sort.label.toLowerCase()}.',
+      actions: [
+        for (final value in _SongSort.values)
+          AdaptiveAction(
+            label: value.label,
+            onPressed: () => _choose(value),
+          ),
+      ],
+    );
+  }
 
   // Not `PopupMenuButton`: it always wraps its icon in a bare `Tooltip` —
   // even with no `tooltip:` given, it falls back to a localised "Show menu"
@@ -606,11 +661,22 @@ class _SortMenu extends StatelessWidget {
           ),
       ],
     );
-    if (value != null) onSelected(value);
+    if (value != null) _choose(value);
   }
 
   @override
   Widget build(BuildContext context) {
+    if (AppTouch.isPhone) {
+      return TransportButton(
+        icon: Icons.sort_rounded,
+        // The state as well as the action, because the glyph says neither. A
+        // reader who is told only "sort" has to open the sheet to find out what
+        // order the four hundred rows underneath are already in.
+        semanticLabel: 'Sorted by ${sort.label.toLowerCase()}. Change the order',
+        onPressed: () => unawaited(_openSheet(context)),
+      );
+    }
+
     return HoverTip(
       message: 'Sort',
       child: InkWell(

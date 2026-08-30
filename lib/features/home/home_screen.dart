@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -8,10 +9,12 @@ import '../../app/router.dart';
 import '../../app/shell/nav_destination.dart';
 import '../../core/models/music_library.dart';
 import '../../core/models/track.dart';
+import '../../core/models/track_availability.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
+import '../../core/utils/haptics.dart';
 import '../../core/utils/touch.dart';
 import '../../core/widgets/app_page.dart';
 import '../../design/design.dart';
@@ -1081,6 +1084,26 @@ class _MobileHome extends StatelessWidget {
 
   final LibraryStore library;
 
+  /// The air above a section heading, and the air between that heading and the
+  /// thing it names.
+  ///
+  /// A ratio rather than two independent figures, and the ratio is what does
+  /// the grouping now that nothing on this page is drawn inside a box. It used
+  /// to be 32 above a heading and 16 below it — a two-to-one step, which is
+  /// close enough to even that the eye has to work out for itself whether a
+  /// heading belongs to the shelf under it or to the one above, and the page
+  /// answered that question by wrapping one of its sections in a filled panel
+  /// instead. With the panel gone the spacing has to carry it on its own, so
+  /// the gap between two sections is four times the gap inside one: a heading
+  /// sits on top of its own content and a long way from anybody else's.
+  ///
+  /// Both come off the scale rather than being hand-tuned between two of its
+  /// steps. [AppSpace.xxl] is documented as the space above a major section on
+  /// a page with room for it, and a landing screen with three sections on it is
+  /// exactly that page.
+  static const _sectionGap = AppSpace.xxl;
+  static const _headingGap = AppSpace.sm;
+
   @override
   Widget build(BuildContext context) {
     final gutter = Layout.gutter(Layout.of(context));
@@ -1241,7 +1264,7 @@ class _MobileHome extends StatelessWidget {
           _header('Continue listening', pad, null),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.only(top: AppSpace.md),
+              padding: const EdgeInsets.only(top: _headingGap),
               child: _RecordShelf(tracks: recent, padding: pad),
             ),
           ),
@@ -1259,8 +1282,17 @@ class _MobileHome extends StatelessWidget {
             () => ShellNavigation.goToTab(ShellNavigation.exploreTab),
           ),
           SliverPadding(
-            padding: EdgeInsets.fromLTRB(gutter, AppSpace.md, gutter, 0),
-            sliver: SliverToBoxAdapter(child: _SongCard(tracks: newSongs)),
+            // The rows carry 8pt of their own padding, so the list is inset by
+            // that much less than the heading above it and every song title
+            // lines up with the words naming the section — the same correction
+            // the Library tab's own liked preview makes.
+            padding: EdgeInsets.fromLTRB(
+              gutter - AppSpace.xs,
+              _headingGap,
+              gutter - AppSpace.xs,
+              0,
+            ),
+            sliver: SliverToBoxAdapter(child: _RecentlyAdded(tracks: newSongs)),
           ),
         ] else if (digFallbackPick != null) ...[
           // Nothing has arrived recently, so the section that would have said
@@ -1291,7 +1323,7 @@ class _MobileHome extends StatelessWidget {
           // one card, which has nothing to step to.
           _header('Something to dig up', pad, null),
           SliverPadding(
-            padding: EdgeInsets.fromLTRB(gutter, AppSpace.md, gutter, 0),
+            padding: EdgeInsets.fromLTRB(gutter, _headingGap, gutter, 0),
             sliver: SliverToBoxAdapter(
               child: _FallbackDigCard(pick: digFallbackPick),
             ),
@@ -1312,7 +1344,7 @@ class _MobileHome extends StatelessWidget {
         if (digPicks.isNotEmpty) ...[
           _header('Dig something up', pad, null),
           SliverPadding(
-            padding: EdgeInsets.fromLTRB(gutter, AppSpace.md, gutter, 0),
+            padding: EdgeInsets.fromLTRB(gutter, _headingGap, gutter, 0),
             sliver: SliverToBoxAdapter(child: DigModule(picks: digPicks)),
           ),
         ],
@@ -1348,7 +1380,7 @@ class _MobileHome extends StatelessWidget {
     return SliverPadding(
       padding: EdgeInsets.fromLTRB(
         padding.left,
-        AppSpace.xl,
+        _sectionGap,
         padding.right,
         0,
       ),
@@ -1575,6 +1607,19 @@ class _RecordShelf extends StatelessWidget {
             scrollDirection: Axis.horizontal,
             padding: padding,
             clipBehavior: Clip.none,
+            // One card beyond the viewport, built before it is needed.
+            //
+            // The default reserve is 250 logical pixels regardless of what is
+            // in the list, which on a shelf of 140-to-168pt cards is somewhere
+            // between one card and two — so whether the next record exists
+            // before it is scrolled to depends on a number that has nothing to
+            // do with this shelf. It matters here more than on a vertical list
+            // because of what a card contains: a cover has to be read off disk
+            // and decoded, and a card that is built at the moment it becomes
+            // visible decodes its cover during the fling. Stated as the card
+            // and the gap after it, so the reserve stays exactly one record
+            // whatever width the clamp above settles on.
+            scrollCacheExtent: ScrollCacheExtent.pixels(width + AppSpace.sm),
             itemCount: tracks.length,
             separatorBuilder: (_, _) => const SizedBox(width: AppSpace.sm),
             itemBuilder: (context, index) => _RecordCard(
@@ -1984,7 +2029,7 @@ class _FeatureProgress extends StatelessWidget {
 // Recently added
 // ---------------------------------------------------------------------------
 
-/// The four newest songs, as one card of rows.
+/// The four newest songs, set directly on the page.
 ///
 /// The reference calls this section "For you" and fills it with
 /// recommendations. This one is called "Recently added" and holds the four
@@ -2002,171 +2047,174 @@ class _FeatureProgress extends StatelessWidget {
 /// it never claims that — it says where its album came from and never why —
 /// and this section suggests nothing at all, so it says nothing at all.
 ///
+/// ## No card, and no rules between the rows
+///
+/// This was a filled panel: `surface`, a 14pt corner, and an inset hairline
+/// between each pair of songs. Four rows in a box is the shape every
+/// cross-platform template reaches for, and on a page whose other two sections
+/// are shelves of records standing on the canvas it read as the one part of
+/// Home that had been imported from somewhere else. It was also the heaviest
+/// object on the screen while carrying the least: a panel is a claim that what
+/// is inside it is a single thing set apart from the page, and four songs under
+/// a heading that already names them are neither.
+///
+/// So the box is gone and nothing has replaced it. The heading groups the rows,
+/// the space above the heading separates them from the shelf before, and the
+/// rows separate from each other the way every other list of songs in the
+/// product does — by row height and by the edge of a cover. That is the
+/// design system's own rule, written on [SectionHeader]: sections are separated
+/// by space.
+///
 /// A [Column] rather than a sliver list, and that does not break the rule about
 /// lazy lists: the rule is about never building a `for` loop over *the library*,
 /// and this is four rows with the number four written into the caller. The
 /// desktop's track table makes the same trade for the same reason.
-class _SongCard extends StatelessWidget {
-  const _SongCard({required this.tracks});
+class _RecentlyAdded extends StatelessWidget {
+  const _RecentlyAdded({required this.tracks});
 
   final List<Track> tracks;
 
+  /// What the queue is called once one of these rows starts playing.
+  static const queueTitle = 'Recently added';
+
   @override
   Widget build(BuildContext context) {
-    final music = context.music;
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: music.surface,
-        borderRadius: AppRadii.allLarge,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < tracks.length; i++) ...[
-            if (i > 0)
-              Divider(
-                height: 1,
-                thickness: 1,
-                // Inset to the row's own padding rather than run to the card's
-                // edge, so the hairline never has to meet a corner radius —
-                // a rule that stops short of the curve reads as deliberate,
-                // one that runs into it reads as a clipping bug.
-                indent: AppSpace.md,
-                endIndent: AppSpace.md,
-                color: music.divider,
-              ),
-            _SongCardRow(track: tracks[i], queue: tracks, index: i),
-          ],
-        ],
-      ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < tracks.length; i++)
+          _RecentSongRow(
+            key: ValueKey(tracks[i].id),
+            track: tracks[i],
+            queue: tracks,
+            index: i,
+          ),
+      ],
     );
   }
 }
 
-/// One song inside that card: cover, title, artist, a heart and an overflow.
+/// One of the newest songs, as the product's own song row.
 ///
-/// Deliberately not [MusicTrackRow]. That widget is the product's *two-line
-/// list row* — the thing every list of songs in the app is made of, sitting
-/// directly on the page with its own hover, selection and sync affordances —
-/// and this is a row inside a card, with a heart where the duration goes. Bending
-/// the shared row into both shapes would mean a `card:` flag that half the
-/// callers pass, and the two would then drift apart one flag at a time.
+/// This used to be a bespoke composition — a cover, two lines, a heart and an
+/// ellipsis, laid out here — and the reason given was that it was *a row inside
+/// a card, with a heart where the duration goes*, which the shared row could
+/// only have expressed with a `card:` flag. That reasoning went with the card.
+/// What is left is a song sitting directly on the page under a heading, which
+/// is precisely and only what [MusicTrackRow] is, so this is that row with the
+/// facts it cannot look up for itself passed in.
 ///
-/// The reference puts an "E" explicit badge on some of these rows. There is no
-/// explicit flag anywhere in this data model — not on [Track], not in the tags
-/// the scanner reads, not in the wire payload — so there is nothing to draw and
-/// it is left out rather than approximated. Inventing a badge that is right by
-/// accident on some songs is worse than not having one.
-class _SongCardRow extends StatelessWidget {
-  const _SongCardRow({
+/// What the phone gains by it is everything the shared row has grown and this
+/// section never had: a swipe towards the reading direction to like, a swipe
+/// away from it for the actions menu, a long press that reaches the same menu,
+/// the row height every other list is set at, and the haptics that confirm all
+/// three. The ellipsis this row used to draw is gone with them — on a phone the
+/// shared row does not draw one, because a permanently lit overflow button is a
+/// fourth target on a row that has three, and the gesture reaches the same
+/// menu.
+///
+/// A widget of its own rather than a `MusicTrackRow` built inside
+/// [_RecentlyAdded], for the reason [_SavedSongRow] on the Library tab gives at
+/// length: the like and the playback state have to be *selected* per row, and a
+/// selector registered in a parent's build watches on behalf of every row it
+/// builds — one heart tapped would redraw all four.
+///
+/// Nothing is drawn at the trailing edge — no duration, and none of the sync
+/// marks a full song list carries. Four rows introducing what has just arrived
+/// is not the list itself, and Home has one rule about this that the marks
+/// would break: where a song lives is not written on this page, because it does
+/// not change what the song is. The one exception is the exception the rule
+/// itself names — a song that cannot be played *now* is drawn a step back and
+/// says so when pressed, because that is a fact about whether it will play
+/// rather than about where it is kept.
+class _RecentSongRow extends StatelessWidget {
+  const _RecentSongRow({
     required this.track,
     required this.queue,
     required this.index,
+    super.key,
   });
 
   final Track track;
+
+  /// The whole section, which is what a tap starts playing.
   final List<Track> queue;
+
   final int index;
 
   @override
   Widget build(BuildContext context) {
-    final music = context.music;
+    // By hash rather than by id, because that is what a like is keyed by: the
+    // same recording filed twice under two names is one like, and both copies
+    // of it wear a filled heart.
+    final liked =
+        context.select<LibraryStore, bool>((s) => s.isLikedHash(track.hash));
+
     final isCurrent =
         context.select<PlayerController, bool>((p) => p.current?.id == track.id);
+    final isPlaying =
+        isCurrent && context.select<PlayerController, bool>((p) => p.isPlaying);
 
-    void play() => playAndShow(
-          context,
-          queue,
-          startIndex: index,
-          queueTitle: 'Recently added',
-        );
+    // Selected on the value rather than watched for the notification: a sync
+    // moving some other song leaves this identical and rebuilds nothing.
+    //
+    // No role test around it, unlike every other reach for this controller.
+    // [MobileController] is registered by the mobile half of the app alone, and
+    // reading for one on the computer is the easiest way to bring the Windows
+    // build down (§7) — but [HomeScreen] chooses between two whole compositions
+    // on the role before either is built, so nothing on this branch can be
+    // reached from a desktop. Asking again here would be a test with one
+    // possible answer.
+    final standing = context.select<MobileController, TrackStanding>(
+      (m) => m.standingFor(track),
+    );
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpace.md,
-        vertical: AppSpace.sm,
-      ),
-      child: Row(
-        children: [
-          // Three semantic nodes, not one. Every other row in the product
-          // collapses to a single node and folds its overflow button away with
-          // it, because that menu is also reachable by long-press. The heart is
-          // not: liking a song has no other route from this screen, and a
-          // control that only exists for people who can see it is not a
-          // control. So the song is one button, the heart is a second and the
-          // overflow is a third, and the exclusion stops at the song's own half
-          // of the row rather than swallowing the two beside it.
-          Expanded(
-            child: Semantics(
-              button: true,
-              selected: isCurrent,
-              label: joinParts([track.title, track.artist], separator: ', '),
-              onTap: play,
-              excludeSemantics: true,
-              // The row half of the card answers a press, like every other
-              // song row in the product — see [Pressable]. Only the song is
-              // wrapped: the heart and the overflow beside it are their own
-              // controls with their own feedback.
-              child: Pressable(
-                onTap: play,
-                onSecondaryTap: () => showTrackActions(context, track),
-                child: Row(
-                  children: [
-                    MusicArtwork(
-                      size: AppSizes.rowArtwork,
-                      shape: ArtworkShape.album,
-                      path: track.artworkPath,
-                      label: track.album,
-                    ),
-                    const SizedBox(width: AppSpace.sm),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            track.title,
-                            style: AppType.title.copyWith(
-                              color: isCurrent
-                                  ? music.nowPlaying
-                                  : music.textPrimary,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          Text(
-                            track.artist,
-                            style: AppType.metadata.copyWith(
-                              color: music.textSecondary,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+    return MusicTrackRow(
+      track: track,
+      isCurrent: isCurrent,
+      isPlaying: isPlaying,
+      dimmed: standing.isUnavailable,
+      // Said as a place, not as a failure (§11), and spoken rather than drawn:
+      // the row's second line stays the artist, because on this page the artist
+      // is the only thing that tells one arrival from another.
+      dimmedLabel: standing.deviceName == null
+          ? 'in a library that is not connected'
+          : 'on ${standing.deviceName}, offline',
+      liked: liked,
+      onToggleLike: () {
+        // Answered in the hand, and answered on screen, before anything is sent
+        // anywhere. The store writes the like to this device first and tells the
+        // computer afterwards, so there is nothing here to wait for.
+        Haptics.toggle();
+        context.read<LibraryStore>().toggleLiked(track.id);
+      },
+      // A song that cannot be played answers the tap by saying why, rather than
+      // starting a queue that would silently skip it — the player *would* skip
+      // it, and a tap that appears to do nothing looks like a bug in the app
+      // rather than a computer being asleep.
+      onTap: standing.isUnavailable
+          ? () => showUnavailableTrack(context, track, standing)
+          : () => playAndShow(
+                context,
+                queue,
+                startIndex: index,
+                queueTitle: _RecentlyAdded.queueTitle,
               ),
-            ),
-          ),
-          // The shared heart, at the transport's size rather than a row's: this
-          // one stands beside an overflow button in a card, not at the end of
-          // a dense list.
-          TrackLikeButton(
-            track: track,
-            iconSize: 20,
-            target: AppSizes.minTouchTarget,
-          ),
-          TransportButton(
-            icon: Icons.more_horiz_rounded,
-            semanticLabel: 'More actions for ${track.title}',
-            size: AppSizes.minTouchTarget,
-            iconSize: 20,
-            onPressed: () => showTrackActions(context, track),
-          ),
-        ],
+      onMore: () {
+        // The press is answered in the hand before the sheet arrives.
+        Haptics.press();
+        showTrackActions(
+          context,
+          track,
+          queueTitle: _RecentlyAdded.queueTitle,
+          standing: standing,
+        );
+      },
+      onContextMenu: () => showTrackActions(
+        context,
+        track,
+        queueTitle: _RecentlyAdded.queueTitle,
+        standing: standing,
       ),
     );
   }

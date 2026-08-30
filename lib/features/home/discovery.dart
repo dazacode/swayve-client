@@ -17,7 +17,7 @@
 /// Saying so matters here more than it would elsewhere, because the shape of
 /// this file is exactly the shape of the thing the rest of the app has refused
 /// to build. Home's own doc comment — *no recommendations, no discovery, this
-/// is a library the user already owns* — and the note over `_SongCard` are
+/// is a library the user already owns* — and the note over `_RecentlyAdded` are
 /// product decisions, not gaps. This does not overturn them; it stays inside
 /// them by being honest twice over. The heading it feeds is "Dig something
 /// up", which asks rather than claims, and every pick carries [DiscoveryPick.

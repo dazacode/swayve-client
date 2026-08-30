@@ -23,8 +23,8 @@ import 'discovery.dart';
 /// ## What changed, since two comments on this page argue against this
 ///
 /// The head of Home's own file used to say *no recommendations, no
-/// discovery*, and `_SongCard` leans on the same sentence to explain why the
-/// section above this one is called "Recently added" instead of "For you".
+/// discovery*, and `_RecentlyAdded` leans on the same sentence to explain why
+/// the section above this one is called "Recently added" instead of "For you".
 /// Both have been rewritten, and this is the argument they were rewritten
 /// around, because adding a module while quietly leaving comments in place
 /// that reject it would make the file lie about its own decisions.

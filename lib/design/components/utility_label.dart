@@ -4,6 +4,7 @@ import '../theme/music_theme.dart';
 import '../theme/poster_palette.dart';
 import '../tokens/app_space.dart';
 import '../tokens/app_type.dart';
+import 'pressable.dart';
 
 /// The small uppercase editorial label.
 ///
@@ -195,39 +196,64 @@ class SectionHeader extends StatelessWidget {
 ///
 /// Text, not a button: it sits at the end of a heading, and a filled or
 /// outlined control there would compete with the heading it belongs to.
-class _Action extends StatefulWidget {
+///
+/// ## Why it compresses rather than washing
+///
+/// This was the last hand-rolled `MouseRegion` over a `GestureDetector` in the
+/// design system — a `_hovered` bool driving a colour, and nothing else. That
+/// arrangement is correct under a pointer and is *nothing at all* under a
+/// thumb: a hover cannot happen on a phone, so "See all" answered a finger with
+/// no change of any kind until the next screen arrived. [Pressable] is where
+/// the one answer to that lives, and it also brings the haptic every other
+/// control in the product fires on a tap.
+///
+/// It takes the compression rather than the wash. A wash is drawn as a filled
+/// box behind its child, and behind eleven pixels of uppercase type at the end
+/// of a heading that is a small grey rectangle appearing beside the words —
+/// which reads as a badge rather than as feedback. Three percent of compression
+/// is the same acknowledgement without drawing a second object, and it is the
+/// step every card and tile in the product already takes.
+///
+/// The hover colour is kept exactly as it was: on the desktop the pointer is
+/// the primary input and stepping the label up to the primary ink is what says
+/// the words are a link.
+///
+/// Nothing here changes the header's height. The vertical padding is left at
+/// [AppSpace.xxs] deliberately rather than grown to a touch minimum: the header
+/// is a [Row] aligned on its bottom edge, so a 44pt action would push every
+/// heading that has one 20 points down the page and leave the sections that do
+/// not exactly where they are — one page's headings set at two different
+/// heights, to fix a target that is already the full width of a two-word label
+/// at the edge of the screen where a thumb is most accurate.
+class _Action extends StatelessWidget {
   const _Action(this.label, this.onPressed);
 
   final String label;
   final VoidCallback onPressed;
 
   @override
-  State<_Action> createState() => _ActionState();
-}
-
-class _ActionState extends State<_Action> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onPressed,
-        behavior: HitTestBehavior.opaque,
-        child: Semantics(
-          button: true,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: AppSpace.xxs),
-            child: Text(
-              widget.label.toUpperCase(),
-              style: AppType.utility.copyWith(
-                color: _hovered
-                    ? context.music.textPrimary
-                    : context.music.textSecondary,
-              ),
+    return Semantics(
+      button: true,
+      label: label,
+      // The node carries the tap itself. `excludeSemantics` returns before
+      // visiting the subtree, so an action left on the detector underneath
+      // would never reach the tree — the header would be a node flagged as a
+      // button with nothing a screen reader could press.
+      onTap: onPressed,
+      excludeSemantics: true,
+      child: Pressable.builder(
+        onTap: onPressed,
+        overlay: false,
+        pressedScale: Pressable.cardScale,
+        builder: (context, state) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpace.xxs),
+          child: Text(
+            label.toUpperCase(),
+            style: AppType.utility.copyWith(
+              color: state.hovered
+                  ? context.music.textPrimary
+                  : context.music.textSecondary,
             ),
           ),
         ),

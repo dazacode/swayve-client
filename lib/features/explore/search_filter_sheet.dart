@@ -227,9 +227,9 @@ class _CupertinoShell extends StatelessWidget {
 /// fixed: seven controls with nothing but vertical space between them is a form,
 /// and a form is what a filter sheet should least resemble.
 ///
-/// The same shape [_SongCard] on Home already uses, including the inset
-/// dividers — a hairline that stops short of the curve reads as deliberate, one
-/// that runs into it reads as a clipping bug.
+/// The dividers are inset to the rows' own padding rather than run to the
+/// card's edge — a hairline that stops short of the curve reads as deliberate,
+/// one that runs into it reads as a clipping bug.
 class _SheetCard extends StatelessWidget {
   const _SheetCard({required this.children});
 

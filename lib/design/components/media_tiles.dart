@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/collections.dart';
@@ -74,8 +75,9 @@ class AlbumTile extends StatelessWidget {
     // and the heart has no other route from a grid of albums: there is no
     // overflow menu on a tile and no long-press behind it. A control that only
     // exists for people who can see it is not a control, so it stands outside
-    // the node, exactly as [MusicTrackRow]'s does. [_SongCardRow] on Home
-    // reached the same conclusion for the same reason.
+    // the node, exactly as [MusicTrackRow]'s does. Home's recently-added rows
+    // reached the same conclusion for the same reason before they were folded
+    // into the shared row, which had already settled it.
     //
     // The caption's own text is excluded rather than left to speak, because
     // the node above already reads the album and the artist and a reader
@@ -358,6 +360,20 @@ class MediaShelf extends StatelessWidget {
               padding: padding,
               itemCount: itemCount,
               clipBehavior: Clip.none,
+              // One tile beyond the viewport, built before it is needed.
+              //
+              // The framework's default reserve is 250 logical pixels whatever
+              // is in the list, which on a shelf of 112-to-168pt tiles is
+              // somewhere between one tile and three — so whether the next
+              // record exists before it is scrolled to depends on a figure that
+              // knows nothing about this shelf. It matters more here than on a
+              // vertical list because of what a tile contains: a cover has to
+              // be read off disk and decoded, and a tile built at the moment it
+              // becomes visible does that decode during the fling. Stated as
+              // the tile and the gap after it, so the reserve stays exactly one
+              // record whatever width the clamp above settles on.
+              scrollCacheExtent:
+                  ScrollCacheExtent.pixels(itemWidth + AppSpace.sm),
               separatorBuilder: (_, _) => const SizedBox(width: AppSpace.sm),
               itemBuilder: (context, index) => SizedBox(
                 width: itemWidth,
