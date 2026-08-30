@@ -31,7 +31,7 @@ class AppPaths {
   static Future<AppPaths> init(AppRole role) async {
     final support = await getApplicationSupportDirectory();
     return forRoot(
-      Directory(p.join(support.path, 'MusicSync', role.storageKey)),
+      Directory(p.join(support.path, _namespace, role.storageKey)),
     );
   }
 
@@ -87,6 +87,37 @@ class AppPaths {
   /// (see `kPortSearchSpan`), so this is rewritten every time a named tunnel
   /// starts rather than trusted to still be correct from last time.
   Directory get relayDir => Directory(p.join(root.path, 'relay'));
+
+  /// The one directory name every role's storage sits inside. Shared with
+  /// [init], which is the only place a root is built from it.
+  static const String _namespace = 'MusicSync';
+
+  /// The trailing part of [root] that identifies this app's storage anywhere
+  /// it is found — `MusicSync/<role>`.
+  ///
+  /// ## What it is for
+  ///
+  /// On iOS the app lives in `…/Containers/Data/Application/<UUID>/`, and that
+  /// UUID is re-minted **every time the app is installed** — a rebuild from
+  /// Xcode, a TestFlight update, a reinstall. iOS carries the container's
+  /// contents across, so the database is the same database and the cached
+  /// covers are the same files; what does not come across is any absolute path
+  /// stored *inside* that data, because every one of them still names the
+  /// container that is gone.
+  ///
+  /// `tracks.artwork_path` and `tracks.local_path` are both absolute and both
+  /// under [root], so the first launch after any reinstall finds a library
+  /// whose every cover and every downloaded file is at an address that no
+  /// longer exists. Correcting that is a prefix swap, and this is the string
+  /// that makes the swap safe rather than a guess: [root] ends with two
+  /// segments *this app* chose, so they mark the exact seam between the part
+  /// the OS decides and the part we laid out. Everything to the right of the
+  /// seam is a path this app wrote and can re-address; everything to the left
+  /// is wherever the OS has put us this time.
+  ///
+  /// `AppDatabase.repairStoragePaths` is the one consumer, and `main`'s
+  /// `_repairRelocatedStorage` is where the two meet.
+  String get anchor => p.join(_namespace, p.basename(root.path));
 
   String artworkFile(String key) => p.join(artworkDir.path, '$key.img');
 

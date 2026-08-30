@@ -175,6 +175,23 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   /// discipline [VinylDisc]'s own `_sync` keeps for its spin.
   bool _levelsActive = false;
 
+  /// The envelope this screen activated, held rather than looked up again.
+  ///
+  /// [dispose] has to hand the activation back, and it cannot ask the tree for
+  /// the object to hand it back to: `Element.deactivate` clears the element's
+  /// inherited-widget map *before* `unmount` calls this, so a `context.read`
+  /// in here is a lookup against a context that has already been detached —
+  /// which throws, inside `dispose`, inside `BuildOwner.finalizeTree`, and
+  /// arrives in the log as a `FATAL` "while finalizing the widget tree" rather
+  /// than as anything naming this screen. Worse, it only fires when
+  /// [_levelsActive] is true, so it is a crash on closing Now Playing that
+  /// happens *only* for people who had the visualiser or the ambient reaction
+  /// switched on.
+  ///
+  /// Captured in [_syncLevelEnvelope] instead, which is the one place that is
+  /// already holding the object and is always running with a live context.
+  LevelEnvelope? _envelope;
+
   @override
   void initState() {
     super.initState();
@@ -183,7 +200,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
 
   @override
   void dispose() {
-    if (_levelsActive) context.read<LevelEnvelope>().deactivate();
+    if (_levelsActive) _envelope?.deactivate();
     _video?.dispose();
     super.dispose();
   }
@@ -195,7 +212,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   /// nothing outside this window ever pays for the native metering.
   void _syncLevelEnvelope(bool wants) {
     if (wants == _levelsActive) return;
-    final envelope = context.read<LevelEnvelope>();
+    final envelope = _envelope ??= context.read<LevelEnvelope>();
     if (wants) {
       envelope.activate();
     } else {
@@ -1203,6 +1220,20 @@ class _RecordCarouselState extends State<_RecordCarousel> {
     super.dispose();
   }
 
+  /// Hands a superseded controller back once the frame that replaced it has
+  /// been laid out. See the call site in [build] for why it cannot be
+  /// immediate.
+  ///
+  /// Unconditional: by the time the callback runs the controller has no
+  /// viewport left to be attached to whether or not this state is still
+  /// mounted, and skipping it on an unmounted state would leak the one case —
+  /// a queue changing in the same frame the screen closes — that has two
+  /// controllers to give back rather than one.
+  static void _retire(PageController? controller) {
+    if (controller == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
+  }
+
   /// Brings the pages back to whatever the player is playing.
   ///
   /// Called from `build`, which is what makes an advance the queue made on its
@@ -1245,7 +1276,15 @@ class _RecordCarouselState extends State<_RecordCarousel> {
 
     if (!identical(_pagesFor, queue)) {
       _pagesFor = queue;
-      _pages?.dispose();
+      // Retired after this frame rather than during it. The `PageView` below
+      // is still the one built last time until this build is mounted, and it
+      // is still attached to the outgoing controller — so disposing it here
+      // leaves a live `ScrollPosition` holding a `ChangeNotifier` that has
+      // already been torn down, and the next scroll notification it sends
+      // raises "A ScrollController was used after being disposed" from inside
+      // the framework. A post-frame callback hands it back at the first moment
+      // nothing is attached to it any more.
+      _retire(_pages);
       _pages = PageController(initialPage: index.clamp(0, queue.length - 1));
     } else {
       // After this frame, not during it: `animateToPage` drives the controller,

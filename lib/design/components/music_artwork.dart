@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../core/diagnostics/log.dart';
 import '../../core/diagnostics/log_event.dart';
+import '../../core/services/artwork_recovery.dart';
 import '../theme/music_theme.dart';
 import '../theme/poster_palette.dart';
 import '../tokens/app_space.dart';
@@ -142,6 +143,12 @@ class MusicArtwork extends StatelessWidget {
   static const int _reportCeiling = 200;
 
   static void _reportUnreadable(String source, Object error) {
+    // Told first, and outside the ceiling: [ArtworkRecovery] keeps its own
+    // one-per-path guard, and it is the half of this that *fixes* something.
+    // Letting the log's ceiling silence the repair would mean a library with
+    // two hundred broken covers repairing none of the rest of them.
+    ArtworkRecovery.reportMissing(source);
+
     if (_reportedUnreadable.length >= _reportCeiling) return;
     if (!_reportedUnreadable.add(source)) return;
     Log.warn(

@@ -1323,6 +1323,69 @@ class PluginCatalog extends ChangeNotifier {
     }
   }
 
+  /// Ids whose missing cover this session has already gone looking for.
+  /// Companion to [_blankArtistRefreshed], and kept for the same reason: a
+  /// correction that runs behind an already-drawn row must not become a
+  /// request per rebuild.
+  final Set<String> _artworkRefetched = <String>{};
+
+  /// Goes and gets the cover for a plugin row whose cached file has gone.
+  ///
+  /// Called by `ArtworkRecovery` after it has confirmed the file is absent and
+  /// cleared the rows that named it — see that class for why the two halves
+  /// are split, and why this one is optional.
+  ///
+  /// The route is the same one [refreshIfBlankArtist] takes and for the same
+  /// reason: this catalogue does not retain the [SwayveTrack] a row was minted
+  /// from, so the *remote address* of the picture is not recoverable from the
+  /// library. What is recoverable is the row's media id, and searching the
+  /// plugin for the row's own title and matching back by id is how a plugin
+  /// item is re-obtained anywhere else in this class.
+  ///
+  /// [_fillArtwork] then does the actual work, and does it correctly by
+  /// construction: the cache file is named for the image URL's fingerprint, so
+  /// a plugin that has since started publishing a better picture lands on a
+  /// new name rather than trusting the empty space where the old one was.
+  ///
+  /// Silent about failure, like every other best-effort correction here. A
+  /// cover that could not be had leaves a row showing the same placeholder it
+  /// is already showing.
+  Future<void> refreshMissingArtwork(Track track) async {
+    if (!track.isPluginTrack) return;
+    if (!_artworkRefetched.add(track.id)) return;
+
+    final mediaId = SwayveMediaId.tryParse(track.id);
+    final entry = mediaId == null ? null : _entryFor(mediaId.pluginId);
+    if (entry == null) return;
+    final providers = entry.context.registeredSearchProviders;
+    if (providers.isEmpty) return;
+
+    final cancel = _Deadline();
+    try {
+      for (final provider in providers) {
+        final result = await provider
+            .search(
+              SwayveSearchQuery(
+                text: track.title,
+                kinds: const {SwayveSearchKind.track},
+                limit: _searchLimit,
+              ),
+              cancel: cancel,
+            )
+            .timeout(SwayveTimeouts.operation);
+        for (final candidate in result.tracks) {
+          if (candidate.id.uri != track.id) continue;
+          if (pluginArtworkUri(candidate) == null) return;
+          await _fillArtwork([(track: candidate, pluginId: entry.plugin.id)]);
+          notifyListeners();
+          return;
+        }
+      }
+    } catch (_) {
+      cancel.cancel();
+    }
+  }
+
   // -------------------------------------------------------- artist activity
 
   /// What an artist's own plugin has said about their public activity —

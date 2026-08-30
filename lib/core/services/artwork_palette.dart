@@ -27,6 +27,19 @@ abstract final class ArtworkPalette {
   /// returns to a screen, instead of fading in from the fallback again.
   static Color? cached(String? path) => path == null ? null : _cache[path];
 
+  /// Drops the memoised tint for [path].
+  ///
+  /// Needed because the cache deliberately remembers *failures* too — a cover
+  /// that could not be read stores its fallback so a screen does not re-decode
+  /// a broken file on every rebuild. That is right while the file stays
+  /// broken, and wrong the moment `ArtworkRecovery` replaces it: without this,
+  /// a re-downloaded cover would draw correctly while the page around it kept
+  /// the colour of the picture that was missing.
+  static void forget(String? path) {
+    if (path == null) return;
+    _cache.remove(path);
+  }
+
   /// Resolves the tint for [path], falling back to [seed]'s generated colour
   /// when there is no artwork or it can't be read.
   static Future<Color> resolve(String? path, {String seed = ''}) {

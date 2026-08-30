@@ -1912,6 +1912,55 @@ class AppDatabase {
         [artworkPath, id],
       );
 
+  /// Every row whose cover is the file at [artworkPath].
+  ///
+  /// More than one is the norm rather than the exception — a scanned cover is
+  /// keyed by album, so twelve songs share one file — which is why the
+  /// missing-artwork repair works from the path rather than from the one row
+  /// that happened to be on screen when the miss was noticed.
+  List<Track> tracksWithArtwork(String artworkPath) => _db
+      .select('$_selectTracks WHERE t.artwork_path = ?', [artworkPath])
+      .map(_rowToTrack)
+      .toList();
+
+  /// Re-points every stored path this app owns at [root], and answers how
+  /// many rows moved.
+  ///
+  /// See `AppPaths.rebase` for why a path stored yesterday can name a
+  /// directory that does not exist today: on iOS the container's UUID changes
+  /// on every install, the contents come across, and the absolute paths
+  /// written into those contents do not.
+  ///
+  /// Done in SQL rather than by reading every row into Dart and writing it
+  /// back. The correction is a prefix swap and nothing else — [anchor] is the
+  /// `MusicSync/<role>` segment that marks the seam between the container and
+  /// the layout this app chose — so SQLite can do the whole library in three
+  /// statements, on a launch path where the alternative is a full table read
+  /// before the first frame.
+  ///
+  /// `source_path` is deliberately untouched. It points into somebody's own
+  /// music folder on a desktop, which is not under [root] and is not this
+  /// app's to move.
+  int repairStoragePaths({required String root, required String anchor}) {
+    var moved = 0;
+    for (final (table, column) in const [
+      ('tracks', 'artwork_path'),
+      ('tracks', 'local_path'),
+      ('track_edits', 'artwork_path'),
+    ]) {
+      _db.execute(
+        'UPDATE $table '
+        "SET $column = ? || substr($column, instr($column, ?) + length(?)) "
+        'WHERE $column IS NOT NULL '
+        '  AND instr($column, ?) > 0 '
+        '  AND substr($column, 1, length(?)) <> ?',
+        [root, anchor, anchor, anchor, root, root],
+      );
+      moved += _db.updatedRows;
+    }
+    return moved;
+  }
+
   void markPlayed(String id, DateTime when) => _db.execute(
         'UPDATE tracks SET last_played = ?, play_count = play_count + 1 WHERE id = ?',
         [when.millisecondsSinceEpoch, id],
@@ -2518,6 +2567,14 @@ abstract final class SettingKeys {
   /// never seen the flow, and must not be dropped into first-run setup for a
   /// library that is already working.
   static const librarySetupDone = 'library_setup_done';
+
+  /// Where this app's storage was the last time it launched.
+  ///
+  /// Recorded so the container-relocation repair (`AppDatabase
+  /// .repairStoragePaths`) can be skipped outright on the overwhelmingly
+  /// common launch where nothing moved, rather than running three `UPDATE`s
+  /// over the whole library before every first frame.
+  static const storageRoot = 'storage_root';
 
   static const libraryVersion = 'library_version';
   static const deviceId = 'device_id';

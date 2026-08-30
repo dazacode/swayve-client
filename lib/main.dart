@@ -23,6 +23,7 @@ import 'core/services/accent_controller.dart';
 import 'core/services/theme_controller.dart';
 import 'core/services/app_paths.dart';
 import 'core/services/app_role.dart';
+import 'core/services/artwork_recovery.dart';
 import 'core/services/device_identity.dart';
 import 'core/services/library_store.dart';
 import 'core/services/player_controller.dart';
@@ -213,6 +214,8 @@ Future<void> _run() async {
     final database = AppDatabase.open(paths.databaseFile);
     Log.info(LogSubsystem.database, 'Library database opened');
 
+    _repairRelocatedStorage(database, paths);
+
     // Read once, here, rather than watched: the level a log is written at has
     // to be decided before the first event, and a switch that only took effect
     // on the events after somebody flipped it is a switch that cannot be used
@@ -270,6 +273,18 @@ Future<void> _run() async {
       library: library,
       paths: paths,
     );
+    // What to do when a cover a row points at is not on disk any more. Wired
+    // here because it is the one place all three halves exist at once — the
+    // table that holds the stale reference, the library that has to be
+    // re-derived once it is cleared, and the catalogue that can go and get the
+    // picture back. See `ArtworkRecovery` for why the observation happens far
+    // away from this, down in the design system.
+    ArtworkRecovery.install(
+      database: database,
+      library: library,
+      refetch: catalog.refreshMissingArtwork,
+    );
+
     // Probing the native effect and the current output both touch platform
     // channels, so the object is built here and initialised after first frame
     // along with the rest of the startup work.
@@ -495,6 +510,76 @@ void applySystemBarsForGround(Brightness ground) {
 /// the alternative is a first frame with the wrong icons that fixes itself once
 /// `app.dart` calls in, and a flash of unreadable chrome is exactly what
 /// reading the theme before `runApp` exists to avoid.
+/// Re-points the library's stored file paths if this install's storage has
+/// moved since the last launch.
+///
+/// ## Why an app's own storage moves
+///
+/// On iOS the app lives in `…/Containers/Data/Application/<UUID>/`, and that
+/// UUID is re-minted **every time the app is installed** — a rebuild from
+/// Xcode, a TestFlight update, a reinstall from the App Store. iOS carries the
+/// container's contents across, so the database is the same database and the
+/// cached covers are the same files; what does not come across is any absolute
+/// path stored *inside* that data, because every one of them still names the
+/// container that is gone.
+///
+/// `tracks.artwork_path` and `tracks.local_path` are both absolute and both
+/// under [AppPaths.root], so on the first launch after any reinstall the
+/// library holds a full set of addresses that resolve to nothing. On screen
+/// that is every cover in the app turning into a placeholder at once, and in
+/// the log it is the `PathNotFoundException` behind each of them; in the ear it
+/// is a downloaded song that will not play. Nothing about it is self-healing:
+/// the row keeps the dead path until something rewrites it, and until this
+/// existed, nothing did.
+///
+/// ## Why it is a prefix swap and why that is safe
+///
+/// Everything this touches sits under a root whose last two segments this app
+/// chose — `MusicSync/<role>` — so that pair marks the exact seam between "the
+/// part the OS decides" and "the part we laid out". Splicing the current root
+/// onto everything to the right of the seam is therefore not a guess; it is
+/// the same path, re-addressed. `source_path` is left alone, because that one
+/// points into somebody's own music folder on a desktop and is not ours to
+/// move.
+///
+/// ## Why it is skipped almost every time
+///
+/// The last root is recorded in settings, so the ordinary launch — where
+/// nothing moved — costs one settings read and stops. The three `UPDATE`s only
+/// run on a launch that genuinely relocated, which for a released app is once
+/// per update and for a development build is once per `flutter run`.
+///
+/// Failure is swallowed and logged rather than raised. A library whose paths
+/// could not be corrected is the state the app was already shipping in, and
+/// refusing to start over it would turn a cosmetic fault into a dead app.
+void _repairRelocatedStorage(AppDatabase database, AppPaths paths) {
+  try {
+    final current = paths.root.path;
+    if (database.getSetting(SettingKeys.storageRoot) == current) return;
+
+    final moved = database.repairStoragePaths(
+      root: current,
+      anchor: paths.anchor,
+    );
+    database.setSetting(SettingKeys.storageRoot, current);
+
+    if (moved > 0) {
+      Log.info(
+        LogSubsystem.storage,
+        'Storage moved since last launch; re-pointed stored paths',
+        data: {'rows': moved, 'root': current},
+      );
+    }
+  } catch (error, stack) {
+    Log.error(
+      LogSubsystem.storage,
+      'Could not re-point stored paths after storage moved',
+      error: error,
+      stack: stack,
+    );
+  }
+}
+
 Brightness _initialGroundBrightness(ThemeMode mode) => switch (mode) {
       ThemeMode.light => Brightness.light,
       ThemeMode.dark => Brightness.dark,
