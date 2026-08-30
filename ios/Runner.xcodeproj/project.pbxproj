@@ -24,6 +24,9 @@
 		7D5A010100000000000000B6 /* OutputRoutePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D5A010100000000000000A8 /* OutputRoutePicker.swift */; };
 		7D5A010100000000000000B5 /* SyncActivity.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7D5A010100000000000000A4 /* SyncActivity.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		7D5A010100000000000000B7 /* SecretsBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D5A010100000000000000A9 /* SecretsBridge.swift */; };
+		7D5A010100000000000000B8 /* ReduceMotionBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D5A010100000000000000AA /* ReduceMotionBridge.swift */; };
+		7D5A010100000000000000B9 /* HapticsBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D5A010100000000000000AB /* HapticsBridge.swift */; };
+		7D5A010100000000000000BA /* VolumeSliderPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D5A010100000000000000AC /* VolumeSliderPicker.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -93,6 +96,9 @@
 		7D5A010100000000000000A5 /* SyncActivityBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncActivityBridge.swift; sourceTree = "<group>"; };
 		7D5A010100000000000000A8 /* OutputRoutePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutputRoutePicker.swift; sourceTree = "<group>"; };
 		7D5A010100000000000000A9 /* SecretsBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecretsBridge.swift; sourceTree = "<group>"; };
+		7D5A010100000000000000AA /* ReduceMotionBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReduceMotionBridge.swift; sourceTree = "<group>"; };
+		7D5A010100000000000000AB /* HapticsBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HapticsBridge.swift; sourceTree = "<group>"; };
+		7D5A010100000000000000AC /* VolumeSliderPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeSliderPicker.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -180,6 +186,9 @@
 				7D5A010100000000000000A5 /* SyncActivityBridge.swift */,
 				7D5A010100000000000000A8 /* OutputRoutePicker.swift */,
 				7D5A010100000000000000A9 /* SecretsBridge.swift */,
+				7D5A010100000000000000AA /* ReduceMotionBridge.swift */,
+				7D5A010100000000000000AB /* HapticsBridge.swift */,
+				7D5A010100000000000000AC /* VolumeSliderPicker.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
@@ -376,6 +385,9 @@
 				7D5A010100000000000000B1 /* SyncActivityAttributes.swift in Sources */,
 				7D5A010100000000000000B6 /* OutputRoutePicker.swift in Sources */,
 				7D5A010100000000000000B7 /* SecretsBridge.swift in Sources */,
+				7D5A010100000000000000B8 /* ReduceMotionBridge.swift in Sources */,
+				7D5A010100000000000000B9 /* HapticsBridge.swift in Sources */,
+				7D5A010100000000000000BA /* VolumeSliderPicker.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
