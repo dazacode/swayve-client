@@ -67,9 +67,27 @@ class NativePlayerStateRelay {
 
   final PlayerController _player;
 
+  /// The last `visible` actually relayed, so the log below records the two
+  /// transitions that matter rather than one line per position tick.
+  bool? _lastVisible;
+
   void _playerChanged() {
     try {
       final track = _player.current;
+      // Whether Dart believes a track is loaded is the first fork in "why is
+      // the mini player not showing", and it is the half a native geometry
+      // report cannot answer. `Log.info`, not `Log.debug`: the report somebody
+      // sends after seeing the bug is the one that will not have had verbose
+      // logging turned on.
+      final visible = track != null;
+      if (visible != _lastVisible) {
+        _lastVisible = visible;
+        Log.info(
+          LogSubsystem.playback,
+          'Relaying mini player visibility to native',
+          data: {'visible': visible, 'title': track?.title ?? ''},
+        );
+      }
       unawaited(
         _channel
             .invokeMethod<void>('updateState', <String, Object?>{

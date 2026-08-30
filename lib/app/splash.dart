@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../core/audio/launch_sting.dart';
+import '../core/native/chrome_bridge.dart';
 import '../design/brand/swayve_mark.dart';
 
 /// The launch animation, and the rule about when it is allowed to leave.
@@ -92,6 +93,19 @@ class _SplashGateState extends State<SplashGate>
     if (_started) return;
     _started = true;
 
+    // The native tab bar is not Flutter's to stack under this overlay — it is
+    // a `UITabBarController` drawn by UIKit above everything the engine
+    // renders, so "in front of everything" is not something this widget can
+    // achieve by being painted last. It has to ask.
+    //
+    // `ChromeBridge.holdForBoot` already keeps the bar away from launch, and
+    // it is not enough on its own: this gate is an overlay *over* the shell,
+    // built at the same time so the app can warm up behind the animation — so
+    // `MobileShell` mounts, quite correctly reports that its four tabs now
+    // exist, and releases that hold while the logo is still on screen. This
+    // entry is the splash's own, and it outlives the shell's release.
+    ChromeBridge.enter(this, ChromePresentationKind.immersive);
+
     // "Reduce motion" is not a request for a faster animation, it is a request
     // for no animation, and this is the one screen in the app whose entire
     // content is movement. So it keeps the brand — a moment of Signal Blue with
@@ -127,6 +141,10 @@ class _SplashGateState extends State<SplashGate>
 
   @override
   void dispose() {
+    // Safety net for the paths that never reach the exit's completion — a
+    // rebuild that swaps this gate out, a hot restart. Leaving a stale entry
+    // behind would hide the tab bar for the rest of the process.
+    ChromeBridge.leave(this);
     _ceiling?.cancel();
     _intro.dispose();
     _exit.dispose();
@@ -160,6 +178,9 @@ class _SplashGateState extends State<SplashGate>
     // a finished mark before dissolving it would be a jump on exactly the
     // device least able to hide one.
     _exit.forward().whenComplete(() {
+      // Released as the dissolve finishes rather than when it starts, so the
+      // bar arrives into the app rather than appearing through the logo.
+      ChromeBridge.leave(this);
       if (mounted) setState(() => _gone = true);
     });
   }

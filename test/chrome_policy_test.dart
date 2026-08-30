@@ -290,6 +290,31 @@ void main() {
     expect(lastState(), 'normal');
   });
 
+  testWidgets('the splash keeps the chrome away after the shell releases the '
+      'boot hold', (tester) async {
+    // The sequence that put a tab bar over the launch animation on a device.
+    // `SplashGate` is an overlay *over* the shell, built at the same time so
+    // the app can warm up behind it — so `MobileShell` mounts and quite
+    // correctly reports that its four tabs exist, releasing the boot hold,
+    // while the logo is still on screen. The splash holding an entry of its
+    // own is what survives that.
+    //
+    // It cannot be solved by painting order: the native tab bar is a
+    // `UITabBarController` drawn by UIKit above everything Flutter renders.
+    final splash = Object();
+    final shell = Object();
+
+    ChromeBridge.holdForBoot();
+    ChromeBridge.enter(splash, ChromePresentationKind.immersive);
+    expect(lastState(), 'hidden');
+
+    ChromeBridge.shellMounted(shell);
+    expect(lastState(), 'hidden');
+
+    ChromeBridge.leave(splash);
+    expect(lastState(), 'normal');
+  });
+
   testWidgets('entries are released by identity, not by arrival order', (
     tester,
   ) async {

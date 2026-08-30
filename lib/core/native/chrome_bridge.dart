@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../diagnostics/log.dart';
+import '../diagnostics/log_event.dart';
+
 /// How much of the screen a presentation claims, in the order that decides
 /// which one wins when more than one is open at once — see [ChromeBridge]'s
 /// own doc comment for why that can happen.
@@ -130,11 +133,28 @@ abstract final class ChromeBridge {
     if (_handlerInstalled) return;
     _handlerInstalled = true;
     _channel.setMethodCallHandler((call) async {
-      if (call.method == 'chromeInset') {
-        final value = (call.arguments as num?)?.toDouble() ?? 0;
-        // Guarded rather than assigned blindly: `ValueNotifier` notifies on
-        // every set, and native re-publishes on each layout pass.
-        if (value != chromeInset.value) chromeInset.value = value;
+      switch (call.method) {
+        case 'chromeInset':
+          final value = (call.arguments as num?)?.toDouble() ?? 0;
+          // Guarded rather than assigned blindly: `ValueNotifier` notifies on
+          // every set, and native re-publishes on each layout pass.
+          if (value != chromeInset.value) chromeInset.value = value;
+        case 'chromeDebug':
+          // Native geometry, into the app's own log so it reaches Diagnostics
+          // and the on-device log viewer. There is no Xcode on the machine
+          // this is developed on, so without this the only way to reason about
+          // where the native tab bar actually is, is to measure a photograph
+          // of a phone — which is how the same layout bug got misdiagnosed
+          // more than once.
+          //
+          // `Log.info` rather than `Log.debug`: `Log.debug` is a silent no-op
+          // unless verbose logging is on, and a report somebody sends after
+          // seeing the bug is exactly the report that will not have had it on.
+          final fields = (call.arguments as Map?)?.map(
+                (key, value) => MapEntry(key.toString(), value),
+              ) ??
+              const <String, Object?>{};
+          Log.info(LogSubsystem.ui, 'Native chrome geometry', data: fields);
       }
     });
   }

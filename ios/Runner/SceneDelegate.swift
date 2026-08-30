@@ -282,10 +282,26 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
     // nothing. The accessory was on screen the whole time, sixty-four points
     // tall and completely empty.
     tabBarController.addChild(accessoryVC)
-    let contentView = accessoryVC.view!
+
+    // The Flutter surface goes *inside* a box that can answer for its own
+    // size, rather than being handed to `UITabAccessory` directly. A
+    // `FlutterView` has no intrinsic content size — Flutter's model is "give me
+    // constraints and I will fill them" — so on its own, with only a height
+    // anchor, its width was undetermined. An ambiguous Auto Layout does not
+    // throw; UIKit resolves it to something, and what it resolved it to was an
+    // accessory nobody could see. See `TabAccessoryContentView`.
+    let contentView = TabAccessoryContentView()
     contentView.backgroundColor = .clear
-    contentView.translatesAutoresizingMaskIntoConstraints = false
-    contentView.heightAnchor.constraint(equalToConstant: 64).isActive = true
+    let flutterSurface = accessoryVC.view!
+    flutterSurface.backgroundColor = .clear
+    flutterSurface.translatesAutoresizingMaskIntoConstraints = false
+    contentView.addSubview(flutterSurface)
+    NSLayoutConstraint.activate([
+      flutterSurface.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+      flutterSurface.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+      flutterSurface.topAnchor.constraint(equalTo: contentView.topAnchor),
+      flutterSurface.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+    ])
     accessoryViewController = accessoryVC
     // Touches inside the mini player have to survive the container's
     // pass-through filter, which returns `nil` for everything that isn't
@@ -388,6 +404,67 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
       bottom = measuredChromeHeight(tabBarController, in: container)
     }
     chromeCoordinator?.publishInset(bottom)
+    reportChromeGeometry("inset")
+  }
+
+  /// Everything about the native chrome's real geometry, in one line, sent to
+  /// Dart's log so it can be read off a device without Xcode.
+  ///
+  /// The fields are chosen to answer the questions that have actually come up,
+  /// rather than to be exhaustive: where the bar really is (`tabBar`), whether
+  /// its items are laid out across the width it was given (`itemWidths`),
+  /// whether the accessory exists and has a non-zero size (`accessory`), what
+  /// the window thinks its safe area is (`windowSafeBottom`), and what all of
+  /// that added up to (`published`). A bar whose `tabBar.origin.y` is far above
+  /// `container.height - windowSafeBottom` is floating; an `accessory` of zero
+  /// width is an accessory nobody can see.
+  @available(iOS 26.0, *)
+  private func reportChromeGeometry(_ reason: String) {
+    guard let tabBarController = tabBarControllerForAccessory,
+          let container = chromeContainer
+    else { return }
+
+    let bar = tabBarController.tabBar
+    let barInContainer = bar.convert(bar.bounds, to: container)
+    var fields: [String: Any] = [
+      "reason": reason,
+      "container": describe(container.bounds),
+      "windowSafeBottom": round(container.window?.safeAreaInsets.bottom ?? -1),
+      "tabBar": describe(barInContainer),
+      "tabBarHidden": tabBarController.isTabBarHidden,
+      "tabCount": tabBarController.viewControllers?.count ?? 0,
+      "chromeState": chromeCoordinator?.currentState ?? "?",
+      "minimized": chromeCoordinator?.isMinimized ?? false,
+      "measuredChrome": round(measuredChromeHeight(tabBarController, in: container)),
+    ]
+
+    // Where each tab item actually landed. The bar being wider than the span
+    // its items occupy is what "the buttons aren't centred" looks like from
+    // here, and it is not something a screenshot can be measured for reliably.
+    if let items = bar.items {
+      fields["itemCount"] = items.count
+    }
+    let itemFrames = bar.subviews
+      .filter { NSStringFromClass(type(of: $0)).contains("ButtonBar") == false }
+      .filter { $0.bounds.width > 0 && $0.bounds.height > 0 }
+      .map { round($0.frame.minX) }
+    fields["barSubviewOriginsX"] = itemFrames
+
+    if tabBarController.bottomAccessory != nil, let accessory = accessoryViewController?.view {
+      fields["accessory"] = describe(accessory.convert(accessory.bounds, to: container))
+      fields["accessoryInWindow"] = accessory.window != nil
+    } else {
+      fields["accessory"] = "none"
+    }
+    chromeCoordinator?.debugReport(fields)
+  }
+
+  private func describe(_ rect: CGRect) -> String {
+    "\(round(rect.origin.x)),\(round(rect.origin.y)) \(round(rect.width))x\(round(rect.height))"
+  }
+
+  private func round(_ value: CGFloat) -> Double {
+    (value * 10).rounded() / 10
   }
 
   /// Takes the tab bar row away while leaving the mini-player accessory

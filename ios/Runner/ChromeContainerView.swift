@@ -82,4 +82,45 @@ final class ChromeContainerView: UIView {
     super.safeAreaInsetsDidChange()
     onLayoutChanged?()
   }
+
+  /// The first moment any of this is actually knowable.
+  ///
+  /// `installNativeTabBar` runs inside `scene(_:willConnectTo:options:)`, and
+  /// everything it measures there is measured before the view is in a window —
+  /// so the safe area is zero, and the tab bar has laid out against a size it
+  /// is about to be given a different one of. Re-reporting here is what turns
+  /// the install-time guess into the real number.
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    onLayoutChanged?()
+  }
+}
+
+/// The box the mini player's Flutter surface sits in, inside `UITabAccessory`.
+///
+/// It exists to answer one question UIKit asks and a `FlutterView` cannot: how
+/// tall is this, and how wide does it want to be?
+///
+/// `UITabAccessory(contentView:)` puts its content into an Auto Layout
+/// hierarchy, and a `FlutterViewController`'s view has no intrinsic content
+/// size at all — Flutter's whole layout model is "you tell me the constraints
+/// and I fill them", which is the exact opposite of what a view being asked to
+/// size itself has to do. Handing that view over directly with only a height
+/// anchor on it leaves the width completely undetermined, and an ambiguous
+/// layout does not throw: UIKit resolves it to something, and what it resolved
+/// it to was an accessory nobody could see.
+///
+/// So this wrapper carries the height as a real intrinsic size and lets the
+/// width come from the accessory, which is the one participant that actually
+/// knows it. The Flutter view is then pinned to this view's edges, where it is
+/// given a size rather than asked for one — the arrangement Flutter expects
+/// everywhere else it is embedded.
+final class TabAccessoryContentView: UIView {
+  /// Matches `AppSizes.miniPlayerHeight` plus the card's own padding, which is
+  /// what `MiniPlayer` occupies on the platforms that still draw it in Dart.
+  static let contentHeight: CGFloat = 64
+
+  override var intrinsicContentSize: CGSize {
+    CGSize(width: UIView.noIntrinsicMetric, height: Self.contentHeight)
+  }
 }

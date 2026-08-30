@@ -132,6 +132,22 @@ final class ChromeCoordinator: NSObject {
     channel.invokeMethod("chromeInset", arguments: bottom)
   }
 
+  /// Sends a line of native geometry to Dart's own log, where it lands in
+  /// Diagnostics beside everything else and can be read off the device.
+  ///
+  /// There is no Xcode on the machine this app is developed on, so the only
+  /// alternative to this is inferring native layout from photographs of a
+  /// phone — which is exactly how a tab bar floating a third of the way up the
+  /// screen got diagnosed three times before the cause was found. Numbers are
+  /// cheaper than another build.
+  ///
+  /// Deliberately not throttled by value the way [publishInset] is: a reading
+  /// that has *not* changed when it should have is itself the interesting
+  /// event, and this only fires on install and on real layout changes.
+  func debugReport(_ fields: [String: Any]) {
+    channel.invokeMethod("chromeDebug", arguments: fields)
+  }
+
   private init(channel: FlutterMethodChannel, chromeView: UIView) {
     self.channel = channel
     self.chromeView = chromeView

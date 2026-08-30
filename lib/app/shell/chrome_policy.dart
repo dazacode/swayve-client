@@ -2,6 +2,8 @@ import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoModalPopupRoute;
 import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart' show ModalBottomSheetRoute;
 
+import '../../core/diagnostics/log.dart';
+import '../../core/diagnostics/log_event.dart';
 import '../../core/native/chrome_bridge.dart';
 
 /// Decides what the native tab bar should be doing for any given route, and
@@ -141,7 +143,32 @@ class ChromeRouteObserver extends NavigatorObserver {
 
   static void _enter(Route<dynamic> route) {
     final kind = ChromePolicy.kindOf(route);
+    _log('push', route, kind);
     if (kind != null) ChromeBridge.enter(route, kind);
+  }
+
+  /// Every route the app pushes, with what the policy made of it.
+  ///
+  /// One line, and it is the line that would have answered most of the
+  /// questions this policy has already been debugged for: whether a screen
+  /// that came up blank was a route at all, which navigator it went to, and
+  /// whether the chrome was told anything about it. Reading that off a
+  /// photograph of a phone is guesswork; reading it out of Diagnostics is not.
+  ///
+  /// `Log.info` rather than `Log.debug`, for the same reason the native
+  /// geometry report is: `Log.debug` is a silent no-op unless verbose logging
+  /// is on, and the report somebody sends after seeing a bug is exactly the
+  /// one that will not have had it on.
+  static void _log(String action, Route<dynamic> route, ChromePresentationKind? kind) {
+    Log.info(
+      LogSubsystem.ui,
+      'Route $action',
+      data: {
+        'route': route.runtimeType.toString(),
+        'name': route.settings.name ?? '',
+        'chrome': kind?.name ?? 'unchanged',
+      },
+    );
   }
 }
 
