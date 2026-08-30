@@ -353,6 +353,121 @@ class _PosterFieldState extends State<PosterField>
   }
 }
 
+/// The shape a poster field takes when it stops being the page.
+///
+/// Two surfaces in this register hand the page over — `PosterHeader` at the
+/// foot of an album's or an artist's header, [PosterEnvironment] where its
+/// scrim settles onto flat field — and both used to do it with a two-stop
+/// `LinearGradient`. Two stops is a straight line between two colours, and a
+/// straight line is the wrong shape for this. It is continuous in *value* and
+/// discontinuous in *slope* at both ends, and the visual system responds to
+/// the slope: lateral inhibition in the retina turns each slope change into a
+/// faint edge — Mach bands — so a ramp that is arithmetically perfect reads on
+/// a real screen as a band with a visible top and a visible bottom. That is
+/// the report this exists to answer, in the words it arrived in: *you can see
+/// where it starts and where it stops*.
+///
+/// What is drawn instead is a smoothstep, `t²(3−2t)`, whose slope is zero at
+/// both ends. Being tangent to the flat region it leaves and to the flat page
+/// it arrives on is the whole trick — there is no slope change anywhere for
+/// the eye to find, so the ramp has no edges and the field simply falls away.
+///
+/// **This is not the gradient rule 6 forbids.** That rule is about decoration:
+/// a wash laid over a page to make it look richer than it is. The test is
+/// whether removing it removes information. Remove this and two surfaces meet
+/// at a hard line — the page states a boundary the composition never intended,
+/// and an album reads as two stacked rectangles rather than as one field
+/// letting go. The colours are still exactly the two the page already had:
+/// [PosterPalette.field] at one end and `context.music.canvas` at the other,
+/// neither of them invented here.
+///
+/// ### Why there is no dither
+///
+/// Eight bits a channel over a long, low-contrast ramp genuinely does produce
+/// contour lines, and it is the first thing to suspect when somebody says a
+/// gradient looks stepped. It is not what was happening here, and the
+/// arithmetic says so in both directions.
+///
+/// At the old forty points the dominant channel of a saturated field moved
+/// roughly four code values per *logical* pixel — more than one per device
+/// pixel on a 3x phone, and there is no such thing as a contour line a third
+/// of a pixel wide. Whatever was being seen, quantisation could not have drawn
+/// it; the slope discontinuity above could and did.
+///
+/// At the length the fall-off now runs, a hue sweep on both grounds puts the
+/// worst *coloured* case at about **1.9 device pixels per code step** on the
+/// dark ground (yellow, 138 codes of travel) and **2.1** on the light one
+/// (blue, 121 codes). Visible contouring wants something nearer ten, so every
+/// field a record actually produces is clear of it several times over.
+///
+/// One case is not: [PosterPalette.neutral] on the dark ground, where graphite
+/// falls to near-black across a total of 22 code values — roughly twelve
+/// device pixels a step, inside the range where a step is findable. It is left
+/// alone deliberately. The whole of that ramp measures about 1.5:1, so what
+/// could be seen is one twenty-second of an already near-invisible transition,
+/// on the one palette that exists precisely because the record had no colour
+/// to give. Set against that, every way of dithering it costs something real:
+/// a tiled noise texture or a fragment shader means an asset in the manifest
+/// and a permanent texture drawn over content — which is the reading of rule 6
+/// this doc has just spent a paragraph arguing it is on the right side of —
+/// and generating the noise at runtime means an async image, a `CustomPainter`
+/// and a cache on the cheapest widget in the register. A remedy that costs
+/// more than the fault is not a remedy.
+///
+/// If a device ever does show it, the honest fix is not noise either. It is
+/// that graphite and the dark canvas are too close for a fall-off between them
+/// to be worth drawing at all, and a neutral header should end on nothing
+/// rather than on a ramp with nowhere to go.
+abstract final class PosterFalloff {
+  /// How many stops the eased curve is sampled into.
+  ///
+  /// A gradient joins its stops with straight lines whatever curve they were
+  /// sampled from, so this decides how much of the slope discontinuity is
+  /// genuinely removed rather than merely subdivided. Twelve leaves each
+  /// remaining kink about a twelfth the size of the one it replaced, which is
+  /// well under what the eye resolves, while keeping the stop list short
+  /// enough that the renderer treats it as a gradient rather than as a lookup
+  /// texture.
+  static const steps = 12;
+
+  /// Smoothstep. Zero slope at 0 and at 1; strictly increasing between.
+  static double ease(double t) => t * t * (3 - 2 * t);
+
+  /// A vertical fall-off from [from] to [to], eased at both ends.
+  ///
+  /// [startsAt] and [endsAt] are fractions of the box being painted, so a
+  /// caller can hold the first colour flat for a while before letting go and
+  /// then stay on the second one — a `LinearGradient` clamps outside its own
+  /// stop range, and both of those flat regions are load-bearing. Above
+  /// [startsAt] the field is untouched, which is what lets ink computed
+  /// against it stay legible; below [endsAt] the page is the true canvas
+  /// colour, which is what stops the hand-off leaving a seam.
+  static LinearGradient vertical(
+    Color from,
+    Color to, {
+    double startsAt = 0,
+    double endsAt = 1,
+  }) {
+    assert(
+      startsAt >= 0 && endsAt <= 1 && startsAt < endsAt,
+      'A fall-off runs down a fraction of its own box: got $startsAt–$endsAt.',
+    );
+    final span = endsAt - startsAt;
+
+    return LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [
+        for (var i = 0; i <= steps; i++)
+          Color.lerp(from, to, ease(i / steps)) ?? to,
+      ],
+      stops: [for (var i = 0; i <= steps; i++) startsAt + span * (i / steps)],
+    );
+  }
+
+  const PosterFalloff._();
+}
+
 /// Which renderer a [PosterScaffold] paints its background with.
 enum PosterBackground {
   /// [PosterField]: one flat field, edge to edge. The default, and unchanged

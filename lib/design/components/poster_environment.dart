@@ -7,7 +7,7 @@ import '../theme/poster_palette.dart';
 import '../tokens/app_motion.dart';
 import '../tokens/app_space.dart';
 import 'music_artwork.dart';
-import 'poster.dart' show PosterPaletteResolution;
+import 'poster.dart' show PosterFalloff, PosterPaletteResolution;
 
 /// A full-screen, artwork-derived *environment*: a heavily blurred cover
 /// behind a gradient scrim of the same [PosterPalette.field], deepening to a
@@ -134,6 +134,11 @@ class _Environment extends StatelessWidget {
   final double blurSigma;
   final Widget child;
 
+  /// How much of the blurred cover shows through at the top of the screen,
+  /// before the scrim starts closing over it. Unchanged — only the curve
+  /// between here and full opacity moved.
+  static const _scrimTop = 0.28;
+
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.sizeOf(context);
@@ -177,17 +182,21 @@ class _Environment extends StatelessWidget {
                 ),
               ),
             ),
+          // Through [PosterFalloff] rather than as three hand-placed stops.
+          // The endpoints and the distance are the ones this screen was tuned
+          // with — 0.28 alpha at the top, fully opaque field by [opaqueFrom] —
+          // and the middle is within a few percent of where the old stop at
+          // `opaqueFrom * 0.8` put it. What changes is the two kinks that
+          // triple gave it: one where the scrim started steepening and one
+          // where it arrived at flat field, each of which the eye reads as a
+          // faint horizontal edge across a screen that is meant to be
+          // atmosphere. See [PosterFalloff] for the longer version.
           DecoratedBox(
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  palette.field.withValues(alpha: 0.28),
-                  palette.field.withValues(alpha: 0.88),
-                  palette.field,
-                ],
-                stops: [0.0, opaqueFrom * 0.8, opaqueFrom],
+              gradient: PosterFalloff.vertical(
+                palette.field.withValues(alpha: _scrimTop),
+                palette.field,
+                endsAt: opaqueFrom,
               ),
             ),
           ),

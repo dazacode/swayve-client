@@ -8,7 +8,7 @@ import '../theme/poster_palette.dart';
 import '../tokens/app_motion.dart';
 import '../tokens/app_space.dart';
 import 'music_artwork.dart';
-import 'poster.dart' show PosterPaletteResolution;
+import 'poster.dart' show PosterFalloff, PosterPaletteResolution;
 
 /// A bounded, artwork-derived header that introduces a page and then lets go
 /// of it — a blurred backdrop and a gradient wash of [PosterPalette.field],
@@ -24,12 +24,20 @@ import 'poster.dart' show PosterPaletteResolution;
 /// top of a sliver list and leave the rest of the list alone; no ink anywhere
 /// below it needs to change for the hand-off to be correct.
 ///
+/// The shape of that fade is [PosterFalloff]'s, not a straight line between
+/// two colours — see that class for why a two-stop ramp is the one thing
+/// guaranteed to read as a band with a top and a bottom rather than as a
+/// field letting go of a page.
+///
 /// **Contract for callers**: everything meant to be read — the cover, the
 /// title, the metadata, the play/shuffle/like row — has to sit inside
-/// [child], which is laid out *above* the transition seam at the header's
-/// foot. That seam ([transitionHeight]) carries no content; it is the
-/// gradient's own room to fade from field to canvas, the same layout
-/// invariant [PosterEnvironment] uses in reverse.
+/// [child], which is laid out *above* the fall-off at the header's foot. That
+/// region ([transitionHeight]) carries no content; it is the gradient's own
+/// room to fade from field to canvas, the same layout invariant
+/// [PosterEnvironment] uses in reverse. Above it the field is flat and
+/// untouched, which is what keeps [PosterPalette]'s ink guarantee true — the
+/// ink is measured against `field`, and every pixel any of it is drawn on
+/// still *is* `field`.
 class PosterHeader extends StatefulWidget {
   const PosterHeader({
     required this.child,
@@ -37,7 +45,7 @@ class PosterHeader extends StatefulWidget {
     this.seed = '',
     this.fallback,
     this.blurSigma = 60,
-    this.transitionHeight = 40,
+    this.transitionHeight = AppSpace.xxxl * 2,
     super.key,
   });
 
@@ -55,8 +63,25 @@ class PosterHeader extends StatefulWidget {
   /// How hard the backdrop is blurred — see [PosterEnvironment.blurSigma].
   final double blurSigma;
 
-  /// The pure-gradient seam at the foot of the header, field to canvas. No
-  /// content may be positioned inside it; see the class doc's contract.
+  /// The room the field is given to fall away in at the foot of the header,
+  /// field to canvas. No content may be positioned inside it; see the class
+  /// doc's contract.
+  ///
+  /// It read `40` for as long as the fall-off was a two-stop ramp, and 40 was
+  /// far too little for what it was being asked to do. Set against the width
+  /// of a phone, forty points is a tenth of it: a colour travelling its
+  /// entire distance inside a strip that thin is not a field falling away, it
+  /// is an edge with a slight softness on it, which is exactly how it read —
+  /// *an abrupt, near-hard cut partway down the screen*. Distance is half the
+  /// fix and [PosterFalloff]'s eased shape is the other half; neither works
+  /// without the other, because a smooth curve compressed into forty points is
+  /// still over before the eye has accepted it as a decay, and a long linear
+  /// ramp only makes its two kinks easier to find.
+  ///
+  /// [AppSpace.xxxl] twice over: a third of the width of a phone, so the
+  /// fall-off reads as a shallow angle rather than as a line, and the same
+  /// figure on both grounds because what changes between them is which colour
+  /// the field is arriving at, not how far it has to travel to get there.
   final double transitionHeight;
 
   @override
@@ -127,6 +152,12 @@ class _Header extends StatelessWidget {
   final double transitionHeight;
   final Widget child;
 
+  /// How much of the blurred cover shows through at the very top of the
+  /// header, and how far down the header the wash has finished covering it.
+  /// Unchanged figures — only the curve between them moved.
+  static const _washTop = 0.82;
+  static const _washSettlesAt = 0.55;
+
   @override
   Widget build(BuildContext context) {
     return Stack(
@@ -175,24 +206,35 @@ class _Header extends StatelessWidget {
         // to their own height than Now Playing's full-screen environment
         // does, so without this the header would read as "a blurred photo"
         // rather than as "the record's colour introducing the page".
+        //
+        // Through [PosterFalloff] rather than as two stops for the same
+        // reason the seam below is: this one is a long, low-contrast ramp —
+        // an eighteen-percent alpha change spread over half a tall header —
+        // which is the shape a linear interpolation shows its ends on most
+        // clearly. The blurred cover underneath hides some of that, but the
+        // point at which the wash becomes fully opaque was still findable on
+        // a plain sleeve, and it does not want to be.
         Positioned.fill(
           child: DecoratedBox(
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  palette.field.withValues(alpha: 0.82),
-                  palette.field,
-                ],
-                stops: const [0.0, 0.55],
+              gradient: PosterFalloff.vertical(
+                palette.field.withValues(alpha: _washTop),
+                palette.field,
+                endsAt: _washSettlesAt,
               ),
             ),
           ),
         ),
-        // The seam: field to canvas, confined to [transitionHeight] at the
+        // The fall-off: field to canvas, confined to [transitionHeight] at the
         // very foot of the header. Nothing in [child] may reach into this —
         // see the class doc's contract — so ink never has to travel with it.
+        //
+        // It ends on `canvas` read live from the ground, which is the same
+        // colour the scaffold under this header is painted in, so there is no
+        // hand-off and nothing to line up: the last row of the gradient and
+        // the first row of the page are the same value on either ground. A
+        // fall-off that stopped a few percent short would put a seam exactly
+        // where this widget exists to remove one.
         Positioned(
           left: 0,
           right: 0,
@@ -200,11 +242,7 @@ class _Header extends StatelessWidget {
           height: transitionHeight,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [palette.field, canvas],
-              ),
+              gradient: PosterFalloff.vertical(palette.field, canvas),
             ),
           ),
         ),
