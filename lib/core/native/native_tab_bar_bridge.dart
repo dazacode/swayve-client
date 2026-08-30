@@ -51,8 +51,8 @@ abstract final class NativeTabBarBridge {
   }
 
   /// Called by the current shell's `initState` to learn when a person taps
-  /// the *native* tab bar directly — one of iOS 26's three placeholder tabs,
-  /// or the real Flutter one, per `SceneDelegate.swift`'s own doc comment.
+  /// the *native* tab bar directly — one of iOS 26's four blank tabs, per
+  /// `SceneDelegate.swift`'s own doc comment.
   ///
   /// `owner` should be the calling `State` itself, exactly as callers pass
   /// themselves to `ShellNavigation.register`. The method-call handler is

@@ -5,24 +5,30 @@ import UIKit
 /// Keeps the native `UITabBar`'s highlighted item and Flutter's own
 /// `MobileShell._index` pointed at the same tab, in both directions.
 ///
-/// This exists because of one constraint that shapes all of
-/// `SceneDelegate.swift`'s iOS 26 tab bar: there is only one real
-/// `FlutterViewController` in the whole app, so only one of the tab bar's
-/// four slots can ever show real content — the other three are empty,
-/// inert placeholders that exist solely to carry a `UITabBarItem`. Tapping
-/// one of them still has to *feel* like switching to a real tab, so
-/// `SceneDelegate` snaps `selectedViewController` straight back to the one
-/// real Flutter surface every time (see its `UITabBarControllerDelegate`
-/// conformance) and relies on this bridge to tell Flutter which tab was
-/// actually tapped, so `MobileShell`'s `IndexedStack` can show the matching
-/// page underneath. Without this channel the tab bar row would change but
-/// the content never would.
+/// All four of `SceneDelegate`'s tabs are blank placeholder view controllers
+/// — see its own doc comment for why, and for the real, confirmed crash
+/// (`NSInternalInconsistencyException`: *"Directly modifying a tab bar
+/// managed by a tab bar controller is not allowed"*) that an earlier design
+/// hit by trying to move the tab bar's highlight without also moving its
+/// content. Because none of the four tabs hold real content, this bridge is
+/// free to use `UITabBarController`'s own supported `selectedIndex` setter in
+/// both directions — moving between four equally blank views has nothing
+/// visible to protect, so the highlight and the "content" (nothing) can move
+/// together exactly the way `UITabBarController` expects, with no need to
+/// touch `UITabBar` directly at all. The one real Flutter surface lives
+/// entirely outside this controller now (see `SceneDelegate`'s own doc
+/// comment), so nothing here has any content to keep in sync — only Flutter's
+/// own `IndexedStack`, on the Dart side, does that.
 ///
-/// The reverse direction exists for the same reason `MobileShell`'s own
-/// Dart-drawn tab bar still works today: when Flutter changes tab on its
-/// own (a tap on the Dart bar, or `ShellNavigation.goToTab` from a deep
-/// link), native's highlighted item has to follow along cosmetically even
-/// though the real content never moves off the one Flutter view controller.
+/// Native → Dart: `SceneDelegate.tabBarController(_:didSelect:)` calls
+/// [notifyTabSelected] whenever a person taps the bar, so `MobileShell` can
+/// show the matching page.
+///
+/// Dart → native: [setSelectedIndex] exists for the same reason
+/// `MobileShell`'s own (now retired) Dart-drawn tab bar used to keep native in
+/// sync — when Flutter changes tab on its own (`ShellNavigation.goToTab` from
+/// a deep link, or a freshly (re)mounted shell catching native up to its real
+/// starting index), native's highlighted item has to follow along.
 final class NativeTabBarBridge: NSObject {
   static let channelName = "dev.seanmusic.music_sync/native_tab_bar"
 
@@ -89,22 +95,38 @@ final class NativeTabBarBridge: NSObject {
     }
   }
 
-  /// Moves the tab bar's highlighted item to `index`, purely cosmetically.
+  /// Moves the tab bar's highlighted item to `index`.
   ///
-  /// Goes straight at `UITabBar.selectedItem` rather than through
-  /// `UITabBarController.selectedIndex`/`selectedViewController` — both of
-  /// which would actually swap the visible view controller to one of the
-  /// three empty placeholders. Apple's own documentation for
-  /// `UITabBarDelegate.tabBar(_:didSelect:)` says that method "is not
-  /// called when you set the selected item programmatically", so setting
-  /// `selectedItem` directly is also what keeps this call from looping back
-  /// into `SceneDelegate`'s `UITabBarControllerDelegate` callback as if a
-  /// person had tapped the bar again.
+  /// Goes through `UITabBarController.selectedIndex` — the controller's own
+  /// supported way to change its selection — never `UITabBar.selectedItem`
+  /// directly, which UIKit forbids once a tab bar belongs to a controller
+  /// (see this file's own doc comment for the real crash that taught this
+  /// the hard way). Apple's documentation for
+  /// `UITabBarControllerDelegate.tabBarController(_:didSelect:)` states it
+  /// "is not called when your code changes the tab bar contents
+  /// programmatically", so this cannot loop back into `SceneDelegate`'s
+  /// delegate callback as if a person had tapped the bar again — no
+  /// re-entrancy guard is needed for that reason.
+  ///
+  /// Still wrapped in `RunCatchingObjCException` (`ExceptionCatcher.h`/`.m`):
+  /// this is API surface — a real `UITabBarController` composited with a real
+  /// `bottomAccessory` — that no prior example anywhere has exercised, on a
+  /// pre-release OS, and Swift's own `do`/`catch` cannot see an `NSException`
+  /// at all. A cosmetic highlight that occasionally fails to move is a
+  /// rendering detail; a process that aborts over it is not an acceptable
+  /// trade for either, and this class would rather stay defensive here than
+  /// assume the one bug already found and fixed was the only one there was
+  /// to find.
   private func setSelectedIndex(_ index: Int) {
-    guard let items = tabBarController?.tabBar.items,
-          index >= 0, index < items.count
+    guard let tabBarController,
+          let count = tabBarController.viewControllers?.count,
+          index >= 0, index < count,
+          tabBarController.selectedIndex != index
     else { return }
-    tabBarController?.tabBar.selectedItem = items[index]
+
+    if let failure = RunCatchingObjCException({ tabBarController.selectedIndex = index }) {
+      print("NativeTabBarBridge.setSelectedIndex(\(index)) failed: \(failure)")
+    }
   }
 
   /// Tells Flutter which tab a person actually tapped, so `MobileShell` can
