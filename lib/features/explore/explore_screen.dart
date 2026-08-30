@@ -635,195 +635,192 @@ class _ExploreScreenState extends State<ExploreScreen> {
       (catalog) => catalog.hasMoreResults,
     );
 
-    return SafeArea(
-      bottom: false,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              gutter,
-              AppSpace.lg,
-              gutter,
-              AppSpace.md,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('Explore', style: AppType.heading),
-                const SizedBox(height: AppSpace.md),
-                Row(
-                  children: [
-                    Expanded(
-                      child: AppSearchField(
-                        controller: _controller,
-                        focusNode: _focus,
-                        // Every library at once, which is what the field does —
-                        // so the placeholder says "your music" rather than
-                        // naming a machine.
-                        hint: 'Search your music',
-                        onChanged: _onChanged,
-                        onSubmitted: _submit,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpace.xs),
-                    // One control, beside the field, for every question the
-                    // pill row does not ask. It carries no count and no dot:
-                    // the chips below already say what is narrowing and are one
-                    // tap from undoing it, and a badge here would be the same
-                    // fact stated a second time in a place it cannot be acted
-                    // on.
-                    _FilterButton(
-                      narrowed: _filters.isNarrowed,
-                      onTap: _openFilters,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
+    return WatchingScroll(
+      reachAhead: _reachAhead,
+      // Outside the page rather than around the results, and both halves of
+      // that are forced.
+      //
+      // Outside, because the scrollable is now [AppPage]'s own
+      // `CustomScrollView` — the results are slivers inside it. A listener
+      // spliced in among those slivers would sit *below* the `Scrollable` that
+      // emits the notifications, and they travel upwards, so it would never
+      // hear one.
+      //
+      // Unconditional, with the query checked in the callback instead. This
+      // used to wrap only the results, which meant the first keystroke swapped
+      // the widget at that position — harmless while the header above it was
+      // fixed, and not harmless now that the same subtree carries the search
+      // field: a different widget type at the root of the page rebuilds the
+      // field from scratch at the exact moment somebody is typing into it.
+      onReachedEnd: () {
+        if (!hasQuery) return;
+        unawaited(context.read<PluginCatalog>().searchMore());
+      },
+      child: AppPage(
+        title: 'Explore',
+        // In the navigation bar's own bottom slot rather than in a block
+        // pinned above the results, which is the whole of this screen's
+        // rewrite. The field collapses as the answers are read and comes back
+        // on the way up; before, a small phone with the keyboard open spent a
+        // third of its viewport on chrome before the first result.
+        searchField: AppSearchField(
+          controller: _controller,
+          focusNode: _focus,
+          // Every library at once, which is what the field does — so the
+          // placeholder says "your music" rather than naming a machine.
+          hint: 'Search your music',
+          onChanged: _onChanged,
+          onSubmitted: _submit,
+        ),
+        // One control, beside the field, for every question the pill row does
+        // not ask. It carries no count and no dot: the chips below already say
+        // what is narrowing and are one tap from undoing it, and a badge here
+        // would be the same fact stated a second time in a place it cannot be
+        // acted on.
+        actions: [
+          _FilterButton(narrowed: _filters.isNarrowed, onTap: _openFilters),
+        ],
+        // Every sliver below already carries the gutter in its own padding —
+        // the three bodies because their rows sit 8pt in from it, the three
+        // boxes above them because they line up with those rows. A page-wide
+        // inset on top of that would indent the whole screen twice.
+        padBody: false,
+        slivers: [
           // Drawn only over a search. The narrowing persists while somebody
           // browses — losing it between two searches would be the worse bug —
           // but the browse view below is not filtered by it, and a row of chips
           // over shelves they do not describe would be a caption on the wrong
           // photograph.
           if (hasQuery)
-            Padding(
-              padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.xs),
-              child: ActiveFilterChips(
-                filters: _filters,
-                sources: search.sources,
-                onChanged: _applyFilters,
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.xs),
+                child: ActiveFilterChips(
+                  filters: _filters,
+                  sources: search.sources,
+                  onChanged: _applyFilters,
+                ),
               ),
             ),
           if (hasQuery && results.isNotEmpty)
-            Padding(
-              padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.md),
-              child: _FilterBar(
-                selected: _filter,
-                onSelect: (next) => _applyFilters(
-                  _filters.copyWith(
-                    contentTypes: next.contentType == null
-                        ? const {}
-                        : {next.contentType!},
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.md),
+                child: _FilterBar(
+                  selected: _filter,
+                  onSelect: (next) => _applyFilters(
+                    _filters.copyWith(
+                      contentTypes: next.contentType == null
+                          ? const {}
+                          : {next.contentType!},
+                    ),
                   ),
                 ),
               ),
             ),
           if (hasQuery && (!results.isSettled || results.failures.isNotEmpty))
-            Padding(
-              padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.md),
-              child: _SourceSearchNote(
-                stillAnswering: results.stillAnswering,
-                failures: results.failures,
-                sources: search.sources,
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.md),
+                child: _SourceSearchNote(
+                  stillAnswering: results.stillAnswering,
+                  failures: results.failures,
+                  sources: search.sources,
+                ),
               ),
             ),
-          Expanded(
-            child: hasQuery
-                ? WatchingScroll(
-                    reachAhead: _reachAhead,
-                    onReachedEnd: () =>
-                        unawaited(context.read<PluginCatalog>().searchMore()),
-                    child: UnifiedResultsView(
-                      results: results,
-                      contentType: _filter.contentType,
-                      // Selected on the value rather than watched: the
-                      // preference changes about once in the life of an
-                      // install, and a `watch` here would put a second
-                      // subscription on this screen for a value that never
-                      // moves.
-                      titleDisplay:
-                          context.select<TitleDisplayController, TitleDisplay>(
-                        (titles) => titles.mode,
+          if (hasQuery)
+            UnifiedResultsView.sliver(
+              results: results,
+              contentType: _filter.contentType,
+              // Selected on the value rather than watched: the preference
+              // changes about once in the life of an install, and a `watch`
+              // here would put a second subscription on this screen for a
+              // value that never moves.
+              titleDisplay:
+                  context.select<TitleDisplayController, TitleDisplay>(
+                (titles) => titles.mode,
+              ),
+              onSeeAll: (type) => _applyFilters(
+                _filters.copyWith(contentTypes: {type}),
+              ),
+              // The empty set, and only the empty set. Null is every source
+              // and never reaches this.
+              noSourcesSelected: _filters.sourceIds?.isEmpty ?? false,
+              onSelectAllSources: () => _applyFilters(
+                _filters.copyWith(clearSourceIds: true),
+              ),
+              // A search that came up empty while a library is hidden has two
+              // possible explanations and the screen knows which ones apply,
+              // so it says the second one out loud. Offered only here and not
+              // under every search: a result set with matches in it is not
+              // being explained by anything.
+              noMatchesMessage: noMatchesMessage,
+              noMatchesActionLabel: hidden.isEmpty
+                  ? null
+                  : hidden.length == 1
+                      ? 'Show ${hidden.single.name}'
+                      : 'Show hidden libraries',
+              onNoMatchesAction:
+                  hidden.isEmpty ? null : () => _showAll(hidden, mobile),
+              footerSlivers: [
+                // The foot of the answer, and the one part of paging that did
+                // not move to the coordinator: a plugin's own answer arrives a
+                // page at a time and the catalogue is still what holds the
+                // cursor into it.
+                //
+                // The button is not a fallback for a scroll that failed to
+                // fire — it is the answer to the case the scroll cannot cover.
+                // A first page that fits the screen produces no scroll at all,
+                // so nothing would ever reach the end of it, and the reader
+                // would be looking at five results with no way to learn there
+                // are forty more.
+                //
+                // Nothing is drawn once the answer is exhausted. The end of
+                // the list is the end of the list, and a line saying so is a
+                // line under every search somebody scrolls to the bottom of.
+                if (loadingMore || hasMore)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        gutter,
+                        AppSpace.md,
+                        gutter,
+                        0,
                       ),
-                      onSeeAll: (type) => _applyFilters(
-                        _filters.copyWith(contentTypes: {type}),
-                      ),
-                      // The empty set, and only the empty set. Null is every
-                      // source and never reaches this.
-                      noSourcesSelected: _filters.sourceIds?.isEmpty ?? false,
-                      onSelectAllSources: () => _applyFilters(
-                        _filters.copyWith(clearSourceIds: true),
-                      ),
-                      // A search that came up empty while a library is hidden
-                      // has two possible explanations and the screen knows
-                      // which ones apply, so it says the second one out loud.
-                      // Offered only here and not under every search: a result
-                      // set with matches in it is not being explained by
-                      // anything.
-                      noMatchesMessage: noMatchesMessage,
-                      noMatchesActionLabel: hidden.isEmpty
-                          ? null
-                          : hidden.length == 1
-                              ? 'Show ${hidden.single.name}'
-                              : 'Show hidden libraries',
-                      onNoMatchesAction:
-                          hidden.isEmpty ? null : () => _showAll(hidden, mobile),
-                      footerSlivers: [
-                        // The foot of the answer, and the one part of paging
-                        // that did not move to the coordinator: a plugin's own
-                        // answer arrives a page at a time and the catalogue is
-                        // still what holds the cursor into it.
-                        //
-                        // The button is not a fallback for a scroll that failed
-                        // to fire — it is the answer to the case the scroll
-                        // cannot cover. A first page that fits the screen
-                        // produces no scroll at all, so nothing would ever reach
-                        // the end of it, and the reader would be looking at five
-                        // results with no way to learn there are forty more.
-                        //
-                        // Nothing is drawn once the answer is exhausted. The end
-                        // of the list is the end of the list, and a line saying
-                        // so is a line under every search somebody scrolls to
-                        // the bottom of.
-                        if (loadingMore || hasMore)
-                          SliverToBoxAdapter(
-                            child: Padding(
-                              padding: EdgeInsets.fromLTRB(
-                                gutter,
-                                AppSpace.md,
-                                gutter,
-                                0,
+                      child: Center(
+                        child: loadingMore
+                            ? const AdaptiveSpinner(size: 18)
+                            : AppButton(
+                                label: 'Load more',
+                                variant: AppButtonVariant.secondary,
+                                onPressed: () => unawaited(
+                                  context.read<PluginCatalog>().searchMore(),
+                                ),
                               ),
-                              child: Center(
-                                child: loadingMore
-                                    ? const AdaptiveSpinner(size: 18)
-                                    : AppButton(
-                                        label: 'Load more',
-                                        variant: AppButtonVariant.secondary,
-                                        onPressed: () => unawaited(
-                                          context
-                                              .read<PluginCatalog>()
-                                              .searchMore(),
-                                        ),
-                                      ),
-                              ),
-                            ),
-                          ),
-                      ],
+                      ),
                     ),
-                  )
-                : showRecents
-                    ? _RecentSearches(
-                        recents: _recents,
-                        onSelect: _runSearch,
-                        onClear: _clearRecents,
-                      )
-                    : _Browse(
-                        // Passed rather than read again inside, so that the one
-                        // frame this screen builds describes one consistent
-                        // moment.
-                        reachableLibraryCount: mobile.reachableLibraryCount,
-                        hiddenCount: hidden.length,
-                        genres: _genresOf(source),
-                        browsablePlugins: browsablePlugins,
-                        section: _browseSection,
-                        onSelectSection: (next) =>
-                            setState(() => _browseSection = next),
-                      ),
-          ),
+                  ),
+              ],
+            )
+          else if (showRecents)
+            _RecentSearches(
+              recents: _recents,
+              onSelect: _runSearch,
+              onClear: _clearRecents,
+            )
+          else
+            _Browse(
+              // Passed rather than read again inside, so that the one frame
+              // this screen builds describes one consistent moment.
+              reachableLibraryCount: mobile.reachableLibraryCount,
+              hiddenCount: hidden.length,
+              genres: _genresOf(source),
+              browsablePlugins: browsablePlugins,
+              section: _browseSection,
+              onSelectSection: (next) =>
+                  setState(() => _browseSection = next),
+            ),
         ],
       ),
     );
@@ -1150,10 +1147,11 @@ class _BrowseSection {
 /// What Explore shows when nothing has been typed: a way to see and add
 /// sources, then the music itself.
 ///
-/// Deliberately one scroll view rather than a screen of panels, the same as
-/// it always was — but the panel this used to spend most of its height on,
-/// the list of every library, is now the one-line [_LibrariesSummaryRow]
-/// below. What replaced that height is music: this phone's own shelves plus
+/// Deliberately one continuous run rather than a screen of panels, the same as
+/// it always was — slivers now, in the page's own scroll rather than in a
+/// scroll view of this widget's — but the panel this used to spend most of its
+/// height on, the list of every library, is now the one-line
+/// [_LibrariesSummaryRow] below. What replaced that height is music: this phone's own shelves plus
 /// one shelf per plugin that publishes a catalogue, entirely data-driven —
 /// nothing here is written about a particular plugin by name, so the shape of
 /// this screen does not change whether none are installed or several are.
@@ -1271,7 +1269,13 @@ class _Browse extends StatelessWidget {
     final showsAll = selected == _BrowseSection.all;
     bool shows(_BrowseSection candidate) => showsAll || selected == candidate;
 
-    return CustomScrollView(
+    // A group rather than a scroll view of its own: the page above holds the
+    // scroll now, and these shelves are a run inside it. Staying a widget —
+    // rather than a `List<Widget>` the screen splices in — is what keeps the
+    // `watch` above scoped to this element. Spread into [ExploreScreen]'s own
+    // build, every browse finishing on any plugin would rebuild the whole
+    // screen, search field included.
+    return SliverMainAxisGroup(
       slivers: [
         SliverPadding(
           padding: rowPadding,
@@ -1633,6 +1637,9 @@ class _GenreRow extends StatelessWidget {
 }
 
 /// What the field offers once it has the caret and nothing has been typed.
+///
+/// A sliver, like the two bodies it alternates with — the scroll belongs to the
+/// page above, not to whichever of the three is currently drawn in it.
 class _RecentSearches extends StatelessWidget {
   const _RecentSearches({
     required this.recents,
@@ -1648,7 +1655,7 @@ class _RecentSearches extends StatelessWidget {
   Widget build(BuildContext context) {
     final gutter = Layout.gutter(Layout.of(context));
 
-    return CustomScrollView(
+    return SliverMainAxisGroup(
       slivers: [
         SliverPadding(
           padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.xs),

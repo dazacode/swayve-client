@@ -64,7 +64,36 @@ class UnifiedResultsView extends StatelessWidget {
     this.queueTitle = 'Search results',
     this.titleDisplay = TitleDisplay.original,
     super.key,
-  });
+  }) : _asSliver = false;
+
+  /// The same results as one sliver, for a page that already owns the scroll
+  /// view they belong in.
+  ///
+  /// Explore's results now sit among [AppPage]'s own slivers, under a
+  /// navigation bar that collapses as they are read — so a `CustomScrollView`
+  /// of this file's own would be a second scrollable nested inside the page's,
+  /// with its own offset, its own bounce and its own idea of where the bottom
+  /// is. The desktop's Search screen still hands this widget a box to fill and
+  /// still gets the default constructor; nothing above the two differs beyond
+  /// which of them is holding the scroll.
+  const UnifiedResultsView.sliver({
+    required this.results,
+    required this.contentType,
+    required this.onSeeAll,
+    required this.noSourcesSelected,
+    required this.onSelectAllSources,
+    required this.noMatchesMessage,
+    this.noMatchesActionLabel,
+    this.onNoMatchesAction,
+    this.footerSlivers = const [],
+    this.queueTitle = 'Search results',
+    this.titleDisplay = TitleDisplay.original,
+    super.key,
+  }) : _asSliver = true;
+
+  /// Whether to yield one sliver or a scroll view of its own. See
+  /// [UnifiedResultsView.sliver].
+  final bool _asSliver;
 
   final UnifiedSearchResults results;
 
@@ -124,31 +153,56 @@ class UnifiedResultsView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final slivers = _slivers(context);
+    return _asSliver
+        ? SliverMainAxisGroup(slivers: slivers)
+        : CustomScrollView(slivers: slivers);
+  }
+
+  /// One of the empty states, given the height to centre itself in.
+  ///
+  /// `hasScrollBody: false` is load-bearing: [EmptyState] is a `Center` inside
+  /// a `SingleChildScrollView`, and an unbounded sliver would let it collapse
+  /// to its intrinsic height and stop centring. False gives it the viewport
+  /// below whatever precedes it, and still lets it scroll when the words are
+  /// too tall for a small phone in landscape.
+  static Widget _fill(Widget child) =>
+      SliverFillRemaining(hasScrollBody: false, child: child);
+
+  List<Widget> _slivers(BuildContext context) {
     // Nothing on screen and somebody still out there. The headline is set at
     // hero scale — it is the loudest thing this screen ever says — and saying
     // it while a service is mid-round-trip is telling somebody their search
     // failed one second before it succeeds. The note above the results already
     // names who is still answering, so this state simply waits rather than
     // adding a second spinner to look at.
-    if (results.isEmpty && !results.isSettled) return const SizedBox.shrink();
+    if (results.isEmpty && !results.isSettled) return const [];
 
     if (results.isEmpty && noSourcesSelected) {
-      return EmptyState(
-        headline: 'NO SOURCES\nSELECTED.',
-        message: 'Every source is switched off in the filters, so there is '
-            'nothing to search. Turning one back on is enough.',
-        actionLabel: 'Search everything',
-        onAction: onSelectAllSources,
-      );
+      return [
+        _fill(
+          EmptyState(
+            headline: 'NO SOURCES\nSELECTED.',
+            message: 'Every source is switched off in the filters, so there is '
+                'nothing to search. Turning one back on is enough.',
+            actionLabel: 'Search everything',
+            onAction: onSelectAllSources,
+          ),
+        ),
+      ];
     }
 
     if (results.isEmpty) {
-      return EmptyState(
-        headline: 'NO\nMATCHES.',
-        message: noMatchesMessage,
-        actionLabel: noMatchesActionLabel,
-        onAction: onNoMatchesAction,
-      );
+      return [
+        _fill(
+          EmptyState(
+            headline: 'NO\nMATCHES.',
+            message: noMatchesMessage,
+            actionLabel: noMatchesActionLabel,
+            onAction: onNoMatchesAction,
+          ),
+        ),
+      ];
     }
 
     final gutter = Layout.gutter(Layout.of(context));
@@ -225,10 +279,15 @@ class UnifiedResultsView extends StatelessWidget {
           _sourceSections(headerPadding: headerPadding, rowPadding: rowPadding),
         );
       } else if (chosen.results.isEmpty) {
-        return const EmptyState(
-          headline: 'NOT IN\nTHIS FILTER.',
-          message: 'There are matches, but not in this category. Try "All".',
-        );
+        return [
+          _fill(
+            const EmptyState(
+              headline: 'NOT IN\nTHIS FILTER.',
+              message: 'There are matches, but not in this category. Try '
+                  '"All".',
+            ),
+          ),
+        ];
       } else {
         slivers.addAll(
           _typeSection(
@@ -241,15 +300,13 @@ class UnifiedResultsView extends StatelessWidget {
       }
     }
 
-    return CustomScrollView(
-      slivers: [
-        ...slivers,
-        ...footerSlivers,
-        SliverToBoxAdapter(
-          child: SizedBox(height: listBottomPadding(context).bottom),
-        ),
-      ],
-    );
+    return [
+      ...slivers,
+      ...footerSlivers,
+      SliverToBoxAdapter(
+        child: SizedBox(height: listBottomPadding(context).bottom),
+      ),
+    ];
   }
 
   /// The four kinds, in the order the brief's own sketch puts them.
