@@ -25,7 +25,6 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/search/search_model.dart';
-import '../../core/utils/haptics.dart';
 import '../../design/design.dart';
 
 /// One thing that is currently narrowing the search, and the way to stop it.
@@ -192,7 +191,6 @@ class ActiveFilterChips extends StatelessWidget {
           if (index == active.length) {
             return _ClearAll(
               onTap: () {
-                Haptics.toggle();
                 onChanged(
                   // Everything the sheet and the pill row own, back to nothing
                   // — which for sources is null and never the empty set.
@@ -213,10 +211,7 @@ class ActiveFilterChips extends StatelessWidget {
           final filter = active[index];
           return _Chip(
             label: filter.label,
-            onRemove: () {
-              Haptics.toggle();
-              onChanged(filter.without);
-            },
+            onRemove: () => onChanged(filter.without),
           );
         },
       ),
@@ -226,11 +221,19 @@ class ActiveFilterChips extends StatelessWidget {
 
 /// One narrowing, with its own undo attached.
 ///
-/// The same pill the filter row is drawn as, plus a ×. It is deliberately not
+/// The same pill the browse row is drawn as, plus a ×. It is deliberately not
 /// the *selected* pill: these are not choices among alternatives, they are
-/// statements of what is currently true, and giving them the raised surface the
-/// filter row reserves for "this one is lit" would make the two rows look like
+/// statements of what is currently true, and giving them the raised surface a
+/// selector reserves for "this one is lit" would make the two rows look like
 /// one row that had lost track of itself.
+///
+/// The press is [Pressable]'s compression rather than its wash, on the same
+/// argument every other chip in the product makes: a pill has a border and a
+/// shape of its own, so a rectangle of overlay drawn behind one reads as a
+/// second object appearing rather than as the chip giving under a finger. What
+/// it replaces is a bare `GestureDetector`, which answered a thumb with nothing
+/// at all until the search behind it re-ran — on the one control in the row
+/// whose entire purpose is to be tapped once and be gone.
 class _Chip extends StatelessWidget {
   const _Chip({required this.label, required this.onRemove});
 
@@ -245,9 +248,11 @@ class _Chip extends StatelessWidget {
       button: true,
       label: 'Remove filter $label',
       excludeSemantics: true,
-      child: GestureDetector(
+      child: Pressable(
         onTap: onRemove,
-        behavior: HitTestBehavior.opaque,
+        overlay: false,
+        pressedScale: Pressable.cardScale,
+        haptic: PressHaptic.toggle,
         child: Container(
           alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
@@ -275,6 +280,11 @@ class _Chip extends StatelessWidget {
 }
 
 /// The one control that is not a chip, and does not look like one.
+///
+/// Bare type on the canvas rather than a pill, so it takes the wash the chips
+/// beside it cannot: there is no border here for an overlay to argue with, and
+/// a word with nothing drawn round it is the one thing in this row that needs
+/// the press to be visible somewhere.
 class _ClearAll extends StatelessWidget {
   const _ClearAll({required this.onTap});
 
@@ -286,16 +296,15 @@ class _ClearAll extends StatelessWidget {
       button: true,
       label: 'Clear all filters',
       excludeSemantics: true,
-      child: GestureDetector(
+      child: Pressable(
         onTap: onTap,
-        behavior: HitTestBehavior.opaque,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
-          child: Center(
-            child: Text(
-              'Clear all',
-              style: AppType.control.copyWith(color: context.music.textPrimary),
-            ),
+        borderRadius: AppRadii.allPill,
+        haptic: PressHaptic.toggle,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
+        child: Center(
+          child: Text(
+            'Clear all',
+            style: AppType.control.copyWith(color: context.music.textPrimary),
           ),
         ),
       ),

@@ -706,7 +706,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
             SliverToBoxAdapter(
               child: Padding(
                 padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.md),
-                child: _FilterBar(
+                child: _ScopeBar(
                   selected: _filter,
                   onSelect: (next) => _applyFilters(
                     _filters.copyWith(
@@ -767,18 +767,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 // The foot of the answer, and the one part of paging that did
                 // not move to the coordinator: a plugin's own answer arrives a
                 // page at a time and the catalogue is still what holds the
-                // cursor into it.
-                //
-                // The button is not a fallback for a scroll that failed to
-                // fire — it is the answer to the case the scroll cannot cover.
-                // A first page that fits the screen produces no scroll at all,
-                // so nothing would ever reach the end of it, and the reader
-                // would be looking at five results with no way to learn there
-                // are forty more.
-                //
-                // Nothing is drawn once the answer is exhausted. The end of
-                // the list is the end of the list, and a line saying so is a
-                // line under every search somebody scrolls to the bottom of.
+                // cursor into it. See [LoadMoreFooter] for why the results
+                // page offers this as well as watching the scroll, and why
+                // nothing at all is drawn once the answer is exhausted.
                 if (loadingMore || hasMore)
                   SliverToBoxAdapter(
                     child: Padding(
@@ -788,16 +779,11 @@ class _ExploreScreenState extends State<ExploreScreen> {
                         gutter,
                         0,
                       ),
-                      child: Center(
-                        child: loadingMore
-                            ? const AdaptiveSpinner(size: 18)
-                            : AppButton(
-                                label: 'Load more',
-                                variant: AppButtonVariant.secondary,
-                                onPressed: () => unawaited(
-                                  context.read<PluginCatalog>().searchMore(),
-                                ),
-                              ),
+                      child: LoadMoreFooter(
+                        busy: loadingMore,
+                        onPressed: () => unawaited(
+                          context.read<PluginCatalog>().searchMore(),
+                        ),
                       ),
                     ),
                   ),
@@ -1007,35 +993,56 @@ class _FilterButton extends StatelessWidget {
   }
 }
 
-/// Narrows the result types, the way music apps narrow a search.
+/// Narrows the results to one kind, directly under the field that produced
+/// them.
 ///
-/// A thin wrapper over [_ChipBar] — the two share every pixel of the pill
-/// itself, and only differ in what they are a row of.
-class _FilterBar extends StatelessWidget {
-  const _FilterBar({required this.selected, required this.onSelect});
+/// This is the scope bar, and it is now the platform's own control rather than
+/// a row of the product's pills. Every phone OS has one answer to "narrow what
+/// this search just returned" and it is a segmented control fixed under the
+/// search field — iOS has drawn one there since the search bar had scope
+/// buttons at all, and it is the shape a thumb has been trained on by every
+/// system app that searches anything. A scrolling row of five outlined pills is
+/// the shape a website has; it also let two of the five sit off the right edge
+/// on a small phone, which is a filter you have to discover by dragging.
+///
+/// Five segments, which is one past what [AdaptiveSegmentedControl]'s own
+/// argument is comfortable with, and the labels are what make it fit: the
+/// longest here is seven characters where the case that argument is written
+/// against — a five-way sort — has to fit "Relevance". See that widget's doc.
+///
+/// The browse view's own chip row is *not* this control and deliberately stays
+/// a scrolling row: it has one chip per installed plugin, so its length is not
+/// a design decision at all, and a segmented control cannot hold a set whose
+/// size the product does not choose. See [_ChipBar].
+class _ScopeBar extends StatelessWidget {
+  const _ScopeBar({required this.selected, required this.onSelect});
 
   final _Filter selected;
   final ValueChanged<_Filter> onSelect;
 
   @override
   Widget build(BuildContext context) {
-    return _ChipBar<_Filter>(
-      items: _Filter.values,
-      labelOf: (filter) => filter.label,
-      selected: selected,
-      onSelect: onSelect,
+    return AdaptiveSegmentedControl(
+      labels: [for (final filter in _Filter.values) filter.label],
+      index: _Filter.values.indexOf(selected),
+      onChanged: (index) => onSelect(_Filter.values[index]),
     );
   }
 }
 
 /// A horizontal row of pills, exactly one of which is selected.
 ///
-/// Generic over what the pills are a row *of* — [_FilterBar] narrows search
-/// results by type, [_Browse]'s own chip row narrows the browse view by
-/// shelf — because the two are the same control wearing two different sets
-/// of words: a raised surface and a step up in type contrast for the
-/// selected one, never the accent, which this design reserves for "this is
-/// the live thing" rather than for a filter (§8).
+/// Generic over what the pills are a row *of*, which today is one caller:
+/// [_Browse]'s selector over the shelves and the installed plugins. It stayed
+/// generic when the search's own scope row became [_ScopeBar] because what
+/// makes this the right control is a property of the *set* rather than of the
+/// browse view — a row whose length is decided by what somebody has installed
+/// cannot be a segmented control, and the next such set should reach for this
+/// rather than write a third one.
+///
+/// A raised surface and a step up in type contrast for the selected pill, never
+/// the accent, which this design reserves for "this is the live thing" rather
+/// than for a filter (§8).
 class _ChipBar<T> extends StatelessWidget {
   const _ChipBar({
     required this.items,

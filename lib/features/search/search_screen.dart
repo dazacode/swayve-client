@@ -13,8 +13,6 @@ import '../../core/search/search_coordinator.dart';
 import '../../core/search/search_model.dart';
 import '../../core/services/library_store.dart';
 import '../../core/utils/touch.dart';
-import '../../core/widgets/adaptive.dart';
-import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_input.dart';
 import '../../core/widgets/app_page.dart';
 import '../../core/widgets/watching_scroll.dart';
@@ -362,9 +360,9 @@ class SearchScreenState extends State<SearchScreen> {
                       onSelectAllSources: () {},
                       noMatchesMessage: 'Nothing matches "${_query.trim()}".',
                       footerSlivers: [
-                        // See `ExploreScreen`'s identical footer and its own
-                        // comment on why a button, not only the scroll watch,
-                        // is needed here.
+                        // The same footer `ExploreScreen` draws, and now
+                        // literally the same widget — see [LoadMoreFooter] for
+                        // why a control is offered as well as the scroll watch.
                         if (loadingMore || hasMore)
                           SliverToBoxAdapter(
                             child: Padding(
@@ -374,18 +372,11 @@ class SearchScreenState extends State<SearchScreen> {
                                 gutter,
                                 0,
                               ),
-                              child: Center(
-                                child: loadingMore
-                                    ? const AdaptiveSpinner(size: 18)
-                                    : AppButton(
-                                        label: 'Load more',
-                                        variant: AppButtonVariant.secondary,
-                                        onPressed: () => unawaited(
-                                          context
-                                              .read<PluginCatalog>()
-                                              .searchMore(),
-                                        ),
-                                      ),
+                              child: LoadMoreFooter(
+                                busy: loadingMore,
+                                onPressed: () => unawaited(
+                                  context.read<PluginCatalog>().searchMore(),
+                                ),
                               ),
                             ),
                           ),

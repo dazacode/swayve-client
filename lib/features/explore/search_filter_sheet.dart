@@ -5,7 +5,7 @@
 /// availability, one for sort. Four scrolling rows of pills above the results
 /// is most of a phone screen spent on controls, and it gets worse with every
 /// plugin somebody installs, because the sources row is the one row whose
-/// length is not a design decision at all. So the pill row above the results
+/// length is not a design decision at all. So the scope bar above the results
 /// keeps the one question people ask constantly — *songs or albums or artists*
 /// — and everything else moves in here, behind one small control, where it can
 /// afford to be laid out as prose with room to explain itself.
@@ -131,6 +131,17 @@ Future<void> _showSearchFilterSheet(
 class _CupertinoShell extends StatelessWidget {
   const _CupertinoShell({required this.ground, required this.child});
 
+  /// How much of the screen the sheet may take at its tallest.
+  ///
+  /// The body shrink-wraps, so a sheet with three sources on it is short and
+  /// this never comes into it; the cap is what stops a phone with fifteen
+  /// libraries and a language picker from presenting a panel that reaches the
+  /// status bar and stops reading as a sheet at all. Fifteen percent is roughly
+  /// the strip UIKit leaves above its own large detent — enough of the page
+  /// behind to say what the sheet is over, which is the whole difference
+  /// between a sheet and a screen.
+  static const _maxHeightFraction = 0.85;
+
   final Color ground;
   final Widget child;
 
@@ -140,7 +151,7 @@ class _CupertinoShell extends StatelessWidget {
 
     return ConstrainedBox(
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+        maxHeight: MediaQuery.sizeOf(context).height * _maxHeightFraction,
       ),
       // [Material], not the [Container] this used to be, and it is the one line
       // the sheet was actually missing rather than a styling preference.
@@ -226,6 +237,11 @@ class _CupertinoShell extends StatelessWidget {
 /// page. That is the difference this sheet was missing most after the type was
 /// fixed: seven controls with nothing but vertical space between them is a form,
 /// and a form is what a filter sheet should least resemble.
+///
+/// It is now what the whole sheet below the sources is made of, rather than one
+/// group among a stack of loose full-width controls — which is the shape both
+/// platforms give a run of unrelated settings, and the reason nothing here has
+/// to draw a rectangle of its own to look like it belongs to the row above it.
 ///
 /// The dividers are inset to the rows' own padding rather than run to the
 /// card's edge — a hairline that stops short of the curve reads as deliberate,
@@ -458,22 +474,41 @@ class _FilterSheetState extends State<_FilterSheet> {
               : [...sourceRows, const SizedBox(height: AppSpace.xs)],
         ),
 
-        // Language sits here in the design and appears the moment anything can
-        // name one.
+        const SizedBox(height: AppSpace.lg),
+        const _SheetHeading(label: 'Results'),
+        // Four unrelated questions in one grouped card, rather than a heading
+        // and a full-width control each.
         //
-        // It is drawn from a list handed in rather than from a fixed set of
-        // languages, because baking one in is exactly what §5 asks this product
-        // not to do — a hard-coded dozen is a statement about whose music is
-        // expected. Until a source publishes the tags on what it returned there
-        // is nothing to choose between, and a picker with one option is a
-        // control that cannot change anything.
-        if (widget.languages.isNotEmpty) ...[
-          const SizedBox(height: AppSpace.lg),
-          const _SheetHeading(label: 'Language'),
-          _SheetCard(
-            children: [
+        // Three of these were [AdaptiveSegmentedControl]s — *Any / Playable now
+        // / Remote*, *Any / Downloaded*, *Include / Exclude* — stacked under
+        // three shouted headings, which is three large rectangles and six lines
+        // of chrome spent on questions whose answers are a choice of three and
+        // two bits. Two of them were booleans wearing the costume of a choice:
+        // nobody reads "Include | Exclude" faster than they read a switch, and
+        // a switch says which way is on without either word having to be read.
+        //
+        // What the grouping buys beyond the height is that the questions now
+        // look like what they are. A run of rows on one surface reads as a set
+        // of settings; four separated controls read as four separate decisions
+        // the sheet is asking to be made in order.
+        _SheetCard(
+          children: [
+            // Language sits here in the design and appears the moment anything
+            // can name one.
+            //
+            // It is drawn from a list handed in rather than from a fixed set of
+            // languages, because baking one in is exactly what §5 asks this
+            // product not to do — a hard-coded dozen is a statement about whose
+            // music is expected. Until a source publishes the tags on what it
+            // returned there is nothing to choose between, and a picker with one
+            // option is a control that cannot change anything.
+            if (widget.languages.isNotEmpty) ...[
               _MenuRow(
-                value: _filters.language ?? 'Any language',
+                label: 'Language',
+                // "Any" rather than "Any language" now that the row names the
+                // question beside it. The menu below still spells it out, where
+                // the choices stand alone with no label above them.
+                value: _filters.language ?? 'Any',
                 onTap: () => showAdaptiveMenu(
                   context,
                   title: 'Language',
@@ -492,46 +527,49 @@ class _FilterSheetState extends State<_FilterSheet> {
                   ],
                 ),
               ),
+              const _CardRule(),
             ],
-          ),
-        ],
-
-        const SizedBox(height: AppSpace.lg),
-        const _SheetHeading(label: 'Availability'),
-        AdaptiveSegmentedControl(
-          labels: [
-            for (final value in AvailabilityFilter.values) value.label,
+            _MenuRow(
+              label: 'Availability',
+              value: _filters.availability.label,
+              onTap: () => showAdaptiveMenu(
+                context,
+                title: 'Availability',
+                actions: [
+                  for (final value in AvailabilityFilter.values)
+                    AdaptiveAction(
+                      label: value.label,
+                      onPressed: () =>
+                          _apply(_filters.copyWith(availability: value)),
+                    ),
+                ],
+              ),
+            ),
+            const _CardRule(),
+            _SwitchRow(
+              label: 'Downloaded only',
+              value: _filters.downloadedOnly,
+              onChanged: (on) => _apply(_filters.copyWith(downloadedOnly: on)),
+            ),
+            const _CardRule(),
+            // Worded so that on is the permissive answer, which is the
+            // direction every other switch in the product runs in. "Exclude
+            // explicit", switched on to see less, is the one phrasing where a
+            // lit switch means a narrower search.
+            _SwitchRow(
+              label: 'Allow explicit',
+              value: _filters.includeExplicit,
+              onChanged: (on) => _apply(_filters.copyWith(includeExplicit: on)),
+            ),
           ],
-          index: AvailabilityFilter.values.indexOf(_filters.availability),
-          onChanged: (index) => _apply(
-            _filters.copyWith(availability: AvailabilityFilter.values[index]),
-          ),
-        ),
-
-        const SizedBox(height: AppSpace.lg),
-        const _SheetHeading(label: 'Downloaded'),
-        AdaptiveSegmentedControl(
-          labels: const ['Any', 'Downloaded'],
-          index: _filters.downloadedOnly ? 1 : 0,
-          onChanged: (index) =>
-              _apply(_filters.copyWith(downloadedOnly: index == 1)),
-        ),
-
-        const SizedBox(height: AppSpace.lg),
-        const _SheetHeading(label: 'Explicit'),
-        AdaptiveSegmentedControl(
-          labels: const ['Include', 'Exclude'],
-          index: _filters.includeExplicit ? 0 : 1,
-          onChanged: (index) =>
-              _apply(_filters.copyWith(includeExplicit: index == 0)),
         ),
 
         const SizedBox(height: AppSpace.lg),
         const _SheetHeading(label: 'Sort by'),
-        // A menu rather than a fifth segmented control. [AdaptiveSegmentedControl]
-        // says two to four in its own doc, and it is right — five segments on a
-        // phone gives each of them about sixty points, which turns "Relevance"
-        // into an ellipsis.
+        // A menu rather than a segmented control, which is the case
+        // [AdaptiveSegmentedControl]'s own ceiling is written against: five
+        // orders across a phone gives each of them about sixty points, and
+        // "Relevance" is most of that before the padding.
         _SheetCard(
           children: [
             _MenuRow(
@@ -665,19 +703,37 @@ class _SourceRow extends StatelessWidget {
 
 /// A row whose value opens a menu — the shape a long list of choices takes on a
 /// sheet that is already several controls tall.
+///
+/// Two forms, and which one a caller wants depends on whether the value can
+/// stand on its own. Given a [label] the row reads *Availability · Any*, which
+/// is the grouped-list shape both platforms use for a pop-up choice and is what
+/// lets four unrelated questions share one card instead of taking a heading and
+/// a control each. Without one the value carries the row, which is what a card
+/// holding a single question wants — the heading above it has already asked it.
+///
+/// The glyph is the double chevron rather than a downward one. A single chevron
+/// pointing down is a disclosure that expands in place; up-and-down is the mark
+/// both platforms put on a control that opens its alternatives *over* itself,
+/// which is what this does — the menu arrives as an action sheet from the
+/// bottom edge, and the row it was opened from does not move.
 class _MenuRow extends StatelessWidget {
-  const _MenuRow({required this.value, required this.onTap});
+  const _MenuRow({required this.value, required this.onTap, this.label});
 
+  /// The question, when the card around this row is asking more than one.
+  final String? label;
+
+  /// The answer in force.
   final String value;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final music = context.music;
+    final name = label;
 
     return Semantics(
       button: true,
-      label: value,
+      label: name == null ? value : '$name, $value',
       excludeSemantics: true,
       child: Pressable(
         onTap: onTap,
@@ -686,12 +742,93 @@ class _MenuRow extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
           child: Row(
             children: [
-              Expanded(child: Text(value, style: AppType.body)),
+              if (name == null)
+                Expanded(child: Text(value, style: AppType.body))
+              else ...[
+                Expanded(
+                  child: Text(
+                    name,
+                    style: AppType.body,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: AppSpace.sm),
+                // Loose rather than tight, so a short answer takes only the
+                // room it needs and a long one gives way to the question
+                // instead of pushing it off the row.
+                Flexible(
+                  child: Text(
+                    value,
+                    style: AppType.body.copyWith(color: music.textSecondary),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                  ),
+                ),
+              ],
+              const SizedBox(width: AppSpace.xxs),
               Icon(
-                Icons.expand_more_rounded,
-                size: 20,
+                Icons.unfold_more_rounded,
+                size: 18,
                 color: music.textDisabled,
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One yes-or-no question inside a [_SheetCard].
+///
+/// [MergeSemantics] rather than a label of this widget's own: the switch
+/// already publishes the toggled state and the gesture to change it, and a
+/// `Semantics(excludeSemantics: true)` wrapper — which is what the rows either
+/// side of this use — would swallow both and leave a node announcing a name
+/// with nothing a reader could flip. Merging keeps the switch's own node and
+/// reads the label into it.
+///
+/// The row is not tappable outside the switch, which is deliberate and is what
+/// both platforms do: a settings row whose whole width toggles is indisguishable
+/// from one that opens something, and this sheet has rows of both kinds
+/// eight points apart.
+class _SwitchRow extends StatelessWidget {
+  const _SwitchRow({
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return MergeSemantics(
+      child: Padding(
+        // The horizontal inset is the rows' own, so the labels in this card all
+        // start on one edge whether the row ends in a switch or a chevron.
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.md,
+          vertical: AppSpace.xxs,
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: AppType.body,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: AppSpace.md),
+              AdaptiveSwitch(value: value, onChanged: onChanged),
             ],
           ),
         ),

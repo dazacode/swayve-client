@@ -92,79 +92,95 @@ Future<void> showAdaptiveMenu(
     // this into a `StatefulBuilder` to catch.
     backgroundColor: context.music.surface,
     shape: const RoundedRectangleBorder(borderRadius: AppRadii.topLarge),
+    // A sheet that measures itself against its contents, and scrolls once there
+    // are more of them than fit.
+    //
+    // The default is neither. `showModalBottomSheet` caps an uncontrolled sheet
+    // at nine sixteenths of the screen and does nothing about a child that
+    // exceeds it, so a menu long enough to matter — the track menu with a
+    // subtitle on every row, the source chooser on a song that is in five
+    // places — laid a yellow-and-black overflow stripe across its own last
+    // action. `isScrollControlled` lifts the cap, `useSafeArea` puts the status
+    // bar back as the ceiling, and the scroll view below is what carries
+    // anything past that. A short menu is unaffected by all three: the column
+    // still shrink-wraps, so two actions still make a two-action sheet.
+    isScrollControlled: true,
+    useSafeArea: true,
     builder: (sheetContext) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SheetGrabber(),
-          if (title != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpace.md,
-                AppSpace.sm,
-                AppSpace.md,
-                AppSpace.xxs,
-              ),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(title,
-                    style: AppType.title
-                        .copyWith(color: sheetContext.music.textPrimary)),
-              ),
-            ),
-          // Drawn here as well as on iOS, which it was not until now. Every
-          // caller was already passing one — the artist under a song, the
-          // address under a computer, the sentence explaining why a track
-          // cannot be played — and on this half of the platforms all of it was
-          // being handed over and thrown away. A sheet whose message is the
-          // answer to the question that opened it is the one place that is
-          // least affordable.
-          if (message != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpace.md,
-                AppSpace.none,
-                AppSpace.md,
-                AppSpace.xs,
-              ),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  message,
-                  style: AppType.caption
-                      .copyWith(color: sheetContext.music.textSecondary),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SheetGrabber(),
+            if (title != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpace.md,
+                  AppSpace.sm,
+                  AppSpace.md,
+                  AppSpace.xxs,
+                ),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(title,
+                      style: AppType.title
+                          .copyWith(color: sheetContext.music.textPrimary)),
                 ),
               ),
-            ),
-          for (final action in actions)
-            ListTile(
-              leading: action.icon == null
-                  ? null
-                  : Icon(
-                      action.icon,
-                      color: action.isDestructive
-                          ? sheetContext.music.negative
-                          : null,
-                    ),
-              title: Text(
-                action.label,
-                style: action.isDestructive
-                    ? AppType.body.copyWith(color: sheetContext.music.negative)
-                    : AppType.body
-                        .copyWith(color: sheetContext.music.textPrimary),
+            // Drawn here as well as on iOS, which it was not until now. Every
+            // caller was already passing one — the artist under a song, the
+            // address under a computer, the sentence explaining why a track
+            // cannot be played — and on this half of the platforms all of it was
+            // being handed over and thrown away. A sheet whose message is the
+            // answer to the question that opened it is the one place that is
+            // least affordable.
+            if (message != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpace.md,
+                  AppSpace.none,
+                  AppSpace.md,
+                  AppSpace.xs,
+                ),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    message,
+                    style: AppType.caption
+                        .copyWith(color: sheetContext.music.textSecondary),
+                  ),
+                ),
               ),
-              subtitle: action.subtitle == null
-                  ? null
-                  : Text(action.subtitle!,
-                      style: AppType.caption.copyWith(
-                          color: sheetContext.music.textDisabled)),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                action.onPressed();
-              },
-            ),
-          const SizedBox(height: AppSpace.sm),
-        ],
+            for (final action in actions)
+              ListTile(
+                leading: action.icon == null
+                    ? null
+                    : Icon(
+                        action.icon,
+                        color: action.isDestructive
+                            ? sheetContext.music.negative
+                            : null,
+                      ),
+                title: Text(
+                  action.label,
+                  style: action.isDestructive
+                      ? AppType.body.copyWith(color: sheetContext.music.negative)
+                      : AppType.body
+                          .copyWith(color: sheetContext.music.textPrimary),
+                ),
+                subtitle: action.subtitle == null
+                    ? null
+                    : Text(action.subtitle!,
+                        style: AppType.caption.copyWith(
+                            color: sheetContext.music.textDisabled)),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  action.onPressed();
+                },
+              ),
+            const SizedBox(height: AppSpace.sm),
+          ],
+        ),
       ),
     ),
   );
@@ -714,8 +730,19 @@ class AdaptiveSegmentedControl extends StatelessWidget {
     super.key,
   });
 
-  /// The choices, in order. Two to four — past that a segmented control stops
-  /// being scannable and the answer is a menu or a list.
+  /// The choices, in order.
+  ///
+  /// Two to five, and the ceiling is about the words rather than the count. A
+  /// segmented control divides one row equally, so what decides whether it
+  /// works is whether the *longest* label survives a fifth of a phone's width —
+  /// about sixty points once the gutters are off. Five one-word kinds (`All ·
+  /// Songs · Albums · Artists · Videos`, which is the search scope bar) fit
+  /// with room to spare; five sort orders do not, because "Relevance" alone is
+  /// most of that sixty and ellipsises. The answer past that is a menu or a
+  /// list, and the search filter sheet's Sort row is what one looks like.
+  ///
+  /// Stated as a range as well because two is the floor for a different reason:
+  /// a single segment is a control that cannot be operated.
   final List<String> labels;
 
   /// Which one is selected, as an index into [labels].

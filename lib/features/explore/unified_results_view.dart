@@ -463,6 +463,82 @@ class UnifiedResultsView extends StatelessWidget {
   }
 }
 
+/// The foot of a paged answer: the way to ask a source for its next page.
+///
+/// ## Why the results page has one at all
+///
+/// Paging is watched as well as offered — both screens wrap their scroll and
+/// fetch the next page two screens before the reader reaches the bottom. This
+/// is not a fallback for that watch failing. It is the answer to the case the
+/// watch cannot cover: a first page that fits the screen produces no scroll at
+/// all, so nothing ever reaches the end of it, and the reader is left looking
+/// at five results with no way to learn there are forty more.
+///
+/// Nothing is drawn once the answer is exhausted. The end of a list is the end
+/// of a list, and a line saying so is a line under every search somebody
+/// scrolls to the bottom of.
+///
+/// ## Why it is a row rather than a button
+///
+/// What stood here was a secondary `AppButton` centred in the gutter — a
+/// filled, outlined rectangle floating in the middle of a run of song rows,
+/// which is the one shape on the results page that belongs to a form rather
+/// than to a list. Every system list that pages answers this the same way: one
+/// full-width row of tinted text, live across its whole width, that reads as
+/// the last entry in the list rather than as an object sitting on top of it.
+///
+/// The accent is spent here on the same argument `SourceActionRow` and the
+/// hidden-library *Show* already spend it on — this is the one control in a
+/// page of results that *adds* something rather than describing what is
+/// already there. Everything else in the run stays ink.
+///
+/// Written once and drawn by both search screens. It was two copies of the same
+/// twenty lines, one of which carried the reasoning above and the other a
+/// comment pointing at it.
+class LoadMoreFooter extends StatelessWidget {
+  const LoadMoreFooter({
+    required this.busy,
+    required this.onPressed,
+    super.key,
+  });
+
+  /// Whether the next page is already on its way. The control becomes the
+  /// spinner rather than sitting disabled beside one — there is nothing to
+  /// press while it is running, and a greyed-out copy of the word would be a
+  /// second thing to read.
+  final bool busy;
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    if (busy) {
+      return const SizedBox(
+        height: AppSizes.minTouchTarget,
+        child: Center(child: AdaptiveSpinner(size: 18)),
+      );
+    }
+
+    return Semantics(
+      button: true,
+      label: 'Load more results',
+      excludeSemantics: true,
+      child: Pressable(
+        onTap: onPressed,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
+          child: Center(
+            child: Text(
+              'Load more',
+              style: AppType.control.copyWith(color: context.music.accent),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// One kind of result and everything of that kind that came back.
 class _TypeSection {
   const _TypeSection(this.type, this.results);
