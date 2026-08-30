@@ -26,27 +26,6 @@ import Foundation
 /// so a late-attaching accessory engine (built after the first real state
 /// update already happened) can be handed the current state immediately
 /// instead of sitting blank until the next change.
-///
-/// ## The one thing this class knows that isn't playback state
-///
-/// [updateCompact] carries a second, unrelated signal: whether iOS currently
-/// reports the accessory's content view as running in its `.inline`
-/// (minimized/sandwiched-with-the-tab-bar) environment rather than
-/// `.regular` (expanded). `SceneDelegate` is the one that observes this —
-/// see its own comments for how — and hands it here purely because this is
-/// already the object relaying every other field of the accessory's state to
-/// its engine. This class stays ignorant of `UITabAccessory`/trait-collection
-/// specifics either way: it just merges one more key into the same
-/// dictionary and forwards it the same way.
-///
-/// A note on what this does *not* cover: the compact signal above answers
-/// "did iOS report the tab bar's own minimize state," which is real and
-/// documented (`UITraitTabAccessoryEnvironment`, observed via
-/// `registerForTraitChanges`). It is a different question from "does the
-/// accessory shrink when *Flutter's own* scrollable content underneath it
-/// scrolls" — Flutter draws its own scrolling internally rather than through
-/// a `UIScrollView`, so UIKit has no native signal to observe for that case
-/// at all. That is a harder, separate problem this pass does not attempt.
 final class NativePlayerStateBridge: NSObject {
   static let shared = NativePlayerStateBridge()
 
@@ -59,11 +38,9 @@ final class NativePlayerStateBridge: NSObject {
   private var mainChannel: FlutterMethodChannel?
   private var accessoryChannel: FlutterMethodChannel?
 
-  /// The latest known snapshot, merged field-by-field rather than replaced
-  /// outright on every `updateState` — see [handleMain] and [updateCompact]
-  /// for why: `compact` is set independently of the main engine's own calls
-  /// and must survive them, and a late `attachAccessory` needs this to be
-  /// current the moment it wires up.
+  /// The latest known snapshot. A late `attachAccessory` needs this to be
+  /// current the moment it wires up, rather than sitting blank until the
+  /// next real change.
   private var latestState: [String: Any] = ["visible": false]
 
   /// True whenever `latestState`'s own `visible` flag is true. `SceneDelegate`
@@ -117,13 +94,7 @@ final class NativePlayerStateBridge: NSObject {
         return
       }
       let wasVisible = isVisible
-      var merged = state
-      // `compact` is this class's own addition, not something the main
-      // engine's `PlayerController` snapshot ever carries — preserve
-      // whatever was already cached rather than letting an ordinary
-      // playback update erase it.
-      merged["compact"] = latestState["compact"]
-      latestState = merged
+      latestState = state
       accessoryChannel?.invokeMethod("updateState", arguments: latestState)
       let nowVisible = isVisible
       if nowVisible != wasVisible {
@@ -146,16 +117,5 @@ final class NativePlayerStateBridge: NSObject {
     default:
       result(FlutterMethodNotImplemented)
     }
-  }
-
-  /// Merges iOS's own minimize/inline signal for the accessory's content
-  /// view into the cached snapshot and forwards it, same as any other field.
-  /// A no-op when the value hasn't actually changed, so `SceneDelegate` can
-  /// call this from a trait-change handler without needing to de-duplicate
-  /// itself.
-  func updateCompact(_ compact: Bool) {
-    if (latestState["compact"] as? Bool) == compact { return }
-    latestState["compact"] = compact
-    accessoryChannel?.invokeMethod("updateState", arguments: latestState)
   }
 }

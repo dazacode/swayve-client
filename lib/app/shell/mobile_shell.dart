@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -102,9 +104,37 @@ class _MobileShellState extends State<MobileShell>
     // that a native push arriving earlier could have. Not awaited: nothing
     // before the first frame should block on it, and the safe `false`
     // default already covers that frame.
-    NativeTabBarBridge.isActive().then((active) {
-      if (mounted) setState(() => _nativeShellActive = active);
-    });
+    //
+    // The `try`/`catchError` pair below are diagnostic-only — [isActive]
+    // already swallows its own failures and resolves `false` — but this is
+    // fire-and-forget code running moments after `MobileShell` first mounts,
+    // exactly the window a real device is known to go blank in with no
+    // crash log yet retrievable, so an otherwise-invisible failure here logs
+    // itself instead of silently becoming "false" without a scrap of
+    // evidence.
+    try {
+      unawaited(
+        NativeTabBarBridge.isActive()
+            .then((active) {
+              if (mounted) setState(() => _nativeShellActive = active);
+            })
+            .catchError((Object error, StackTrace stack) {
+              Log.error(
+                LogSubsystem.ui,
+                'NativeTabBarBridge.isActive query failed',
+                error: error,
+                stack: stack,
+              );
+            }),
+      );
+    } catch (error, stack) {
+      Log.error(
+        LogSubsystem.ui,
+        'NativeTabBarBridge.isActive threw synchronously',
+        error: error,
+        stack: stack,
+      );
+    }
     _arrival = AnimationController(vsync: this, duration: _tabFade, value: 1);
     // The tab bar draws [mobileDestinations] and this list answers for it, so
     // the two lengths are a contract rather than a coincidence. A destination
@@ -140,7 +170,22 @@ class _MobileShellState extends State<MobileShell>
     // instance that starts there. Cheap and always correct to send even when
     // nothing was ever out of sync: native just reassigns the same item to
     // itself.
-    NativeTabBarBridge.setSelectedIndex(_index);
+    //
+    // `try` here for the same diagnostic reason as the `isActive` query
+    // above: [setSelectedIndex] already swallows its own failures
+    // internally, so this can only ever catch a failure this method itself
+    // doesn't yet know about — and this call sits in the same suspect window
+    // of `initState`.
+    try {
+      NativeTabBarBridge.setSelectedIndex(_index);
+    } catch (error, stack) {
+      Log.error(
+        LogSubsystem.ui,
+        'NativeTabBarBridge.setSelectedIndex threw synchronously',
+        error: error,
+        stack: stack,
+      );
+    }
     // `identityHashCode` here is what makes two log lines fifteen seconds
     // apart provably the same (or a different) shell instance — plain
     // "MobileShell registered" twice tells you it happened twice, not

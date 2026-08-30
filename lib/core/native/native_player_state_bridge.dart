@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 
 import '../../app/router.dart';
+import '../diagnostics/log.dart';
+import '../diagnostics/log_event.dart';
 import '../services/player_controller.dart';
 
 /// The Dart half of `NativePlayerStateBridge.swift` — the main engine's side
@@ -42,30 +44,52 @@ const MethodChannel _channel = MethodChannel(
 /// precedent anywhere else at this point in the app's life.
 class NativePlayerStateRelay {
   NativePlayerStateRelay({required PlayerController player}) : _player = player {
-    _player.addListener(_playerChanged);
-    // Seeds native immediately rather than waiting for the first change —
-    // `ChangeNotifier` only notifies on an actual change, and by the time
-    // this constructor runs `PlayerController` may already have nothing (or
-    // something) loaded that native has never been told about.
-    _playerChanged();
+    try {
+      _player.addListener(_playerChanged);
+      // Seeds native immediately rather than waiting for the first change —
+      // `ChangeNotifier` only notifies on an actual change, and by the time
+      // this constructor runs `PlayerController` may already have nothing (or
+      // something) loaded that native has never been told about.
+      _playerChanged();
+    } catch (error, stack) {
+      // Diagnostic-only: a fresh install crashing blank-white before its
+      // first frame, with no crash log yet retrievable, is exactly the
+      // failure mode this line exists to catch — see `main.dart`'s own
+      // bracketing `Log.info` calls around where this constructor runs.
+      Log.error(
+        LogSubsystem.playback,
+        'NativePlayerStateRelay constructor failed',
+        error: error,
+        stack: stack,
+      );
+    }
   }
 
   final PlayerController _player;
 
   void _playerChanged() {
-    final track = _player.current;
-    unawaited(
-      _channel
-          .invokeMethod<void>('updateState', <String, Object?>{
-            'visible': track != null,
-            'title': track?.title ?? '',
-            'artist': track?.artist ?? '',
-            'artworkPath': track?.artworkPath,
-            'isPlaying': _player.isPlaying,
-            'isBuffering': _player.isBuffering,
-          })
-          .catchError((Object _) {}),
-    );
+    try {
+      final track = _player.current;
+      unawaited(
+        _channel
+            .invokeMethod<void>('updateState', <String, Object?>{
+              'visible': track != null,
+              'title': track?.title ?? '',
+              'artist': track?.artist ?? '',
+              'artworkPath': track?.artworkPath,
+              'isPlaying': _player.isPlaying,
+              'isBuffering': _player.isBuffering,
+            })
+            .catchError((Object _) {}),
+      );
+    } catch (error, stack) {
+      Log.error(
+        LogSubsystem.playback,
+        'NativePlayerStateRelay failed to relay a player change',
+        error: error,
+        stack: stack,
+      );
+    }
   }
 }
 
@@ -79,18 +103,28 @@ abstract final class NativePlayerStateInbound {
   /// [NativePlayerStateRelay] is built.
   static void install(PlayerController player) {
     _channel.setMethodCallHandler((call) async {
-      switch (call.method) {
-        case 'togglePlayPause':
-          await player.togglePlayPause();
-        case 'openNowPlaying':
-          // No shell registered (a screen under test standing on its own,
-          // or a moment before the shell has attached its navigator) — do
-          // nothing rather than reach for some other navigator, exactly the
-          // guard `ShellNavigation.current`'s own doc comment describes.
-          final context = ShellNavigation.current?.context;
-          if (context != null) {
-            await AppNavigator.openNowPlaying(context);
-          }
+      try {
+        switch (call.method) {
+          case 'togglePlayPause':
+            await player.togglePlayPause();
+          case 'openNowPlaying':
+            // No shell registered (a screen under test standing on its own,
+            // or a moment before the shell has attached its navigator) — do
+            // nothing rather than reach for some other navigator, exactly the
+            // guard `ShellNavigation.current`'s own doc comment describes.
+            final context = ShellNavigation.current?.context;
+            if (context != null) {
+              await AppNavigator.openNowPlaying(context);
+            }
+        }
+      } catch (error, stack) {
+        Log.error(
+          LogSubsystem.playback,
+          'NativePlayerStateInbound failed to handle a native call',
+          data: {'method': call.method},
+          error: error,
+          stack: stack,
+        );
       }
       return null;
     });

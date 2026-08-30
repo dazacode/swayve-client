@@ -205,23 +205,6 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
       self?.updateAccessoryVisibility(visible)
     }
 
-    // iOS's own signal for whether this accessory's content view is running
-    // expanded or minimized/inline with the tab bar — a real, documented
-    // trait (`UITraitTabAccessoryEnvironment`), not a guess. Registering
-    // only fires on a later *change*, so the current value is also read and
-    // forwarded once immediately below, the same reason `attachAccessory`
-    // pushes its own cached state right away rather than waiting.
-    accessoryVC.registerForTraitChanges(
-      [UITraitTabAccessoryEnvironment.self]
-    ) { (viewController: FlutterViewController, _: UITraitCollection) in
-      NativePlayerStateBridge.shared.updateCompact(
-        viewController.traitCollection.tabAccessoryEnvironment == .inline
-      )
-    }
-    NativePlayerStateBridge.shared.updateCompact(
-      accessoryVC.traitCollection.tabAccessoryEnvironment == .inline
-    )
-
     // Matches `MiniPlayer`'s own "only exists while something is loaded"
     // rule: nothing has played yet in a fresh launch, so this starts hidden
     // and `updateAccessoryVisibility` brings it back the moment

@@ -277,8 +277,16 @@ Future<void> _run() async {
     // native's first request for the current state arrives. A complete
     // no-op below iOS 26 and on every non-Apple platform — see
     // `NativePlayerStateRelay`'s own doc comment.
+    //
+    // Bracketed with its own `Log.info` calls, not just wrapped in a `try`:
+    // a real device is known to render the native tab bar and then never
+    // paint a first Flutter frame, with no crash log yet retrievable. If
+    // something between the two lines below hangs rather than throws, these
+    // are what tell a later reading of the log how far startup actually got.
+    Log.info(LogSubsystem.playback, 'Starting NativePlayerStateRelay');
     NativePlayerStateRelay(player: player);
     NativePlayerStateInbound.install(player);
+    Log.info(LogSubsystem.playback, 'NativePlayerStateRelay started');
     // Read before the first frame for the same reason as the accent, and more
     // urgently: a window that paints dark and then turns white is not a
     // transition, it is a flash in a dark room.
@@ -299,6 +307,14 @@ Future<void> _run() async {
     // it is drawing over. That is why this sits below [theme] rather than at
     // the top of startup where it used to — the controller is what knows.
     applySystemBarsForGround(_initialGroundBrightness(theme.mode));
+
+    // The last line of `main()` before Flutter takes over. `MobileShell`'s own
+    // `initState` (see `lib/app/shell/mobile_shell.dart`) logs moments after
+    // this, once the shell itself has mounted — so a log that ends here and
+    // never reaches that line says the widget tree started building and
+    // something inside `SwayveApp`'s own build (or a screen ahead of the
+    // shell) is where things went wrong, rather than in `main()` itself.
+    Log.info(LogSubsystem.app, 'Startup finished, calling runApp');
 
     runApp(
       SwayveApp(

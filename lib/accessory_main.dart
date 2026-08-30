@@ -19,22 +19,9 @@
 /// that relay. Nothing here ever pretends to toggle playback or open Now
 /// Playing on its own.
 ///
-/// ## Compact/minimized layout
-///
-/// iOS 26 does have a real, documented signal for whether a `UITabAccessory`
-/// is running expanded or minimized/"inline" with the tab bar
-/// (`UITraitTabAccessoryEnvironment`, observed natively via
-/// `registerForTraitChanges` — see `SceneDelegate.swift`). Native forwards
-/// that as this state's `compact` field, and [_MiniPlayerRelayState] hides
-/// the title/artist column when it's set, leaving just artwork and the
-/// play/pause glyph. What does *not* exist is any signal for the accessory
-/// shrinking because *this engine's own* scrollable content scrolled —
-/// Flutter draws scrolling internally rather than through a `UIScrollView`,
-/// so there is nothing on the UIKit side to observe for that case, and nothing
-/// here attempts to fake one. Row layout below leans on `Expanded`/
-/// `TextOverflow.ellipsis` rather than fixed widths for the same reason: if
-/// the content view is ever resized in some way this file hasn't seen yet,
-/// it should degrade by clipping text, not by overflowing.
+/// Row layout below leans on `Expanded`/`TextOverflow.ellipsis` rather than
+/// fixed widths: if the content view is ever resized in some way this file
+/// hasn't seen yet, it should degrade by clipping text, not by overflowing.
 library;
 
 import 'dart:async';
@@ -104,7 +91,6 @@ class _MiniPlayerRelayState extends State<_MiniPlayerRelay> {
   // — false until native's first `updateState` call says otherwise, which
   // for a launch with nothing playing is never.
   bool _visible = false;
-  bool _compact = false;
   bool _playing = false;
   bool _buffering = false;
   String _title = '';
@@ -122,7 +108,6 @@ class _MiniPlayerRelayState extends State<_MiniPlayerRelay> {
     final state = (call.arguments as Map?)?.cast<String, Object?>() ?? const {};
     setState(() {
       _visible = state['visible'] as bool? ?? false;
-      _compact = state['compact'] as bool? ?? false;
       _playing = state['isPlaying'] as bool? ?? false;
       _buffering = state['isBuffering'] as bool? ?? false;
       _title = state['title'] as String? ?? '';
@@ -177,38 +162,32 @@ class _MiniPlayerRelayState extends State<_MiniPlayerRelay> {
                 path: _artworkPath,
                 label: _artist.isNotEmpty ? _artist : _title,
               ),
-              // Hidden in the compact/inline environment rather than shrunk
-              // — see this file's own doc comment on `compact` for what that
-              // flag is and isn't. `Expanded` (not a fixed width) either
-              // way, so a title too long for whatever room remains ellipses
-              // instead of overflowing.
-              if (!_compact) ...[
-                const SizedBox(width: AppSpace.sm),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+              // `Expanded` (not a fixed width), so a title too long for
+              // whatever room remains ellipses instead of overflowing.
+              const SizedBox(width: AppSpace.sm),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _title,
+                      style: AppType.title.copyWith(color: music.onAccentField),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (_artist.isNotEmpty)
                       Text(
-                        _title,
-                        style: AppType.title.copyWith(color: music.onAccentField),
+                        _artist,
+                        style: AppType.metadata.copyWith(
+                          color: music.onAccentField.withValues(alpha: 0.72),
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      if (_artist.isNotEmpty)
-                        Text(
-                          _artist,
-                          style: AppType.metadata.copyWith(
-                            color: music.onAccentField.withValues(alpha: 0.72),
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                    ],
-                  ),
+                  ],
                 ),
-              ] else
-                const Spacer(),
+              ),
               const SizedBox(width: AppSpace.xs),
               _PlayPauseTarget(
                 playing: _playing,
