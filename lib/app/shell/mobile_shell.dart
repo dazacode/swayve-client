@@ -127,6 +127,20 @@ class _MobileShellState extends State<MobileShell>
     // and `_select` exists to answer a *Dart* tab-bar tap, which this is
     // not.
     NativeTabBarBridge.register(this, _showTab);
+    // Forces native's own highlighted item back in line with this instance's
+    // actual starting tab (always 0 — see `_index`'s own field). This is not
+    // redundant with `_showTab`'s own call to `setSelectedIndex`: this shell
+    // may not be the first one. `MobileShell` is confirmed to remount once,
+    // moments after the first-launch introduction hands off (see
+    // `ShellNavigation`'s own doc comments) — and if the outgoing instance's
+    // native tab bar was ever moved off tab 0 before that remount (a native
+    // placeholder tapped while the introduction was covering the shell,
+    // still registered and listening underneath it), nothing else would ever
+    // tell native to move its highlight back to 0 for the replacement
+    // instance that starts there. Cheap and always correct to send even when
+    // nothing was ever out of sync: native just reassigns the same item to
+    // itself.
+    NativeTabBarBridge.setSelectedIndex(_index);
     // `identityHashCode` here is what makes two log lines fifteen seconds
     // apart provably the same (or a different) shell instance — plain
     // "MobileShell registered" twice tells you it happened twice, not
