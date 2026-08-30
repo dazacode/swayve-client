@@ -5,6 +5,8 @@
 /// a spinner looks like, how a confirmation is phrased on screen.
 library;
 
+import 'dart:io' show Platform;
+
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -464,6 +466,95 @@ class _PromptOwnerState extends State<_PromptOwner> {
 
   @override
   Widget build(BuildContext context) => widget.builder(_controller, _submit);
+}
+
+/// Keeps a native platform view from covering whatever is presented over it.
+///
+/// ## What goes wrong without this
+///
+/// A `UiKitView` is not drawn by Flutter. The iOS embedder lifts the real
+/// `UIView` out of the layer tree, inserts it into `FlutterView`'s own UIKit
+/// hierarchy, and then reconstructs Flutter's paint order around it by
+/// allocating overlay layers for the Flutter content that should appear on
+/// top. That reconstruction is best-effort, and the things it does not
+/// reproduce are exactly the things an iOS modal is made of: a
+/// `CupertinoActionSheet` is a [CupertinoPopupSurface], which is a
+/// `BackdropFilter` sampling — blurring and saturating — whatever is behind
+/// it, and the pixels of a platform view are not in the surface there is to
+/// sample. The result on a device is a native control drawn *over* an action
+/// sheet that was pushed above it, hiding the sheet's own rows.
+///
+/// Raising the sheet is not a fix available to anyone. It is already the last
+/// route on the root navigator, built after everything beneath it, and no
+/// amount of Flutter-side ordering reaches a view that is not in the Flutter
+/// surface at all. The only thing that answers reliably is for the platform
+/// view not to be mounted while something is over it — which is what this
+/// does, and why it is a structural fix rather than a z-index one.
+///
+/// [child] is swapped for an empty box of the same [height] — and [width],
+/// where the caller has one to state — for exactly as long as another route is
+/// present above the one this sits in. Nothing on the page moves: the control
+/// is simply absent while it could not have been seen anyway, and it is back
+/// the moment the covering route begins to leave.
+///
+/// A pass-through everywhere but iOS. This is a workaround for an engine
+/// limitation rather than a design decision — the same distinction
+/// [AppPlatform.isWindowsDevice] exists to draw — and a platform with no
+/// `UiKitView` in its tree has nothing here to work around. It is also why
+/// the check is `Platform.isIOS` rather than [AppPlatform.isCupertino]: the
+/// `MUSICSYNC_UI=cupertino` override is for looking at Apple *styling* from a
+/// desktop, and reserving a hole for a native view that only exists on a real
+/// iPhone would make the desktop preview less like the thing it is previewing,
+/// not more.
+class Frontmost extends StatelessWidget {
+  const Frontmost({
+    required this.child,
+    required this.height,
+    this.width,
+    super.key,
+  });
+
+  final Widget child;
+
+  /// What to hold open while [child] is unmounted.
+  ///
+  /// Stated by the caller rather than measured, because measuring is exactly
+  /// what is not possible: the box exists to occupy the room a widget that is
+  /// no longer in the tree would have taken, and a child that is not there
+  /// measures as nothing.
+  final double height;
+
+  /// Null where [child] takes its width from whatever it is placed in.
+  final double? width;
+
+  /// Whether another route is presented over the one [context] sits in.
+  ///
+  /// Exposed because it is the load-bearing half of this widget and the only
+  /// half a test can reach. `UiKitView` composites natively, so nothing under
+  /// `flutter test` can reproduce the paint-order failure this class exists
+  /// for — the widget tree's own ordering is always correct there. What *is*
+  /// answerable, and is where the subtlety actually lives, is whether pushing
+  /// a route above us arrives here as a rebuild at all.
+  ///
+  /// It does, and via a deliberately narrow door: [ModalRoute.isCurrentOf]
+  /// depends on the `isCurrent` aspect of the enclosing route's inherited
+  /// model, so this rebuilds when something is pushed over the route or
+  /// removed from it and at no other time. `ModalRoute.of(context)!.isCurrent`
+  /// would answer the same question and additionally rebuild for every
+  /// unrelated change to the route's own state.
+  ///
+  /// Null — no enclosing route at all, which is a widget pumped bare in a test
+  /// — reads as uncovered. There is nothing above something that is not in a
+  /// navigator.
+  static bool isCovered(BuildContext context) =>
+      !(ModalRoute.isCurrentOf(context) ?? true);
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Platform.isIOS) return child;
+    if (!isCovered(context)) return child;
+    return SizedBox(width: width, height: height);
+  }
 }
 
 /// The platform's own busy indicator: Apple's spokes, or Material's arc.

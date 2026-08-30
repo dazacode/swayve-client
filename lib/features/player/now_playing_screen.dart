@@ -713,6 +713,14 @@ class _Poster extends StatelessWidget {
   /// column, or a phone in a tablet-sized window would get tablet type.
   final double width;
 
+  /// How tall the system volume slider is drawn.
+  ///
+  /// Stated here rather than left to [VolumeSlider]'s own default because the
+  /// [Frontmost] wrapper around it has to reserve the same number, and two
+  /// places quietly agreeing on 32 is how a hole opens in the page the first
+  /// time one of them changes.
+  static const double _volume = 32;
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -745,7 +753,24 @@ class _Poster extends StatelessWidget {
           const SizedBox(height: AppSpace.md),
           Padding(
             padding: EdgeInsets.symmetric(horizontal: gutter),
-            child: VolumeSlider(color: PosterSurface.inkOf(context)),
+            // Wrapped, and this is the fix for the one bug on this screen that
+            // no amount of Flutter-side ordering could have reached:
+            // [VolumeSlider] is an `MPVolumeView` behind a `UiKitView`, so it
+            // is a real UIKit view rather than something Flutter paints, and
+            // an action sheet raised from the masthead's overflow was landing
+            // *under* it — a tinted track and a white thumb sitting across the
+            // sheet's own rows. See [Frontmost] for why that happens and why
+            // unmounting is the only thing that answers it. The overflow menu,
+            // the queue sheet, the sleep timer and every dialog all present a
+            // route above this one, so all of them are covered by the one
+            // wrapper rather than each needing to say so.
+            child: Frontmost(
+              height: _volume,
+              child: VolumeSlider(
+                color: PosterSurface.inkOf(context),
+                height: _volume,
+              ),
+            ),
           ),
         ],
         const SizedBox(height: AppSpace.sm),
@@ -1828,6 +1853,11 @@ class _Marginalia extends StatelessWidget {
   final PlayerController player;
   final Track track;
 
+  /// How big the system output-route glyph is drawn — the same number twice,
+  /// for the same reason [_Poster._volume] is stated rather than defaulted:
+  /// the [Frontmost] around it reserves this, and the two must not drift.
+  static const double _routeGlyph = 22;
+
   /// A subtle lift off the field colour, so a [GlassSurface] chip reads as a
   /// raised capsule rather than as an invisible copy of the background it's
   /// sitting on — plain glass tinted the same as what's behind it is glass
@@ -1890,7 +1920,15 @@ class _Marginalia extends StatelessWidget {
                   onPressed: () => showQueueSheet(context, player),
                 ),
                 const SizedBox(width: AppSpace.xs),
-                const OutputRouteButton(),
+                // The second native view on this page, wrapped for the same
+                // reason as the volume slider above it: `AVRoutePickerView` is
+                // a `UiKitView` too, and it sits in the footer — which is the
+                // band of the screen an action sheet's own rows land on.
+                const Frontmost(
+                  width: _routeGlyph,
+                  height: _routeGlyph,
+                  child: OutputRouteButton(size: _routeGlyph),
+                ),
               ],
             ),
           ),
