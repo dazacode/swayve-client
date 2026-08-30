@@ -1,31 +1,48 @@
 import Flutter
 import UIKit
 
-/// The app's native entry point, and — as of this file — an experimental
-/// spike testing whether a Flutter surface can live inside iOS 26's
-/// `UITabAccessory`.
+/// The app's native entry point, and the home of its real 4-tab
+/// `UITabBarController` shell (iOS 26+ only).
 ///
 /// Everything Flutter has always done here is untouched: `super.scene(...)`
 /// runs first and completes the ordinary implicit-engine setup exactly as it
 /// always has — one `FlutterEngine`, one `FlutterViewController`, set as the
-/// window's root. Only after that does this override do anything new, and
-/// what it does is additive: the existing Flutter view becomes the one tab
-/// of a `UITabBarController` wrapped around it, so the app gains a real
-/// `UITabBarController` to attach `bottomAccessory` to. Nothing about the
-/// app's own screens, its Dart-owned tab bar, or its navigation changes —
-/// they are still the single Flutter view they always were, now sitting one
-/// layer deeper.
+/// window's root. Only after that does this override do anything new.
 ///
-/// The open question this file exists to answer: `UITabAccessory` takes a
-/// plain `UIView` (confirmed against Apple's own iOS 26 documentation), and
-/// nobody — not Apple, not the Flutter team, not any third party — has
-/// published an example of a Flutter-rendered view living inside one. This
-/// spike puts a second, independent Flutter engine's view there and nothing
-/// more: a static mock mini-player with no real playback state, specifically
-/// so a crash, a blank view, or a broken layout is attributable to the
-/// accessory mechanism itself rather than to anything the real mini-player
-/// depends on.
-class SceneDelegate: FlutterSceneDelegate {
+/// ## The constraint everything below answers to
+///
+/// There is exactly one real `FlutterViewController` in this app — Flutter's
+/// implicit-engine one — and it is neither safe nor supported to put the
+/// same `UIViewController` instance into `UITabBarController.viewControllers`
+/// more than once, nor to run three more real `FlutterViewController`s
+/// against the same engine (an engine supports one attached, visible view
+/// controller at a time). But a native `UITabBarController` still needs four
+/// distinct, independently-selectable `UITabBarItem`s to be a real tab bar
+/// rather than a single-tab wrapper wearing a costume.
+///
+/// The answer: the tab bar controller is handed four view controllers — the
+/// one real `flutterViewController` in the Home slot, and three cheap,
+/// otherwise-inert placeholder `UIViewController`s (empty view, no content)
+/// for Library, Explore and Settings, each carrying the right
+/// `UITabBarItem`. Tapping any of the three placeholders is intercepted in
+/// `tabBarController(_:didSelect:)` below, which immediately snaps
+/// `selectedViewController` back to the real Flutter view controller on the
+/// same run-loop turn — so a placeholder is never actually visible for a
+/// frame — while restoring the tab bar's own highlighted item to the one
+/// that was actually tapped, and forwarding that tap to Flutter over
+/// `NativeTabBarBridge` so `MobileShell`'s `IndexedStack` shows the matching
+/// page. The tab bar *row* is real UIKit the whole time; the *content* area
+/// underneath it is always the one real Flutter surface. That is what makes
+/// "Flutter owns Swayve's content, UIKit owns the iOS 26 tab/navigation
+/// container" true without needing multiple engines.
+///
+/// Pre-26, none of the above exists: the tab bar controller still wraps the
+/// app as a plain single-tab container, exactly as it did before this file
+/// grew a real tab bar, and `MobileShell`'s own Dart-drawn tab bar remains
+/// the only one visible — as it does above iOS 26 too, for now; removing the
+/// Dart bar once this bridge is verified on-device is deliberately a later,
+/// separate step.
+class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
   /// Runs the accessory's own Dart isolate, entirely separate from the
   /// engine the app's real screens run on — iOS Flutter has no supported way
   /// to render two simultaneously-visible surfaces from one engine, so this
@@ -40,6 +57,27 @@ class SceneDelegate: FlutterSceneDelegate {
   /// screen.
   private var accessoryViewController: FlutterViewController?
 
+  /// The one real Flutter surface. Held so `tabBarController(_:didSelect:)`
+  /// can always snap selection back to it, whichever placeholder was tapped.
+  private var flutterViewController: FlutterViewController?
+
+  /// Owns the `dev.seanmusic.music_sync/native_tab_bar` channel once the
+  /// real 4-tab bar exists. Held here for the same reason `flutterEngine`
+  /// and friends are held rather than left local: nothing else keeps it
+  /// alive.
+  private var tabBarBridge: NativeTabBarBridge?
+
+  /// Set for the duration of the snap-back reassignment inside
+  /// `tabBarController(_:didSelect:)`. Long-standing, widely-documented
+  /// UIKit behaviour is that this delegate callback only fires for a
+  /// person's own tap on the bar, never for a programmatic change to
+  /// `selectedViewController`/`selectedIndex` — which is exactly what the
+  /// snap-back does — so this guard should never actually trip. It costs
+  /// one `Bool` to turn "should never" into "can't", rather than trusting an
+  /// unenforced assumption about undocumented recursion on some future iOS
+  /// point release.
+  private var isSnappingBack = false
+
   override func scene(
     _ scene: UIScene,
     willConnectTo session: UISceneSession,
@@ -52,45 +90,162 @@ class SceneDelegate: FlutterSceneDelegate {
     guard let window = self.window,
           let flutterViewController = window.rootViewController as? FlutterViewController
     else {
-      // Should not happen given the storyboard's own setup, but a spike that
-      // crashes the app when its own assumption is wrong is worse than a
-      // spike that quietly leaves the app exactly as it was.
+      // Should not happen given the storyboard's own setup, but code that
+      // crashes the app when its own assumption is wrong is worse than code
+      // that quietly leaves the app exactly as it was.
       return
     }
+    self.flutterViewController = flutterViewController
 
+    if #available(iOS 26.0, *) {
+      installNativeTabBar(flutterViewController: flutterViewController, window: window)
+      print("Navigation shell: native UITabBarController")
+      print("Liquid Glass eligible: true")
+    } else {
+      installLegacyTabBar(flutterViewController: flutterViewController, window: window)
+      print("Navigation shell: single-tab UITabBarController wrapper (pre-iOS 26 fallback)")
+      print("Liquid Glass eligible: false (iOS major version below 26)")
+    }
+  }
+
+  // MARK: - iOS 26: real 4-tab bar
+
+  @available(iOS 26.0, *)
+  private func installNativeTabBar(flutterViewController: FlutterViewController, window: UIWindow) {
+    let tabBarController = UITabBarController()
+    tabBarController.delegate = self
+
+    // Order and glyphs match `mobileDestinations` in
+    // `lib/app/shell/nav_destination.dart` exactly: Home, Library, Explore,
+    // Settings. That ordering is load-bearing on the Dart side too —
+    // `ShellNavigation.homeTab`/`libraryTab`/`exploreTab` are index
+    // constants other screens navigate by.
+    flutterViewController.tabBarItem = UITabBarItem(
+      title: "Home",
+      image: UIImage(systemName: "house"),
+      selectedImage: UIImage(systemName: "house.fill")
+    )
+    flutterViewController.tabBarItem.tag = 0
+
+    let library = makePlaceholder(
+      title: "Library",
+      icon: "square.stack",
+      selectedIcon: "square.stack.fill",
+      tag: 1
+    )
+    let explore = makePlaceholder(
+      title: "Explore",
+      icon: "safari",
+      selectedIcon: "safari.fill",
+      tag: 2
+    )
+    let settings = makePlaceholder(
+      title: "Settings",
+      icon: "gearshape",
+      selectedIcon: "gearshape.fill",
+      tag: 3
+    )
+
+    // The real Flutter view controller occupies index 0 (Home); the other
+    // three are the inert placeholders described in this file's own doc
+    // comment.
+    tabBarController.viewControllers = [flutterViewController, library, explore, settings]
+
+    // `FlutterViewController.binaryMessenger` is a convenience for the
+    // implicit engine's own messenger — the same one
+    // `AppDelegate.didInitializeImplicitFlutterEngine` would have handed a
+    // registrar-based bridge, had this one been able to attach that early.
+    // It can't: it needs `tabBarController`, which doesn't exist until here.
+    tabBarBridge = NativeTabBarBridge.attach(
+      messenger: flutterViewController.binaryMessenger,
+      tabBarController: tabBarController
+    )
+
+    // The native tab bar is deliberately left visible rather than hidden,
+    // even though it looks redundant above `MobileShell`'s own Dart-drawn
+    // one — removing the Dart bar is a later, separate step once this
+    // bridge is verified on-device (see this file's own doc comment).
+
+    let engine = FlutterEngine(name: "accessory")
+    // No plugin registration: this engine runs a self-contained static
+    // mock with no platform-channel dependencies, so there is nothing for
+    // `GeneratedPluginRegistrant` to wire up.
+    engine.run(withEntrypoint: "accessoryMain")
+    accessoryEngine = engine
+
+    let accessoryVC = FlutterViewController(engine: engine, nibName: nil, bundle: nil)
+    let contentView = accessoryVC.view!
+    contentView.backgroundColor = .clear
+    contentView.translatesAutoresizingMaskIntoConstraints = false
+    contentView.heightAnchor.constraint(equalToConstant: 64).isActive = true
+    accessoryViewController = accessoryVC
+
+    let accessory = UITabAccessory(contentView: contentView)
+    tabBarController.bottomAccessory = accessory
+
+    window.rootViewController = tabBarController
+  }
+
+  /// Builds one of the three inert placeholder tabs: an empty view carrying
+  /// only a `UITabBarItem`. See this file's own doc comment for why these
+  /// exist instead of three more `FlutterViewController`s.
+  @available(iOS 26.0, *)
+  private func makePlaceholder(
+    title: String,
+    icon: String,
+    selectedIcon: String,
+    tag: Int
+  ) -> UIViewController {
+    let controller = UIViewController()
+    controller.view.backgroundColor = .clear
+    let item = UITabBarItem(
+      title: title,
+      image: UIImage(systemName: icon),
+      selectedImage: UIImage(systemName: selectedIcon)
+    )
+    item.tag = tag
+    controller.tabBarItem = item
+    return controller
+  }
+
+  // MARK: - Pre-26 fallback
+
+  private func installLegacyTabBar(flutterViewController: FlutterViewController, window: UIWindow) {
     let tabBarController = UITabBarController()
     flutterViewController.tabBarItem = UITabBarItem(title: "Swayve", image: nil, tag: 0)
     tabBarController.viewControllers = [flutterViewController]
-
-    // The native tab bar is deliberately left visible rather than hidden,
-    // even though it will look redundant above the app's own Dart-drawn
-    // one. Hiding `UITabBar` would mean testing two unknowns at once —
-    // whether `bottomAccessory` works at all, and whether it still works
-    // with no bar to dock against, which nobody has documented either. This
-    // spike is about the first question only.
-
-    if #available(iOS 26.0, *) {
-      let engine = FlutterEngine(name: "accessory")
-      // No plugin registration: this engine runs a self-contained static
-      // mock with no platform-channel dependencies, so there is nothing for
-      // `GeneratedPluginRegistrant` to wire up — skipping it keeps this
-      // spike's surface area to exactly the one thing being tested.
-      engine.run(withEntrypoint: "accessoryMain")
-      accessoryEngine = engine
-
-      let accessoryVC = FlutterViewController(engine: engine, nibName: nil, bundle: nil)
-      let contentView = accessoryVC.view!
-      contentView.backgroundColor = .clear
-      contentView.translatesAutoresizingMaskIntoConstraints = false
-      contentView.heightAnchor.constraint(equalToConstant: 64).isActive = true
-      accessoryViewController = accessoryVC
-
-      let accessory = UITabAccessory(contentView: contentView)
-      tabBarController.bottomAccessory = accessory
-    }
-    // Pre-26: the tab bar controller still wraps the app correctly as a
-    // plain single-tab container, just with no accessory to set.
-
     window.rootViewController = tabBarController
+  }
+
+  // MARK: - UITabBarControllerDelegate
+
+  /// Fires when a person taps the tab bar itself. See `isSnappingBack`'s own
+  /// doc comment for why the reassignment below is guarded even though it
+  /// should not be able to recursively call back into this method.
+  func tabBarController(_ tabBarController: UITabBarController, didSelect viewController: UIViewController) {
+    guard !isSnappingBack, let flutterViewController else { return }
+
+    let tappedIndex = tabBarController.viewControllers?.firstIndex(of: viewController) ?? 0
+
+    if viewController !== flutterViewController {
+      let tappedItem = viewController.tabBarItem
+      isSnappingBack = true
+      // Snap straight back to the one real Flutter surface — see this
+      // file's own doc comment for why a placeholder must never actually be
+      // shown, even for a frame.
+      tabBarController.selectedViewController = flutterViewController
+      // `selectedViewController`'s setter just moved the tab bar's own
+      // highlight to Flutter's slot (index 0). Put it back on the tab that
+      // was actually tapped. Ordered after the reassignment above rather
+      // than before, because that side effect has to be overwritten, not
+      // raced.
+      tabBarController.tabBar.selectedItem = tappedItem
+      isSnappingBack = false
+    }
+
+    // Either way — Home tapped directly, or a placeholder tapped and
+    // snapped back — Flutter needs to know which tab was requested so
+    // `MobileShell`'s `IndexedStack` can show the matching page.
+    tabBarBridge?.notifyTabSelected(tappedIndex)
   }
 }

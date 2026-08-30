@@ -1,0 +1,84 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+
+/// The Dart half of `NativeTabBarBridge.swift` — talks to iOS 26's real
+/// `UITabBarController` when one exists, and is a complete no-op everywhere
+/// else.
+///
+/// On iOS below 26, and on every non-Apple platform, there is no native tab
+/// bar and no channel registered for it. Nothing here checks the OS version
+/// or the platform first: [setSelectedIndex] just makes the call and
+/// swallows [MissingPluginException] as "feature not present", following the
+/// same idiom `ReduceMotionSignal` and `SyncActivityBridge`'s Dart side
+/// already use for a native surface that may or may not exist. That is
+/// deliberate — the whole point of the pattern is that Dart never has to
+/// know in advance whether the native side is listening.
+///
+/// [register]/[unregister] deliberately mirror `ShellNavigation.registerTabs`/
+/// `unregisterTabs` rather than exposing a bare settable field, and for the
+/// same reason those guard by owner identity: `MobileShell` can remount —
+/// see `ShellNavigation`'s own doc comments for the confirmed,
+/// non-hypothetical case — and Flutter builds the replacement shell's
+/// `initState` before running the outgoing shell's `dispose`. An unguarded
+/// clear from the outgoing (already-superseded) instance would otherwise
+/// blank out the replacement's handler moments after it registered it,
+/// leaving native tab taps with nowhere to go for the rest of the process.
+abstract final class NativeTabBarBridge {
+  static const MethodChannel _channel =
+      MethodChannel('dev.seanmusic.music_sync/native_tab_bar');
+
+  static bool _handlerInstalled = false;
+  static Object? _owner;
+  static void Function(int index)? _onNativeTabSelected;
+
+  /// Tells native which tab Flutter is now showing, so `UITabBar`'s own
+  /// highlighted item stays in sync when Flutter changes tab on its own —
+  /// a Dart tab-bar tap, or `ShellNavigation.goToTab` from elsewhere.
+  ///
+  /// Fire-and-forget: there is nothing useful to do with a failure here
+  /// beyond what swallowing it already does. A native side that isn't
+  /// listening (feature absent) and a native side that is listening but
+  /// declines to update its own decoration are indistinguishable from here,
+  /// and neither is this app's problem to solve — the native `UITabBar` is
+  /// cosmetic, not a second source of truth for which page is showing.
+  static void setSelectedIndex(int index) {
+    unawaited(
+      _channel
+          .invokeMethod<void>('setSelectedIndex', {'index': index})
+          .catchError((Object _) {}),
+    );
+  }
+
+  /// Called by the current shell's `initState` to learn when a person taps
+  /// the *native* tab bar directly — one of iOS 26's three placeholder tabs,
+  /// or the real Flutter one, per `SceneDelegate.swift`'s own doc comment.
+  ///
+  /// `owner` should be the calling `State` itself, exactly as callers pass
+  /// themselves to `ShellNavigation.register`. The method-call handler is
+  /// installed the first time only; it always calls whichever `handler` is
+  /// current, so a later shell replacing an earlier one is just a new value
+  /// here, not a second handler stacked on top of the first.
+  static void register(Object owner, void Function(int index) handler) {
+    _owner = owner;
+    _onNativeTabSelected = handler;
+    if (_handlerInstalled) return;
+    _handlerInstalled = true;
+    _channel.setMethodCallHandler(_handle);
+  }
+
+  /// Called by the shell's `dispose`. Clears the handler only if `owner` is
+  /// still the one currently registered — see this class's own doc comment
+  /// for why an unguarded clear is unsafe across a shell remount.
+  static void unregister(Object owner) {
+    if (_owner != owner) return;
+    _owner = null;
+    _onNativeTabSelected = null;
+  }
+
+  static Future<void> _handle(MethodCall call) async {
+    if (call.method != 'onTabSelected') return;
+    final index = call.arguments as int?;
+    if (index != null) _onNativeTabSelected?.call(index);
+  }
+}

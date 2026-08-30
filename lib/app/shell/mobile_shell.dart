@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/diagnostics/log.dart';
 import '../../core/diagnostics/log_event.dart';
+import '../../core/native/native_tab_bar_bridge.dart';
 import '../../core/utils/haptics.dart';
 import '../../core/utils/touch.dart';
 import '../../design/design.dart';
@@ -100,6 +101,12 @@ class _MobileShellState extends State<MobileShell>
     // And lets a screen inside one tab send somebody to another, which is the
     // only honest way to say "go to your library" from the sync screen.
     ShellNavigation.registerTabs(this, _goToTab);
+    // iOS 26's native tab bar (see `SceneDelegate.swift`) forwards a tap on
+    // its own row here. `_showTab` rather than `_select`: the native bar
+    // already gave its own system haptic for the tap that triggered this,
+    // and `_select` exists to answer a *Dart* tab-bar tap, which this is
+    // not.
+    NativeTabBarBridge.register(this, _showTab);
     // `identityHashCode` here is what makes two log lines fifteen seconds
     // apart provably the same (or a different) shell instance — plain
     // "MobileShell registered" twice tells you it happened twice, not
@@ -145,6 +152,7 @@ class _MobileShellState extends State<MobileShell>
     );
     ShellNavigation.unregister(this);
     ShellNavigation.unregisterTabs(this);
+    NativeTabBarBridge.unregister(this);
     WidgetsBinding.instance.removeObserver(this);
     _arrival.dispose();
     super.dispose();
@@ -153,6 +161,15 @@ class _MobileShellState extends State<MobileShell>
   /// Swaps the visible tab and, on Android, fades the new one in.
   void _showTab(int next) {
     setState(() => _index = next);
+    // Keeps iOS 26's native `UITabBar` highlight in sync whenever Flutter
+    // changes tab on its own — a Dart tab-bar tap, or a
+    // `ShellNavigation.goToTab` call from elsewhere. Harmless, not a loop,
+    // when this call itself originated from the native bar: native's own
+    // `setSelectedIndex` handler sets `UITabBar.selectedItem` directly
+    // rather than going through `UITabBarControllerDelegate`, so re-sending
+    // the index it already has is a no-op rather than a re-entrant
+    // selection. See `NativeTabBarBridge.swift` for the native half.
+    NativeTabBarBridge.setSelectedIndex(next);
     if (!_fadesBetweenTabs) return;
     // Read through [AppMotion.of] rather than trusting the controller's own
     // duration, because "reduce motion" can be turned on while the app is

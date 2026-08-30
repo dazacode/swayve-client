@@ -27,6 +27,7 @@
 		7D5A010100000000000000B8 /* ReduceMotionBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D5A010100000000000000AA /* ReduceMotionBridge.swift */; };
 		7D5A010100000000000000B9 /* HapticsBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D5A010100000000000000AB /* HapticsBridge.swift */; };
 		7D5A010100000000000000BA /* VolumeSliderPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D5A010100000000000000AC /* VolumeSliderPicker.swift */; };
+		7D5A010100000000000000BB /* NativeTabBarBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D5A010100000000000000AD /* NativeTabBarBridge.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -99,6 +100,7 @@
 		7D5A010100000000000000AA /* ReduceMotionBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReduceMotionBridge.swift; sourceTree = "<group>"; };
 		7D5A010100000000000000AB /* HapticsBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HapticsBridge.swift; sourceTree = "<group>"; };
 		7D5A010100000000000000AC /* VolumeSliderPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeSliderPicker.swift; sourceTree = "<group>"; };
+		7D5A010100000000000000AD /* NativeTabBarBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeTabBarBridge.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -189,6 +191,7 @@
 				7D5A010100000000000000AA /* ReduceMotionBridge.swift */,
 				7D5A010100000000000000AB /* HapticsBridge.swift */,
 				7D5A010100000000000000AC /* VolumeSliderPicker.swift */,
+				7D5A010100000000000000AD /* NativeTabBarBridge.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
@@ -388,6 +391,7 @@
 				7D5A010100000000000000B8 /* ReduceMotionBridge.swift in Sources */,
 				7D5A010100000000000000B9 /* HapticsBridge.swift in Sources */,
 				7D5A010100000000000000BA /* VolumeSliderPicker.swift in Sources */,
+				7D5A010100000000000000BB /* NativeTabBarBridge.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
