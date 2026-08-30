@@ -33,13 +33,13 @@ import UIKit
 ///
 /// This class never decides whether the mini-player accessory itself should
 /// be showing — that also depends on whether a track is loaded, which only
-/// `NativePlayerStateBridge` knows. The combination, and the actual
+/// `NativeNowPlayingBridge` knows. The combination, and the actual
 /// `bottomAccessory` mutation, both stay inside `SceneDelegate`, which
 /// already owned that mutation before this class existed — see
 /// `onStateChanged` and `SceneDelegate.updateAccessoryVisibility`.
 ///
 /// Carries no `@available(iOS 26.0, *)` of its own, matching
-/// `NativeTabBarBridge`/`NativePlayerStateBridge`: nothing in this class's
+/// `NativeTabBarBridge`/`NativeNowPlayingBridge`: nothing in this class's
 /// own body actually calls an iOS-26-only API (`UIView.animate`, alpha and
 /// `CGAffineTransform` are all older than that), only the *reason* it exists
 /// is 26-only. It is only ever constructed from

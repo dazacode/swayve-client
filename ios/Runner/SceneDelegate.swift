@@ -68,19 +68,13 @@ import UIKit
 /// one visible, as it does above iOS 26 too until `MobileShell`'s own
 /// `_nativeShellActive` check finds the native shell active.
 class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
-  /// Runs the accessory's own Dart isolate, entirely separate from the
-  /// engine the app's real screens run on — iOS Flutter has no supported way
-  /// to render two simultaneously-visible surfaces from one engine, so this
-  /// is a second, independent one. Held here, not as a local, or ARC drops
-  /// it the instant this method returns and the accessory goes blank.
-  private var accessoryEngine: FlutterEngine?
-
-  /// Held for the same reason as the engine above: this view controller's
-  /// own `viewWillAppear`/`viewDidAppear` are what tell Flutter's engine to
-  /// start actually producing frames, and a deallocated controller stops
-  /// firing them even if its `view` is still attached to something on
-  /// screen.
-  private var accessoryViewController: FlutterViewController?
+  /// The mini player itself — a plain UIKit view, with no view controller,
+  /// no engine and no lifecycle of its own. See `NowPlayingAccessoryView`'s
+  /// own doc comment for what it replaced and why: the second `FlutterEngine`
+  /// this used to be needed a parent view controller to produce frames at
+  /// all, and parenting it to the tab bar controller is what silently created
+  /// a fifth tab.
+  private var accessoryView: NowPlayingAccessoryView?
 
   /// The one real Flutter surface — the window's actual root now, not a tab
   /// bar controller child. Held so `updateFlutterSafeArea` can keep telling
@@ -107,7 +101,7 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
   /// Weak: `SceneDelegate` doesn't own the tab bar controller's lifetime any
   /// more here than `NativeTabBarBridge` does (see its own doc comment for
   /// the same reasoning) — this is only kept to flip `bottomAccessory` on and
-  /// off as `NativePlayerStateBridge` reports the mini player's visibility,
+  /// off as `NativeNowPlayingBridge` reports the mini player's visibility,
   /// and to read the tab bar's own laid-out height for `updateFlutterSafeArea`.
   private weak var tabBarControllerForAccessory: UITabBarController?
 
@@ -136,6 +130,7 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
     self.flutterViewController = flutterViewController
 
     if #available(iOS 26.0, *) {
+      print("[IOS_SHELL] UITabBarController initialized")
       installNativeTabBar(flutterViewController: flutterViewController)
       print("Navigation shell: native UITabBarController")
       print("Liquid Glass eligible: true")
@@ -219,8 +214,8 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
       // Chrome state is one of two inputs to whether the accessory should
       // show — see `updateAccessoryVisibility`'s own doc comment — so a
       // change here has to re-run that combination, not just re-apply
-      // whatever `NativePlayerStateBridge` last reported on its own.
-      self?.updateAccessoryVisibility(NativePlayerStateBridge.shared.isVisible)
+      // whatever `NativeNowPlayingBridge` last reported on its own.
+      self?.updateAccessoryVisibility(NativeNowPlayingBridge.shared.isVisible)
     }
 
     // Standard UIKit child-view-controller containment: `tabBarController`
@@ -260,75 +255,124 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
     // one — removing the Dart bar happens once `MobileShell`'s own
     // `_nativeShellActive` check confirms this bridge is live.
 
-    let engine = FlutterEngine(name: "accessory")
-    // No plugin registration: this engine's one platform-channel dependency
-    // is `NativePlayerStateBridge`'s accessory channel, attached directly
-    // below rather than through `GeneratedPluginRegistrant` — there is
-    // nothing else here for that registrant to wire up.
-    engine.run(withEntrypoint: "accessoryMain")
-    accessoryEngine = engine
+    assertFourTabs(tabBarController, stage: "tab bar installed")
 
-    let accessoryVC = FlutterViewController(engine: engine, nibName: nil, bundle: nil)
-    // Parented, and this is not bookkeeping — it is what makes the mini player
-    // appear at all.
+    // The mini player. A `UIView` handed straight to `UITabAccessory` — no
+    // view controller, no `addChild`, and therefore no way for building the
+    // accessory to touch the tab configuration at all.
     //
-    // A `FlutterViewController` starts its engine producing frames from its own
-    // `viewWillAppear`/`viewDidAppear`, and UIKit only sends those to a view
-    // controller that is *in* a view-controller hierarchy. Holding this one in a
-    // property keeps it alive, which is necessary and was already being done,
-    // and does nothing whatsoever to make it appear: handing its `view` to
-    // `UITabAccessory` puts the view on screen while leaving the controller
-    // parentless, so the appearance callbacks never fire and the engine renders
-    // nothing. The accessory was on screen the whole time, sixty-four points
-    // tall and completely empty.
-    tabBarController.addChild(accessoryVC)
+    // The line this replaces was `tabBarController.addChild(accessoryVC)`,
+    // and it is worth naming precisely, because "add a child to park it
+    // somewhere" is a reasonable-looking thing to write and is catastrophic
+    // here: a `UITabBarController`'s `viewControllers` array *is* its
+    // `children`, so `addChild` appends a fifth tab. That produced both
+    // reported symptoms from one cause — an empty, selectable fifth region on
+    // the right of the bar, and, because UIKit only sends appearance
+    // callbacks to the selected tab, a Flutter engine that was never asked
+    // for a frame and so left the accessory on screen as an empty glass
+    // strip. See `NowPlayingAccessoryView`'s own doc comment.
+    print("[IOS_ACCESSORY] creating Now Playing accessory")
+    let accessoryView = NowPlayingAccessoryView()
+    accessoryView.onCardTapped = { NativeNowPlayingBridge.shared.openNowPlaying() }
+    accessoryView.onPlayPauseTapped = { NativeNowPlayingBridge.shared.togglePlayPause() }
+    self.accessoryView = accessoryView
 
-    // The Flutter surface goes *inside* a box that can answer for its own
-    // size, rather than being handed to `UITabAccessory` directly. A
-    // `FlutterView` has no intrinsic content size — Flutter's model is "give me
-    // constraints and I will fill them" — so on its own, with only a height
-    // anchor, its width was undetermined. An ambiguous Auto Layout does not
-    // throw; UIKit resolves it to something, and what it resolved it to was an
-    // accessory nobody could see. See `TabAccessoryContentView`.
-    let contentView = TabAccessoryContentView()
-    contentView.backgroundColor = .clear
-    let flutterSurface = accessoryVC.view!
-    flutterSurface.backgroundColor = .clear
-    flutterSurface.translatesAutoresizingMaskIntoConstraints = false
-    contentView.addSubview(flutterSurface)
-    NSLayoutConstraint.activate([
-      flutterSurface.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-      flutterSurface.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-      flutterSurface.topAnchor.constraint(equalTo: contentView.topAnchor),
-      flutterSurface.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-    ])
-    accessoryViewController = accessoryVC
     // Touches inside the mini player have to survive the container's
     // pass-through filter, which returns `nil` for everything that isn't
     // chrome. See `ChromeContainerView.hitTest`.
-    container.accessoryContentView = contentView
+    container.accessoryContentView = accessoryView
 
-    let accessory = UITabAccessory(contentView: contentView)
-    accessoryVC.didMove(toParent: tabBarController)
-    bottomAccessory = accessory
+    bottomAccessory = UITabAccessory(contentView: accessoryView)
     tabBarControllerForAccessory = tabBarController
+    print("[IOS_ACCESSORY] accessory attached")
 
-    // The mini player's real state, relayed across from the main engine —
-    // see NativePlayerStateBridge's own doc comment. Attached here, not from
-    // `AppDelegate`, because the accessory engine doesn't exist until this
-    // method builds it.
-    NativePlayerStateBridge.shared.attachAccessory(messenger: engine.binaryMessenger)
-    NativePlayerStateBridge.shared.onVisibilityChanged = { [weak self] visible in
+    assertFourTabs(tabBarController, stage: "accessory built")
+
+    // Content updates and visibility changes are two different subscriptions
+    // deliberately: content arrives on every position tick and only ever
+    // repaints a view, while visibility flips rarely and is the only one
+    // allowed to touch `bottomAccessory`. Keeping them apart is what stops a
+    // routine metadata update from being able to restructure the shell.
+    NativeNowPlayingBridge.shared.onStateChanged = { [weak self] state in
+      self?.accessoryView?.apply(state)
+    }
+    NativeNowPlayingBridge.shared.onVisibilityChanged = { [weak self] visible in
       self?.updateAccessoryVisibility(visible)
     }
+
+    // Whatever the bridge already knows. `AppDelegate` attaches it before any
+    // of this exists, so on a launch with something already loaded the first
+    // real update has usually landed before this method runs, and
+    // `onStateChanged` fires only on *changes*.
+    accessoryView.apply(NativeNowPlayingBridge.shared.state)
 
     // Matches `MiniPlayer`'s own "only exists while something is loaded"
     // rule: nothing has played yet in a fresh launch, so this starts hidden
     // and `updateAccessoryVisibility` brings it back the moment
     // `PlayerController` reports a track.
-    updateAccessoryVisibility(NativePlayerStateBridge.shared.isVisible)
+    updateAccessoryVisibility(NativeNowPlayingBridge.shared.isVisible)
 
     updateFlutterSafeArea()
+    observeSceneLifecycle()
+  }
+
+  /// The four-tab invariant, checked out loud.
+  ///
+  /// Playback is not navigation, and nothing in the playback path is allowed
+  /// to change how many destinations the shell has. That was not true until
+  /// recently — `installNativeTabBar` used to call `addChild` on the tab bar
+  /// controller to give the accessory's Flutter view controller a parent, and
+  /// a `UITabBarController`'s children *are* its `viewControllers`, so
+  /// starting a track quietly grew the bar to five.
+  ///
+  /// The counting is unconditional, and that is the part that matters.
+  /// `assertionFailure` compiles out of a release build, and a release build
+  /// on a real device is the only place this has ever gone wrong — the
+  /// previous version of this bug survived several builds and left no trace
+  /// anywhere except a photograph of a phone, because nothing ever counted out
+  /// loud. The assertion is the extra that stops a debug run early; the
+  /// reporting below is what would actually have caught it.
+  ///
+  /// It reports twice on purpose. `print` reaches the Xcode console, which is
+  /// the right place when there is an Xcode; `ChromeCoordinator.debugReport`
+  /// carries the same numbers into Dart's own log, where Diagnostics writes
+  /// them into the report a person can read off the device and paste back.
+  /// There is no Xcode on the machine this app is developed on, so the second
+  /// one is not the redundant copy — it is the one that gets read. It is also
+  /// exactly how this bug was finally confirmed: a Diagnostics report showing
+  /// `tabCount=5  itemCount=4`, which is `addChild` having appended the
+  /// accessory's view controller as a fifth destination with no item to draw.
+  @available(iOS 26.0, *)
+  private func assertFourTabs(_ tabBarController: UITabBarController, stage: String) {
+    let controllers = tabBarController.viewControllers?.count ?? 0
+    let items = tabBarController.tabBar.items?.count ?? 0
+    let ok = controllers == 4 && items == 4
+
+    print(
+      "[IOS_SHELL] validating navigation (\(stage)): controllers = \(controllers), "
+        + "items = \(items), selectedIndex = \(tabBarController.selectedIndex)"
+    )
+    chromeCoordinator?.debugReport([
+      "reason": "shellInvariant",
+      "stage": stage,
+      "controllers": controllers,
+      "items": items,
+      "selectedIndex": tabBarController.selectedIndex,
+      "ok": ok,
+    ])
+
+    guard !ok else { return }
+    print(
+      """
+      [IOS_SHELL][ERROR]
+      Unexpected tab configuration at \(stage).
+      Expected 4.
+      Received controllers = \(controllers), items = \(items).
+      """
+    )
+    assertionFailure(
+      "Tab invariant violated at \(stage): \(controllers) controllers, \(items) items"
+    )
   }
 
   /// Tells Flutter how much of its own bottom edge the native chrome covers.
@@ -450,7 +494,7 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
       .map { round($0.frame.minX) }
     fields["barSubviewOriginsX"] = itemFrames
 
-    if tabBarController.bottomAccessory != nil, let accessory = accessoryViewController?.view {
+    if tabBarController.bottomAccessory != nil, let accessory = accessoryView {
       fields["accessory"] = describe(accessory.convert(accessory.bounds, to: container))
       fields["accessoryInWindow"] = accessory.window != nil
     } else {
@@ -529,7 +573,7 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
       chromeTop = min(chromeTop, bar.convert(bar.bounds, to: container).minY)
     }
     if tabBarController.bottomAccessory != nil,
-       let accessory = accessoryViewController?.view,
+       let accessory = accessoryView,
        accessory.window != nil {
       chromeTop = min(chromeTop, accessory.convert(accessory.bounds, to: container).minY)
     }
@@ -537,7 +581,7 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
   }
 
   /// Shows or hides the whole accessory rather than leaving an empty bar
-  /// occupying space when nothing is playing — see `NativePlayerStateBridge
+  /// occupying space when nothing is playing — see `NativeNowPlayingBridge
   /// .onVisibilityChanged`'s own doc comment for where `hasTrack` comes from.
   ///
   /// The accessory now has two independent inputs, combined here rather than
@@ -559,9 +603,16 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
     tabBarControllerForAccessory?.bottomAccessory = visible
       ? (bottomAccessory as? UITabAccessory)
       : nil
+    print("[IOS_ACCESSORY] accessory \(visible ? "visible" : "hidden")")
     // The accessory appearing or disappearing changes how much of Flutter's
     // bottom edge is actually covered.
     updateFlutterSafeArea()
+    // The whole point of the invariant: showing or hiding the mini player is
+    // the one playback event that touches `UITabBarController` at all, so it
+    // is the one that has to prove it left the four destinations alone.
+    if let tabBarController = tabBarControllerForAccessory {
+      assertFourTabs(tabBarController, stage: visible ? "accessory shown" : "accessory hidden")
+    }
   }
 
   /// Builds one of the tab bar's four blank tabs: an empty view carrying only
@@ -609,5 +660,53 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
   func tabBarController(_ tabBarController: UITabBarController, didSelect viewController: UIViewController) {
     let tappedIndex = tabBarController.viewControllers?.firstIndex(of: viewController) ?? 0
     tabBarBridge?.notifyTabSelected(tappedIndex)
+    if #available(iOS 26.0, *) {
+      assertFourTabs(tabBarController, stage: "native tab tapped")
+    }
+  }
+
+  // MARK: - Scene lifecycle
+
+  /// Re-checks the invariant across a foreground trip.
+  ///
+  /// Not paranoia for its own sake: UIKit restores scene state on the way back
+  /// in, and the failure this file guards against — a fifth destination
+  /// appearing without anyone asking for one — went unnoticed for three builds
+  /// precisely because nothing ever counted. Counting is nearly free.
+  ///
+  /// Observed through `NotificationCenter` rather than by overriding
+  /// `sceneWillEnterForeground(_:)`/`sceneDidEnterBackground(_:)`, and that is
+  /// not a style choice. `FlutterSceneDelegate` implements both in its own
+  /// `.mm` — each forwards to `sceneLifeCycleDelegate`, which is how the engine
+  /// learns the app is going away — but declares neither in its public header.
+  /// Swift can therefore see no method to `override`, and writing them without
+  /// `override` would not extend the superclass's behaviour: at the Objective-C
+  /// runtime it would *replace* it, silently cutting the engine out of its own
+  /// lifecycle to add a log line. Observing the notifications the same events
+  /// post leaves that chain completely untouched.
+  private func observeSceneLifecycle() {
+    let center = NotificationCenter.default
+    center.addObserver(
+      forName: UIScene.willEnterForegroundNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      self?.validateShell("foregrounded")
+    }
+    center.addObserver(
+      forName: UIScene.didEnterBackgroundNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      self?.validateShell("backgrounded")
+    }
+  }
+
+  /// [assertFourTabs] with the availability check and the optional unwrap
+  /// folded in, so the notification observers above stay one line each.
+  private func validateShell(_ stage: String) {
+    guard #available(iOS 26.0, *), let tabBarController = tabBarControllerForAccessory
+    else { return }
+    assertFourTabs(tabBarController, stage: stage)
   }
 }

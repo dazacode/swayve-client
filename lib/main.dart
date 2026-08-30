@@ -15,7 +15,7 @@ import 'core/diagnostics/crash_reporter.dart';
 import 'core/diagnostics/log.dart';
 import 'core/diagnostics/log_event.dart';
 import 'core/native/chrome_bridge.dart';
-import 'core/native/native_player_state_bridge.dart';
+import 'core/native/native_now_playing_bridge.dart';
 import 'core/plugins/plugin_catalog.dart';
 import 'core/plugins/plugin_downloader.dart';
 import 'core/plugins/plugin_manager.dart';
@@ -280,21 +280,22 @@ Future<void> _run() async {
     // turns, which reads as a bug rather than as a design.
     final accent = AccentController(player: player, database: database);
     // The mini player's real state, relayed to iOS 26's native accessory
-    // through `NativePlayerStateBridge.swift` — built here, beside the
+    // through `NativeNowPlayingBridge.swift` — built here, beside the
     // accent, for the same reason: it has to already be listening before
-    // native's first request for the current state arrives. A complete
-    // no-op below iOS 26 and on every non-Apple platform — see
-    // `NativePlayerStateRelay`'s own doc comment.
+    // native's first request for the current state arrives, and because it
+    // reads the accent that was just built. A complete no-op below iOS 26 and
+    // on every non-Apple platform — see `NativeNowPlayingRelay`'s own doc
+    // comment.
     //
     // Bracketed with its own `Log.info` calls, not just wrapped in a `try`:
     // a real device is known to render the native tab bar and then never
     // paint a first Flutter frame, with no crash log yet retrievable. If
     // something between the two lines below hangs rather than throws, these
     // are what tell a later reading of the log how far startup actually got.
-    Log.info(LogSubsystem.playback, 'Starting NativePlayerStateRelay');
-    NativePlayerStateRelay(player: player);
-    NativePlayerStateInbound.install(player);
-    Log.info(LogSubsystem.playback, 'NativePlayerStateRelay started');
+    Log.info(LogSubsystem.playback, 'Starting NativeNowPlayingRelay');
+    NativeNowPlayingRelay(player: player, accent: accent);
+    NativeNowPlayingInbound.install(player);
+    Log.info(LogSubsystem.playback, 'NativeNowPlayingRelay started');
     // How much of the bottom edge iOS 26's native tab bar and mini player are
     // covering. Started here rather than from a widget so the handler is
     // installed before native's first measurement lands — that arrives right

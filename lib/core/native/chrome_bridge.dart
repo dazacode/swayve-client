@@ -154,7 +154,28 @@ abstract final class ChromeBridge {
                 (key, value) => MapEntry(key.toString(), value),
               ) ??
               const <String, Object?>{};
-          Log.info(LogSubsystem.ui, 'Native chrome geometry', data: fields);
+          // Two kinds of report arrive here. Geometry is routine and always
+          // informational. The shell invariant — native counting its own tab
+          // destinations, see `SceneDelegate.assertFourTabs` — is routine only
+          // while it holds; a failure is logged at WARN so it surfaces in the
+          // Diagnostics report's own error section rather than needing someone
+          // to notice a number inside a line of geometry. That is not
+          // hypothetical: the fifth-tab bug was in the log as `tabCount=5`
+          // for several builds before anybody read that far across the line.
+          if (fields['reason'] == 'shellInvariant') {
+            final ok = fields['ok'] == true;
+            if (ok) {
+              Log.info(LogSubsystem.ui, 'Native shell invariant holds', data: fields);
+            } else {
+              Log.warn(
+                LogSubsystem.ui,
+                'Native shell invariant violated — expected 4 tabs',
+                data: fields,
+              );
+            }
+          } else {
+            Log.info(LogSubsystem.ui, 'Native chrome geometry', data: fields);
+          }
       }
     });
   }
