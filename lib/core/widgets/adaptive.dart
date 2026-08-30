@@ -10,18 +10,14 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/platform.dart';
-import '../../app/theme/tokens.dart';
-import '../../design/theme/music_theme.dart';
-// Shown rather than imported wholesale: `app/theme/tokens.dart` above already
-// owns the names `AppSizes` and `AppMotion`, and the design barrel exports its
-// own of both. Naming what is wanted keeps the two scales from colliding in a
-// file that has to speak to three platforms at once.
-import '../../design/tokens/app_space.dart' show AppRadii, AppSpace;
-import '../../design/tokens/app_type.dart' show AppType;
+import '../../design/design.dart';
 import '../utils/haptics.dart';
 import '../utils/touch.dart';
 import 'app_input.dart';
-import 'common.dart';
+// The design system publishes a `SectionHeader` of its own and it is the one
+// the product draws; this file wants nothing from `common.dart` but the grabber
+// at the top of a sheet, so the name is hidden rather than left ambiguous.
+import 'common.dart' hide SectionHeader;
 
 /// One choice in an adaptive menu.
 class AdaptiveAction {
@@ -93,9 +89,7 @@ Future<void> showAdaptiveMenu(
     // missing a ground change made while it is open is not worth restructuring
     // this into a `StatefulBuilder` to catch.
     backgroundColor: context.music.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.lg)),
-    ),
+    shape: const RoundedRectangleBorder(borderRadius: AppRadii.topLarge),
     builder: (sheetContext) => SafeArea(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -104,15 +98,15 @@ Future<void> showAdaptiveMenu(
           if (title != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(
-                AppSpacing.lg,
-                AppSpacing.md,
-                AppSpacing.lg,
-                AppSpacing.xs,
+                AppSpace.md,
+                AppSpace.sm,
+                AppSpace.md,
+                AppSpace.xxs,
               ),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Text(title,
-                    style: AppText.titleSm
+                    style: AppType.title
                         .copyWith(color: sheetContext.music.textPrimary)),
               ),
             ),
@@ -126,16 +120,16 @@ Future<void> showAdaptiveMenu(
           if (message != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(
-                AppSpacing.lg,
-                AppSpacing.none,
-                AppSpacing.lg,
-                AppSpacing.sm,
+                AppSpace.md,
+                AppSpace.none,
+                AppSpace.md,
+                AppSpace.xs,
               ),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
                   message,
-                  style: AppText.caption
+                  style: AppType.caption
                       .copyWith(color: sheetContext.music.textSecondary),
                 ),
               ),
@@ -153,21 +147,21 @@ Future<void> showAdaptiveMenu(
               title: Text(
                 action.label,
                 style: action.isDestructive
-                    ? AppText.body.copyWith(color: sheetContext.music.negative)
-                    : AppText.body
+                    ? AppType.body.copyWith(color: sheetContext.music.negative)
+                    : AppType.body
                         .copyWith(color: sheetContext.music.textPrimary),
               ),
               subtitle: action.subtitle == null
                   ? null
                   : Text(action.subtitle!,
-                      style: AppText.caption.copyWith(
+                      style: AppType.caption.copyWith(
                           color: sheetContext.music.textDisabled)),
               onTap: () {
                 Navigator.of(sheetContext).pop();
                 action.onPressed();
               },
             ),
-          const SizedBox(height: AppSpacing.md),
+          const SizedBox(height: AppSpace.sm),
         ],
       ),
     ),
@@ -189,7 +183,7 @@ Future<bool> showAdaptiveConfirm(
       builder: (dialogContext) => CupertinoAlertDialog(
         title: Text(title),
         content: Padding(
-          padding: const EdgeInsets.only(top: AppSpacing.sm),
+          padding: const EdgeInsets.only(top: AppSpace.xs),
           child: Text(message),
         ),
         actions: [
@@ -213,10 +207,10 @@ Future<bool> showAdaptiveConfirm(
       context: context,
       builder: (dialogContext) => fluent.ContentDialog(
         title: Text(title,
-            style: AppText.titleMd
+            style: AppType.title
                 .copyWith(color: dialogContext.music.textPrimary)),
         content: Text(message,
-            style: AppText.bodySm
+            style: AppType.metadata
                 .copyWith(color: dialogContext.music.textSecondary)),
         actions: [
           fluent.Button(
@@ -299,13 +293,13 @@ Future<String?> showAdaptivePrompt(
         builder: (controller, submit) => CupertinoAlertDialog(
           title: Text(title),
           content: Padding(
-            padding: const EdgeInsets.only(top: AppSpacing.sm),
+            padding: const EdgeInsets.only(top: AppSpace.xs),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(message),
-                const SizedBox(height: AppSpacing.md),
+                const SizedBox(height: AppSpace.sm),
                 // `AppTextField` is `material_ui`'s `TextField` underneath,
                 // unconditionally — unlike `AppSearchField` it does not
                 // branch per shell. `CupertinoAlertDialog` provides no
@@ -349,16 +343,16 @@ Future<String?> showAdaptivePrompt(
         initialValue: initialValue,
         builder: (controller, submit) => fluent.ContentDialog(
           title: Text(title,
-              style: AppText.titleMd
+              style: AppType.title
                   .copyWith(color: dialogContext.music.textPrimary)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(message,
-                  style: AppText.bodySm
+                  style: AppType.metadata
                       .copyWith(color: dialogContext.music.textSecondary)),
-              const SizedBox(height: AppSpacing.md),
+              const SizedBox(height: AppSpace.sm),
               // Same reason as the Cupertino branch above: `AppTextField` is
               // always a `material_ui.TextField`, and `fluent.ContentDialog`
               // provides no `Material` ancestor for it to find.
@@ -400,7 +394,7 @@ Future<String?> showAdaptivePrompt(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(message),
-            const SizedBox(height: AppSpacing.md),
+            const SizedBox(height: AppSpace.sm),
             AppTextField(
               controller: controller,
               hint: hint,
@@ -572,18 +566,18 @@ class AdaptiveSwitchRow extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(title,
-                  style: AppText.titleSm
+                  style: AppType.title
                       .copyWith(color: context.music.textPrimary)),
               if (subtitle != null) ...[
-                const SizedBox(height: AppSpacing.xxs),
+                const SizedBox(height: AppSpace.xxs),
                 Text(subtitle!,
-                    style: AppText.caption
+                    style: AppType.caption
                         .copyWith(color: context.music.textDisabled)),
               ],
             ],
           ),
         ),
-        const SizedBox(width: AppSpacing.lg),
+        const SizedBox(width: AppSpace.md),
         AdaptiveSwitch(value: value, onChanged: onChanged),
       ],
     );

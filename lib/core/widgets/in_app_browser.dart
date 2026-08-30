@@ -4,8 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
-import '../../app/theme/tokens.dart';
-import '../../design/theme/music_theme.dart';
+import '../../design/design.dart';
 
 /// Reads a web page without leaving the app. Android only.
 ///
@@ -109,14 +108,14 @@ class _InAppBrowserState extends State<InAppBrowser> {
               heading,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AppText.titleSm
+              style: AppType.title
                   .copyWith(color: context.music.textPrimary),
             ),
             Text(
               widget.url.host,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AppText.caption.copyWith(color: music.textDisabled),
+              style: AppType.caption.copyWith(color: music.textDisabled),
             ),
           ],
         ),

@@ -4,8 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/theme/platform.dart';
-import '../../app/theme/tokens.dart';
-import '../../design/theme/music_theme.dart';
+import '../../design/design.dart';
 
 /// Standard text field. Used for manual pairing entry and settings.
 class AppTextField extends StatelessWidget {
@@ -49,9 +48,9 @@ class AppTextField extends StatelessWidget {
       children: [
         if (label != null) ...[
           Text(label!,
-              style: AppText.caption
+              style: AppType.caption
                   .copyWith(color: context.music.textDisabled)),
-          const SizedBox(height: AppSpacing.sm),
+          const SizedBox(height: AppSpace.xs),
         ],
         Container(
           decoration: BoxDecoration(
@@ -60,7 +59,7 @@ class AppTextField extends StatelessWidget {
             // it is a step darker, which is the same idea and not the same
             // direction — see GroundPalette.surfaceRaised.
             color: music.surfaceRaised,
-            borderRadius: AppRadius.allMd,
+            borderRadius: AppRadii.allMedium,
             border: Border.all(
               color: errorText != null ? music.negative : music.divider,
             ),
@@ -69,7 +68,7 @@ class AppTextField extends StatelessWidget {
             children: [
               if (prefixIcon != null)
                 Padding(
-                  padding: const EdgeInsets.only(left: AppSpacing.md),
+                  padding: const EdgeInsets.only(left: AppSpace.sm),
                   child: Icon(prefixIcon, size: 18, color: music.textDisabled),
                 ),
               Expanded(
@@ -81,7 +80,7 @@ class AppTextField extends StatelessWidget {
                   inputFormatters: inputFormatters,
                   autofocus: autofocus,
                   obscureText: obscureText,
-                  style: AppText.body
+                  style: AppType.body
                       .copyWith(color: context.music.textPrimary),
                   cursorColor: Theme.of(context).colorScheme.primary,
                   // iOS draws a rounded cursor and puts the magnifier and
@@ -95,7 +94,7 @@ class AppTextField extends StatelessWidget {
                       : null,
                   decoration: InputDecoration(
                     hintText: hint,
-                    hintStyle: AppText.body.copyWith(color: music.textDisabled),
+                    hintStyle: AppType.body.copyWith(color: music.textDisabled),
                     // Every state named, not only `border` — the same reason
                     // [AppSearchField] does. `InputDecorationTheme` supplies
                     // `enabledBorder` and `focusedBorder`, which beat `border`
@@ -111,8 +110,8 @@ class AppTextField extends StatelessWidget {
                     focusedErrorBorder: InputBorder.none,
                     isDense: true,
                     contentPadding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                      vertical: AppSpacing.md,
+                      horizontal: AppSpace.sm,
+                      vertical: AppSpace.sm,
                     ),
                   ),
                 ),
@@ -121,8 +120,8 @@ class AppTextField extends StatelessWidget {
           ),
         ),
         if (errorText != null) ...[
-          const SizedBox(height: AppSpacing.xs),
-          Text(errorText!, style: AppText.caption.copyWith(color: music.negative)),
+          const SizedBox(height: AppSpace.xxs),
+          Text(errorText!, style: AppType.caption.copyWith(color: music.negative)),
         ],
       ],
     );
@@ -300,7 +299,7 @@ class _AppSearchFieldState extends State<AppSearchField> {
     // iOS body size, which is what a search field is set in there — the app's
     // 15pt body would read as a form on a phone that sets everything else at
     // 17.
-    final style = AppText.body.copyWith(
+    final style = AppType.body.copyWith(
       fontSize: 17,
       letterSpacing: -0.4,
       color: music.textPrimary,
@@ -320,13 +319,13 @@ class _AppSearchFieldState extends State<AppSearchField> {
         color: _focused
             ? Color.alphaBlend(music.hoverOverlay, music.surfaceRaised)
             : music.surfaceRaised,
-        borderRadius: const BorderRadius.all(Radius.circular(10)),
+        borderRadius: AppRadii.allMedium,
       ),
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
       child: Row(
         children: [
           Icon(CupertinoIcons.search, size: 17, color: music.textSecondary),
-          const SizedBox(width: AppSpacing.xs + 2),
+          const SizedBox(width: AppSpace.xxs + 2),
           Expanded(
             child: _text(
               context,
@@ -366,7 +365,7 @@ class _AppSearchFieldState extends State<AppSearchField> {
   Widget _material(BuildContext context) {
     final music = context.music;
     // Material's body-large, which is what the M3 search bar is specified in.
-    final style = AppText.body.copyWith(
+    final style = AppType.body.copyWith(
       fontSize: 16,
       color: music.textPrimary,
     );
@@ -390,7 +389,7 @@ class _AppSearchFieldState extends State<AppSearchField> {
           // The M3 state layer, and the whole of how a search bar shows focus
           // there — no outline, no elevation change, no shadow.
           color: _focused ? music.hoverOverlay : Colors.transparent,
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.xxs),
           child: Row(
             children: [
               SizedBox(
@@ -417,7 +416,7 @@ class _AppSearchFieldState extends State<AppSearchField> {
                   icon: const Icon(Icons.close),
                 ),
               ),
-              const SizedBox(width: AppSpacing.xs),
+              const SizedBox(width: AppSpace.xxs),
             ],
           ),
         ),
@@ -430,13 +429,13 @@ class _AppSearchFieldState extends State<AppSearchField> {
   Widget _fluent(BuildContext context) {
     final music = context.music;
     final accent = Theme.of(context).colorScheme.primary;
-    final style = AppText.body.copyWith(color: music.textPrimary);
+    final style = AppType.body.copyWith(color: music.textPrimary);
 
     // Clipped rather than left to overflow: the accent stripe below is a
     // plain rectangle, and without this its square corners would poke out
     // past the container's own rounded ones.
     return ClipRRect(
-      borderRadius: AppRadius.allXs,
+      borderRadius: AppRadii.allSmall,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 120),
         curve: Curves.easeOut,
@@ -446,7 +445,7 @@ class _AppSearchFieldState extends State<AppSearchField> {
           // Boxier than either phone, deliberately: WinUI's own text
           // controls are, and a stadium in a Windows toolbar reads as a web
           // page.
-          borderRadius: AppRadius.allXs,
+          borderRadius: AppRadii.allSmall,
           // Uniform on every side. The accent underline a focused `TextBox`
           // draws on Windows is a separate layer below, not a fourth side of
           // this border — a `Border` cannot pair a `borderRadius` with a side
@@ -458,7 +457,7 @@ class _AppSearchFieldState extends State<AppSearchField> {
         child: Stack(
           children: [
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
               child: Row(
                 children: [
                   Icon(
@@ -466,7 +465,7 @@ class _AppSearchFieldState extends State<AppSearchField> {
                     size: 19,
                     color: music.textSecondary,
                   ),
-                  const SizedBox(width: AppSpacing.sm),
+                  const SizedBox(width: AppSpace.xs),
                   Expanded(
                     child: _text(
                       context,

@@ -10,8 +10,7 @@ import 'package:flutter/rendering.dart'
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/platform.dart';
-import '../../app/theme/tokens.dart';
-import '../../design/theme/music_theme.dart';
+import '../../design/design.dart';
 import '../utils/touch.dart';
 import 'adaptive.dart';
 
@@ -55,11 +54,11 @@ class _AppButtonState extends State<AppButton> {
 
   EdgeInsets get _padding => switch (widget.size) {
         AppButtonSize.small =>
-          const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+          const EdgeInsets.symmetric(horizontal: AppSpace.sm, vertical: AppSpace.xs),
         AppButtonSize.medium =>
-          const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.md),
+          const EdgeInsets.symmetric(horizontal: AppSpace.md, vertical: AppSpace.sm),
         AppButtonSize.large =>
-          const EdgeInsets.symmetric(horizontal: AppSpacing.xl, vertical: AppSpacing.lg),
+          const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.md),
       };
 
   double get _iconSize => switch (widget.size) {
@@ -68,14 +67,22 @@ class _AppButtonState extends State<AppButton> {
         AppButtonSize.large => 20,
       };
 
+  /// The label, at each size.
+  ///
+  /// [AppType.control] is the button's own voice — it exists for exactly this,
+  /// the sentence-case label on a control — so the medium button is that token
+  /// unaltered and the other two step off it. Small takes the metadata size at
+  /// the control's weight rather than [AppType.caption], which is a third
+  /// smaller again and would read as a footnote inside a button; large takes
+  /// [AppType.title], which is the size Material's own buttons are set at in
+  /// `AppTheme`.
   TextStyle get _textStyle => switch (widget.size) {
-        AppButtonSize.small => AppText.caption.copyWith(
-            fontSize: 12.5,
+        AppButtonSize.small => AppType.metadata.copyWith(
             fontWeight: FontWeight.w600,
             color: _foreground,
           ),
-        AppButtonSize.medium => AppText.label.copyWith(color: _foreground),
-        AppButtonSize.large => AppText.titleSm.copyWith(color: _foreground),
+        AppButtonSize.medium => AppType.control.copyWith(color: _foreground),
+        AppButtonSize.large => AppType.title.copyWith(color: _foreground),
       };
 
   Color get _foreground {
@@ -125,7 +132,7 @@ class _AppButtonState extends State<AppButton> {
         // The same 6pt the design system's `FilledButton` uses. This was a full
         // pill, so a button drew a different shape depending on which of the two
         // systems the screen happened to be built against.
-        borderRadius: AppRadius.allXs,
+        borderRadius: AppRadii.allSmall,
         border: _border,
         // No hover glow. `_background` already steps a shade lighter on hover,
         // which is quieter, costs nothing to render, and is the whole of the
@@ -140,7 +147,7 @@ class _AppButtonState extends State<AppButton> {
           else if (widget.icon != null)
             Icon(widget.icon, size: _iconSize, color: _foreground),
           if (widget.busy || widget.icon != null)
-            const SizedBox(width: AppSpacing.sm),
+            const SizedBox(width: AppSpace.xs),
           Flexible(
             child: Text(
               widget.label,
@@ -241,7 +248,7 @@ class _AppButtonState extends State<AppButton> {
               onTap: _enabled ? widget.onPressed : null,
               // Clipped to the button's own corner, or the splash squares off
               // the six points the fill is rounded by.
-              borderRadius: AppRadius.allXs,
+              borderRadius: AppRadii.allSmall,
               splashColor: music.pressOverlay,
               highlightColor: music.hoverOverlay,
             ),

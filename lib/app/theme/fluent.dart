@@ -16,8 +16,9 @@ library;
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/widgets.dart';
 
+import '../../design/tokens/app_colors.dart';
+import '../../design/tokens/app_type.dart';
 import '../../design/theme/ground_palette.dart';
-import 'tokens.dart';
 
 /// The accent, expressed as the seven-stop swatch WinUI expects.
 ///
@@ -58,7 +59,10 @@ fluent.AccentColor accentSwatch(Color accent) {
 /// the navigation pane is chrome and chrome can be its own thing. That argument
 /// works for a title bar and stops working at the width of a navigation pane.
 fluent.FluentThemeData buildFluentTheme({
-  Color accent = AppColors.brandAccent,
+  // Signal Blue. Was `AppColors.brandAccent` from the legacy token file, which
+  // held byte-for-byte the same `0xFF4D6BFF` — this is the same colour reached
+  // through the one palette that is still alive.
+  Color accent = AppColors.accent,
   GroundPalette ground = GroundPalette.dark,
 }) {
   final base = ground.brightness == Brightness.dark
@@ -71,15 +75,28 @@ fluent.FluentThemeData buildFluentTheme({
     micaBackgroundColor: ground.canvas,
     // WinUI's own font ramp, re-pointed at this app's sizes and colours so a
     // Fluent control sitting next to one of the app's cards agrees with it.
+    //
+    // Every style states its colour, because `AppType`'s carry none — see
+    // `docs/DESIGN_SYSTEM.md` on why a type token is size, weight, tracking
+    // and leading and nothing else. Stating it here is also a fix rather than
+    // a formality: the legacy ramp this replaced baked in the *dark* ground's
+    // ink as a constant, so every Fluent control on Windows in light mode was
+    // being handed near-white type to draw on a white page. `ground` has been
+    // threaded into this function for a while; the typography was the half
+    // that never read it.
     typography: base.typography.merge(
       fluent.Typography.raw(
-        display: AppText.display,
-        title: AppText.headline,
-        subtitle: AppText.titleLg,
-        bodyLarge: AppText.titleMd,
-        bodyStrong: AppText.titleSm,
-        body: AppText.body,
-        caption: AppText.caption,
+        display: AppType.display.copyWith(color: ground.textPrimary),
+        title: AppType.heading.copyWith(color: ground.textPrimary),
+        subtitle: AppType.section.copyWith(color: ground.textPrimary),
+        bodyLarge: AppType.title.copyWith(color: ground.textPrimary),
+        // WinUI asks for a heavier body rather than a larger one here, and
+        // `AppType` has no separate weight of `title`, so the weight is stated
+        // rather than reached for.
+        bodyStrong: AppType.title
+            .copyWith(color: ground.textPrimary, fontWeight: FontWeight.w600),
+        body: AppType.body.copyWith(color: ground.textPrimary),
+        caption: AppType.caption.copyWith(color: ground.textSecondary),
       ),
     ),
     navigationPaneTheme: base.navigationPaneTheme.merge(
@@ -90,10 +107,10 @@ fluent.FluentThemeData buildFluentTheme({
         unselectedIconColor:
             fluent.WidgetStatePropertyAll(ground.textDisabled),
         selectedTextStyle: fluent.WidgetStatePropertyAll(
-          AppText.label.copyWith(color: ground.textPrimary),
+          AppType.control.copyWith(color: ground.textPrimary),
         ),
         unselectedTextStyle: fluent.WidgetStatePropertyAll(
-          AppText.label.copyWith(color: ground.textSecondary),
+          AppType.control.copyWith(color: ground.textSecondary),
         ),
       ),
     ),

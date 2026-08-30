@@ -27,8 +27,7 @@ library;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/theme/tokens.dart';
-import '../../design/theme/music_theme.dart';
+import '../../design/design.dart';
 
 class PluginWebViewDesktopView extends StatelessWidget {
   const PluginWebViewDesktopView({required this.webView, super.key});
@@ -46,7 +45,7 @@ class PluginWebViewDesktopView extends StatelessWidget {
         foregroundColor: music.textPrimary,
         title: Text(
           'Sign in',
-          style: AppText.titleSm.copyWith(color: music.textPrimary),
+          style: AppType.title.copyWith(color: music.textPrimary),
         ),
         leading: IconButton(
           tooltip: 'Cancel sign-in',

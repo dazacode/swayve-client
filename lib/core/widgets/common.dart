@@ -4,8 +4,7 @@ import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/platform.dart';
-import '../../app/theme/tokens.dart';
-import '../../design/theme/music_theme.dart';
+import '../../design/design.dart';
 import 'app_button.dart';
 
 /// Section title with an optional trailing action, e.g. "Recently Added → See all".
@@ -38,12 +37,12 @@ class SectionHeader extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(title,
-                    style: AppText.titleLg
+                    style: AppType.section
                         .copyWith(color: context.music.textPrimary)),
                 if (subtitle != null) ...[
-                  const SizedBox(height: AppSpacing.xxs),
+                  const SizedBox(height: AppSpace.xxs),
                   Text(subtitle!,
-                      style: AppText.bodySm
+                      style: AppType.metadata
                           .copyWith(color: context.music.textSecondary)),
                 ],
               ],
@@ -76,8 +75,8 @@ class SheetGrabber extends StatelessWidget {
         width: 36,
         height: 4,
         margin: const EdgeInsets.only(
-          top: AppSpacing.md,
-          bottom: AppSpacing.xs,
+          top: AppSpace.sm,
+          bottom: AppSpace.xxs,
         ),
         decoration: BoxDecoration(
           color: context.music.dividerStrong,
@@ -133,23 +132,23 @@ class StatusPill extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.sm + 2,
-        vertical: AppSpacing.xs + 1,
+        horizontal: AppSpace.xs + 2,
+        vertical: AppSpace.xxs + 1,
       ),
       decoration: BoxDecoration(
         color: background ?? color.withValues(alpha: 0.13),
-        borderRadius: AppRadius.allPill,
+        borderRadius: AppRadii.allPill,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
             Icon(icon, size: 12, color: color),
-            const SizedBox(width: AppSpacing.xs + 1),
+            const SizedBox(width: AppSpace.xxs + 1),
           ],
           Text(
             label,
-            style: AppText.caption.copyWith(color: color, fontWeight: FontWeight.w600),
+            style: AppType.caption.copyWith(color: color, fontWeight: FontWeight.w600),
           ),
         ],
       ),
@@ -189,7 +188,7 @@ class AppProgressBar extends StatelessWidget {
     final music = context.music;
 
     return ClipRRect(
-      borderRadius: AppRadius.allPill,
+      borderRadius: AppRadii.allPill,
       child: SizedBox(
         height: height,
         child: LinearProgressIndicator(
@@ -219,25 +218,25 @@ class InfoRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
       child: Row(
         children: [
           Expanded(
               child: Text(label,
-                  style: AppText.bodySm
+                  style: AppType.metadata
                       .copyWith(color: context.music.textSecondary))),
-          const SizedBox(width: AppSpacing.lg),
+          const SizedBox(width: AppSpace.md),
           Flexible(
             child: Text(
               value,
               style:
-                  AppText.label.copyWith(color: context.music.textPrimary),
+                  AppType.control.copyWith(color: context.music.textPrimary),
               textAlign: TextAlign.right,
               overflow: TextOverflow.ellipsis,
             ),
           ),
           if (trailing != null) ...[
-            const SizedBox(width: AppSpacing.md),
+            const SizedBox(width: AppSpace.sm),
             trailing!,
           ],
         ],
@@ -283,7 +282,7 @@ void showAppMessage(BuildContext context, String message, {bool isError = false}
                   ? context.music.negative
                   : context.music.positive,
             ),
-            const SizedBox(width: AppSpacing.md),
+            const SizedBox(width: AppSpace.sm),
             Expanded(child: Text(message)),
           ],
         ),

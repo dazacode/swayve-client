@@ -18,8 +18,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
-import '../../app/theme/tokens.dart';
-import '../../design/theme/music_theme.dart';
+import '../../design/design.dart';
 
 class SessionCaptureView extends StatelessWidget {
   const SessionCaptureView({required this.controller, super.key});
@@ -37,7 +36,7 @@ class SessionCaptureView extends StatelessWidget {
         foregroundColor: music.textPrimary,
         title: Text(
           'Sign in',
-          style: AppText.titleSm.copyWith(color: music.textPrimary),
+          style: AppType.title.copyWith(color: music.textPrimary),
         ),
         leading: IconButton(
           tooltip: 'Cancel sign-in',
