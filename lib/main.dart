@@ -308,7 +308,7 @@ Future<void> _run() async {
     // something between the two lines below hangs rather than throws, these
     // are what tell a later reading of the log how far startup actually got.
     Log.info(LogSubsystem.playback, 'Starting NativeNowPlayingRelay');
-    NativeNowPlayingRelay(player: player, accent: accent);
+    NativeNowPlayingRelay(player: player, accent: accent, catalog: catalog);
     NativeNowPlayingInbound.install(player);
     Log.info(LogSubsystem.playback, 'NativeNowPlayingRelay started');
     // How much of the bottom edge iOS 26's native tab bar and mini player are

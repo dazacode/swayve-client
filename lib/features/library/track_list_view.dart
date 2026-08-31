@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -5,6 +7,7 @@ import '../../app/router.dart';
 import '../../core/models/music_library.dart';
 import '../../core/models/track.dart';
 import '../../core/models/track_availability.dart';
+import '../../core/plugins/plugin_catalog.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
@@ -674,6 +677,18 @@ class _SyncAffordance extends StatelessWidget {
 /// caught up to yet resolves to nothing, and the tap is quietly a no-op
 /// rather than opening a page with no songs on it.
 void _openAlbum(BuildContext context, Track track) {
+  if (track.isPluginTrack && track.albumId == null) {
+    final catalog = context.read<PluginCatalog>();
+    unawaited(() async {
+      final resolved = await catalog.resolveTrackRelease(track);
+      if (!context.mounted) return;
+      final current = resolved ?? track;
+      final album = context.read<LibraryStore>().albumByKey(current.albumKey);
+      if (album != null) AppNavigator.openAlbum(context, album);
+    }());
+    return;
+  }
+
   final album = context.read<LibraryStore>().albumByKey(track.albumKey);
   if (album != null) AppNavigator.openAlbum(context, album);
 }

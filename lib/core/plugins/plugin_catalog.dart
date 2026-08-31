@@ -1142,6 +1142,70 @@ class PluginCatalog extends ChangeNotifier {
   /// Why [albumId]'s listing could not be read, when it could not be.
   PluginFailure? albumFailure(String albumId) => _albums[albumId]?.failure;
 
+  /// Resolves the release behind a plugin track before a track row opens its
+  /// album context.
+  ///
+  /// Search answers are allowed to be deliberately thin. In particular, a
+  /// provider may return a playable track with an album title but without the
+  /// album's navigable id. Do not turn that partial answer into a synthetic
+  /// single: first ask the plugin's own enrichment contract, then reconcile an
+  /// exact source id through search. Title/artist similarity is never enough
+  /// here; remixes, live cuts and clean/explicit variants must remain distinct.
+  ///
+  /// Returns the refreshed row when a canonical album was found. The caller
+  /// can then route using [Track.albumKey], which will be the id-prefixed form
+  /// and cause [openAlbum] to load the real release listing.
+  Future<Track?> resolveTrackRelease(Track track) async {
+    if (!track.isPluginTrack || track.albumId != null) return track;
+
+    final mediaId = SwayveMediaId.tryParse(track.mediaId ?? track.id);
+    final entry = mediaId == null ? null : _entryFor(mediaId.pluginId);
+    if (entry == null) return null;
+
+    final described = trackToPluginTrack(
+      track,
+      localPluginId: entry.plugin.id,
+    );
+    final cancel = _Deadline();
+    try {
+      for (final provider in entry.context.registeredMetadataProviders) {
+        final enriched = await provider
+            .enrichTrack(described, cancel: cancel)
+            .timeout(SwayveTimeouts.operation);
+        if (enriched?.id == mediaId && enriched?.album?.id != null) {
+          _file([(track: enriched!, pluginId: entry.plugin.id)]);
+          return _library.trackById(track.id);
+        }
+      }
+
+      // Some catalogues expose the relationship on their normal search
+      // result, but omit it from the first response that produced the row.
+      // The source id match is the identity check; no fuzzy merge occurs.
+      for (final provider in entry.context.registeredSearchProviders) {
+        final result = await provider
+            .search(
+              SwayveSearchQuery(
+                text: track.title,
+                kinds: const {SwayveSearchKind.track},
+                limit: _searchLimit,
+              ),
+              cancel: cancel,
+            )
+            .timeout(SwayveTimeouts.operation);
+        for (final candidate in result.tracks) {
+          if (candidate.id == mediaId && candidate.album?.id != null) {
+            _file([(track: candidate, pluginId: entry.plugin.id)]);
+            return _library.trackById(track.id);
+          }
+        }
+      }
+    } catch (_) {
+      cancel.cancel();
+    }
+    cancel.cancel();
+    return null;
+  }
+
   /// Fetches a release's real track listing from the plugin that published it.
   ///
   /// [albumId] is the album's own media id, as `Track.albumId` carries it.

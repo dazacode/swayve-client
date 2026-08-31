@@ -1,9 +1,12 @@
 import Flutter
+import AVFoundation
 import Foundation
+import MediaPlayer
 import UIKit
 
-/// The playback half of the native shell's contract with Flutter, and
-/// deliberately the *only* thing that knows the mini-player accessory exists.
+/// The playback half of the native shell's contract with Flutter. It owns the
+/// mini-player accessory and augments the system Now Playing dictionary with
+/// source-provided animated artwork when available.
 ///
 /// Navigation and playback are separate domains and have separate bridges:
 /// `NativeTabBarBridge` owns `dev.seanmusic.music_sync/native_tab_bar` and
@@ -120,9 +123,65 @@ final class NativeNowPlayingBridge: NSObject {
         onVisibilityChanged?(state.visible)
       }
       result(nil)
+    case "updateAnimatedArtwork":
+      updateAnimatedArtwork(call.arguments as? [String: Any])
+      result(nil)
     default:
       result(FlutterMethodNotImplemented)
     }
+  }
+
+  /// Adds or removes Apple's native animated-artwork metadata without taking
+  /// ownership of the rest of the now-playing dictionary populated by
+  /// just_audio_background.
+  private func updateAnimatedArtwork(_ raw: [String: Any]?) {
+    guard #available(iOS 17.0, *), let raw else { return }
+    var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
+    info.removeValue(forKey: MPNowPlayingInfoProperty1x1AnimatedArtwork)
+    info.removeValue(forKey: MPNowPlayingInfoProperty3x4AnimatedArtwork)
+
+    guard let urlString = raw["videoUrl"] as? String,
+          let remoteURL = URL(string: urlString),
+          let aspect = raw["aspectRatio"] as? NSNumber else {
+      MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+      print("[IOS_NOW_PLAYING_ANIMATED] available=false reason=missingAsset")
+      return
+    }
+
+    let supported = MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys
+    let key: String
+    if abs(aspect.doubleValue - 1.0) < 0.08,
+       supported.contains(MPNowPlayingInfoProperty1x1AnimatedArtwork) {
+      key = MPNowPlayingInfoProperty1x1AnimatedArtwork
+    } else if abs(aspect.doubleValue - 0.75) < 0.08,
+              supported.contains(MPNowPlayingInfoProperty3x4AnimatedArtwork) {
+      key = MPNowPlayingInfoProperty3x4AnimatedArtwork
+    } else {
+      MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+      print("[IOS_NOW_PLAYING_ANIMATED] available=false reason=unsupportedOrInvalidAspect")
+      return
+    }
+
+    let previewPath = raw["artworkPath"] as? String
+    let artworkID = "swayve:animated:\(raw["trackId"] as? String ?? UUID().uuidString):\(key)"
+    let artwork = MPMediaItemAnimatedArtwork(
+      artworkID: artworkID,
+      previewImageRequestHandler: { _ in
+        guard let previewPath else { return nil }
+        return UIImage(contentsOfFile: previewPath)
+      },
+      videoAssetFileURLRequestHandler: { _ in
+        do {
+          let (temporaryURL, _) = try await URLSession.shared.download(from: remoteURL)
+          return temporaryURL
+        } catch {
+          return nil
+        }
+      }
+    )
+    info[key] = artwork
+    MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    print("[IOS_NOW_PLAYING_ANIMATED] available=true variant=\(key == MPNowPlayingInfoProperty1x1AnimatedArtwork ? "1x1" : "3x4") supported=true")
   }
 }
 

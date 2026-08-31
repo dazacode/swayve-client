@@ -7,6 +7,8 @@ import '../diagnostics/log.dart';
 import '../diagnostics/log_event.dart';
 import '../services/accent_controller.dart';
 import '../services/player_controller.dart';
+import '../plugins/plugin_catalog.dart';
+import '../models/track.dart';
 
 /// The Dart half of `NativeNowPlayingBridge.swift` — everything the native
 /// iOS 26 Now Playing accessory knows, and the only route a tap on it takes
@@ -20,14 +22,10 @@ import '../services/player_controller.dart';
 /// exist for exactly that purpose is gone. See `NowPlayingAccessoryView.swift`
 /// for why.
 ///
-/// This is deliberately *not* the app's only Now Playing integration, and is
-/// not meant to become one. The lock screen and Control Center are driven by
-/// `just_audio_background`, which reads the same `PlayerController` queue and
-/// publishes it through `MPNowPlayingInfoCenter`/`MPRemoteCommandCenter` —
-/// see `PlayerController`'s `MediaItem` construction. Both surfaces therefore
-/// derive from one playback truth rather than being two implementations that
-/// have to be kept in step, which is the arrangement this app wants and the
-/// reason nothing here reaches for `MPNowPlayingInfoCenter` itself.
+/// The base lock-screen and Control Center metadata still comes from
+/// `just_audio_background`. This relay only augments that dictionary with a
+/// real source-provided visual when one exists; it never treats the ordinary
+/// playback video as album art in Dart or manufactures animation.
 ///
 /// On iOS below 26, and on every non-Apple platform, there is no accessory
 /// and no channel registered for it. Nothing here checks the OS version or
@@ -52,9 +50,10 @@ const MethodChannel _channel = MethodChannel(
 /// listener with the same lifetime needs no removal path that has no
 /// precedent anywhere else at this point in the app's life.
 class NativeNowPlayingRelay {
-  NativeNowPlayingRelay({required PlayerController player, AccentController? accent})
+  NativeNowPlayingRelay({required PlayerController player, AccentController? accent, PluginCatalog? catalog})
       : _player = player,
-        _accent = accent {
+        _accent = accent,
+        _catalog = catalog {
     try {
       _player.addListener(_playerChanged);
       _accent?.addListener(_playerChanged);
@@ -89,6 +88,8 @@ class NativeNowPlayingRelay {
   /// Optional so a test can build this without one. Supplies the one colour
   /// the native accessory tints itself with — see [_accentArgb].
   final AccentController? _accent;
+  final PluginCatalog? _catalog;
+  String? _visualTrackId;
 
   /// The last `visible` actually relayed, so the log below records the two
   /// transitions that matter rather than one line per position tick.
@@ -134,6 +135,10 @@ class NativeNowPlayingRelay {
       // accessory would read as a dead button.
       _lastPositionSent = DateTime.now();
       _push();
+      if (track?.id != _visualTrackId) {
+        _visualTrackId = track?.id;
+        unawaited(_refreshAnimatedArtwork(track));
+      }
     } catch (error, stack) {
       Log.error(
         LogSubsystem.playback,
@@ -164,6 +169,23 @@ class NativeNowPlayingRelay {
           })
           .catchError((Object _) {}),
     );
+  }
+
+  Future<void> _refreshAnimatedArtwork(Track? track) async {
+    final visual = track == null ? null : await _catalog?.visualFor(track);
+    if (track == null || visual == null) {
+      await _channel.invokeMethod<void>('updateAnimatedArtwork', <String, Object?>{
+        'trackId': track?.id,
+      }).catchError((Object _) {});
+      return;
+    }
+    await _channel.invokeMethod<void>('updateAnimatedArtwork', <String, Object?>{
+      'trackId': track.id,
+      'artworkPath': track.artworkPath,
+      'videoUrl': visual.uri.toString(),
+      'aspectRatio': visual.aspectRatio,
+      'loops': visual.loops,
+    }).catchError((Object _) {});
   }
 
   /// The record's colour, as a packed ARGB int native can unpack without
