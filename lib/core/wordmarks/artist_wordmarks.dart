@@ -30,12 +30,28 @@
 ///
 /// ## Consent
 ///
-/// None asked for, matching `LyricsService`'s treatment of LRCLIB rather than
-/// `ArtistProfileService`'s treatment of Wikipedia. What leaves the device is
-/// an artist's name and then an opaque id — the same shape of question the
-/// search box already sends to a plugin — and nothing about *why* anyone is
-/// asking. What the Wikipedia gate protects is different: that lookup writes
-/// prose and a photograph into the library, where it stays.
+/// Gated on [SettingKeys.artistWordmarks], off until somebody asks for it,
+/// and checked before the *first* hop rather than only before the picture is
+/// fetched — a MusicBrainz search is already a request carrying an artist's
+/// name, and a gate that only stopped the second half would be a gate that
+/// let the first half through.
+///
+/// This was argued the other way to begin with, on the reasoning that a name
+/// and an opaque id are the same shape of question the search box already
+/// sends to a plugin, and that LRCLIB needs no gate for exactly that reason.
+/// What settles it against LRCLIB and alongside `ArtistProfileService`'s
+/// treatment of Wikipedia is the last paragraph above: this **keeps** what it
+/// gets. A lyric is text in a cache; a wordmark is an image written into the
+/// library and left there, which is the thing the Wikipedia gate exists to
+/// protect. Two organisations receive the name rather than one, and neither
+/// of them is one anything else in this app already talks to.
+///
+/// Switching it off stops new lookups; it is not a purge. A wordmark already
+/// on this disk keeps being drawn — see [ArtistWordmarks.cachedWordmarkFor],
+/// which never asks anybody anything — because withdrawing permission to go
+/// and get something is not the same statement as asking for what was already
+/// got to be destroyed, and this app does not delete a person's files on the
+/// strength of a switch.
 library;
 
 import 'dart:async';
@@ -103,6 +119,13 @@ class ArtistWordmarks {
   /// One future per artist, shared by every caller asking about them.
   final Map<String, Future<String?>> _inFlight = {};
 
+  /// Whether this device may go and look a wordmark up at all.
+  ///
+  /// Off until asked for — see the consent section in this file's own doc
+  /// comment, and [SettingKeys.artistWordmarks] for why it is its own switch
+  /// rather than a reuse of one of the two lookups next to it.
+  bool get lookupAllowed => _db.getBoolSetting(SettingKeys.artistWordmarks);
+
   /// The local file holding [artistKey]'s wordmark, or null when there is
   /// none to draw.
   ///
@@ -161,8 +184,21 @@ class ArtistWordmarks {
         // The answer is known but the file has gone — the phone was
         // reinstalled and the container moved, or somebody cleared storage.
         // Re-fetch the picture; do not re-ask either service where it is.
+        //
+        // Gated, even though the two lookups are not being re-run: fetching
+        // the picture is still a request leaving this device, and "we already
+        // knew the address" is not permission to go to it. A wordmark whose
+        // file is gone is a header with the artist's name in it until the
+        // switch is turned back on.
+        if (!lookupAllowed) return null;
         return await _download(cached);
       }
+
+      // Nothing is known about this artist yet, so answering means asking —
+      // and asking starts here, with a request to MusicBrainz carrying the
+      // name. This is the gate, and it is above that call rather than above
+      // the picture fetch below it for exactly that reason.
+      if (!lookupAllowed) return null;
 
       final mbid = await _resolveMbid(name);
       if (mbid == null) {

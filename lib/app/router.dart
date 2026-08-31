@@ -30,6 +30,7 @@ import '../features/settings/appearance_settings_screen.dart';
 import '../features/settings/diagnostics_screen.dart';
 import '../features/settings/download_settings_screen.dart';
 import '../features/settings/library_sync_settings_screen.dart';
+import '../features/settings/lookup_settings_screen.dart';
 import '../features/settings/lyrics_settings_screen.dart';
 import '../features/player/now_playing_screen.dart';
 import '../features/settings/plugins_settings_screen.dart';
@@ -185,6 +186,16 @@ abstract final class AppNavigator {
   /// comment for why.
   static Future<void> openLyricsSettings(BuildContext context) {
     return _push(context, _slideRoute((_) => const LyricsSettingsScreen()));
+  }
+
+  /// The switches for the three services this app will ask about your music.
+  ///
+  /// Reachable from both platforms, for the reason `LookupSettingsScreen`'s
+  /// doc comment gives: the wordmark lookup it now gates runs on a phone as
+  /// well as on a computer, and a switch you cannot get to on the device
+  /// doing the looking is not a switch.
+  static Future<void> openLookupSettings(BuildContext context) {
+    return _push(context, _slideRoute((_) => const LookupSettingsScreen()));
   }
 
   static Future<void> openAppearance(BuildContext context) {

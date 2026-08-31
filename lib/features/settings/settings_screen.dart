@@ -160,6 +160,20 @@ class _MobileSettingsRoot extends StatelessWidget {
               label: 'Lyrics & Annotations',
               onTap: () => AppNavigator.openLyricsSettings(context),
             ),
+            // Here on the phone as well as in the desktop sidebar, which is
+            // new. Two of the three switches behind it govern lookups only
+            // the computer performs — a phone opening this page sees them
+            // and they do nothing here — and that is still the better of the
+            // two available wrongs: the third one gates a lookup this device
+            // really does perform, on the artist page, and hiding the row
+            // would leave it ungrantable and unwithdrawable on the very
+            // device doing it.
+            SettingsNavRow(
+              icon: Icons.travel_explore_rounded,
+              iconSeed: _topic(215),
+              label: 'Looking things up',
+              onTap: () => AppNavigator.openLookupSettings(context),
+            ),
           ],
         ),
         AdaptiveSettingsGroup(
@@ -291,7 +305,7 @@ class _DesktopSettingsBodyState extends State<_DesktopSettingsBody> {
       _DesktopCategory(
         label: 'Looking things up',
         icon: Icons.travel_explore_rounded,
-        builder: (_) => const LookupSettingsScreen(),
+        builder: (_) => const LookupSettingsScreen(embedded: true),
       ),
       _DesktopCategory(
         label: 'Lyrics & Annotations',

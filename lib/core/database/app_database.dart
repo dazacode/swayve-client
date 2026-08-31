@@ -2779,6 +2779,31 @@ abstract final class SettingKeys {
   /// an artist's name to the other. Off until asked for.
   static const artistLookup = 'artist_lookup';
 
+  /// Whether this device may go looking for an artist's wordmark — the
+  /// transparent PNG of their name set in their own lettering.
+  ///
+  /// What leaves the device is an artist's name, and it goes to two
+  /// organisations rather than one: MusicBrainz, to turn the name into an id,
+  /// and then TheAudioDB, to turn that id into a picture. Neither hop is
+  /// covered by anything already in here. [metadataLookup] is the desktop
+  /// asking MusicBrainz about an *album* — a different question about a
+  /// different thing — and [artistLookup] is Wikipedia and Wikimedia Commons,
+  /// who are not TheAudioDB. Agreeing to send an artist's name to an
+  /// encyclopaedia is not agreeing to send it to a metadata service that
+  /// hosts brand assets, which is the same argument [artistLookup] itself
+  /// makes about [metadataLookup].
+  ///
+  /// It is also the first of these that is not a desktop lookup. A wordmark
+  /// is drawn on the artist page, which exists on every device, so this
+  /// switch governs a phone as much as a computer.
+  ///
+  /// The reason it is gated at all, when LRCLIB is not: what comes back is
+  /// **kept**. LRCLIB answers a question and the answer is text in a cache;
+  /// this writes an image file into the library and leaves it there, next to
+  /// the artist photographs that [artistLookup] gates for exactly that
+  /// reason. Off until asked for, like everything else in here.
+  static const artistWordmarks = 'artist_wordmarks';
+
   /// Whether this device may send song titles to a translation service.
   ///
   /// Off until asked for, like [metadataLookup] and [artistLookup] above and

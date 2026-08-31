@@ -179,6 +179,7 @@ void main() {
     late HttpServer musicBrainz;
     late HttpServer images;
     late int musicBrainzCalls;
+    late int imageCalls;
     late String artistJson;
 
     /// Stands in for a wordmark: a PNG magic number and some noise, so the
@@ -203,12 +204,19 @@ void main() {
         await request.response.close();
       });
 
+      imageCalls = 0;
       images = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       images.listen((request) async {
+        imageCalls++;
         request.response.headers.contentType = ContentType('image', 'png');
         request.response.add(wordmark);
         await request.response.close();
       });
+
+      // Every test in this group is about what a *permitted* lookup does.
+      // The switch is off by default — see `SettingKeys.artistWordmarks` —
+      // and the group below this one is the one that says what off means.
+      db.setBoolSetting(SettingKeys.artistWordmarks, true);
     });
 
     tearDown(() async {
@@ -367,6 +375,97 @@ void main() {
       expect(File(again!).existsSync(), isTrue);
       expect(musicBrainzCalls, 1);
       expect(source.asked, hasLength(1));
+    });
+
+    group('and what consent gates', () {
+      test('with the switch off nothing is asked of anybody', () async {
+        db.setBoolSetting(SettingKeys.artistWordmarks, false);
+
+        final source = _FakeLogoSource(
+          Uri.parse('http://127.0.0.1:${images.port}/logo.png'),
+        );
+        final wordmarks = build(source);
+        addTearDown(wordmarks.close);
+
+        expect(
+          await wordmarks.wordmarkFor(
+            artistKey: 'sigur rós',
+            name: 'Sigur Rós',
+          ),
+          isNull,
+        );
+
+        // The assertion that matters, and the reason it is counted at the
+        // server rather than read off the return value: a gate that only
+        // suppressed the answer would look identical from here while the
+        // name had already left the device.
+        expect(musicBrainzCalls, 0);
+        expect(imageCalls, 0);
+        expect(source.asked, isEmpty);
+
+        // And nothing was written down either — a refusal is not a cached
+        // "this artist has no wordmark", or turning the switch back on would
+        // find a negative answer nobody ever looked for.
+        expect(db.artistLogo('sigur rós'), isNull);
+      });
+
+      test('a wordmark already on this disk still draws with it off',
+          () async {
+        final source = _FakeLogoSource(
+          Uri.parse('http://127.0.0.1:${images.port}/logo.png'),
+        );
+        final wordmarks = build(source);
+        addTearDown(wordmarks.close);
+
+        final path = await wordmarks.wordmarkFor(
+          artistKey: 'sigur rós',
+          name: 'Sigur Rós',
+        );
+        expect(path, isNotNull);
+
+        // Withdrawing permission to go and get something is not asking for
+        // what was already got to be destroyed. Both the synchronous seed the
+        // header paints its first frame from and the awaited path keep
+        // answering.
+        db.setBoolSetting(SettingKeys.artistWordmarks, false);
+        final before = musicBrainzCalls + imageCalls;
+
+        expect(wordmarks.cachedWordmarkFor('sigur rós'), path);
+        expect(
+          await wordmarks.wordmarkFor(
+            artistKey: 'sigur rós',
+            name: 'Sigur Rós',
+          ),
+          path,
+        );
+        expect(musicBrainzCalls + imageCalls, before);
+      });
+
+      test('a lost file is not re-fetched with the switch off', () async {
+        final source = _FakeLogoSource(
+          Uri.parse('http://127.0.0.1:${images.port}/logo.png'),
+        );
+        final wordmarks = build(source);
+        addTearDown(wordmarks.close);
+
+        final path = await wordmarks.wordmarkFor(
+          artistKey: 'sigur rós',
+          name: 'Sigur Rós',
+        );
+        File(path!).deleteSync();
+        db.setBoolSetting(SettingKeys.artistWordmarks, false);
+        final before = imageCalls;
+
+        // Knowing the address already is not permission to go to it.
+        expect(
+          await wordmarks.wordmarkFor(
+            artistKey: 'sigur rós',
+            name: 'Sigur Rós',
+          ),
+          isNull,
+        );
+        expect(imageCalls, before);
+      });
     });
   });
 }
