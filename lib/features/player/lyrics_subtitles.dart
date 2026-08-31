@@ -13,7 +13,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../core/localization/search_text.dart';
+import '../../core/localization/romanization_service.dart';
 import '../../core/localization/translation_service.dart';
 import '../../design/design.dart';
 
@@ -41,7 +41,16 @@ class LyricsSubtitles extends StatefulWidget {
 }
 
 class _LyricsSubtitlesState extends State<LyricsSubtitles> {
+  Future<String?>? _pronunciationFuture;
   Future<String?>? _translationFuture;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.showPronunciation && _pronunciationFuture == null) {
+      _requestPronunciation();
+    }
+  }
 
   @override
   void initState() {
@@ -56,7 +65,16 @@ class _LyricsSubtitlesState extends State<LyricsSubtitles> {
     // this was already built, both need a fresh request — but a rebuild that
     // changes neither must not re-ask for the same text over and over.
     final textChanged = old.text != widget.text;
+    final pronunciationTurnedOn =
+        !old.showPronunciation && widget.showPronunciation;
     final translationTurnedOn = !old.showTranslation && widget.showTranslation;
+    if (textChanged || pronunciationTurnedOn) {
+      if (widget.showPronunciation) {
+        _requestPronunciation();
+      } else {
+        _pronunciationFuture = null;
+      }
+    }
     if (textChanged || translationTurnedOn) {
       if (widget.showTranslation) {
         _requestTranslation();
@@ -66,18 +84,21 @@ class _LyricsSubtitlesState extends State<LyricsSubtitles> {
     }
   }
 
+  void _requestPronunciation() {
+    _pronunciationFuture = context.read<RomanizationService>().romanizeOnce(
+      widget.text,
+    );
+  }
+
   void _requestTranslation() {
-    _translationFuture = context.read<TranslationService>().translateOnce(widget.text);
+    _translationFuture = context.read<TranslationService>().translateOnce(
+      widget.text,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final candidates = widget.showPronunciation
-        ? transliterations(widget.text)
-        : const <String>[];
-    final pronunciation = candidates.isEmpty ? null : candidates.first;
-
-    if (pronunciation == null && !widget.showTranslation) {
+    if (!widget.showPronunciation && !widget.showTranslation) {
       return const SizedBox.shrink();
     }
 
@@ -85,13 +106,22 @@ class _LyricsSubtitlesState extends State<LyricsSubtitles> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (pronunciation != null)
-          Text(
-            pronunciation,
-            style: AppType.caption.copyWith(
-              color: widget.pronunciationColor,
-              fontStyle: FontStyle.italic,
-            ),
+        if (widget.showPronunciation)
+          FutureBuilder<String?>(
+            future: _pronunciationFuture,
+            builder: (context, snap) {
+              final pronunciation = snap.data;
+              if (pronunciation == null || pronunciation.isEmpty) {
+                return const SizedBox.shrink();
+              }
+              return Text(
+                pronunciation,
+                style: AppType.caption.copyWith(
+                  color: widget.pronunciationColor,
+                  fontStyle: FontStyle.italic,
+                ),
+              );
+            },
           ),
         if (widget.showTranslation)
           FutureBuilder<String?>(

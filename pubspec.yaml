@@ -71,6 +71,10 @@ dependencies:
   shared_preferences: ^2.5.5
   uuid: ^4.6.0
   archive: ^3.6.1
+  # Chinese lyric lines need phrase-aware pinyin. The service loads this
+  # dictionary only when pronunciation is requested for a Han line; kana,
+  # Hangul, Cyrillic and Greek continue to use the app's existing tables.
+  pinyin: ^3.3.0
   # Pinned by `ref` rather than a floating branch so a fresh checkout — CI
   # included — always resolves the exact swayve-plugins commit this app was
   # last verified against. A `path:` dependency would be simpler locally but
