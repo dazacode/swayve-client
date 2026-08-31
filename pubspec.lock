@@ -483,8 +483,8 @@ packages:
     dependency: transitive
     description:
       path: "."
-      ref: "64b9c4747353956f856a235b3ddf6c58827709ab"
-      resolved-ref: "64b9c4747353956f856a235b3ddf6c58827709ab"
+      ref: "7be42665e1a579fc76d20c05949f6283b0087400"
+      resolved-ref: "7be42665e1a579fc76d20c05949f6283b0087400"
       url: "https://github.com/dazacode/ibroadcast-swayve-plugin.git"
     source: git
     version: "0.1.0"
@@ -1095,8 +1095,8 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/swayve_plugin_registry"
-      ref: "17045e7ee36d41b1c5aee32c36f946e601de5f0f"
-      resolved-ref: "17045e7ee36d41b1c5aee32c36f946e601de5f0f"
+      ref: a73e03dad8e5bce1cd9ca6a39c715215276e312d
+      resolved-ref: a73e03dad8e5bce1cd9ca6a39c715215276e312d
       url: "https://github.com/dazacode/swayve-plugins.git"
     source: git
     version: "0.1.0"
