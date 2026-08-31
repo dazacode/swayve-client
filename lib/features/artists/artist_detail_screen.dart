@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -17,6 +18,7 @@ import '../../core/utils/external_url.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
+import '../../core/wordmarks/artist_wordmarks.dart';
 import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
 import '../albums/album_detail_screen.dart'
@@ -636,9 +638,8 @@ class _ArtistDetails extends StatelessWidget {
         // pushed the music another forty points down the page. This is the
         // same size the album next door sets its title in, which is the point:
         // the two screens are one composition told twice.
-        BleedHeadline(
-          artist.name,
-          maxLines: 1,
+        _ArtistTitle(
+          artist: artist,
           style: AppType.displayFor(width).copyWith(color: ink),
         ),
         // Only when this artist's songs actually come from more than one
@@ -724,6 +725,177 @@ class _ArtistDetails extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// The artist's name at the head of the page — in their own lettering when
+/// there is any, and in type when there is not.
+///
+/// A wordmark is the name as the artist's own designer drew it, and putting
+/// it where the title goes is the difference between a page *about* an artist
+/// and a page that looks like it came from them. It is also, unavoidably, an
+/// asset that most artists do not have: see `ArtistWordmarks`, where the
+/// two-hop lookup and its cache live.
+///
+/// So the text path is the load-bearing one and stays exactly as it was — the
+/// same [BleedHeadline], the same [AppType.displayFor] scale, the same crop
+/// off the right edge. It is what shows while a lookup is in flight, what
+/// shows when there is no logo, what shows when the network is not there, and
+/// what shows if the cached file has gone missing under us. The wordmark is
+/// an upgrade applied to a header that is already correct without it.
+///
+/// **Why a scrim.** These logos are overwhelmingly white on transparent —
+/// they are drawn to sit on a photograph, not on a page — and the field
+/// behind this header is whatever colour the artist's portrait resolved to,
+/// which is as likely to be pale yellow as it is to be near-black. So the
+/// mark gets a darkened plate under it, deepened by how bright that field is,
+/// and taken from the palette the photograph produced rather than from the
+/// asset: sampling the PNG would mean reading a file to decide the colour of
+/// the thing the file is drawn on, and a transparent PNG has no colour to
+/// sample anyway.
+class _ArtistTitle extends StatefulWidget {
+  const _ArtistTitle({required this.artist, required this.style});
+
+  final Artist artist;
+
+  /// The type the name is set in when there is no wordmark — passed in rather
+  /// than resolved here so the text path is byte-for-byte what it was before
+  /// this widget existed.
+  final TextStyle style;
+
+  /// The tallest a wordmark may stand.
+  ///
+  /// Roughly two lines of the display scale it replaces. Wordmarks arrive at
+  /// wildly different proportions — a stacked logo is nearly square, a
+  /// signature is a ribbon ten times as wide as it is tall — and without a
+  /// ceiling the square ones would push the portrait's whole composition down
+  /// the page.
+  static const double _maxHeight = 84;
+
+  /// And the most of the column it may take.
+  ///
+  /// A fraction rather than a fixed width, because this column is a phone's
+  /// full bleed in one layout and a third of a desktop window in the other.
+  /// The remainder is deliberate air: a wordmark that reached the right edge
+  /// would read as a banner rather than as a signature.
+  static const double _maxWidthShare = 0.78;
+
+  @override
+  State<_ArtistTitle> createState() => _ArtistTitleState();
+}
+
+class _ArtistTitleState extends State<_ArtistTitle> {
+  /// The wordmark on this device, or null for the text path.
+  String? _logoPath;
+
+  @override
+  void initState() {
+    super.initState();
+    _look();
+  }
+
+  @override
+  void didUpdateWidget(_ArtistTitle oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The route is per artist, so this only fires if a rename moved the key
+    // under an open page. Cheap to honour and wrong to ignore.
+    if (oldWidget.artist.key != widget.artist.key) {
+      _logoPath = null;
+      _look();
+    }
+  }
+
+  void _look() {
+    final wordmarks = context.read<ArtistWordmarks>();
+    final artist = widget.artist;
+
+    // Seeded synchronously from what is already on disk, the same way
+    // [PosterField] seeds its palette: coming back to an artist whose mark
+    // has been resolved before paints it on the first frame rather than
+    // showing the text title for one frame and swapping it.
+    _logoPath = wordmarks.cachedWordmarkFor(artist.key);
+    if (_logoPath != null) return;
+
+    unawaited(
+      wordmarks
+          .wordmarkFor(artistKey: artist.key, name: artist.name)
+          .then((path) {
+        if (!mounted || path == null) return;
+        if (artist.key != widget.artist.key) return;
+        setState(() => _logoPath = path);
+      }),
+    );
+  }
+
+  /// The name in type — the header this page has always had.
+  Widget _asText() => BleedHeadline(
+        widget.artist.name,
+        maxLines: 1,
+        style: widget.style,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final path = _logoPath;
+    if (path == null) return _asText();
+
+    // Taken from the portrait's own palette. `field` is the colour the
+    // photograph resolved to; a bright one needs a much deeper plate under a
+    // white mark than a dark one does, and lerping towards black rather than
+    // painting flat black keeps the plate a member of this page's own colour
+    // family instead of a rectangle cut out of it.
+    final field = PosterSurface.maybeOf(context)?.field ?? context.music.canvas;
+    final bright = field.computeLuminance() > 0.35;
+    final scrim = Color.lerp(field, const Color(0xFF000000), 0.72)!
+        .withValues(alpha: bright ? 0.62 : 0.38);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final available = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: Semantics(
+            header: true,
+            image: true,
+            label: widget.artist.name,
+            excludeSemantics: true,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: scrim,
+                borderRadius: AppRadii.allMedium,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpace.sm,
+                  vertical: AppSpace.xs,
+                ),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: _ArtistTitle._maxHeight,
+                    maxWidth: available * _ArtistTitle._maxWidthShare,
+                  ),
+                  child: Image.file(
+                    File(path),
+                    fit: BoxFit.contain,
+                    alignment: Alignment.centerLeft,
+                    filterQuality: FilterQuality.medium,
+                    gaplessPlayback: true,
+                    // The file was there when the lookup finished and may not
+                    // be now — storage cleared, a container re-minted between
+                    // frames. Falling back rather than showing a broken box
+                    // is the same promise the class doc makes.
+                    errorBuilder: (context, error, stack) => _asText(),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -793,6 +793,13 @@ class _FakeBrainz implements MusicBrainzClient {
   }
 
   @override
+  Future<List<ArtistMatch>> searchArtists({
+    required String name,
+    int limit = 5,
+  }) async =>
+      const [];
+
+  @override
   Future<Uint8List?> frontCover(String releaseId, {int size = 500}) async =>
       null;
 

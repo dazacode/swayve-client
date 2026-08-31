@@ -3,12 +3,14 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:music_sync/core/database/app_database.dart';
+import 'package:music_sync/core/models/artist_logo.dart';
 import 'package:music_sync/core/models/track.dart';
 import 'package:music_sync/core/services/app_paths.dart';
 import 'package:music_sync/core/services/app_role.dart';
 import 'package:music_sync/core/services/device_identity.dart';
 import 'package:music_sync/core/services/library_store.dart';
 import 'package:music_sync/core/services/player_controller.dart';
+import 'package:music_sync/core/wordmarks/artist_wordmarks.dart';
 import 'package:music_sync/design/design.dart';
 import 'package:music_sync/features/albums/album_detail_screen.dart';
 import 'package:music_sync/features/artists/artist_detail_screen.dart';
@@ -31,6 +33,7 @@ import 'package:provider/provider.dart';
 /// of change that gets applied everywhere by mistake.
 void main() {
   late Directory sandbox;
+  late AppPaths paths;
   late AppDatabase db;
   late LibraryStore library;
   late PlayerController player;
@@ -57,11 +60,17 @@ void main() {
 
   setUp(() async {
     sandbox = Directory.systemTemp.createTempSync('musicsync_hero_');
-    final paths = await AppPaths.forRoot(Directory(p.join(sandbox.path, 'ph')));
+    paths = await AppPaths.forRoot(Directory(p.join(sandbox.path, 'ph')));
     db = AppDatabase.open(paths.databaseFile);
     db.upsertTracks([song('t1', 'samebeam'), song('t2', 'osaka lounge')]);
 
     library = LibraryStore(db)..reload();
+    // Neither artist here has a wordmark, recorded as an answer rather than
+    // left unasked — see `ArtistWordmarks`. The header stays on its text
+    // path, and a centring test never reaches MusicBrainz to establish it.
+    for (final artist in library.artists) {
+      db.saveArtistLogo(ArtistLogo(key: artist.key));
+    }
     player = PlayerController(library: library, database: db);
     mobile = MobileController(
       database: db,
@@ -90,6 +99,9 @@ void main() {
           ChangeNotifierProvider<LibraryStore>.value(value: library),
           ChangeNotifierProvider<PlayerController>.value(value: player),
           ChangeNotifierProvider<MobileController>.value(value: mobile),
+          Provider<ArtistWordmarks>(
+            create: (_) => ArtistWordmarks(database: db, paths: paths),
+          ),
         ],
         child: MediaQuery(
           data: MediaQueryData(size: size),

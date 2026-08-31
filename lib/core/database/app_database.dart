@@ -6,6 +6,7 @@ import 'package:sqlite3/sqlite3.dart';
 
 import '../audio/audio_quality.dart';
 import '../models/alternate_names.dart';
+import '../models/artist_logo.dart';
 import '../models/artist_profile.dart';
 import '../models/device.dart';
 import '../models/installed_plugin.dart';
@@ -36,7 +37,7 @@ class AppDatabase {
   /// whatever the first has committed.
   final String? path;
 
-  static const _schemaVersion = 20;
+  static const _schemaVersion = 21;
 
   static AppDatabase open(String path) {
     final db = sqlite3.open(path);
@@ -157,6 +158,7 @@ class AppDatabase {
       ..execute(_createInvitesShortCodeIndex)
       ..execute(_createPluginsTable)
       ..execute(_createLyricsCacheTable)
+      ..execute(_createArtistLogosTable)
       ..execute('PRAGMA user_version = $_schemaVersion');
   }
 
@@ -498,6 +500,19 @@ class AppDatabase {
       // lyrics are a property of the *song*, not of any one file naming it.
       _db.execute(_createLyricsCacheTable);
     }
+
+    if (from < 21) {
+      // A cache of what was learned the last time an artist's wordmark was
+      // looked up — see `_createArtistLogosTable`, which explains at length
+      // why this is not four columns on `artist_profiles`. The short version
+      // is that `artist_profiles` is mirrored from the computer and would
+      // overwrite a phone's own answer on the next sync.
+      //
+      // Nothing is backfilled and nothing needs to be: an empty table reads
+      // as "nobody has looked yet", which is exactly true of every artist in
+      // every library that predates this.
+      _db.execute(_createArtistLogosTable);
+    }
   }
 
   /// Corrections made by hand, or accepted from a metadata lookup.
@@ -591,6 +606,38 @@ class AppDatabase {
       lyrics_source     TEXT,
       explicit_content  INTEGER NOT NULL DEFAULT 0,
       fetched_at        INTEGER NOT NULL
+    )
+  ''';
+
+  /// What was learned the last time an artist's wordmark was looked up.
+  ///
+  /// A table of its own rather than four more columns on `artist_profiles`,
+  /// and the reason is that the two are owned by different machines.
+  /// `artist_profiles` is authored on the computer and *mirrored* onto a
+  /// phone: `SyncEngine._syncArtistProfiles` overwrites every row it is told
+  /// about and prunes the ones it is not, because "the phone is a reader
+  /// here, never an author". A wordmark is the opposite — it is resolved by
+  /// whichever device happened to open the artist's page, cached against a
+  /// file that only that device holds, and would be wiped by the next sync if
+  /// it lived over there. Keeping it apart also keeps a logo-only artist from
+  /// being written into a table whose `saveArtistProfile` deletes anything
+  /// [ArtistProfile.isEmpty], which a row holding nothing but a logo is.
+  ///
+  /// Keyed by the normalised artist name, the same key `artist_profiles` and
+  /// the groupings use — see [_createArtistProfilesTable] for why that key
+  /// and not a track id.
+  ///
+  /// A row with a null `logo_url` is the negative answer, stored on purpose.
+  /// Most artists have no wordmark published anywhere, and without somewhere
+  /// to record that, every one of them would go back out to the network on
+  /// every single visit to their page. See [ArtistLogo].
+  static const _createArtistLogosTable = '''
+    CREATE TABLE IF NOT EXISTS artist_logos (
+      key        TEXT PRIMARY KEY,
+      mbid       TEXT,
+      logo_url   TEXT,
+      logo_path  TEXT,
+      checked_at INTEGER NOT NULL
     )
   ''';
 
@@ -1855,6 +1902,52 @@ class AppDatabase {
       statement.close();
     }
   }
+
+  // ----------------------------------------------------------- artist logos
+
+  /// What the last wordmark lookup for [key] concluded, or null when nobody
+  /// has looked yet.
+  ///
+  /// A returned row whose [ArtistLogo.hasLogo] is false is an answer, not an
+  /// absence — see [_createArtistLogosTable].
+  ArtistLogo? artistLogo(String key) {
+    final rows = _db.select(
+      'SELECT * FROM artist_logos WHERE key = ?',
+      [key.trim().toLowerCase()],
+    );
+    return rows.isEmpty ? null : ArtistLogo.fromRow(rows.first);
+  }
+
+  /// Records what a wordmark lookup concluded, replacing whatever was there.
+  ///
+  /// Unlike [saveArtistProfile], a row with nothing in it is *kept*: "there
+  /// is no wordmark for this artist" is the answer this table exists to
+  /// remember, and deleting it would send the next visit back to the network.
+  void saveArtistLogo(ArtistLogo logo) {
+    _db.execute(
+      'INSERT INTO artist_logos (key, mbid, logo_url, logo_path, checked_at) '
+      'VALUES (?,?,?,?,?) '
+      'ON CONFLICT(key) DO UPDATE SET '
+      'mbid = excluded.mbid, logo_url = excluded.logo_url, '
+      'logo_path = excluded.logo_path, checked_at = excluded.checked_at',
+      [
+        logo.key.trim().toLowerCase(),
+        logo.mbid,
+        logo.logoUrl,
+        logo.logoPath,
+        logo.checkedAt.millisecondsSinceEpoch,
+      ],
+    );
+  }
+
+  /// Forgets what was concluded about [key], so the next visit looks again.
+  ///
+  /// The one way a wrong answer is corrected — see [ArtistLogo.checkedAt] for
+  /// why nothing expires on a timer.
+  void deleteArtistLogo(String key) => _db.execute(
+        'DELETE FROM artist_logos WHERE key = ?',
+        [key.trim().toLowerCase()],
+      );
 
   // ---------------------------------------------------------- lyrics cache
 

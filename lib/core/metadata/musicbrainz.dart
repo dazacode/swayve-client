@@ -147,6 +147,34 @@ class RecordingMatch {
   }
 }
 
+/// One artist as MusicBrainz describes them.
+///
+/// Deliberately thin. This exists to carry a *join key* — see
+/// [MusicBrainzClient.searchArtists], where the rule about what may and may
+/// not be done with the rest of it is written out — so it holds the id, the
+/// name needed to check that the id belongs to the artist that was asked
+/// for, and the score needed to know whether the search index was confident.
+/// Nothing else is parsed, because nothing else is allowed to be used.
+class ArtistMatch {
+  const ArtistMatch({
+    required this.id,
+    required this.name,
+    required this.score,
+  });
+
+  /// MusicBrainz artist id — the MBID other services key their own artist
+  /// records off.
+  final String id;
+
+  /// The name MusicBrainz files them under. Compared against the name that
+  /// was searched for, and never displayed.
+  final String name;
+
+  /// 0-100, as returned by the search index. A ranking, not a verdict — see
+  /// `wordmark_match.dart` for why a high score on its own is not enough.
+  final int score;
+}
+
 /// One track on a release.
 class ReleaseTrack {
   const ReleaseTrack({
@@ -291,6 +319,60 @@ class MusicBrainzClient {
     return [
       for (final entry in recordings)
         if (entry is Map<String, Object?>) _recordingFromSearch(entry),
+    ];
+  }
+
+  /// Finds artists matching a name, ranked as MusicBrainz ranked them.
+  ///
+  /// ## What this may be used for, and what it may not
+  ///
+  /// This app has a standing rule that MusicBrainz never touches rows that
+  /// came from a streaming service through a plugin — not their names, not
+  /// their artwork, not any part of their metadata. A service owns its own
+  /// catalogue, and a row that arrived from YouTube Music describes what that
+  /// service published, not what an encyclopaedia says about it.
+  ///
+  /// One narrow exception was approved, and this method is it: MusicBrainz
+  /// may be asked to resolve **a join key and nothing else** — an MBID —
+  /// for an asset class no streaming service exposes at all, namely an
+  /// artist's wordmark. The id is handed to a logo provider and the answer is
+  /// a picture. Nothing MusicBrainz returns here may be displayed, merged
+  /// into, or written onto a row: not the name, not a disambiguation comment,
+  /// not a country, not a life span. That is why [ArtistMatch] carries three
+  /// fields, two of which exist purely to decide whether the third can be
+  /// trusted.
+  ///
+  /// Widening this — "while we are here, the proper spelling of their name" —
+  /// is the change this comment exists to prevent.
+  ///
+  /// Nothing is picked here. Deciding which of these is the artist that was
+  /// asked for is `pickArtistMbid`'s job in `core/wordmarks/`, for the same
+  /// reason [searchReleases] leaves the choice of pressing to its caller.
+  Future<List<ArtistMatch>> searchArtists({
+    required String name,
+    int limit = 5,
+  }) async {
+    if (name.trim().isEmpty || _isUnknown(name)) return const [];
+
+    final json = await _getJson(
+      _base.resolve('artist').replace(queryParameters: {
+        'query': 'artist:"${_escape(name)}"',
+        'fmt': 'json',
+        'limit': '$limit',
+      }),
+    );
+
+    final artists = json['artists'];
+    if (artists is! List) return const [];
+
+    return [
+      for (final entry in artists)
+        if (entry is Map<String, Object?>)
+          ArtistMatch(
+            id: _string(entry['id']) ?? '',
+            name: _string(entry['name']) ?? '',
+            score: (entry['score'] as num?)?.toInt() ?? 0,
+          ),
     ];
   }
 

@@ -25,6 +25,7 @@ import '../core/services/reduce_motion.dart';
 import '../core/services/sound_controller.dart';
 import '../core/services/theme_controller.dart';
 import '../core/services/window_frame.dart';
+import '../core/wordmarks/artist_wordmarks.dart';
 import '../core/diagnostics/log.dart';
 import '../core/diagnostics/log_event.dart';
 import '../core/widgets/common.dart';
@@ -176,6 +177,20 @@ class SwayveApp extends StatelessWidget {
         // like the two above it, unlike [ArtistProfileService]: a lyrics view
         // has to work wherever a song is playing, mobile included.
         Provider<LyricsService>(create: (_) => LyricsService(database)),
+        // Artist wordmarks — an artist's name in their own lettering, on
+        // their own page. A plain class for the same reason the lyrics
+        // service above is one, cross-platform for the same reason too: the
+        // artist page is the same page on both shells, and there is nothing
+        // about resolving a picture that only a computer can do.
+        //
+        // `create:` rather than `.value` so the provider owns the teardown —
+        // this holds three HTTP clients, and none of them should outlive the
+        // app the way a `.value` provider's object would.
+        Provider<ArtistWordmarks>(
+          create: (_) =>
+              ArtistWordmarks(database: database, paths: AppPaths.instance),
+          dispose: (_, wordmarks) => wordmarks.close(),
+        ),
         // The federated search, composed from the things that can answer a
         // query: this device's own library, every plugin that declares it can
         // search, and — only to name the computer an unstamped row came from —

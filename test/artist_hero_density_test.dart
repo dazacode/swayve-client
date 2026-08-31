@@ -3,12 +3,14 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:music_sync/core/database/app_database.dart';
+import 'package:music_sync/core/models/artist_logo.dart';
 import 'package:music_sync/core/models/track.dart';
 import 'package:music_sync/core/services/app_paths.dart';
 import 'package:music_sync/core/services/app_role.dart';
 import 'package:music_sync/core/services/device_identity.dart';
 import 'package:music_sync/core/services/library_store.dart';
 import 'package:music_sync/core/services/player_controller.dart';
+import 'package:music_sync/core/wordmarks/artist_wordmarks.dart';
 import 'package:music_sync/design/design.dart';
 import 'package:music_sync/features/artists/artist_detail_screen.dart';
 import 'package:music_sync/mobile/mobile_controller.dart';
@@ -72,6 +74,11 @@ class _Fixture {
     db.upsertTracks([for (var i = 0; i < songs; i++) song(i)]);
 
     final library = LibraryStore(db)..reload();
+    // This artist has no wordmark, recorded as an answer rather than left
+    // unasked — see `ArtistWordmarks`. It keeps the header on its text path,
+    // which is what this suite measures around, and it keeps a layout test
+    // from reaching MusicBrainz to find that out.
+    db.saveArtistLogo(ArtistLogo(key: library.artists.single.key));
     final player = PlayerController(library: library, database: db);
     final mobile = MobileController(
       database: db,
@@ -158,6 +165,12 @@ void main() {
           ChangeNotifierProvider<LibraryStore>.value(value: fixture.library),
           ChangeNotifierProvider<PlayerController>.value(value: fixture.player),
           ChangeNotifierProvider<MobileController>.value(value: fixture.mobile),
+          Provider<ArtistWordmarks>(
+            create: (_) => ArtistWordmarks(
+              database: fixture.db,
+              paths: fixture.paths,
+            ),
+          ),
         ],
         child: MediaQuery(
           data: const MediaQueryData(size: phone),

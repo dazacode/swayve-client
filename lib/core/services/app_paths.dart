@@ -126,6 +126,20 @@ class AppPaths {
   /// refuses, and "AC/DC" would otherwise be asking for a directory.
   String artistImageFile(String key) => p.join(artistImageDir.path, '$key.img');
 
+  /// An artist's wordmark — their name in their own brand lettering.
+  ///
+  /// In [artistImageDir] beside the photographs, because it belongs to the
+  /// same person and outlives the same records, but under its own `logo-`
+  /// prefix so that neither file can ever be mistaken for the other. The
+  /// sync engine names a mirrored photograph `cacheKeyFor(artistKey)` and
+  /// deletes exactly that name when the computer drops the picture; a
+  /// wordmark this device resolved for itself must not be caught by that.
+  ///
+  /// [key] is expected to be a cache key for the same reason
+  /// [artistImageFile]'s is.
+  String artistLogoFile(String key) =>
+      p.join(artistImageDir.path, 'logo-$key.img');
+
   String audioFile(String trackId, String format) =>
       p.join(audioDir.path, '$trackId.$format');
 
