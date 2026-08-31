@@ -6,7 +6,11 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
-    show SwayveCapability, SwayvePlayableSource, SwayvePluginException;
+    show
+        SwayveCapability,
+        SwayvePlayableSource,
+        SwayvePluginException,
+        SwayveVisual;
 
 import '../../app/router.dart';
 import '../../core/audio/level_envelope.dart';
@@ -34,6 +38,7 @@ import 'seek_hold.dart';
 import 'sleep_timer_sheet.dart';
 import 'video_view.dart';
 import 'visualizer_stage.dart';
+import 'visual_stage.dart';
 import 'watch_stage.dart';
 
 /// The full-screen player, set as a poster.
@@ -171,7 +176,7 @@ class NowPlayingScreen extends StatefulWidget {
 /// A person should not be able to have the video and the lyrics on at once —
 /// "record vs video vs lyrics" is one choice, not two independent toggles —
 /// so this is a single mode rather than two booleans that could disagree.
-enum _Stage { record, video, lyrics, visualizer }
+enum _Stage { record, video, visual, lyrics, visualizer }
 
 class _NowPlayingScreenState extends State<NowPlayingScreen> {
   /// Which of [_Stage]'s three views is on screen.
@@ -193,6 +198,11 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
 
   bool _resolving = false;
   String? _videoError;
+
+  PluginVideoController? _visual;
+  String? _visualFor;
+  bool _resolvingVisual = false;
+  String? _visualError;
 
   /// What the last completed lyrics lookup answered.
   LyricsOutcome? _lyrics;
@@ -235,6 +245,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   void dispose() {
     _releaseLevelEnvelope();
     _video?.dispose();
+    _visual?.dispose();
     super.dispose();
   }
 
@@ -366,18 +377,58 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         _videoError = null;
       });
       _dropVideo();
+      _dropVisual();
       return;
     }
 
+    if (stage != _Stage.visual) _dropVisual();
     setState(() => _stage = stage);
     switch (stage) {
       case _Stage.lyrics:
         unawaited(_ensureLyrics(track));
       case _Stage.video:
+      case _Stage.visual:
       case _Stage.visualizer:
       case _Stage.record:
         break;
     }
+  }
+
+  bool _couldShowVisuals() =>
+      PluginHostContext.supportedEmbedsHere().isNotEmpty &&
+      context.read<PluginCatalog>().canFetchVisuals;
+
+  Future<void> _showVisual(Track track) async {
+    if (_resolvingVisual) return;
+    setState(() {
+      _resolvingVisual = true;
+      _visualError = null;
+    });
+    final SwayveVisual? visual = await context.read<PluginCatalog>().visualFor(
+      track,
+    );
+    if (!mounted) return;
+    if (visual == null) {
+      setState(() {
+        _resolvingVisual = false;
+        _visualError = 'There is no moving visual for this song.';
+      });
+      showAppMessage(context, _visualError!);
+      return;
+    }
+    final controller = PluginVideoController(embed: visualAsEmbed(visual));
+    setState(() {
+      _resolvingVisual = false;
+      _visual = controller;
+      _visualFor = track.id;
+      _stage = _Stage.visual;
+    });
+  }
+
+  void _dropVisual() {
+    _visual?.dispose();
+    _visual = null;
+    _visualFor = null;
   }
 
   /// Asks the plugin for a video and, only if it answers with one, hands the
@@ -602,6 +653,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     if (_stage == _Stage.video && _videoFor != track.id) {
       unawaited(_ensureVideo(track));
     }
+    if (_stage == _Stage.visual && _visualFor != track.id) {
+      _dropVisual();
+      unawaited(_showVisual(track));
+    }
     if (_stage == _Stage.lyrics && _lyricsFor != track.id) {
       unawaited(_ensureLyrics(track));
     }
@@ -636,6 +691,19 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         onClose: () => Navigator.of(context).maybePop(),
         onNext: player.next,
         onPrevious: player.previous,
+      );
+    }
+
+    final moving = _visual;
+    if (_stage == _Stage.visual && moving != null && _visualFor == track.id) {
+      return VisualStage(
+        controller: moving,
+        track: track,
+        onBackToRecord: () {
+          setState(() => _stage = _Stage.record);
+          _dropVisual();
+        },
+        onClose: () => Navigator.of(context).maybePop(),
       );
     }
 
@@ -827,6 +895,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     // Read at the moment the sheet is raised rather than passed in, so the
     // rows describe what the plugins can do right now.
     final couldWatch = _couldWatch(track);
+    final couldShowVisuals = _couldShowVisuals();
     final levelsSupported = context.read<SoundController>().levelsSupported;
 
     showAdaptiveMenu(
@@ -858,6 +927,13 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
             subtitle: 'Plays the video instead of the audio',
             icon: Icons.smart_display_rounded,
             onPressed: () => unawaited(_watch(track)),
+          ),
+        if (couldShowVisuals)
+          AdaptiveAction(
+            label: 'Show moving visual',
+            subtitle: 'Play the official visual behind the song',
+            icon: Icons.movie_filter_rounded,
+            onPressed: () => unawaited(_showVisual(track)),
           ),
         if (track.canSeedRadio && context.read<PluginCatalog>().canStartRadio)
           AdaptiveAction(
