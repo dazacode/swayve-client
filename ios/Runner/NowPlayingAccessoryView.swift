@@ -59,18 +59,61 @@ import UIKit
 /// unstorable in `SceneDelegate`'s own ungated property, which is where it
 /// actually has to live.
 final class NowPlayingAccessoryView: UIView {
-  /// Matches `AppSizes.miniPlayerHeight` plus the room the artwork and the
-  /// 44pt play target need around it — the same strip `MiniPlayer` occupies
-  /// on the platforms that still draw it in Dart.
-  static let contentHeight: CGFloat = 64
+  /// `AppSizes.miniPlayerHeight` plus the room the artwork, the 44pt play
+  /// target and the progress rail need around it.
+  ///
+  /// Four points taller than the strip `MiniPlayer` occupies in Dart, and the
+  /// four are spent on air rather than on anything drawn. At 64 the artwork
+  /// cleared the rail by four points at the bottom against ten at the top, so
+  /// the cover sat visibly low in the platter and read as pressed against an
+  /// edge it was nearly touching. See [rowInsets] for where that asymmetry
+  /// came from; this is the half of the fix that does not involve shrinking
+  /// anything.
+  static let contentHeight: CGFloat = 68
 
   private static let artworkSide: CGFloat = 44
+
+  /// The one horizontal figure the row is built from: the artwork's inset from
+  /// the leading edge, the gap either side of the text, and the progress
+  /// rail's own inset.
+  ///
+  /// One number rather than three, because the alternative is what this
+  /// replaced and it did not look distributed — it looked stretched. The
+  /// transport is a 44 point tap target around a glyph of [glyphPointSize], so
+  /// it carries about twelve points of *invisible* padding inside its own box.
+  /// Stack spacing before it therefore lands on top of that padding rather
+  /// than instead of it: ten points of spacing became a twenty-one point
+  /// optical gap, against ten from the artwork to the text. So the button is
+  /// given no spacing and no trailing margin of its own and its padding is
+  /// allowed to be the gap — see [build], where `setCustomSpacing` does
+  /// exactly that — which brings every optical gap in the row within a couple
+  /// of points of this figure.
+  private static let gutter: CGFloat = 12
+
+  /// The row's own margins. The bottom one clears the progress rail, so the
+  /// artwork is centred in the space actually available to it rather than in
+  /// the whole platter with a rail drawn across the bottom of it.
+  private static let rowInsets = NSDirectionalEdgeInsets(
+    top: 0, leading: gutter, bottom: 6, trailing: 0
+  )
+
+  /// The transport glyph's size, where this was 22 at medium weight.
+  ///
+  /// The transport is a secondary control inside persistent chrome and it was
+  /// not reading as one. `pause.fill` is two solid bars: at 22 points of
+  /// medium, filled, in a saturated accent, it carried more weight than the
+  /// title beside it and became the first thing the eye found in a bar whose
+  /// subject is the record. Two points and a weight step is most of that back,
+  /// and none of it touches the 44 point target the thumb is aiming at — which
+  /// is the distinction the strip was failing to draw. The *target* has to
+  /// stay finger-sized. The *mark* does not.
+  private static let glyphPointSize: CGFloat = 20
 
   /// Built once. `apply` runs about once a second while a track plays, and
   /// there is nothing per-call about this.
   private static let glyphConfiguration = UIImage.SymbolConfiguration(
-    pointSize: 22,
-    weight: .medium
+    pointSize: glyphPointSize,
+    weight: .regular
   )
 
   /// The title's own cut: `.subheadline`'s size in semibold, scaled through
@@ -85,9 +128,48 @@ final class NowPlayingAccessoryView: UIView {
   /// Computed rather than stored, unlike [glyphConfiguration]: a scaled font
   /// held in a `static let` is resolved once for whatever text size the app
   /// happened to launch at, and this is asked for once per view.
+  ///
+  /// ## Why a strip of chrome caps Dynamic Type where a screen must not
+  ///
+  /// This is a fixed-height platter. Everything else in the app grows without
+  /// limit — the full player, the library, every list — because a screen that
+  /// grows can scroll, and somebody who has asked the system for larger text
+  /// has asked every one of those for larger text. A sixty-eight point bar
+  /// cannot grow. Past a point the two lines stop fitting beside a 44 point
+  /// cover, and what "respecting the setting" produces there is not larger
+  /// text but *clipped* text, a cover squeezed against both edges, and a
+  /// component that reads as stuffed into its own container. Uncapped, at an
+  /// accessibility size, `.subheadline` alone passes twenty-five points and
+  /// the pair outgrow the platter between them.
+  ///
+  /// So the cap is not a refusal of the setting; it is a statement about where
+  /// the setting is honoured. The mini player is one tap from the full Now
+  /// Playing screen, which scales the same two facts as far as anybody asks
+  /// for. Chrome says what is playing at a glance. The screen behind it is
+  /// where it is read.
+  ///
+  /// Both ceilings sit a little over one step above their base, so every
+  /// ordinary larger-text setting still moves the type and only the
+  /// accessibility sizes meet the limit.
   private static var titleFont: UIFont {
-    UIFontMetrics(forTextStyle: .subheadline)
-      .scaledFont(for: .systemFont(ofSize: 15, weight: .semibold))
+    UIFontMetrics(forTextStyle: .subheadline).scaledFont(
+      for: .systemFont(ofSize: 15, weight: .semibold),
+      maximumPointSize: 19
+    )
+  }
+
+  /// The artist's cut, capped for the reason [titleFont] is.
+  ///
+  /// `.footnote`'s own size, taken through `UIFontMetrics` rather than
+  /// `.preferredFont(forTextStyle:)` purely so that the ceiling can be stated.
+  /// The preferred-font call has nowhere to put one, and it was the line that
+  /// let the second row of text grow until the column stood taller than the
+  /// cover beside it.
+  private static var artistFont: UIFont {
+    UIFontMetrics(forTextStyle: .footnote).scaledFont(
+      for: .systemFont(ofSize: 13),
+      maximumPointSize: 16
+    )
   }
 
   /// How long the transport glyph takes to swap — see [setGlyph]. Long enough
@@ -207,7 +289,7 @@ final class NowPlayingAccessoryView: UIView {
     // not an annotation on the title, it is the second half of what is
     // playing, and a single step down from the title says that where two
     // steps said it was a footnote to it.
-    artistLabel.font = .preferredFont(forTextStyle: .footnote)
+    artistLabel.font = Self.artistFont
     artistLabel.adjustsFontForContentSizeCategory = true
     artistLabel.textColor = .secondaryLabel
     artistLabel.lineBreakMode = .byTruncatingTail
@@ -253,11 +335,13 @@ final class NowPlayingAccessoryView: UIView {
     )
     row.axis = .horizontal
     row.alignment = .center
-    row.spacing = 10
+    row.spacing = Self.gutter
     row.isLayoutMarginsRelativeArrangement = true
-    row.directionalLayoutMargins = NSDirectionalEdgeInsets(
-      top: 0, leading: 10, bottom: 0, trailing: 6
-    )
+    row.directionalLayoutMargins = Self.rowInsets
+    // Nothing between the text and the transport, because the transport is
+    // already carrying its own gap inside its box — see [gutter]. This is the
+    // line that stops the row reading as stretched at its trailing end.
+    row.setCustomSpacing(0, after: textColumn)
     row.translatesAutoresizingMaskIntoConstraints = false
     addSubview(row)
 
@@ -309,8 +393,14 @@ final class NowPlayingAccessoryView: UIView {
       spinner.centerXAnchor.constraint(equalTo: playPauseButton.centerXAnchor),
       spinner.centerYAnchor.constraint(equalTo: playPauseButton.centerYAnchor),
 
-      progressView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-      progressView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+      progressView.leadingAnchor.constraint(
+        equalTo: leadingAnchor,
+        constant: Self.gutter
+      ),
+      progressView.trailingAnchor.constraint(
+        equalTo: trailingAnchor,
+        constant: -Self.gutter
+      ),
       progressView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
       progressView.heightAnchor.constraint(equalToConstant: 2),
     ])
@@ -466,7 +556,8 @@ final class NowPlayingAccessoryView: UIView {
   /// while nothing at all is happening.
   ///
   /// The dissolve earns its place because play and pause are near-identical
-  /// silhouettes at 22pt: two shapes of the same weight in the same box, told
+  /// silhouettes at this size: two shapes of the same weight in the same box,
+  /// told
   /// apart by a notch. A hard swap between them is genuinely easy to miss on a
   /// target the thumb is already covering, and the motion is what says the tap
   /// was the thing that changed it. The first glyph of a session is not
