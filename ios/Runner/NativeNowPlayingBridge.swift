@@ -135,7 +135,7 @@ final class NativeNowPlayingBridge: NSObject {
   /// ownership of the rest of the now-playing dictionary populated by
   /// just_audio_background.
   private func updateAnimatedArtwork(_ raw: [String: Any]?) {
-    guard #available(iOS 17.0, *), let raw else { return }
+    guard #available(iOS 26.0, *), let raw else { return }
     var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
     info.removeValue(forKey: MPNowPlayingInfoProperty1x1AnimatedArtwork)
     info.removeValue(forKey: MPNowPlayingInfoProperty3x4AnimatedArtwork)
