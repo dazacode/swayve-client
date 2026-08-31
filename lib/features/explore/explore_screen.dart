@@ -32,6 +32,7 @@ import '../settings/plugins_settings_screen.dart' show addPlugin;
 import '../settings/title_display_controller.dart';
 import 'active_filter_chips.dart';
 import 'libraries_screen.dart';
+import 'playlist_detail_screen.dart';
 import 'search_filter_sheet.dart';
 import 'unified_results_view.dart';
 
@@ -167,12 +168,12 @@ enum _Filter {
   /// a narrowing that narrows nothing while still reading as narrowed
   /// everywhere [SearchFilters.isNarrowed] is asked.
   SearchContentType? get contentType => switch (this) {
-        _Filter.all => null,
-        _Filter.songs => SearchContentType.songs,
-        _Filter.videos => SearchContentType.videos,
-        _Filter.albums => SearchContentType.albums,
-        _Filter.artists => SearchContentType.artists,
-      };
+    _Filter.all => null,
+    _Filter.songs => SearchContentType.songs,
+    _Filter.videos => SearchContentType.videos,
+    _Filter.albums => SearchContentType.albums,
+    _Filter.artists => SearchContentType.artists,
+  };
 
   /// Which pill a set of content types lights.
   ///
@@ -248,6 +249,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
   /// checked here means the second and every later call never happens at all
   /// rather than happening and being a cheap no-op.
   final Set<String> _pluginsBrowsed = {};
+
+  /// Playlist shelves this screen has already asked for.
+  final Set<String> _playlistsLoaded = {};
 
   // The genre facets, held between builds because computing them is a pass over
   // every song, and this screen rebuilds whenever a computer wakes up or a
@@ -343,8 +347,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
   void _runSearch(String term) {
     _pending?.cancel();
     _controller.text = term;
-    _controller.selection =
-        TextSelection.collapsed(offset: _controller.text.length);
+    _controller.selection = TextSelection.collapsed(
+      offset: _controller.text.length,
+    );
     _setQuery(term);
     _remember(term);
   }
@@ -468,6 +473,17 @@ class _ExploreScreenState extends State<ExploreScreen> {
       // standing in for a lookup and a write.
       if (pluginId == null || !_pluginsBrowsed.add(pluginId)) continue;
       unawaited(catalog.browse(pluginId));
+    }
+  }
+
+  void _ensurePlaylistsLoaded(
+    List<MusicLibrary> plugins,
+    PluginCatalog catalog,
+  ) {
+    for (final library in plugins) {
+      final pluginId = library.pluginId;
+      if (pluginId == null || !_playlistsLoaded.add(pluginId)) continue;
+      unawaited(catalog.loadPlaylists(pluginId));
     }
   }
 
@@ -600,27 +616,41 @@ class _ExploreScreenState extends State<ExploreScreen> {
     // out of the lists I browse", and a discovery shelf is one of those
     // lists. Newest connection first, so the plugin somebody just added is
     // the one they see something new from.
-    final browsablePlugins = [
+    final browsablePlugins =
+        [
+          for (final library in visible)
+            if (library.isPluginLibrary && catalog.canBrowse(library.pluginId!))
+              library,
+        ]..sort(
+          (a, b) => (b.addedAt ?? DateTime.fromMillisecondsSinceEpoch(0))
+              .compareTo(a.addedAt ?? DateTime.fromMillisecondsSinceEpoch(0)),
+        );
+    final playlistPlugins = [
       for (final library in visible)
-        if (library.isPluginLibrary && catalog.canBrowse(library.pluginId!))
+        if (library.isPluginLibrary &&
+            catalog.playlistPluginIds.contains(library.pluginId))
           library,
-    ]..sort(
-        (a, b) => (b.addedAt ?? DateTime.fromMillisecondsSinceEpoch(0))
-            .compareTo(a.addedAt ?? DateTime.fromMillisecondsSinceEpoch(0)),
-      );
+    ];
+    final pluginSources = <MusicLibrary>[
+      ...browsablePlugins,
+      for (final library in playlistPlugins)
+        if (!browsablePlugins.any((item) => item.id == library.id)) library,
+    ];
     // Deferred to the end of the frame rather than called straight from
     // build: `PluginCatalog.browse` notifies synchronously the moment it is
     // called (async functions run to their first `await` immediately), and
     // this widget is one of that notifier's own listeners — calling it mid
     // build would be asking Provider to rebuild something that is still in
     // the middle of building.
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _ensurePluginsBrowsed(browsablePlugins, catalog),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _ensurePluginsBrowsed(browsablePlugins, catalog);
+      _ensurePlaylistsLoaded(playlistPlugins, catalog);
+    });
 
     // Assembled here rather than in the empty state, which would otherwise be
     // four nested conditionals deep in a widget tree.
-    final noMatches = 'Nothing you can reach right now matches '
+    final noMatches =
+        'Nothing you can reach right now matches '
         '"${_query.trim()}".';
     final noMatchesMessage = hidden.isEmpty
         ? noMatches
@@ -737,19 +767,17 @@ class _ExploreScreenState extends State<ExploreScreen> {
               // changes about once in the life of an install, and a `watch`
               // here would put a second subscription on this screen for a
               // value that never moves.
-              titleDisplay:
-                  context.select<TitleDisplayController, TitleDisplay>(
-                (titles) => titles.mode,
-              ),
-              onSeeAll: (type) => _applyFilters(
-                _filters.copyWith(contentTypes: {type}),
-              ),
+              titleDisplay: context
+                  .select<TitleDisplayController, TitleDisplay>(
+                    (titles) => titles.mode,
+                  ),
+              onSeeAll: (type) =>
+                  _applyFilters(_filters.copyWith(contentTypes: {type})),
               // The empty set, and only the empty set. Null is every source
               // and never reaches this.
               noSourcesSelected: _filters.sourceIds?.isEmpty ?? false,
-              onSelectAllSources: () => _applyFilters(
-                _filters.copyWith(clearSourceIds: true),
-              ),
+              onSelectAllSources: () =>
+                  _applyFilters(_filters.copyWith(clearSourceIds: true)),
               // A search that came up empty while a library is hidden has two
               // possible explanations and the screen knows which ones apply,
               // so it says the second one out loud. Offered only here and not
@@ -759,10 +787,11 @@ class _ExploreScreenState extends State<ExploreScreen> {
               noMatchesActionLabel: hidden.isEmpty
                   ? null
                   : hidden.length == 1
-                      ? 'Show ${hidden.single.name}'
-                      : 'Show hidden libraries',
-              onNoMatchesAction:
-                  hidden.isEmpty ? null : () => _showAll(hidden, mobile),
+                  ? 'Show ${hidden.single.name}'
+                  : 'Show hidden libraries',
+              onNoMatchesAction: hidden.isEmpty
+                  ? null
+                  : () => _showAll(hidden, mobile),
               footerSlivers: [
                 // The foot of the answer, and the one part of paging that did
                 // not move to the coordinator: a plugin's own answer arrives a
@@ -803,9 +832,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
               hiddenCount: hidden.length,
               genres: _genresOf(source),
               browsablePlugins: browsablePlugins,
+              playlistPlugins: playlistPlugins,
+              pluginSources: pluginSources,
               section: _browseSection,
-              onSelectSection: (next) =>
-                  setState(() => _browseSection = next),
+              onSelectSection: (next) => setState(() => _browseSection = next),
             ),
         ],
       ),
@@ -849,10 +879,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
       hidden.length == 1
           ? '${hidden.single.name} is back in your lists.'
           : '${pluralize(hidden.length, 'library', 'libraries')} back in your '
-              'lists.',
+                'lists.',
     );
   }
-
 }
 
 /// What the other sources are doing, while and after they are asked.
@@ -1137,12 +1166,12 @@ class _BrowseSection {
   static const genres = _BrowseSection('genres');
 
   String label() => switch (key) {
-        'all' => 'All',
-        'recent' => 'Recently added',
-        'artists' => 'Artists',
-        'genres' => 'Genres',
-        _ => library!.name,
-      };
+    'all' => 'All',
+    'recent' => 'Recently added',
+    'artists' => 'Artists',
+    'genres' => 'Genres',
+    _ => library!.name,
+  };
 
   @override
   bool operator ==(Object other) => other is _BrowseSection && other.key == key;
@@ -1168,6 +1197,8 @@ class _Browse extends StatelessWidget {
     required this.hiddenCount,
     required this.genres,
     required this.browsablePlugins,
+    required this.playlistPlugins,
+    required this.pluginSources,
     required this.section,
     required this.onSelectSection,
   });
@@ -1190,6 +1221,12 @@ class _Browse extends StatelessWidget {
   /// has been: composing it is the expensive part.
   final List<MusicLibrary> browsablePlugins;
 
+  /// Every visible plugin that registered read-only playlist browsing.
+  final List<MusicLibrary> playlistPlugins;
+
+  /// The union used for capability chips, including playlist-only plugins.
+  final List<MusicLibrary> pluginSources;
+
   /// Which chip is selected.
   final _BrowseSection section;
   final ValueChanged<_BrowseSection> onSelectSection;
@@ -1211,8 +1248,9 @@ class _Browse extends StatelessWidget {
     final recent = context.select<LibraryStore, List<Album>>(
       (store) => store.recentlyAddedAlbums,
     );
-    final artists =
-        context.select<LibraryStore, List<Artist>>((store) => store.artists);
+    final artists = context.select<LibraryStore, List<Artist>>(
+      (store) => store.artists,
+    );
 
     // Watched rather than selected: this is the one place the two plugin
     // shelves below actually change, and [PluginCatalog] notifies every time
@@ -1249,6 +1287,10 @@ class _Browse extends StatelessWidget {
       for (final library in browsablePlugins)
         library.id: albumsFor(catalog.trendingTrackIds(library.pluginId!)),
     };
+    final pluginPlaylists = {
+      for (final library in playlistPlugins)
+        library.id: catalog.playlistsFor(library.pluginId!),
+    };
 
     // Only the chips that have something behind them.
     //
@@ -1264,7 +1306,7 @@ class _Browse extends StatelessWidget {
       if (recent.isNotEmpty) _BrowseSection.recent,
       if (artists.isNotEmpty) _BrowseSection.artists,
       if (genres.isNotEmpty) _BrowseSection.genres,
-      for (final library in browsablePlugins) _BrowseSection.plugin(library),
+      for (final library in pluginSources) _BrowseSection.plugin(library),
     ];
 
     // A chip can vanish under a selection — the last tagged song leaves the
@@ -1453,7 +1495,7 @@ class _Browse extends StatelessWidget {
         // app computes, including anything a search on that plugin ever
         // turned up. See [PluginCatalog.newReleaseTrackIds] and
         // [PluginCatalog.trendingTrackIds].
-        for (final library in browsablePlugins) ...[
+        for (final library in pluginSources) ...[
           if (shows(_BrowseSection.plugin(library)) &&
               (pluginNewAlbums[library.id]?.isNotEmpty ?? false)) ...[
             _sectionGap,
@@ -1518,6 +1560,37 @@ class _Browse extends StatelessWidget {
               ),
             ),
           ],
+          if (shows(_BrowseSection.plugin(library)) &&
+              (pluginPlaylists[library.id]?.isNotEmpty ?? false)) ...[
+            _sectionGap,
+            SliverPadding(
+              padding: headerPadding,
+              sliver: SliverToBoxAdapter(
+                child: SectionHeader(
+                  title: 'Playlists on ${library.name}',
+                  count: pluginPlaylists[library.id]!.length,
+                  actionLabel: 'See all',
+                  onAction: () =>
+                      AppNavigator.openPluginPlaylists(context, library),
+                  expressive: false,
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: MediaShelf(
+                itemCount: pluginPlaylists[library.id]!.length,
+                padding: EdgeInsets.symmetric(horizontal: gutter),
+                itemBuilder: (context, index, width) {
+                  final playlist = pluginPlaylists[library.id]![index];
+                  return PlaylistTile(
+                    playlist: playlist,
+                    width: width,
+                    onTap: () => AppNavigator.openPlaylist(context, playlist),
+                  );
+                },
+              ),
+            ),
+          ],
         ],
         SliverToBoxAdapter(
           child: SizedBox(height: listBottomPadding(context).bottom),
@@ -1528,8 +1601,9 @@ class _Browse extends StatelessWidget {
 
   /// The space between two sections. Space is the separator in this design —
   /// there is no rule and no card edge to do it instead.
-  static const _sectionGap =
-      SliverToBoxAdapter(child: SizedBox(height: AppSpace.xl));
+  static const _sectionGap = SliverToBoxAdapter(
+    child: SizedBox(height: AppSpace.xl),
+  );
 }
 
 /// The one line Explore keeps of what used to be a whole section: how many
@@ -1559,9 +1633,7 @@ class _LibrariesSummaryRow extends StatelessWidget {
         onTap: () => AppNavigator.openLibraries(context),
         padding: const EdgeInsets.all(AppSpace.xs),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minHeight: AppSizes.minTouchTarget,
-          ),
+          constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
           child: Row(
             children: [
               Icon(Icons.hub_outlined, size: 20, color: music.textSecondary),
@@ -1580,8 +1652,11 @@ class _LibrariesSummaryRow extends StatelessWidget {
                 style: AppType.metadata.copyWith(color: music.textSecondary),
               ),
               const SizedBox(width: AppSpace.xxs),
-              Icon(Icons.chevron_right_rounded,
-                  size: 20, color: music.textDisabled),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: music.textDisabled,
+              ),
             ],
           ),
         ),
@@ -1614,9 +1689,7 @@ class _GenreRow extends StatelessWidget {
         onTap: () => AppNavigator.openGenre(context, label),
         padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minHeight: AppSizes.minTouchTarget,
-          ),
+          constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
           child: Row(
             children: [
               Expanded(
@@ -1633,8 +1706,11 @@ class _GenreRow extends StatelessWidget {
                 style: AppType.monoSmall.copyWith(color: music.textSecondary),
               ),
               const SizedBox(width: AppSpace.xs),
-              Icon(Icons.chevron_right_rounded,
-                  size: 18, color: music.textDisabled),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: music.textDisabled,
+              ),
             ],
           ),
         ),
@@ -1761,10 +1837,11 @@ class GenreScreen extends StatelessWidget {
     // list never compares equal to the last one, so the page would rebuild
     // behind its own playback.
     final source = context.select<LibraryStore, List<Track>>((s) => s.tracks);
-    final tracks = source
-        .where((t) => (t.genre?.trim().toLowerCase() ?? '') == needle)
-        .toList()
-      ..sort(compareTracksByTitle);
+    final tracks =
+        source
+            .where((t) => (t.genre?.trim().toLowerCase() ?? '') == needle)
+            .toList()
+          ..sort(compareTracksByTitle);
     final gutter = Layout.gutter(Layout.of(context));
 
     return Scaffold(

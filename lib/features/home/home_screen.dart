@@ -4,12 +4,15 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart' show SwayveCapability;
 
 import '../../app/router.dart';
 import '../../app/shell/nav_destination.dart';
 import '../../core/models/music_library.dart';
 import '../../core/models/track.dart';
 import '../../core/models/track_availability.dart';
+import '../../core/plugins/plugin_catalog.dart';
+import '../../core/plugins/plugin_manager.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
@@ -145,6 +148,7 @@ class _DesktopHome extends StatelessWidget {
 
     return CustomScrollView(
       slivers: [
+        const _PluginPersonalShelves(),
         SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsets.fromLTRB(gutter, AppSpace.lg, gutter, 0),
@@ -156,12 +160,17 @@ class _DesktopHome extends StatelessWidget {
           _sliverHeader(
             padding: pad,
             title: 'Recently played',
-            onTap: () => ShellNavigation.goToDestination(ShellDestination.songs),
+            onTap: () =>
+                ShellNavigation.goToDestination(ShellDestination.songs),
           ),
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.only(top: AppSpace.md),
-              child: _RecentShelf(tracks: recentlyPlayed, padding: pad),
+              child: _RecentShelf(
+                tracks: recentlyPlayed,
+                padding: pad,
+                queueTitle: 'Recently played',
+              ),
             ),
           ),
         ],
@@ -170,7 +179,8 @@ class _DesktopHome extends StatelessWidget {
           _sliverHeader(
             padding: pad,
             title: 'New songs',
-            onTap: () => ShellNavigation.goToDestination(ShellDestination.songs),
+            onTap: () =>
+                ShellNavigation.goToDestination(ShellDestination.songs),
           ),
           SliverPadding(
             padding: EdgeInsets.fromLTRB(gutter, AppSpace.sm, gutter, 0),
@@ -184,7 +194,8 @@ class _DesktopHome extends StatelessWidget {
           _sliverHeader(
             padding: pad,
             title: 'Artists',
-            onTap: () => ShellNavigation.goToDestination(ShellDestination.artists),
+            onTap: () =>
+                ShellNavigation.goToDestination(ShellDestination.artists),
           ),
           SliverToBoxAdapter(
             child: Padding(
@@ -218,12 +229,7 @@ class _DesktopHome extends StatelessWidget {
     required VoidCallback onTap,
   }) {
     return SliverPadding(
-      padding: EdgeInsets.fromLTRB(
-        padding.left,
-        AppSpace.xl,
-        padding.right,
-        0,
-      ),
+      padding: EdgeInsets.fromLTRB(padding.left, AppSpace.xl, padding.right, 0),
       sliver: SliverToBoxAdapter(
         child: _ShelfTitle(title: title, onTap: onTap),
       ),
@@ -268,6 +274,86 @@ class _Greeting extends StatelessWidget {
             UtilityLabel('Artists', trailing: '${library.artists.length}'),
           ],
         ),
+      ],
+    );
+  }
+}
+
+/// Signed-in plugin libraries that have personal music to show.
+///
+/// The host does not know which service a plugin represents. A plugin is
+/// eligible when it is active, declares `personal_library`, and the catalog
+/// has received at least one track from its provider. That keeps an anonymous
+/// or empty account from leaving a heading over a blank shelf while allowing
+/// every plugin with the shared capability to appear here automatically.
+class _PluginPersonalShelves extends StatelessWidget {
+  const _PluginPersonalShelves();
+
+  @override
+  Widget build(BuildContext context) {
+    final catalog = context.watch<PluginCatalog>();
+    final manager = context.read<PluginManager>();
+    final store = context.read<LibraryStore>();
+    final role = context.read<AppRole>();
+    final gutter = Layout.gutter(Layout.of(context));
+    final padding = EdgeInsets.symmetric(horizontal: gutter);
+
+    final shelves = <({MusicLibrary library, List<Track> tracks})>[];
+    for (final library in catalog.libraries) {
+      final pluginId = library.pluginId;
+      if (pluginId == null ||
+          !manager.declaresCapability(
+            pluginId,
+            SwayveCapability.personalLibrary,
+          )) {
+        continue;
+      }
+
+      final tracks = [
+        for (final id in catalog.likedSongsTrackIds(pluginId))
+          if (store.trackById(id) case final track?
+              when store.tracks.any((visible) => visible.id == track.id))
+            track,
+      ];
+      if (tracks.isNotEmpty) shelves.add((library: library, tracks: tracks));
+    }
+
+    if (shelves.isEmpty) return const SliverToBoxAdapter();
+
+    return SliverMainAxisGroup(
+      slivers: [
+        for (final shelf in shelves) ...[
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              gutter,
+              AppSpace.xl,
+              gutter,
+              role.isDesktop ? 0 : AppSpace.xs,
+            ),
+            sliver: SliverToBoxAdapter(
+              child: SectionHeader(
+                title: 'Your likes on ${shelf.library.name}',
+                actionLabel: 'See all',
+                onAction: () =>
+                    AppNavigator.openLibraryDetail(context, shelf.library),
+                expressive: false,
+              ),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: role.isDesktop
+                ? _RecentShelf(
+                    tracks: shelf.tracks,
+                    padding: padding,
+                    queueTitle: 'Your likes on ${shelf.library.name}',
+                  )
+                : _RecordShelf(
+                    tracks: shelf.tracks,
+                    padding: padding,
+                    queueTitle: 'Your likes on ${shelf.library.name}',
+                  ),
+          ),
+        ],
       ],
     );
   }
@@ -357,10 +443,15 @@ class _ShelfTitle extends StatelessWidget {
 /// "this is the one you were listening to", which is the question the top of
 /// Home is answering.
 class _RecentShelf extends StatelessWidget {
-  const _RecentShelf({required this.tracks, required this.padding});
+  const _RecentShelf({
+    required this.tracks,
+    required this.padding,
+    required this.queueTitle,
+  });
 
   final List<Track> tracks;
   final EdgeInsets padding;
+  final String queueTitle;
 
   @override
   Widget build(BuildContext context) {
@@ -389,6 +480,7 @@ class _RecentShelf extends StatelessWidget {
                   track: tracks.first,
                   queue: tracks,
                   width: height,
+                  queueTitle: queueTitle,
                 );
               }
               return SizedBox(
@@ -398,6 +490,7 @@ class _RecentShelf extends StatelessWidget {
                   queue: tracks,
                   index: index,
                   size: tile,
+                  queueTitle: queueTitle,
                 ),
               );
             },
@@ -420,11 +513,13 @@ class _FeatureCard extends StatelessWidget {
     required this.track,
     required this.queue,
     required this.width,
+    required this.queueTitle,
   });
 
   final Track track;
   final List<Track> queue;
   final double width;
+  final String queueTitle;
 
   @override
   Widget build(BuildContext context) {
@@ -487,7 +582,9 @@ class _FeatureCard extends StatelessWidget {
                           Row(
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
-                              Expanded(child: _FeatureCardCaption(track: track)),
+                              Expanded(
+                                child: _FeatureCardCaption(track: track),
+                              ),
                               const SizedBox(width: AppSpace.xs),
                               // Always present, unlike the cover tiles'
                               // hover control. This card is the one piece of
@@ -507,7 +604,7 @@ class _FeatureCard extends StatelessWidget {
                                     context,
                                     queue,
                                     startIndex: 0,
-                                    queueTitle: 'Recently played',
+                                    queueTitle: queueTitle,
                                   );
                                 },
                               ),
@@ -576,7 +673,6 @@ class _FeatureCardCaption extends StatelessWidget {
   }
 }
 
-
 /// The play control on a poster field.
 ///
 /// Drawn in the field's ink rather than in the accent: the accent is a colour
@@ -636,12 +732,14 @@ class _CoverTile extends StatelessWidget {
     required this.queue,
     required this.index,
     required this.size,
+    required this.queueTitle,
   });
 
   final Track track;
   final List<Track> queue;
   final int index;
   final double size;
+  final String queueTitle;
 
   /// The pointer target, a step up so a play glyph reads over artwork — the
   /// same figure [AlbumTile]'s own hover control is drawn at, and for the same
@@ -652,12 +750,8 @@ class _CoverTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final music = context.music;
 
-    void play() => playAndShow(
-          context,
-          queue,
-          startIndex: index,
-          queueTitle: 'Recently played',
-        );
+    void play() =>
+        playAndShow(context, queue, startIndex: index, queueTitle: queueTitle);
 
     return Semantics(
       button: true,
@@ -695,8 +789,7 @@ class _CoverTile extends StatelessWidget {
                   right: AppSpace.xs,
                   bottom: AppSpace.xs,
                   child: AnimatedSlide(
-                    offset:
-                        state.hovered ? Offset.zero : const Offset(0, 0.25),
+                    offset: state.hovered ? Offset.zero : const Offset(0, 0.25),
                     duration: AppMotion.of(context, AppMotion.fast),
                     curve: AppMotion.curve,
                     child: AnimatedOpacity(
@@ -854,8 +947,7 @@ class _TableRowState extends State<_TableRow> {
   Widget build(BuildContext context) {
     final track = widget.track;
     final music = context.music;
-    final titleColor =
-        widget.isCurrent ? music.nowPlaying : music.textPrimary;
+    final titleColor = widget.isCurrent ? music.nowPlaying : music.textPrimary;
 
     final song = Semantics(
       button: true,
@@ -876,81 +968,75 @@ class _TableRowState extends State<_TableRow> {
       excludeSemantics: true,
       child: Row(
         children: [
-                Expanded(
-                  flex: _titleFlex,
-                  child: Row(
-                    children: [
-                      MusicArtwork(
-                        size: _artwork,
-                        shape: ArtworkShape.album,
-                        path: track.artworkPath,
-                        label: track.album,
-                      ),
-                      const SizedBox(width: AppSpace.sm),
-                      Expanded(
-                        child: Text(
-                          track.title,
-                          // [AppType.title] is the song-title token every other
-                          // list in the product sets a song with. This was
-                          // `body` with a size and a weight written over it,
-                          // which is a fourth voice invented for one table.
-                          style: AppType.title.copyWith(color: titleColor),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      // The current track is marked twice — accent type *and* a
-                      // moving equaliser. Colour alone fails for anyone who
-                      // can't distinguish it, and on a dense table it is
-                      // genuinely easy to miss.
-                      if (widget.isCurrent) ...[
-                        const SizedBox(width: AppSpace.xs),
-                        EqualizerGlyph(
-                          animating: widget.isPlaying,
-                          color: music.nowPlaying,
-                        ),
-                      ],
-                      const SizedBox(width: AppSpace.sm),
-                    ],
-                  ),
+          Expanded(
+            flex: _titleFlex,
+            child: Row(
+              children: [
+                MusicArtwork(
+                  size: _artwork,
+                  shape: ArtworkShape.album,
+                  path: track.artworkPath,
+                  label: track.album,
                 ),
-                // The artist, album and duration columns are all support for
-                // the title beside them, so all three take the secondary step
-                // explicitly. A bare type token now inherits the ground's
-                // primary ink, and a table whose four columns are the same
-                // value is a table with no title column.
+                const SizedBox(width: AppSpace.sm),
                 Expanded(
-                  flex: _artistFlex,
                   child: Text(
-                    track.artist,
-                    style: AppType.metadata.copyWith(
-                      color: music.textSecondary,
-                    ),
+                    track.title,
+                    // [AppType.title] is the song-title token every other
+                    // list in the product sets a song with. This was
+                    // `body` with a size and a weight written over it,
+                    // which is a fourth voice invented for one table.
+                    style: AppType.title.copyWith(color: titleColor),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                Expanded(
-                  flex: _albumFlex,
-                  child: Text(
-                    track.album,
-                    style: AppType.metadata.copyWith(
-                      color: music.textSecondary,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                // The current track is marked twice — accent type *and* a
+                // moving equaliser. Colour alone fails for anyone who
+                // can't distinguish it, and on a dense table it is
+                // genuinely easy to miss.
+                if (widget.isCurrent) ...[
+                  const SizedBox(width: AppSpace.xs),
+                  EqualizerGlyph(
+                    animating: widget.isPlaying,
+                    color: music.nowPlaying,
                   ),
-                ),
-                SizedBox(
-                  width: _durationWidth,
-                  child: Text(
-                    formatDuration(track.duration),
-                    style: AppType.monoSmall.copyWith(
-                      color: music.textSecondary,
-                    ),
-                    textAlign: TextAlign.right,
-                  ),
-                ),
+                ],
+                const SizedBox(width: AppSpace.sm),
+              ],
+            ),
+          ),
+          // The artist, album and duration columns are all support for
+          // the title beside them, so all three take the secondary step
+          // explicitly. A bare type token now inherits the ground's
+          // primary ink, and a table whose four columns are the same
+          // value is a table with no title column.
+          Expanded(
+            flex: _artistFlex,
+            child: Text(
+              track.artist,
+              style: AppType.metadata.copyWith(color: music.textSecondary),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          Expanded(
+            flex: _albumFlex,
+            child: Text(
+              track.album,
+              style: AppType.metadata.copyWith(color: music.textSecondary),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          SizedBox(
+            width: _durationWidth,
+            child: Text(
+              formatDuration(track.duration),
+              style: AppType.monoSmall.copyWith(color: music.textSecondary),
+              textAlign: TextAlign.right,
+            ),
+          ),
         ],
       ),
     );
@@ -1141,8 +1227,9 @@ class _MobileHome extends StatelessWidget {
     // describes, so the second card could be a finished album and the third
     // another thing to continue. Partitioning keeps the recency order inside
     // each half and makes the shelf read the way it is named all the way along.
-    final played =
-        library.recentlyPlayed.where((t) => t.id != current?.id).toList();
+    final played = library.recentlyPlayed
+        .where((t) => t.id != current?.id)
+        .toList();
     final recent = <Track>[
       ?current,
       ...played.where((t) => t.lastPosition != null),
@@ -1212,8 +1299,9 @@ class _MobileHome extends StatelessWidget {
     // [minimumAlbumsToDig] nor [_baselineScore] — which is what keeps the
     // fallback section from drawing a heading over nothing. See the call site
     // below.
-    final digFallbackPick =
-        needsFallbackDig && digPool.isNotEmpty ? digPool.first : null;
+    final digFallbackPick = needsFallbackDig && digPool.isNotEmpty
+        ? digPool.first
+        : null;
     // The shelf's own picks: everything but the one already promised to the
     // fallback card, or the whole pool unchanged when there is no fallback
     // card to feed.
@@ -1221,6 +1309,7 @@ class _MobileHome extends StatelessWidget {
 
     return CustomScrollView(
       slivers: [
+        const _PluginPersonalShelves(),
         // Nothing above the masthead. A sync chip used to sit up here in the
         // corner, and it is gone for a product reason rather than a layout one:
         // connecting a source is an opportunity, and the screen the app opens
@@ -1265,7 +1354,11 @@ class _MobileHome extends StatelessWidget {
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.only(top: _headingGap),
-              child: _RecordShelf(tracks: recent, padding: pad),
+              child: _RecordShelf(
+                tracks: recent,
+                padding: pad,
+                queueTitle: 'Continue listening',
+              ),
             ),
           ),
         ],
@@ -1378,12 +1471,7 @@ class _MobileHome extends StatelessWidget {
     VoidCallback? onAction,
   ) {
     return SliverPadding(
-      padding: EdgeInsets.fromLTRB(
-        padding.left,
-        _sectionGap,
-        padding.right,
-        0,
-      ),
+      padding: EdgeInsets.fromLTRB(padding.left, _sectionGap, padding.right, 0),
       sliver: SliverToBoxAdapter(
         child: SectionHeader(
           title: title,
@@ -1579,10 +1667,15 @@ class _LibrariesLine extends StatelessWidget {
 /// a grid, and a row of two things where one is 40% wider than the other reads
 /// as a layout error rather than as emphasis.
 class _RecordShelf extends StatelessWidget {
-  const _RecordShelf({required this.tracks, required this.padding});
+  const _RecordShelf({
+    required this.tracks,
+    required this.padding,
+    required this.queueTitle,
+  });
 
   final List<Track> tracks;
   final EdgeInsets padding;
+  final String queueTitle;
 
   /// How many cards are visible at once. The fraction is what reveals the cut
   /// card at the right edge, which is how the row says it scrolls without an
@@ -1597,8 +1690,10 @@ class _RecordShelf extends StatelessWidget {
         // The ceiling is the grid's own minimum tile. A card wider than the
         // narrowest thing the album grid is willing to draw would make Home's
         // shelf the largest artwork in the product outside a poster screen.
-        final width =
-            (available / _visibleCards).clamp(140.0, AppSizes.gridMinTile);
+        final width = (available / _visibleCards).clamp(
+          140.0,
+          AppSizes.gridMinTile,
+        );
         final height = _RecordCard.heightFor(context, width);
 
         return SizedBox(
@@ -1628,6 +1723,7 @@ class _RecordShelf extends StatelessWidget {
               index: index,
               width: width,
               feature: index == 0,
+              queueTitle: queueTitle,
             ),
           ),
         );
@@ -1662,6 +1758,7 @@ class _RecordCard extends StatelessWidget {
     required this.index,
     required this.width,
     required this.feature,
+    required this.queueTitle,
   });
 
   final Track track;
@@ -1669,6 +1766,7 @@ class _RecordCard extends StatelessWidget {
   final int index;
   final double width;
   final bool feature;
+  final String queueTitle;
 
   /// The inset the cover, the caption and the control all share.
   static const _inset = AppSpace.sm;
@@ -1684,7 +1782,8 @@ class _RecordCard extends StatelessWidget {
   /// [MediaTileLabel.heightFor] gives — that is what the text painter does, and
   /// reserving the unrounded figure leaves the row a fraction of a pixel short.
   static double heightFor(BuildContext context, double width) {
-    final scaler = MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling;
+    final scaler =
+        MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling;
     final titleLine =
         (scaler.scale(AppType.title.fontSize!) * AppType.title.height!)
             .ceilToDouble();
@@ -1710,8 +1809,9 @@ class _RecordCard extends StatelessWidget {
     // while a song plays and the controller notifies on buffering as well; only
     // these two facts change what a card draws, and the progress line below
     // takes its own updates straight off the stream.
-    final isCurrent =
-        context.select<PlayerController, bool>((p) => p.current?.id == track.id);
+    final isCurrent = context.select<PlayerController, bool>(
+      (p) => p.current?.id == track.id,
+    );
     final isPlaying =
         isCurrent && context.select<PlayerController, bool>((p) => p.isPlaying);
 
@@ -1733,14 +1833,14 @@ class _RecordCard extends StatelessWidget {
     // `lastPosition` is null for a song played to its end, so the ordinary
     // case passes null and starts at the top without a branch.
     void start() => unawaited(
-          playAndShow(
-            context,
-            queue,
-            startIndex: index,
-            queueTitle: 'Continue listening',
-            startAt: track.lastPosition,
-          ),
-        );
+      playAndShow(
+        context,
+        queue,
+        startIndex: index,
+        queueTitle: queueTitle,
+        startAt: track.lastPosition,
+      ),
+    );
 
     // The card and its control answer the same tap differently once the song is
     // already on. Pressing the card is "take me to this record", which is Now
@@ -1997,8 +2097,9 @@ class _FeatureProgress extends StatelessWidget {
         // meanwhile.
         final total = player.duration.inMilliseconds;
         final position = snapshot.data?.inMilliseconds ?? 0;
-        final fraction =
-            total <= 0 ? 0.0 : (position / total).clamp(0.0, 1.0).toDouble();
+        final fraction = total <= 0
+            ? 0.0
+            : (position / total).clamp(0.0, 1.0).toDouble();
 
         return _rail(ink, fraction);
       },
@@ -2147,11 +2248,13 @@ class _RecentSongRow extends StatelessWidget {
     // By hash rather than by id, because that is what a like is keyed by: the
     // same recording filed twice under two names is one like, and both copies
     // of it wear a filled heart.
-    final liked =
-        context.select<LibraryStore, bool>((s) => s.isLikedHash(track.hash));
+    final liked = context.select<LibraryStore, bool>(
+      (s) => s.isLikedHash(track.hash),
+    );
 
-    final isCurrent =
-        context.select<PlayerController, bool>((p) => p.current?.id == track.id);
+    final isCurrent = context.select<PlayerController, bool>(
+      (p) => p.current?.id == track.id,
+    );
     final isPlaying =
         isCurrent && context.select<PlayerController, bool>((p) => p.isPlaying);
 
@@ -2195,11 +2298,11 @@ class _RecentSongRow extends StatelessWidget {
       onTap: standing.isUnavailable
           ? () => showUnavailableTrack(context, track, standing)
           : () => playAndShow(
-                context,
-                queue,
-                startIndex: index,
-                queueTitle: _RecentlyAdded.queueTitle,
-              ),
+              context,
+              queue,
+              startIndex: index,
+              queueTitle: _RecentlyAdded.queueTitle,
+            ),
       onMore: () {
         // The press is answered in the hand before the sheet arrives.
         Haptics.press();
@@ -2286,7 +2389,8 @@ class _DesktopEmptyState extends StatelessWidget {
       // go and look, and the picker is still here for anybody who does know.
       return EmptyState(
         headline: 'LET ME FIND\nYOUR MUSIC.',
-        message: 'Music has a way of ending up in several folders at once. '
+        message:
+            'Music has a way of ending up in several folders at once. '
             'Swayve can look around this computer, show you what it found, '
             'and bring it together into one library.',
         actionLabel: 'Find my music',
@@ -2296,7 +2400,8 @@ class _DesktopEmptyState extends StatelessWidget {
 
     return EmptyState(
       headline: 'NOTHING\nPLAYABLE.',
-      message: 'Nothing playable was found in ${desktop.musicFolder}. '
+      message:
+          'Nothing playable was found in ${desktop.musicFolder}. '
           'Supported formats are MP3, M4A, AAC, FLAC and WAV.',
       actionLabel: 'Find my music',
       onAction: () => unawaited(openSetup(context)),
@@ -2377,7 +2482,8 @@ class _MobileEmptyState extends StatelessWidget {
       // libraries row leads to it, which is where it belongs now that a paired
       // computer is one source among several rather than the precondition for
       // all of them.
-      message: 'Head to Explore to find something to play. Whatever you '
+      message:
+          'Head to Explore to find something to play. Whatever you '
           'listen to turns up here.',
       actionLabel: 'Go to Explore',
       onAction: () => ShellNavigation.goToTab(ShellNavigation.exploreTab),

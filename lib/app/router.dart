@@ -4,6 +4,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 // Material here is the route that reads `PageTransitionsTheme`.
 import 'package:material_ui/material_ui.dart' show MaterialPageRoute;
 import 'package:provider/provider.dart';
+import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart' show SwayvePlaylist;
 
 import '../mobile/mobile_controller.dart';
 
@@ -20,6 +21,7 @@ import '../features/artists/artists_screen.dart';
 import '../features/explore/explore_screen.dart';
 import '../features/explore/libraries_screen.dart';
 import '../features/explore/library_detail_screen.dart';
+import '../features/explore/playlist_detail_screen.dart';
 import '../features/library/liked_songs_screen.dart';
 import '../features/metadata/album_editor_screen.dart';
 import '../features/metadata/artist_editor_screen.dart';
@@ -163,6 +165,30 @@ abstract final class AppNavigator {
     return _push(context, _slideRoute((_) => const LikedSongsScreen()));
   }
 
+  /// One playlist exposed by a running plugin.
+  ///
+  /// Playlist ownership and contents stay with the provider; the host only
+  /// passes the immutable description into a shared detail surface.
+  static Future<void> openPlaylist(
+    BuildContext context,
+    SwayvePlaylist playlist,
+  ) {
+    return _push(
+      context,
+      _slideRoute((_) => PlaylistDetailScreen(playlist: playlist)),
+    );
+  }
+
+  static Future<void> openPluginPlaylists(
+    BuildContext context,
+    MusicLibrary library,
+  ) {
+    return _push(
+      context,
+      _slideRoute((_) => PlaylistBrowserScreen(library: library)),
+    );
+  }
+
   static Future<void> openSettings(BuildContext context) {
     return _push(context, _slideRoute((_) => const SettingsScreen()));
   }
@@ -242,15 +268,19 @@ abstract final class AppNavigator {
   /// something for their attention to go to instead. It is a modal moment in
   /// the same sense Now Playing and pairing are.
   static Future<void> openSoundTuner(BuildContext context) {
-    return Navigator.of(context, rootNavigator: true).push(
-      _sheetRoute<void>((_) => const SoundTunerScreen()),
-    );
+    return Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push(_sheetRoute<void>((_) => const SoundTunerScreen()));
   }
 
   /// The metadata editor for one album. Desktop only — the computer owns the
   /// library, so it is the only place a correction can be made.
   static Future<void> openAlbumEditor(BuildContext context, Album album) {
-    return _push(context, _slideRoute((_) => AlbumEditorScreen(albumKey: album.key)));
+    return _push(
+      context,
+      _slideRoute((_) => AlbumEditorScreen(albumKey: album.key)),
+    );
   }
 
   /// The details behind one artist — their name, their photograph and what is
@@ -308,9 +338,10 @@ abstract final class AppNavigator {
     final mobile = context.read<MobileController>();
     final before = mobile.devices.length;
 
-    final paired = await Navigator.of(context, rootNavigator: true).push<bool>(
-      _sheetRoute<bool>((_) => const PairingScreen()),
-    );
+    final paired = await Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push<bool>(_sheetRoute<bool>((_) => const PairingScreen()));
     if (paired ?? false) return true;
     return mobile.devices.length > before;
   }
@@ -319,9 +350,10 @@ abstract final class AppNavigator {
   /// a page rather than a section of Sync. See [DesktopPairingScreen]'s own
   /// doc for why.
   static Future<void> openDesktopPairing(BuildContext context) {
-    return Navigator.of(context, rootNavigator: true).push<void>(
-      _sheetRoute<void>((_) => const DesktopPairingScreen()),
-    );
+    return Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push<void>(_sheetRoute<void>((_) => const DesktopPairingScreen()));
   }
 
   /// True while the full player is on screen.
