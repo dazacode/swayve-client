@@ -24,12 +24,22 @@ import 'dart:io';
 /// The gesture that used to be here was a fling measured at the moment it
 /// ended: nothing moved under the finger, so there was no way to tell whether
 /// the app had noticed until it was over and no way to change your mind
-/// halfway. A record follows the thumb now and letting go decides.
+/// halfway. A cover follows the thumb now and letting go decides.
 ///
 /// Two things about that can only go wrong at runtime, which is what these are
-/// for. Two records sharing one hero tag throws; and the pages and the queue
+/// for. Two covers sharing one hero tag throws; and the pages and the queue
 /// can drive each other in a loop, because moving a page moves the player and
 /// the player moving is what moves the page.
+///
+/// The two claims below used to be asserted against [VinylDisc], which is no
+/// longer what this carousel builds — the player draws a clean square cover on
+/// one plane, and the disc lives on Home. Rewritten rather than deleted,
+/// because neither claim was about a disc: one is about hero tags and one is
+/// about how many pages may draw themselves as the song that is playing, and
+/// both are exactly as true of a square. The second is worth watching in
+/// particular — left pointed at a widget the screen no longer builds it went
+/// on passing while testing nothing at all, which is the failure mode of every
+/// assertion written against a type rather than against a claim.
 void main() {
   late Directory sandbox;
   late AppDatabase db;
@@ -119,35 +129,51 @@ void main() {
     await tester.pumpWidget(host());
     await tester.pumpAndSettle();
 
-    final discs = tester.widgetList<VinylDisc>(find.byType(VinylDisc));
+    final covers = tester
+        .widgetList<MusicArtwork>(find.byType(MusicArtwork))
+        .where((MusicArtwork a) => a.shape == ArtworkShape.album);
     expect(
-      discs.where((VinylDisc d) => d.heroTag != null),
+      covers.where((MusicArtwork a) => a.heroTag != null),
       hasLength(1),
-      reason: 'A page view builds the records either side of the one on '
+      reason: 'A page view builds the covers either side of the one on '
           'screen. Two widgets sharing one hero tag is an error the framework '
           'throws on, and it would throw on the flight into this screen — '
           'which is the one moment the tag exists for.',
     );
   });
 
-  testWidgets('only the record playing turns', (tester) async {
+  testWidgets('only the cover of the song playing is at rest size',
+      (tester) async {
     await player.playAll(tracks);
     await tester.pumpWidget(host());
     await tester.pumpAndSettle();
 
+    // Only the scales wrapping a cover: the press feedback on every glyph on
+    // the page is an `AnimatedScale` too, and it sits at 1.0 whenever a finger
+    // is not on it.
+    final covers = tester.widgetList<AnimatedScale>(
+      find.ancestor(
+        of: find.byType(MusicArtwork),
+        matching: find.byType(AnimatedScale),
+      ),
+    );
+
+    // Nothing is playing — the harness's silent engine never reports that it
+    // is — so every page should be drawn settled and none may claim otherwise.
+    // The complementary claim, that exactly one is at rest size once something
+    // *is* playing, is in `now_playing_composition_test.dart`, which drives a
+    // fake that can say so.
     expect(
-      tester
-          .widgetList<VinylDisc>(find.byType(VinylDisc))
-          .where((VinylDisc d) => d.spinning),
-      hasLength(lessThanOrEqualTo(1)),
-      reason: 'The records either side are built before they are reached. A '
-          'stack of them turning off screen is three tickers running for one '
-          'song, which is the kind of thing that shows up as heat rather than '
-          'as anything on screen.',
+      covers.where((AnimatedScale s) => s.scale == 1.0),
+      isEmpty,
+      reason: 'The covers either side are built by the page view before they '
+          'are reached, and they are stand-ins for songs that are not '
+          'playing. Drawing one of them at the size the playing cover takes '
+          'would say it was the one making sound.',
     );
   });
 
-  testWidgets('dragging the record to the left moves the queue on',
+  testWidgets('dragging the cover to the left moves the queue on',
       (tester) async {
     await player.playAll(tracks);
     await tester.pumpWidget(host());
@@ -163,7 +189,7 @@ void main() {
     expect(
       player.current!.id,
       'b',
-      reason: 'You get the record you dragged towards, which is what makes the '
+      reason: 'You get the cover you dragged towards, which is what makes the '
           'direction something you can see rather than something you have to '
           'be told.',
     );
@@ -186,7 +212,7 @@ void main() {
     );
   });
 
-  testWidgets('the queue moving on its own slides the record', (tester) async {
+  testWidgets('the queue moving on its own slides the cover', (tester) async {
     await player.playAll(tracks);
     await tester.pumpWidget(host());
     await tester.pumpAndSettle();

@@ -6,7 +6,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
-    show SwayveCapability, SwayvePluginException;
+    show SwayveCapability, SwayvePlayableSource, SwayvePluginException;
 
 import '../../app/router.dart';
 import '../../core/audio/level_envelope.dart';
@@ -44,21 +44,49 @@ import 'watch_stage.dart';
 /// on it drawn in that field's ink. The blur and gradient only ever occupy
 /// headroom above the composition below — everything meant to be read sits
 /// on the flat field the scrim settles into, which is where [PosterField]'s
-/// own legibility guarantee still applies unchanged. Scale and space, not a
-/// card or a wash, still carry the hierarchy once you're past that headroom.
+/// own legibility guarantee still applies unchanged.
 ///
-/// The dominant idea is **the record as an object**. A black disc with the
-/// cover as its label, large enough to run off both edges of the page, sits
-/// centred above an oversized title, floating over that blurred-and-scrimmed
-/// backdrop rather than a bare colour field. Everything else — artist, times,
-/// transport, the queue and sleep marginalia — is set small and left-anchored
-/// to the same column, so the disc and the title are the only two things the
-/// eye is asked to look at.
+/// ## One composition, not a gallery of controls
 ///
-/// Composition: the disc is centred; everything under it — the artist line,
-/// the title, the progress line, the transport and the footer — is
-/// **left-anchored**, one column, one gutter, and the title is the one
-/// element among them still allowed to leave the page on the right.
+/// The dominant idea is **this song owns the screen**. Six bands, stacked, at
+/// one rhythm ([PlayerRhythm]): a grabber, the cover, the identity, the
+/// progress line, the transport, the volume, the three secondary actions.
+/// Everything that is not one of those is reached from the `•••` on the
+/// identity band.
+///
+/// That is a subtraction from what stood here, and the subtractions are the
+/// design. There was a running head across the top carrying five controls —
+/// close, video, lyrics, visualiser, overflow — a five-button transport, and a
+/// four-button footer, which is thirteen affordances arranged in three rows
+/// that each looked like the primary one. The page read as an inventory of
+/// what the player could do rather than as a page about a song. What went:
+///
+/// * **The running head, entirely.** The grabber is the only page-level
+///   control, and it closes on a tap — see [_Grabber] for why that is the
+///   accessible answer as well as the quiet one. Video and the visualiser
+///   moved into the overflow, which is where a change of view belongs once
+///   there is no toolbar for it to live on.
+/// * **The vinyl disc.** The cover is a square, drawn once, in one plane. The
+///   record-as-an-object idea was a second shape competing with the artwork it
+///   was carrying, and the environment behind it already does that expressive
+///   work — a disc read as an object photographed on blank paper, and there
+///   has been no blank paper here since the environment arrived.
+/// * **Shuffle and repeat, out of the transport.** They were two glyphs about
+///   the *queue* sitting inside the cluster that plays *this song*, and the
+///   queue sheet has carried both for as long as it has existed. Three
+///   controls left: previous, play, next.
+/// * **The sleep timer, out of the footer.** Into the overflow, where the row
+///   already states how long is left. A running timer still says so on the
+///   page — in the slot between the two figures under the progress line, which
+///   is the one place on this screen for a fact that is true right now.
+///
+/// What did not go is the voice. The title is still set in editorial weight at
+/// a size no ordinary page would use, the field is still the record's own
+/// colour, and every mark on it is still flat ink with no fills and no boxes.
+/// Everything around the title simply stopped competing with it: the artist
+/// steps down to row weight, the source line and the figures step down again to
+/// the small uppercase and mono voices, and no control below the transport is
+/// drawn in anything but the stepped-back ink.
 class NowPlayingScreen extends StatefulWidget {
   const NowPlayingScreen({this.openToLyrics = false, super.key});
 
@@ -72,39 +100,45 @@ class NowPlayingScreen extends StatefulWidget {
   /// being one composition and become two things at opposite ends of a desk.
   static const double _column = 640;
 
-  /// Everything under the record — artist, title, the line, the two times, the
-  /// transport, the footer and the fixed gaps between them.
+  /// Everything under the cover — the identity band, the progress line and its
+  /// figures, the transport, the volume slider, the row of actions, and the
+  /// [PlayerRhythm] steps between them.
   ///
-  /// Mostly a measured constant rather than a fraction of the screen, because
-  /// it is type and touch targets and neither of those scales with the
-  /// display. 360 is what the block below actually occupies on a phone, and
-  /// reserving less simply ate the negative space the layout is for.
+  /// A measured constant rather than a fraction of the screen, because it is
+  /// type and touch targets and neither of those scales with the display. It
+  /// adds up, on a phone at ordinary text scale, as:
   ///
-  /// "Mostly" — see [_belowTheRecordCeiling] for the part that isn't.
-  static const double _belowTheRecordFloor = 360;
-
-  /// How far [_belowTheRecordFloor] is allowed to grow on a tall phone.
+  /// ```text
+  ///  32  artworkToIdentity
+  ///  60  title, titleToArtist, artist
+  ///  24  identityToProgress
+  ///  65  the line's touch target, lineToFigures, the figures
+  ///  24  progressToTransport
+  ///  56  the play button
+  ///  24  transportToVolume
+  ///  32  the system volume slider          (iOS only — see [_Poster.volumeBand])
+  ///  24  volumeToActions
+  ///  44  the three secondary actions
+  ///  16  belowActions
+  /// ```
   ///
-  /// Below, the disc is sized against whatever height is left once this
-  /// reservation and [_air] are spent — and because both of those were flat
-  /// numbers, the record alone absorbed every pixel of difference between an
-  /// iPhone SE and a Pro Max. Checked on the Windows debug build resized to
-  /// each phone's proportions: an SE-height window pins the disc at its
-  /// [HeroArtwork.disc] floor with the two [Spacer]s already compressed, so
-  /// there is no slack left to give — that composition is already as tight as
-  /// it should be. A Pro Max-height window, run through the same formula,
-  /// hands essentially all its extra ~150pt of headroom straight to the disc,
-  /// which is "make the largest thing bigger to fill the space" — the one
-  /// move the brief rules out. Letting the reservation itself grow past this
-  /// floor on a tall phone claims some of that headroom back for the air
-  /// between the record and the type instead, so a taller phone reads as more
-  /// *breathing room*, not a bigger record. The floor is untouched below it —
-  /// short and standard phones land in the same place they always have.
-  static const double _belowTheRecordCeiling = 420;
-
-  /// Kept empty between the record and the title on every page, however short.
-  /// This gap is most of what makes the layout read as a poster.
-  static const double _air = 72;
+  /// It is a reservation and not a promise. Two things below it can grow —
+  /// type at 1.3× scale, and the failure line appearing — and both grow
+  /// downward into the scroll view the composition already sits in, rather
+  /// than squeezing anything above them.
+  ///
+  /// This replaced a floor/ceiling pair, and the pair is worth recording
+  /// because it was a symptom rather than a design. Under the old stack the
+  /// distance from the title to the progress line was two [Flexible] spans, so
+  /// every pixel of difference between an iPhone SE and a Pro Max landed in a
+  /// void between two bands — and the ceiling existed to stop the *record*
+  /// absorbing that difference instead, which would have been "make the
+  /// largest thing bigger to fill the space". With the spans gone there is
+  /// nothing left to tune: the bands are fixed, the cover takes whatever
+  /// height is left between this reservation and [HeroArtwork.disc]'s own
+  /// clamp, and a taller phone reads as a larger cover up to that ceiling and
+  /// as air above and below the composition after it.
+  static const double _belowTheArtwork = 400;
 
   /// How short a *portrait-shaped* window has to be before the wide
   /// composition is refused.
@@ -170,9 +204,9 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   bool _loadingLyrics = false;
 
   /// Whether this screen currently holds a [LevelEnvelope] activation — see
-  /// [_syncLevelEnvelope]. Tracked so a toggle in Settings or a stage switch
-  /// only calls `activate`/`deactivate` on an actual transition, the same
-  /// discipline [VinylDisc]'s own `_sync` keeps for its spin.
+  /// [_syncLevelEnvelope]. Tracked so a stage switch only calls
+  /// `activate`/`deactivate` on an actual transition rather than once per
+  /// build.
   bool _levelsActive = false;
 
   /// The envelope this screen activated, held rather than looked up again.
@@ -185,8 +219,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   /// arrives in the log as a `FATAL` "while finalizing the widget tree" rather
   /// than as anything naming this screen. Worse, it only fires when
   /// [_levelsActive] is true, so it is a crash on closing Now Playing that
-  /// happens *only* for people who had the visualiser or the ambient reaction
-  /// switched on.
+  /// happens *only* for people who had been in the visualiser.
   ///
   /// Captured in [_syncLevelEnvelope] instead, which is the one place that is
   /// already holding the object and is always running with a live context.
@@ -205,11 +238,24 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     super.dispose();
   }
 
-  /// Keeps the native level tap running for exactly as long as this screen
-  /// has something on it that reads it — the full-screen visualiser, or the
-  /// record's own ambient reaction when that's switched on in Settings.
-  /// Neither the mini player nor Now Playing's other stages want it, so
-  /// nothing outside this window ever pays for the native metering.
+  /// Keeps the native level tap running for exactly as long as this screen has
+  /// something on it that reads it, which is now the full-screen visualiser
+  /// and nothing else.
+  ///
+  /// It used to be two things. The record stage held an activation too,
+  /// because the vinyl disc breathed with the music when the ambient setting
+  /// was on — and that disc was the entire audience for it. Taking the disc
+  /// out took the audience with it, and metering that nobody reads is a native
+  /// tap, a stream and a smoothing pass per frame producing a number thrown
+  /// away: the sort of cost that shows up as heat and battery rather than as
+  /// anything on screen. The alternative considered was to give the reaction a
+  /// new home in the environment behind the composition, and it was declined
+  /// on cost — [PosterEnvironment] is a heavy blur of the cover, and driving
+  /// its scrim off a level reading means re-rasterising that blur every frame
+  /// for a background whose whole job is to be looked *through*.
+  ///
+  /// So the record stage asks for nothing, and reaching the visualiser is its
+  /// own opt-in.
   ///
   /// Called from `build`, which is why the two directions are not symmetric.
   void _syncLevelEnvelope(bool wants) {
@@ -230,15 +276,14 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   /// [LevelEnvelope.deactivate] ends by calling `notifyListeners` — it has to,
   /// because dropping to silence is a change every meter on screen has to
   /// draw — and the listeners it reaches are the ones this screen put there:
-  /// every page [_RecordCarousel] built selects `overall` off that notifier,
-  /// and the visualiser stage watches the whole of it. Both moments this is
-  /// called from are moments when notifying synchronously is not allowed:
+  /// the visualiser stage watches the whole of it. Both moments this is called
+  /// from are moments when notifying synchronously is not allowed:
   ///
   /// * From `build`, by way of [_syncLevelEnvelope], when the stage moves off
-  ///   the record onto lyrics or a video. A notification raised there reaches
-  ///   the provider element *above* this screen and marks it dirty in the
-  ///   middle of the build it is an ancestor of, which the framework refuses
-  ///   as "setState() or markNeedsBuild() called during build".
+  ///   the visualiser back onto the record. A notification raised there
+  ///   reaches the provider element *above* this screen and marks it dirty in
+  ///   the middle of the build it is an ancestor of, which the framework
+  ///   refuses as "setState() or markNeedsBuild() called during build".
   /// * From [dispose], which runs inside `BuildOwner.finalizeTree`, where the
   ///   notification is delivered to elements part way through their own
   ///   teardown. A `ChangeNotifier` catches whatever a listener throws and
@@ -250,8 +295,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   /// prevent, and it is the same bug one call further along: not a *lookup*
   /// against a context that has been detached, but a *broadcast* into a tree
   /// that is not in a state to hear one. Both also reach only the people who
-  /// had the visualiser or the ambient reaction switched on, which is what
-  /// makes this kind of fault so hard to place from a report.
+  /// had been in the visualiser, which is what makes this kind of fault so
+  /// hard to place from a report.
   ///
   /// A post-frame callback is the answer [_RecordCarouselState._retire]
   /// already gives to the same question on this screen: hand the thing back at
@@ -304,12 +349,15 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
             );
   }
 
-  /// Switches between the record, the video and the lyrics.
+  /// Switches between the record, the lyrics and the visualiser.
   ///
-  /// [_Stage.record] is the only one of the three that can be reached
-  /// directly — a way back to it is what every other stage's own chrome
-  /// offers, mirroring how [_couldWatch] and the lyrics glyph are only ever
-  /// drawn from the record composition in the first place.
+  /// [_Stage.record] is the only one that can be reached directly — a way back
+  /// to it is what every other stage's own chrome offers, mirroring how the
+  /// overflow menu that leads to the others is only ever drawn from the record
+  /// composition in the first place.
+  ///
+  /// [_Stage.video] is not reached through here; see [_watch] for why the video
+  /// is the one stage that has to resolve before it is entered.
   Future<void> _setStage(_Stage stage, Track track) async {
     Haptics.toggle();
     if (stage == _Stage.record) {
@@ -323,23 +371,92 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
 
     setState(() => _stage = stage);
     switch (stage) {
-      case _Stage.video:
-        await _ensureVideo(track);
       case _Stage.lyrics:
         unawaited(_ensureLyrics(track));
+      case _Stage.video:
       case _Stage.visualizer:
       case _Stage.record:
         break;
     }
   }
 
-  /// Resolves the video for [track] and points the stage at it.
+  /// Asks the plugin for a video and, only if it answers with one, hands the
+  /// screen over to [WatchStage].
   ///
-  /// Called on entering the mode and again whenever the queue moves while it is
-  /// on. Cheap to call twice: it returns immediately when the embed it already
-  /// holds belongs to the song being asked about.
+  /// ## Why the stage is set last
+  ///
+  /// It used to be set first, and the two facts that made that safe were never
+  /// true together. `build` renders [WatchStage] only when `_video` is
+  /// non-null, so a stage set before the round trip left the record
+  /// composition on screen with the mode already switched — and the head of
+  /// `build` reads exactly that combination as "the queue moved while the
+  /// video was up" and asks again. On the happy path the request in flight
+  /// short-circuits it. On a failure it did not: neither `_videoFor` nor
+  /// `_video` was set, `_resolving` had already gone back to false, and the
+  /// `setState` that recorded the error scheduled the build that started the
+  /// next request. A song with no video, or a service having a bad minute,
+  /// span that loop against the plugin for as long as the player was open,
+  /// and the error it was collecting was never drawn — because the stage it
+  /// would have been drawn on is the one that never came up.
+  ///
+  /// Resolving first removes the state that made the loop expressible. The
+  /// mode changes at the moment there is something to show, or it does not
+  /// change at all and the failure is a message over the page that is still
+  /// there. The round trip is not silent meanwhile: the overflow glyph this
+  /// was reached from carries the spinner, the same way the play button does
+  /// while the engine buffers.
+  Future<void> _watch(Track track) async {
+    if (_resolving) return;
+    setState(() {
+      _resolving = true;
+      _videoError = null;
+    });
+
+    final SwayvePlayableSource source;
+    try {
+      source = await context.read<PluginCatalog>().resolve(track, video: true);
+    } on SwayvePluginException catch (error) {
+      if (!mounted) return;
+      setState(() => _resolving = false);
+      // The plugin's own sentence. `SwayvePluginException.message` is written
+      // to be read, and rewriting it here would replace something specific
+      // about this service with something generic about videos.
+      showAppMessage(context, error.message);
+      return;
+    }
+    if (!mounted) return;
+
+    final embed = source.embed;
+    if (embed == null) {
+      setState(() => _resolving = false);
+      showAppMessage(context, 'There is no video for this song.');
+      return;
+    }
+
+    // The audio stops before the page starts, never after. Two things playing
+    // the same song a second apart is the one outcome nobody could mistake for
+    // anything but a bug.
+    await context.read<PlayerController>().pause();
+    if (!mounted) return;
+
+    Haptics.toggle();
+    setState(() {
+      _resolving = false;
+      _stage = _Stage.video;
+      _videoFor = track.id;
+      _video = PluginVideoController(embed: embed);
+    });
+  }
+
+  /// Follows the queue while the video stage is already up.
+  ///
+  /// The narrower half of [_watch]: somebody who asked to watch has asked to
+  /// *keep* watching, so a song ending should bring up the next song's video
+  /// rather than drop them back onto a record they did not ask for. Cheap to
+  /// call from `build`, which is where it is called from — it returns
+  /// immediately unless the song has actually moved on.
   Future<void> _ensureVideo(Track track) async {
-    if (_videoFor == track.id && _video != null) return;
+    if (_videoFor == track.id) return;
     if (_resolving) return;
 
     setState(() {
@@ -352,29 +469,22 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         track,
         video: true,
       );
+      if (!mounted) return;
       final embed = source.embed;
-      if (!mounted) return;
-      if (embed == null) {
-        setState(() {
-          _resolving = false;
-          _videoError = 'There is no video for this song.';
-        });
-        return;
-      }
-
-      // The audio stops before the page starts, never after. Two things playing
-      // the same song a second apart is the one outcome nobody could mistake
-      // for anything but a bug.
-      await context.read<PlayerController>().pause();
-      if (!mounted) return;
-
       setState(() {
         _resolving = false;
+        // Recorded whatever the answer was, and that is the whole loop guard:
+        // "we asked about this song and it has no video" is an answer, and
+        // asking again on the next frame would only get it again.
         _videoFor = track.id;
-        // Retargeted rather than rebuilt where there is already a stage up. A
-        // fresh controller means a fresh platform view, and tearing a web view
-        // down and standing another one up between two songs is a black flash
-        // and a second of nothing.
+        if (embed == null) {
+          _videoError = 'There is no video for this song.';
+          return;
+        }
+        _videoError = null;
+        // Retargeted rather than rebuilt. A fresh controller means a fresh
+        // platform view, and tearing a web view down and standing another one
+        // up between two songs is a black flash and a second of nothing.
         final held = _video;
         if (held == null) {
           _video = PluginVideoController(embed: embed);
@@ -386,9 +496,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
       if (!mounted) return;
       setState(() {
         _resolving = false;
-        // The plugin's own sentence. `SwayvePluginException.message` is written
-        // to be read, and rewriting it here would replace something specific
-        // about this service with something generic about videos.
+        _videoFor = track.id;
         _videoError = error.message;
       });
     }
@@ -496,17 +604,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
 
     // Selected rather than watched: this screen otherwise has no reason to
     // rebuild over an equaliser edit or any other `SoundController` change,
-    // only over these two specific facts.
+    // only over this one fact.
     final levelsSupported =
         context.select<SoundController, bool>((s) => s.levelsSupported);
-    final ambientEnabled = context.select<SoundController, bool>(
-      (s) => s.ambientVisualizerEnabled,
-    );
-    _syncLevelEnvelope(
-      levelsSupported &&
-          (_stage == _Stage.visualizer ||
-              (_stage == _Stage.record && ambientEnabled)),
-    );
+    _syncLevelEnvelope(levelsSupported && _stage == _Stage.visualizer);
 
     if (_stage == _Stage.visualizer) {
       return VisualizerStage(
@@ -587,30 +688,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _Masthead(
-                gutter: gutter,
-                onClose: () => Navigator.of(context).maybePop(),
-                onMore: () => _showTrackMenu(context, player, track),
-                // Offered only where there is something to watch. On the
-                // desktops, and for every song that came off a disk or a
-                // paired computer, the running head is exactly what it was.
-                onWatch: _couldWatch(track)
-                    ? () => _setStage(_Stage.video, track)
-                    : null,
-                watching: _stage == _Stage.video,
-                resolving: _resolving,
-                // Unlike watching, lyrics carry their own consent prompt —
-                // see `lyrics_stage.dart` — so the glyph is offered for every
-                // song rather than only where a plugin has already said yes.
-                onLyrics: () => _setStage(_Stage.lyrics, track),
-                // Null wherever the native level tap hasn't been ported —
-                // see `SoundController.levelsSupported`'s doc comment — same
-                // "no button that would only ever say no" reasoning as
-                // [_couldWatch].
-                onVisualizer: levelsSupported
-                    ? () => _setStage(_Stage.visualizer, track)
-                    : null,
-              ),
+              // The only page-level control left, and the whole of what used
+              // to be a five-glyph running head. See [_Grabber].
+              _Grabber(onClose: () => Navigator.of(context).maybePop()),
+              const SizedBox(height: PlayerRhythm.grabberToArtwork),
               Expanded(
                 child: wide
                     ? _WidePoster(
@@ -618,45 +699,43 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                         track: track,
                         gutter: gutter,
                         width: media.width,
+                        resolving: _resolving,
+                        onMore: () => _showTrackMenu(context, player, track),
+                        onLyrics: () => _setStage(_Stage.lyrics, track),
                       )
                     : LayoutBuilder(
                         builder: (context, constraints) {
-                          // Allowed to be wider than the column, and on a tall
-                          // screen it is. A record that fits neatly inside the
-                          // margins is a thumbnail with ambition; one that
-                          // runs off the right edge reads as an object
-                          // photographed on a page, and the crop is what
-                          // makes the page a poster rather than a form. The
-                          // ceiling and floor come from [HeroArtwork.disc],
-                          // shared with every other screen's hero image —
-                          // only the `* 1.18` overflow ratio is this record's
-                          // own.
-                          final discCap =
-                              math.min(column * 1.18, HeroArtwork.disc.ceiling);
-                          final discFloor =
-                              math.min(HeroArtwork.disc.floor, discCap);
-
-                          // Half the available height, floored and ceilinged —
-                          // see [_belowTheRecordCeiling]. The floor keeps a
-                          // short phone exactly where it already was; only a
-                          // phone with real headroom to spare reserves more
-                          // than [_belowTheRecordFloor].
-                          final belowTheRecord =
-                              (constraints.maxHeight * 0.5).clamp(
-                            NowPlayingScreen._belowTheRecordFloor,
-                            NowPlayingScreen._belowTheRecordCeiling,
+                          // Inside the gutters on both sides, and that is the
+                          // decision the rest of this composition follows
+                          // from. The cover used to be laid out at 1.18× the
+                          // column and cropped by the page edges, which reads
+                          // as an object photographed on blank paper — a good
+                          // idea for a disc and the wrong one for a square,
+                          // because a cropped square is not a cropped record,
+                          // it is a picture somebody framed badly. One plane,
+                          // whole, with a margin.
+                          final coverCap = math.min(
+                            column - gutter * 2,
+                            HeroArtwork.disc.ceiling,
                           );
+                          final coverFloor =
+                              math.min(HeroArtwork.disc.floor, coverCap);
 
                           // Sized here rather than from the screen, because
-                          // this is the only place that knows how much page
-                          // is left once the status bar, the running head and
-                          // the home indicator have taken their share.
-                          final disc = math.max(
+                          // this is the only place that knows how much page is
+                          // left once the status bar, the grabber and the home
+                          // indicator have taken their share. Everything under
+                          // it is fixed — see [NowPlayingScreen._belowTheArtwork]
+                          // — so the cover is the one element that answers a
+                          // taller phone, up to its own ceiling.
+                          final cover = math.max(
                             math.min(
-                              constraints.maxHeight - belowTheRecord - NowPlayingScreen._air,
-                              discCap,
+                              constraints.maxHeight -
+                                  _Poster.belowTheArtwork -
+                                  PlayerRhythm.artworkToIdentity,
+                              coverCap,
                             ),
-                            discFloor,
+                            coverFloor,
                           );
 
                           return SingleChildScrollView(
@@ -665,21 +744,39 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                             // content's own scroll.
                             controller: SheetScrollController.maybeOf(context),
                             child: ConstrainedBox(
-                              // The page is at least as tall as the viewport,
-                              // so the transport sits low and the gap above
-                              // the title is real negative space rather than
-                              // a fixed number.
+                              // At least as tall as the viewport, so that a
+                              // page which does fit is centred in it rather
+                              // than piled against the top. Whatever is left
+                              // over is split evenly above and below the
+                              // composition by the [Center] inside, which is
+                              // the one place on this screen where space is
+                              // allowed to be nothing but space — outside the
+                              // composition rather than between two of its
+                              // bands.
+                              //
+                              // No [IntrinsicHeight] any more. It was here to
+                              // give two [Spacer]s a bounded height to divide,
+                              // and both of those spans were the defect: the
+                              // dead zone under the title and the second one
+                              // under the seek bar were a single [Flexible]
+                              // each, so the page's rhythm changed character
+                              // with the height of the phone it was on.
                               constraints: BoxConstraints(
                                 minHeight: constraints.maxHeight,
                               ),
-                              child: IntrinsicHeight(
+                              child: Center(
                                 child: _Poster(
                                   player: player,
                                   track: track,
                                   gutter: gutter,
                                   column: column,
-                                  disc: disc,
+                                  cover: cover,
                                   width: media.width,
+                                  resolving: _resolving,
+                                  onMore: () =>
+                                      _showTrackMenu(context, player, track),
+                                  onLyrics: () =>
+                                      _setStage(_Stage.lyrics, track),
                                 ),
                               ),
                             ),
@@ -694,6 +791,22 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     );
   }
 
+  /// Everything this song can be done with that is not playing it.
+  ///
+  /// ## What this row now carries, and why
+  ///
+  /// This used to be one glyph among five in a running head, holding the three
+  /// actions nobody reaches for often — go to album, go to artist, copy link —
+  /// while a change of view (the video, the visualiser) and a timer each had a
+  /// permanent button of their own at the top of the page. That is backwards:
+  /// the overflow is exactly where a thing belongs when it is real
+  /// functionality somebody asks for by name rather than reaches for mid-song.
+  /// Three of the four glyphs that stood beside it are rows in here now, and
+  /// the page above lost a whole band because of it.
+  ///
+  /// The order is by how often a hand actually arrives at it: where this song
+  /// came from, then the two other ways of experiencing it, then the timer,
+  /// then the two housekeeping actions.
   void _showTrackMenu(
     BuildContext context,
     PlayerController player,
@@ -702,6 +815,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     final library = context.read<LibraryStore>();
     final album = library.albumByKey(track.albumKey);
     final artist = library.artistByKey(track.artistKey);
+    // Read at the moment the sheet is raised rather than passed in, so the
+    // rows describe what the plugins can do right now.
+    final couldWatch = _couldWatch(track);
+    final levelsSupported = context.read<SoundController>().levelsSupported;
 
     showAdaptiveMenu(
       context,
@@ -722,23 +839,33 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
             icon: Icons.person_rounded,
             onPressed: () => AppNavigator.openArtist(context, artist),
           ),
-        if (track.sourceUrl case final String url)
+        // Absent where there is nothing to watch — every song that came off a
+        // disk or a paired computer, every song from a service with no video
+        // to give, and every song at all on a platform with no web view. A row
+        // that could only ever answer "no" is not an offer; see [_couldWatch].
+        if (couldWatch)
           AdaptiveAction(
-            label: 'Copy link',
-            subtitle: 'Copies the song\'s page on the service it came from',
-            icon: Icons.link_rounded,
-            onPressed: () => _copyLink(context, url),
+            label: 'Watch the music video',
+            subtitle: 'Plays the video instead of the audio',
+            icon: Icons.smart_display_rounded,
+            onPressed: () => unawaited(_watch(track)),
           ),
-        // Only offered once a lookup has actually happened — before that
-        // there is nothing yet to override.
-        if (_lyrics != null)
+        // Absent wherever the native level tap hasn't been ported — see
+        // `SoundController.levelsSupported` — the same "no row that would only
+        // ever say no" reasoning as the video above.
+        if (levelsSupported)
           AdaptiveAction(
-            label: 'Find different lyrics match',
-            subtitle: 'Choose a different song\'s annotations on Genius',
-            icon: Icons.lyrics_outlined,
-            onPressed: () => _findDifferentLyricsMatch(context, track),
+            label: 'Show visualiser',
+            subtitle: 'Full screen, driven by what is playing',
+            icon: Icons.graphic_eq_rounded,
+            onPressed: () => unawaited(_setStage(_Stage.visualizer, track)),
           ),
         AdaptiveAction(
+          // The remaining time is stated on the row itself, which is what
+          // makes moving the timer off the page an honest trade rather than a
+          // hidden one: the answer to "how long is left" arrives together with
+          // the control that sets it. A running timer also still says so on
+          // the page — see [_NowLabel].
           label: player.sleepAt == null
               ? 'Sleep timer'
               : 'Sleep timer — stops in '
@@ -747,6 +874,22 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           icon: Icons.bedtime_rounded,
           onPressed: () => showSleepTimerSheet(context, player),
         ),
+        if (track.sourceUrl case final String url)
+          AdaptiveAction(
+            label: 'Copy link',
+            subtitle: 'Copies the song\'s page on the service it came from',
+            icon: Icons.link_rounded,
+            onPressed: () => _copyLink(context, url),
+          ),
+        // Only offered once a lookup has actually happened — before that there
+        // is nothing yet to override.
+        if (_lyrics != null)
+          AdaptiveAction(
+            label: 'Find different lyrics match',
+            subtitle: 'Choose a different song\'s annotations on Genius',
+            icon: Icons.lyrics_outlined,
+            onPressed: () => _findDifferentLyricsMatch(context, track),
+          ),
       ],
     );
   }
@@ -758,30 +901,63 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   }
 }
 
-/// The page itself: record, title, progress, transport, marginalia.
+/// The page itself: cover, identity, progress, transport, volume, actions.
 ///
-/// Split out so the flexible space between the blocks lives in one place. The
-/// two [Spacer]s are the composition — they are what pushes the transport to
-/// the bottom of the page and leaves the middle empty.
+/// ## One rhythm, no spans
+///
+/// Every gap here is a named [PlayerRhythm] step and there is not a [Spacer]
+/// among them. There used to be two, and between them they were most of what
+/// was wrong with this screen: the page's rhythm changed character halfway
+/// down, because the distance from the title to the progress line and the
+/// distance from the progress line to the transport were both *whatever was
+/// left over*. On a short phone they collapsed and the page read as tight; on
+/// a tall one they opened to a hundred points of nothing and the page read as
+/// four unrelated bands floating at different heights. A gap that is a
+/// leftover cannot communicate hierarchy, because it is a different size on
+/// every device.
+///
+/// What answers a taller phone now is the cover, which is the one element that
+/// should — up to [HeroArtwork.disc]'s ceiling, after which the surplus is
+/// space around the whole composition rather than inside it. See the [Center]
+/// in [NowPlayingScreen.build] for where that surplus lands.
 class _Poster extends StatelessWidget {
   const _Poster({
     required this.player,
     required this.track,
     required this.gutter,
     required this.column,
-    required this.disc,
+    required this.cover,
     required this.width,
+    required this.resolving,
+    required this.onMore,
+    required this.onLyrics,
   });
 
   final PlayerController player;
   final Track track;
   final double gutter;
+
+  /// How wide this composition actually is, which is not the screen: a poster
+  /// is a page, and past [NowPlayingScreen._column] the page stops growing
+  /// and the window grows around it. The seek line is measured against this
+  /// and nothing else — a scrub maps a finger's x-position onto a fraction of
+  /// the song, so a line told it is 800 points wide while it is drawn 608
+  /// points wide sends every touch to the wrong second.
   final double column;
-  final double disc;
+
+  /// The edge length of the square cover.
+  final double cover;
 
   /// The screen width, which is what the type ramp is tuned against — not the
   /// column, or a phone in a tablet-sized window would get tablet type.
   final double width;
+
+  /// Whether a plugin is being asked for a video right now — drawn on the
+  /// overflow glyph, which is where the request was made from.
+  final bool resolving;
+
+  final VoidCallback onMore;
+  final VoidCallback onLyrics;
 
   /// How tall the system volume slider is drawn.
   ///
@@ -789,72 +965,78 @@ class _Poster extends StatelessWidget {
   /// [Frontmost] wrapper around it has to reserve the same number, and two
   /// places quietly agreeing on 32 is how a hole opens in the page the first
   /// time one of them changes.
-  static const double _volume = 32;
+  static const double volume = 32;
+
+  /// The whole volume band, gap included.
+  ///
+  /// Subtracted from [belowTheArtwork] on every platform [VolumeSlider] draws
+  /// nothing on. Without it an Android phone reserved room for a control it
+  /// does not have and got a smaller cover than it had space for.
+  static const double volumeBand = PlayerRhythm.transportToVolume + volume;
+
+  /// What this composition occupies under the cover, at ordinary text scale.
+  /// See [NowPlayingScreen._belowTheArtwork] for the arithmetic; this is the
+  /// same number with the volume band taken off where there is no slider.
+  static double get belowTheArtwork => Platform.isIOS
+      ? NowPlayingScreen._belowTheArtwork
+      : NowPlayingScreen._belowTheArtwork - volumeBand;
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        const SizedBox(height: AppSpace.md),
-        _RecordCarousel(player: player, size: disc),
-        const Spacer(flex: 4),
-        Padding(
-          // No right gutter: the title is allowed to reach the edge of the
-          // page and be cropped by it.
-          padding: EdgeInsets.only(left: gutter),
-          child: _Headline(track: track, width: width),
-        ),
-        const Spacer(flex: 3),
+        // No gutter: the page view spans the full column so a neighbouring
+        // cover arrives from the page edge rather than from a margin. The
+        // covers inside it are what the gutter applies to — see
+        // [_RecordCarousel], which centres each one in a page of this width.
+        _RecordCarousel(player: player, size: cover),
+        const SizedBox(height: PlayerRhythm.artworkToIdentity),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: gutter),
-          child: _SeekLine(player: player, width: column - gutter * 2),
+          child: _Identity(
+            track: track,
+            width: width,
+            resolving: resolving,
+            onMore: onMore,
+          ),
         ),
-        const SizedBox(height: AppSpace.xl),
+        const SizedBox(height: PlayerRhythm.identityToProgress),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: gutter),
+          child: _SeekLine(
+            player: player,
+            track: track,
+            width: math.max(column - gutter * 2, 0),
+          ),
+        ),
+        const SizedBox(height: PlayerRhythm.progressToTransport),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: gutter),
           child: const _Transport(),
         ),
-        // The distance from the transport to the footer, which is one span
-        // whether or not there is a system volume control to spend it on.
-        //
-        // iOS puts the slider inside that span; everywhere else the span is
-        // simply empty. Stated this way round because the alternative — a
-        // fixed gap under the transport plus a fixed gap under the slider —
-        // is what left the marginalia sitting [AppSpace.sm] under 76 points
-        // of play button on every platform [VolumeSlider] draws nothing on,
-        // which reads as the footer having fallen into the transport rather
-        // than as a step down from it.
+        // The band is present exactly where there is a control to put in it.
+        // Reserving the gap on a platform that draws no slider is what left
+        // the action row sitting a hand's width under the transport on
+        // Android and Windows, which reads as the footer having drifted off
+        // the composition rather than as a step down from it.
         if (Platform.isIOS) ...[
-          const SizedBox(height: AppSpace.md),
+          const SizedBox(height: PlayerRhythm.transportToVolume),
           Padding(
             padding: EdgeInsets.symmetric(horizontal: gutter),
-            // Wrapped, and this is the fix for the one bug on this screen that
-            // no amount of Flutter-side ordering could have reached:
-            // [VolumeSlider] is an `MPVolumeView` behind a `UiKitView`, so it
-            // is a real UIKit view rather than something Flutter paints, and
-            // an action sheet raised from the masthead's overflow was landing
-            // *under* it — a tinted track and a white thumb sitting across the
-            // sheet's own rows. See [Frontmost] for why that happens and why
-            // unmounting is the only thing that answers it. The overflow menu,
-            // the queue sheet, the sleep timer and every dialog all present a
-            // route above this one, so all of them are covered by the one
-            // wrapper rather than each needing to say so.
-            child: Frontmost(
-              height: _volume,
-              child: VolumeSlider(
-                color: PosterSurface.inkOf(context),
-                height: _volume,
-              ),
-            ),
+            child: const _Volume(),
           ),
-          const SizedBox(height: AppSpace.md),
-        ] else
-          const SizedBox(height: AppSpace.lg),
+        ],
+        const SizedBox(height: PlayerRhythm.volumeToActions),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: gutter),
-          child: _Marginalia(player: player, track: track),
+          child: _Actions(player: player, onLyrics: onLyrics),
         ),
+        // Both of these are nothing at all in the ordinary case and grow
+        // downward into the scroll view when they are not, which is why
+        // neither is counted in [belowTheArtwork]: they never push the
+        // composition around, they only lengthen the page under it.
         Padding(
           padding: EdgeInsets.symmetric(horizontal: gutter),
           child: const _PlaybackError(),
@@ -863,31 +1045,38 @@ class _Poster extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: gutter),
           child: const QueueEndDig(),
         ),
-        const SizedBox(height: AppSpace.md),
+        const SizedBox(height: PlayerRhythm.belowActions),
       ],
     );
   }
 }
 
-/// Record and text side by side — the desktop composition.
+/// Cover and text side by side — the landscape and desktop composition.
 ///
-/// [_Poster] is a page: everything on one column, the disc and the title
-/// stacked with air between them because there is nowhere else on a phone for
-/// that air to go. A wide window has somewhere else — this is the same cast
-/// of parts (record, headline, seek line, transport, marginalia) rearranged
-/// into a spread instead of a page, the way [AlbumDetailScreen]'s
-/// `_AlbumPoster` turns into a row past [Breakpoint.expanded].
+/// [_Poster] is a page: one column, the cover above the words, because there
+/// is nowhere else on a phone held upright for them to go. A wide window has
+/// somewhere else — this is the same cast of parts, and the same
+/// [PlayerRhythm] between them, laid out as a spread instead of a page, the
+/// way [AlbumDetailScreen]'s `_AlbumPoster` turns into a row past
+/// [Breakpoint.expanded].
 ///
-/// The record no longer overflows its column. On a phone the crop is what
-/// makes the disc read as an object photographed on the page; here it has a
-/// column of its own, so a record that fits inside it reads as intended
-/// rather than as a crop that never arrived.
+/// Reading the same rhythm is the point of it existing as a named thing. Both
+/// compositions used to write their own stack out in literals, and they had
+/// already drifted: the step from the identity to the seek line was
+/// [AppSpace.lg] here and a [Spacer] there, so which orientation you happened
+/// to be holding the phone in decided how the page was proportioned. The one
+/// thing this still varies is *how much* of the ramp it can afford — see
+/// [_compactHeight] — and it varies it by scaling every boundary at once
+/// rather than by picking different gaps.
 class _WidePoster extends StatelessWidget {
   const _WidePoster({
     required this.player,
     required this.track,
     required this.gutter,
     required this.width,
+    required this.resolving,
+    required this.onMore,
+    required this.onLyrics,
   });
 
   final PlayerController player;
@@ -898,8 +1087,28 @@ class _WidePoster extends StatelessWidget {
   /// same field on [_Poster].
   final double width;
 
-  /// The gap between the disc column and the text column.
-  static const _discSpan = AppSpace.xxl;
+  /// Whether a plugin is being asked for a video right now.
+  final bool resolving;
+
+  final VoidCallback onMore;
+  final VoidCallback onLyrics;
+
+  /// The gap between the cover column and the text column.
+  static const _coverSpan = AppSpace.xxl;
+
+  /// Below this the right-hand column stops being able to afford a two-line
+  /// title, a full band boundary between every element and the action row all
+  /// at once — the same roughly-370-usable-points an iPhone 15/16 Pro Max in
+  /// landscape actually has. A tighter title and tighter gaps, still every
+  /// element present. Not a second composition: the same one, compressed, the
+  /// way [AppType.displayFor] already compresses type for a narrow phone
+  /// rather than switching to a different face.
+  static const double _compactHeight = 480;
+
+  /// What a band boundary is worth in the squeeze. One step down the scale
+  /// from [PlayerRhythm]'s own 24, applied to every boundary at once so the
+  /// ramp keeps its shape.
+  static const double _compactBand = AppSpace.sm;
 
   @override
   Widget build(BuildContext context) {
@@ -913,45 +1122,41 @@ class _WidePoster extends StatelessWidget {
         final available = constraints.maxWidth - gutter * 2;
 
         // A wider fraction of the available width than [_AlbumPoster] gives
-        // its cover, because here the record is doing the same job alone that
-        // the cover and the title share there — it is still the dominant
-        // thing on the page, just no longer the only thing on its row. The
-        // ceiling is [HeroArtwork.disc], shared with the phone composition
-        // above; capped again against the height on hand so a short, wide
-        // window doesn't hand back a disc taller than the space around it —
-        // floored at the same [HeroArtwork.disc] minimum so a very short
-        // window still clamps to a legible size instead of asserting (a
-        // `.clamp` call needs its floor at or below its ceiling).
-        final discCeiling = math.max(
+        // its cover, because here the artwork is doing the same job alone that
+        // the cover and the title share there. The ceiling is
+        // [HeroArtwork.disc], shared with the phone composition above; capped
+        // again against the height on hand so a short, wide window doesn't
+        // hand back a cover taller than the space around it — floored at the
+        // same [HeroArtwork.disc] minimum so a very short window still clamps
+        // to a legible size instead of asserting (a `.clamp` call needs its
+        // floor at or below its ceiling).
+        final coverCeiling = math.max(
           HeroArtwork.disc.floor,
           math.min(HeroArtwork.disc.ceiling, constraints.maxHeight * 0.82),
         );
-        final disc =
-            (available * 0.46).clamp(HeroArtwork.disc.floor, discCeiling);
-        final infoWidth = math.max(available - disc - _discSpan, 0.0);
+        final cover =
+            (available * 0.46).clamp(HeroArtwork.disc.floor, coverCeiling);
+        final infoWidth = math.max(available - cover - _coverSpan, 0.0);
 
-        // Below this the column on the right stops being asked to fit a
-        // two-line title, a full-size gap between every element and the
-        // marginalia all at once — the same roughly-370-usable-points an
-        // iPhone 15/16 Pro Max in landscape actually has, per [_wideFloor]'s
-        // history with this exact number. A tighter title, tighter gaps,
-        // still every element present. Not a second composition — the same
-        // one, compressed, the way [AppType.heroFor] already compresses type
-        // for a narrow phone rather than switching to a different face.
-        final compact = constraints.maxHeight < 480;
-        final headlineGap = compact ? AppSpace.sm : AppSpace.lg;
-        final transportGap = compact ? AppSpace.md : AppSpace.xl;
+        final compact = constraints.maxHeight < _compactHeight;
+        final band = compact ? _compactBand : PlayerRhythm.identityToProgress;
 
-        // The same scroll treatment the compact composition has, and for the
-        // same reason: the parts of this spread that can grow — type scaled
-        // to 1.3×, the failure line appearing — grow downward, and a window
-        // that was tall enough for the composition without them is not tall
-        // enough with them. Unlike a page of text this will not usually
-        // scroll at all; the minimum height keeps the spread vertically
-        // centred exactly as it was whenever it fits, and the scroll exists
-        // only for when it does not — landscape's own tight fit included,
-        // now that [compact] is what keeps that the exception rather than
-        // the rule.
+        // Selected here rather than read off [player], and the phone
+        // composition gets this for free because [_RecordCarousel] subscribes
+        // to the same fact for its own reasons. Nothing else on this screen
+        // rebuilds when playback starts or stops — the screen above selects
+        // only the current track — so without this the cover would settle when
+        // the song was paused and then stay settled through the next one.
+        final playing =
+            context.select<PlayerController, bool>((p) => p.isPlaying);
+
+        // The same scroll treatment the phone composition has, and for the
+        // same reason: the parts of this spread that can grow — type scaled to
+        // 1.3×, the failure line appearing — grow downward, and a window that
+        // was tall enough without them is not tall enough with them. Unlike a
+        // page of text this will usually not scroll at all; the minimum height
+        // keeps the spread vertically centred exactly as it was whenever it
+        // fits.
         return SingleChildScrollView(
           // Non-null only inside an iOS sheet, where it makes the
           // drag-to-dismiss gesture defer to the content's own scroll.
@@ -964,43 +1169,48 @@ class _WidePoster extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    // Wrapped in its own box rather than passed straight
-                    // through: [_Record] sizes an [OverflowBox] to run off the
-                    // right edge of a page, and a `Row` gives a non-flexible
-                    // child unbounded width to do that against. There is no
-                    // page edge here — the text column is where that width
-                    // would go instead — so the record gets a box exactly its
-                    // own size and nothing to overflow into.
                     SizedBox(
-                      width: disc,
-                      // No carousel here, on a phone in landscape same as on
-                      // a desktop: the record sits in a fixed-size box with
-                      // nothing to overflow into, which is what a page view
-                      // needs to bleed a neighbouring disc into — see
-                      // [_RecordCarousel]'s own `OverflowBox`. The transport's
-                      // skip buttons are still the shorter route to the next
-                      // song here either way.
-                      child: _Record(
+                      width: cover,
+                      // No carousel here, on a phone in landscape same as on a
+                      // desktop: the cover sits in a fixed-size box with no
+                      // page width either side of it for a neighbouring cover
+                      // to arrive from, which is the whole gesture. The
+                      // transport's skip buttons are the shorter route to the
+                      // next song here either way.
+                      child: _Cover(
                         track: track,
-                        size: disc,
-                        spinning: player.isPlaying,
+                        size: cover,
+                        playing: playing,
                         hero: true,
-                        ambient: true,
                       ),
                     ),
-                    const SizedBox(width: _discSpan),
+                    const SizedBox(width: _coverSpan),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          _Headline(track: track, width: width, compact: compact),
-                          SizedBox(height: headlineGap),
-                          _SeekLine(player: player, width: infoWidth),
-                          SizedBox(height: transportGap),
+                          _Identity(
+                            track: track,
+                            width: width,
+                            resolving: resolving,
+                            onMore: onMore,
+                            compact: compact,
+                          ),
+                          SizedBox(height: band),
+                          _SeekLine(
+                            player: player,
+                            track: track,
+                            width: infoWidth,
+                          ),
+                          SizedBox(height: band),
                           const _Transport(),
-                          const SizedBox(height: AppSpace.sm),
-                          _Marginalia(player: player, track: track),
+                          if (Platform.isIOS) ...[
+                            SizedBox(height: band),
+                            const _Volume(),
+                          ],
+                          SizedBox(height: band),
+                          _Actions(player: player, onLyrics: onLyrics),
                           const _PlaybackError(),
                         ],
                       ),
@@ -1016,166 +1226,135 @@ class _WidePoster extends StatelessWidget {
   }
 }
 
-/// Close, where the queue came from, and the overflow menu.
+/// The page's handle, and the only control on it that is about the page rather
+/// than about the song.
 ///
-/// A running head rather than a toolbar: one line of small uppercase type with
-/// a glyph at either end, set in the same ink as everything else on the field.
-class _Masthead extends StatelessWidget {
-  const _Masthead({
-    required this.gutter,
-    required this.onClose,
-    required this.onMore,
-    required this.onWatch,
-    required this.watching,
-    required this.resolving,
-    required this.onLyrics,
-    required this.onVisualizer,
-  });
+/// ## Why a grabber replaced a running head
+///
+/// There were five glyphs across the top of this screen — close, video,
+/// lyrics, visualiser, overflow — under a line of uppercase type naming the
+/// queue. Only one of them was about the page. The other four were things to
+/// do with the song, given the most prominent band on the screen because a
+/// toolbar happened to be there to put them in, and between them they made the
+/// first thing the eye landed on a row of small competing controls rather than
+/// the cover. All four still exist: lyrics is one of the three actions at the
+/// foot, and the video and the visualiser are rows in the overflow on the
+/// identity band. The queue's name is on the queue sheet, which is the list it
+/// names.
+///
+/// ## Why it closes on a tap
+///
+/// The route is a sheet, but only on Apple platforms: `_sheetRouteFor` builds
+/// a `CupertinoSheetRoute` there, which brings drag-to-dismiss with it and
+/// defers to the content's own scrolling — and everywhere else it builds a
+/// full-screen slide-up page with no dismissal gesture at all. So a grabber
+/// that was purely decorative would leave Android and the desktops with no way
+/// out of the player short of the system back gesture, and would leave a
+/// screen-reader user with no way out anywhere: a drag is not a gesture
+/// VoiceOver or TalkBack can perform on somebody's behalf.
+///
+/// Tapping it closes, on every platform, and it is announced as a button
+/// labelled "Close". On Apple that sits alongside the sheet's own drag rather
+/// than competing with it — this claims taps only, and a vertical drag still
+/// reaches the sheet.
+///
+/// The bar is 36×5, which is Apple's own grabber geometry, read out of
+/// `CupertinoSheetRoute`'s `showDragHandle` so the one we draw and the one the
+/// framework would have drawn are the same object. The band around it is short
+/// of the 44-point touch minimum on purpose: that minimum describes a small
+/// square glyph a thumb has to find, and this is a target the full width of the
+/// page.
+class _Grabber extends StatelessWidget {
+  const _Grabber({required this.onClose});
 
-  final double gutter;
   final VoidCallback onClose;
-  final VoidCallback onMore;
 
-  /// Switches between the record and the music video. Null when this song has
-  /// no video to switch to — which is every song that came off a disk or a
-  /// paired computer, and every song at all on a platform with no web view.
-  ///
-  /// The running head is where it goes because that is the only line on this
-  /// page that is *about* the page rather than about the song. The transport
-  /// is for playing; the overflow is for what else can be done with this
-  /// record; this is a change of view, and it belongs beside the control that
-  /// closes the view entirely.
-  final VoidCallback? onWatch;
-
-  /// Whether the video is what is currently on screen.
-  final bool watching;
-
-  /// Whether the plugin is being asked for one right now.
-  final bool resolving;
-
-  /// Switches to the lyrics view. Unlike [onWatch] this is never null while a
-  /// song is playing — the consent prompt for the Genius half lives inside
-  /// the stage itself, so there is no fact about the plugin to check before
-  /// offering it, and LRCLIB alone is always worth a look.
-  final VoidCallback onLyrics;
-
-  /// Switches to the visualiser stage. Null on a platform whose native level
-  /// tap hasn't been ported yet — see [onWatch]'s doc comment for the same
-  /// reasoning applied to a different capability.
-  final VoidCallback? onVisualizer;
+  static const double _barWidth = 36;
+  static const double _barThickness = 5;
+  static const double _band = AppSpace.lg;
 
   @override
   Widget build(BuildContext context) {
-    final queueTitle =
-        context.select<PlayerController, String?>((p) => p.queueTitle);
-
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: gutter - AppSpace.sm),
-      child: Row(
-        children: [
-          _Glyph(
-            icon: Icons.keyboard_arrow_down_rounded,
-            semanticLabel: 'Close',
-            iconSize: 28,
-            quiet: true,
-            onPressed: onClose,
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
-              child: Text(
-                'PLAYING FROM / ${(queueTitle ?? 'Your library').toUpperCase()}',
-                style: AppType.utility
-                    .copyWith(color: PosterSurface.inkSoftOf(context)),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+    return Semantics(
+      button: true,
+      label: 'Close',
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onClose,
+        child: SizedBox(
+          height: _band,
+          child: Center(
+            child: Container(
+              width: _barWidth,
+              height: _barThickness,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(_barThickness / 2),
+                color: PosterSurface.inkFaintOf(context),
               ),
             ),
           ),
-          if (onWatch != null)
-            _Glyph(
-              // Two glyphs rather than one that lights up, because unlike
-              // shuffle and repeat these are two different things rather than
-              // one thing on and off: a record and a screen. The dot the other
-              // mode switches wear would be saying "on" about a button whose
-              // picture has already changed.
-              icon: watching
-                  ? Icons.album_rounded
-                  : Icons.smart_display_rounded,
-              semanticLabel:
-                  watching ? 'Show the record' : 'Watch the music video',
-              iconSize: 22,
-              quiet: true,
-              // The glyph is replaced by a ring while the plugin is being
-              // asked, exactly as the play button does while the engine
-              // buffers — the answer takes a round trip and a button that
-              // looked untouched for a second would read as one that missed
-              // the tap.
-              loading: resolving,
-              toggled: watching,
-              onPressed: resolving ? null : onWatch,
-            ),
-          _Glyph(
-            icon: Icons.lyrics_rounded,
-            semanticLabel: 'Show lyrics',
-            iconSize: 22,
-            quiet: true,
-            onPressed: onLyrics,
-          ),
-          if (onVisualizer != null)
-            _Glyph(
-              icon: Icons.graphic_eq_rounded,
-              semanticLabel: 'Show visualizer',
-              iconSize: 22,
-              quiet: true,
-              onPressed: onVisualizer,
-            ),
-          _Glyph(
-            icon: AppIcons.more,
-            semanticLabel: 'More actions',
-            iconSize: 22,
-            quiet: true,
-            onPressed: onMore,
-          ),
-        ],
+        ),
       ),
     );
   }
 }
 
-/// The artwork as physical media.
+/// The cover, square, on one plane.
 ///
-/// A disc in the field's ink with the square cover clipped into a circular
-/// label at its centre, a spindle hole punched through in the field colour, and
-/// two hairline grooves. Plain widgets throughout — a stack of circles is
-/// exactly what a record is, and a painter would only make the same shapes
-/// harder to read.
+/// ## What this replaced, and why
 ///
-/// Centred rather than left-anchored-and-bleeding, which is how this used to
-/// sit before the poster's background gained an environment of its own: a
-/// disc big enough to overflow the page read as an object photographed on
-/// blank paper, and blank paper is exactly what the flat field behind it no
-/// longer is. Centred is also just what "the largest thing on the screen" asks
-/// for once there is real depth behind it instead of a wall to crop against.
+/// This used to be a [VinylDisc]: a black disc in the field's ink with the
+/// cover clipped into a circular label at its centre, a spindle hole punched
+/// through it, two hairline grooves, turning while the song played and
+/// breathing with the music. It was the best-drawn thing on the screen and it
+/// was the wrong idea, for a reason that only became visible once the poster
+/// gained an environment of its own.
 ///
-/// The [Hero] stays on the square cover inside the label, not on the disc: the
-/// mini player's artwork is a square, so a square is what has to fly. The
-/// circular crop is applied by an ancestor of the hero, which means the flight
-/// itself is still cover-to-cover.
+/// A disc is a *second shape*. It says "editorial music experience" at the top
+/// of a page whose title says "album poster" and whose transport said
+/// "traditional music player", and a screen cannot be all three. Worse, the
+/// thing it was competing with was the artwork it was carrying: a record label
+/// is a circle punched out of a square, so committing to the disc meant
+/// throwing away the corners of every cover in the library to draw a shape
+/// that is the same shape for every album ever pressed. The environment behind
+/// this composition — a blurred pass of that same cover, scrimmed down to one
+/// flat field — is where the expressive work happens now, and it does it
+/// *with* the artwork rather than around it.
 ///
-/// One record, drawn.
-class _Record extends StatelessWidget {
-  const _Record({
+/// So: one plane, whole, square, with the corner treatment
+/// [ArtworkShape.album] gives every other cover in the product. Nothing behind
+/// it.
+///
+/// ## The pause
+///
+/// It settles inward a little when nothing is playing, which is the one piece
+/// of expression left on it. [AnimatedScale] rather than a smaller box on
+/// purpose, and the difference is load-bearing in two places. The layout does
+/// not move, so play and pause are the same composition — the brief for every
+/// state on this screen. And [MusicArtwork] is not asked to decode at a new
+/// size on every tap of the play button, which it would be if the size were
+/// the thing changing.
+///
+/// The [Hero] still lands correctly under the transform. `Hero` measures its
+/// rect with `getTransformTo`, which accumulates the paint transforms of every
+/// ancestor — the scale included — so a flight from the mini player into a
+/// paused player arrives at the settled size rather than at full size and then
+/// jumping.
+class _Cover extends StatelessWidget {
+  const _Cover({
     required this.track,
     required this.size,
-    required this.spinning,
+    required this.playing,
     required this.hero,
-    this.ambient = false,
   });
 
   final Track track;
+
+  /// The edge length at rest — the box this occupies, whatever [playing] is.
   final double size;
-  final bool spinning;
+
+  final bool playing;
 
   /// Whether this is the copy the mini player flies to and from. Only the song
   /// actually playing may claim it: two widgets sharing one hero tag is an
@@ -1183,53 +1362,40 @@ class _Record extends StatelessWidget {
   /// object drawn for a different song.
   final bool hero;
 
-  /// Whether this is the record actually playing, and so the one allowed to
-  /// read live levels. The carousel builds every page in the queue, current
-  /// or not, and only one of them should ever be subscribed to
-  /// [LevelEnvelope] — the others are motionless stand-ins a thumb is
-  /// dragging past.
-  final bool ambient;
-
-  /// Live loudness for this record, or a constant zero for every page that
-  /// isn't [ambient] — see [VinylDisc.level].
+  /// How far in the cover settles while nothing is playing.
   ///
-  /// Selected twice rather than watched once: a listener with the ambient
-  /// setting off should not pay for a `LevelEnvelope` subscription this
-  /// widget would then ignore, so [SoundController.ambientVisualizerEnabled]
-  /// is read first and [LevelEnvelope] only reached when it says yes.
-  double _level(BuildContext context) {
-    if (!ambient) return 0;
-    final enabled = context.select<SoundController, bool>(
-      (s) => s.ambientVisualizerEnabled,
-    );
-    if (!enabled) return 0;
-    return context.select<LevelEnvelope, double>((e) => e.overall);
-  }
+  /// Small deliberately. Apple's own player shrinks further, and further reads
+  /// as a mechanism you are being shown; this reads as the page relaxing when
+  /// the sound stops. Far enough that a still frame of the two states is
+  /// obviously different, near enough that the movement itself is barely a
+  /// movement.
+  static const double _paused = 0.92;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
+      width: size,
       height: size,
-      // The disc is wider than the column it sits in on a phone, so it is laid
-      // out at its own size and centred; whatever doesn't fit is cropped
-      // evenly at the page edge on either side rather than only on the right.
-      child: OverflowBox(
-        alignment: Alignment.center,
-        maxWidth: double.infinity,
-        child: VinylDisc(
+      child: AnimatedScale(
+        scale: playing ? 1.0 : _paused,
+        // Reduce motion collapses this to zero, which [AnimatedScale] takes as
+        // a cut rather than asserting the way a scroll animation would. The
+        // settled state is the same either way.
+        duration: AppMotion.of(context, AppMotion.standard),
+        curve: AppMotion.curve,
+        child: MusicArtwork(
           size: size,
+          shape: ArtworkShape.album,
+          path: track.artworkPath,
           label: track.album,
-          artworkPath: track.artworkPath,
-          spinning: spinning,
           heroTag: hero ? 'now-playing-artwork' : null,
-          level: _level(context),
         ),
       ),
     );
   }
 }
 
-/// The queue, as records you can push along with a thumb.
+/// The queue, as covers you can push along with a thumb.
 ///
 /// ## Why this replaced a flick
 ///
@@ -1241,15 +1407,24 @@ class _Record extends StatelessWidget {
 /// happened. A gesture with no feedback is a shortcut somebody has to be told
 /// about rather than a control they can find.
 ///
-/// A record now follows the thumb, and letting go is what decides. Pull it a
+/// A cover now follows the thumb, and letting go is what decides. Pull it a
 /// little and it settles back; pull it past halfway, or throw it, and the next
 /// one arrives. That also answers "which direction is which" without anybody
-/// having to be told: you get the record you dragged towards, because you can
+/// having to be told: you get the cover you dragged towards, because you can
 /// see it coming.
 ///
 /// The same movement is what the queue advancing on its own uses, so a song
 /// ending slides to the next rather than replacing it — one behaviour, whether
 /// a thumb or the end of a song caused it.
+///
+/// ## Why the pages are wider than the covers
+///
+/// [size] is the cover; the page is the whole column. The cover used to
+/// overflow its page and be cropped by both edges, which a page view could
+/// only draw by clipping — so a neighbouring record was invisible until it was
+/// already most of the way in. Sized inside its page, the next cover arrives
+/// from the page edge across the gutter, which is the part of the gesture that
+/// tells you what you are dragging towards before you have committed to it.
 class _RecordCarousel extends StatefulWidget {
   const _RecordCarousel({
     required this.player,
@@ -1257,6 +1432,9 @@ class _RecordCarousel extends StatefulWidget {
   });
 
   final PlayerController player;
+
+  /// The edge length of one cover, not of one page. The page is as wide as
+  /// whatever this is placed in.
   final double size;
 
   @override
@@ -1369,13 +1547,6 @@ class _RecordCarouselState extends State<_RecordCarousel> {
       child: PageView.builder(
         controller: _pages,
         itemCount: queue.length,
-        // Clipped, which is the default and is deliberate. The record runs off
-        // both edges of the column it sits in, and the page view's own
-        // viewport is the same box the composition has always cropped
-        // against, so keeping the clip keeps it identical at rest. Turning it
-        // off would let a *neighbouring* page's overflow reach into view from
-        // either side, which is a record hanging in the margin of the one
-        // being played.
         onPageChanged: (page) async {
           if (page == widget.player.index) return;
           Haptics.tap();
@@ -1386,137 +1557,234 @@ class _RecordCarouselState extends State<_RecordCarousel> {
             _drivingPlayer = false;
           }
         },
-        itemBuilder: (context, page) => _Record(
-          track: queue[page],
-          size: widget.size,
-          // Only the record actually making sound turns. The two either side
-          // are built by the page view before they are reached, and a stack
-          // of spinning discs off screen is three tickers for one song.
-          spinning: playing && page == index,
-          hero: page == index,
-          ambient: page == index,
+        // Centred inside a page as wide as the column, which is what leaves a
+        // gutter of empty field either side of the cover for a neighbouring
+        // one to arrive across.
+        itemBuilder: (context, page) => Center(
+          child: _Cover(
+            track: queue[page],
+            size: widget.size,
+            // Only the cover of the song actually making sound is at rest
+            // size. The two either side are built by the page view before
+            // they are reached, and they are stand-ins for songs that are not
+            // playing — drawing them at full scale would say they were.
+            playing: playing && page == index,
+            hero: page == index,
+          ),
         ),
       ),
     );
   }
 }
 
-/// Artist small, title oversized, and where the audio is coming from when that
-/// isn't obvious.
+/// What this song is, and the two things you can do to it as a song.
 ///
-/// The title is set at hero scale and clipped rather than ellipsised. A word
-/// cut off by the edge of the page reads as print; three dots read as a table
-/// cell that ran out of room.
-class _Headline extends StatelessWidget {
-  const _Headline({required this.track, required this.width, this.compact = false});
+/// ## One band, not three
+///
+/// Title, artist and where the audio is coming from used to be a stack of
+/// three lines with nothing beside them, and the like and the overflow lived
+/// in two other rows entirely — one at the foot of the page, one across the
+/// top. That is three bands spent saying one thing. Apple's answer is the
+/// right one and this is it: the identity on the left, the two controls that
+/// are *about this song rather than about playing it* on the right, on the
+/// same line, and the source label moved down into the slot between the two
+/// figures under the progress line where a fact about the audio belongs.
+///
+/// ## The type
+///
+/// The title is [AppType.displayFor] rather than [AppType.heroFor], which is
+/// the same step the artist page's name took for the same reason. Hero scale
+/// is for a phrase that *is* the page — `YOUR LIBRARY`, an empty state — and a
+/// song title is the loudest thing on a page that also has to carry a
+/// progress line and a transport. It is still editorial: 900 weight, tracking
+/// pulled tight, and on a phone it is roughly twice the size of anything else
+/// on the screen. It simply stopped being four times.
+///
+/// Everything under it steps down and keeps stepping: the artist is row weight
+/// in the stepped-back ink, the source line and the figures below are the
+/// small uppercase and mono voices. The artist specifically came *up* out of
+/// uppercase utility, which reads as a graphic-design flourish at the top of a
+/// page and is the thing that made the old stack feel like three unrelated
+/// typographic experiments.
+class _Identity extends StatelessWidget {
+  const _Identity({
+    required this.track,
+    required this.width,
+    required this.resolving,
+    required this.onMore,
+    this.compact = false,
+  });
 
   final Track track;
   final double width;
 
-  /// True only inside [_WidePoster]'s own short-landscape squeeze. One line
-  /// instead of two recovers real height in the one place that's short on
-  /// it; the phone composition's own page has room to spare and never sets
-  /// this.
+  /// Whether a plugin is being asked for a video right now. Drawn as a ring in
+  /// place of the overflow glyph, because the overflow is where that request
+  /// was made and a button that looked untouched for a round trip would read
+  /// as one that missed the tap. Exactly what the running head's own video
+  /// glyph used to do, in the place the action moved to.
+  final bool resolving;
+
+  final VoidCallback onMore;
+
+  /// True only inside [_WidePoster]'s short-landscape squeeze. One line of
+  /// title instead of two recovers real height in the one place that is short
+  /// of it; the phone composition has room to spare and never sets this.
   final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final ink = PosterSurface.inkOf(context);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
+    return Row(
+      // Centred against the identity column rather than pinned to its top.
+      // With a one-line title the two read as one line; with two, the controls
+      // sit against the block rather than against its first line, which is
+      // what stops them looking like they belong to the title alone.
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        // The line and the gap under it together, or neither. An untagged file
-        // has no artist, and an empty string is not nothing on a page: it is a
-        // full line of utility type plus [AppSpace.xs], holding the title down
-        // and opening a band of blank above it that reads as a missing element
-        // rather than as air. Most of a person's own music is untagged, so this
-        // is the common case rather than the edge one.
-        if (track.artist.isNotEmpty) ...[
-          Text(
-            track.artist.toUpperCase(),
-            style: AppType.utility.copyWith(color: ink),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Not wrapped in a `Semantics(header: true)`, and that is a real
+              // trade rather than an oversight. [TranslatableText] carries its
+              // own node — it is a button when the title is in a script this
+              // device can offer to translate — and a header annotation around
+              // a button would either swallow the action (an excluded parent
+              // takes its children's actions with it, as `_ShelfTitle` on Home
+              // explains at length) or leave a reader with two nodes for one
+              // line. Being able to read the name won out over its being
+              // announced as a heading.
+              TranslatableText(
+                track.title,
+                translation: track.alternates.translatedTitle,
+                style: AppType.displayFor(width).copyWith(color: ink),
+                maxLines: compact ? 1 : 2,
+                // Clipped rather than ellipsised. A word cut off by the edge of
+                // the column reads as print; three dots read as a table cell
+                // that ran out of room. [PlayerRhythm.identityToActions] is
+                // what makes that survivable now that there are controls to the
+                // right — the crop lands in white space rather than against a
+                // heart.
+                overflow: TextOverflow.clip,
+              ),
+              // The line and the gap above it together, or neither. An untagged
+              // file has no artist, and an empty string is not nothing on a
+              // page: it is a full line of type plus a gap, opening a band of
+              // blank under the title that reads as a missing element rather
+              // than as air. Most of a person's own music is untagged, so this
+              // is the common case rather than the edge one.
+              if (track.artist.isNotEmpty) ...[
+                const SizedBox(height: PlayerRhythm.titleToArtist),
+                Text(
+                  track.artist,
+                  style: AppType.title
+                      .copyWith(color: PosterSurface.inkSoftOf(context)),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ],
           ),
-          const SizedBox(height: AppSpace.xs),
-        ],
-        // Not wrapped in a `Semantics(header: true)` any more, and that is a
-        // real trade rather than an oversight. [TranslatableText] carries its
-        // own node — it is a button when the title is in a script this device
-        // can offer to translate — and a header annotation around a button
-        // would either swallow the action (an excluded parent takes its
-        // children's actions with it, as `_ShelfTitle` on Home explains at
-        // length) or leave a reader with two nodes for one line. Being able to
-        // read the name won out over its being announced as a heading; the
-        // artist above it and the transport below are unchanged.
-        TranslatableText(
-          track.title,
-          translation: track.alternates.translatedTitle,
-          style: AppType.heroFor(width).copyWith(color: ink),
-          maxLines: compact ? 1 : 2,
-          overflow: TextOverflow.clip,
         ),
-        // The one thing a streaming app never has to say: where this audio is
-        // coming from. Silent when the file is on the device, because that is
-        // the normal case.
-        //
-        // Named where the name is known. "ON PC" was true of a phone that
-        // could be paired with exactly one computer and is a guess on one that
-        // can reach several — the music might be on a home server or in
-        // somebody else's library, and saying which is the difference between
-        // a label and an answer. The controller is asked for only on the phone,
-        // the same guard every shared screen uses, because the computer does
-        // not register one; that branch is unreachable there anyway, since a
-        // computer's own files are always playable offline.
-        if (!track.isPlayableOffline) ...[
-          const SizedBox(height: AppSpace.sm),
-          Text(
-            _sourceLabel(context, track).toUpperCase(),
-            style: AppType.utility
-                .copyWith(color: PosterSurface.inkSoftOf(context)),
-          ),
-        ],
+        const SizedBox(width: PlayerRhythm.identityToActions),
+        _LikeGlyph(track: track),
+        _Glyph(
+          icon: AppIcons.more,
+          semanticLabel: 'More actions',
+          iconSize: _glyph,
+          quiet: true,
+          loading: resolving,
+          onPressed: resolving ? null : onMore,
+        ),
       ],
     );
   }
 
-  /// What to call the place this audio is coming from.
-  ///
-  /// The library's own name when this phone knows it, and the state word
-  /// otherwise — which covers the computer, where there is no registry to ask,
-  /// and a song whose library has since been forgotten.
-  /// Selected on the name rather than watched for the controller, and the
-  /// difference is the whole poster. A `watch` here subscribed everything this
-  /// label is drawn inside to every notification the controller makes — a sync
-  /// makes several a second — to re-derive one string that is the same string
-  /// each time. Worse than the rebuild is what produced it: `libraryFor`
-  /// composes a whole `MusicLibrary`, and for a library that has not yet said
-  /// how big it is that composition counts the entire track table.
-  ///
-  /// Selecting the string keeps the one cheap fact and drops the rest: the
-  /// composition still runs when the controller notifies, and nothing above it
-  /// redraws unless the name it produced actually changed.
-  String _sourceLabel(BuildContext context, Track track) {
-    if (!context.read<AppRole>().isMobile) return Availability.streaming;
-    return context.select<MobileController, String>(
-      (mobile) => mobile.libraryFor(track)?.name ?? Availability.streaming,
+  /// Every secondary glyph on this page is this size — the two here, the three
+  /// at the foot, and the native route picker between them. One number,
+  /// because the moment two of them disagree the row they sit in stops reading
+  /// as a row.
+  static const double _glyph = 22;
+}
+
+/// The like, kept apart from [_Identity] so that toggling it redraws a glyph
+/// rather than the title beside it.
+///
+/// The heart is here rather than in [_Transport], and that is a composition
+/// decision rather than a shortage of room: the transport plays this song, and
+/// a like is true of the song whether or not it is playing. This band is where
+/// the things that are true of the song already live.
+class _LikeGlyph extends StatelessWidget {
+  const _LikeGlyph({required this.track});
+
+  final Track track;
+
+  @override
+  Widget build(BuildContext context) {
+    // By hash rather than by id: a like belongs to the recording, so the copy
+    // of this song that happens to be in the queue and the one filed elsewhere
+    // in the library are the same like. Answered from the store's own index,
+    // which is one lookup rather than a walk of the liked list.
+    final liked =
+        context.select<LibraryStore, bool>((s) => s.isLikedHash(track.hash));
+
+    return _Glyph(
+      // Filled or hollow, never a colour change alone — which is also what
+      // lets the "on" state be the field's own ink. The accent is not
+      // available on a poster at all (see [_Transport]) and would be the wrong
+      // answer if it were: it means "this is the live thing", and a like is
+      // true of a song whether or not it is playing.
+      icon: liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+      semanticLabel: 'Like',
+      iconSize: _Identity._glyph,
+      quiet: true,
+      active: liked,
+      toggled: liked,
+      onPressed: () {
+        Haptics.toggle();
+        context.read<LibraryStore>().toggleLiked(track.id);
+      },
     );
   }
 }
 
-/// The progress line: two pixels of ink, and the two times under it.
+/// The progress line: two pixels of ink, and three things under it.
 ///
 /// Drawn rather than themed, because every stock slider brings a track colour,
 /// an overlay and a shadow with it, and all three are the wrong language on a
 /// flat field. Position arrives only from [PlayerController.positionStream],
 /// and the [StreamBuilder] is the innermost thing that rebuilds — ten updates a
-/// second cost one line and two labels rather than the screen.
+/// second cost one line and three labels rather than the screen.
+///
+/// ## The slot in the middle
+///
+/// Elapsed on the left, remaining on the right, and between them one line that
+/// says what is true of this audio right now — see [_NowLabel]. Apple puts
+/// "Dolby Atmos" there; the equivalent facts here are where the audio is
+/// coming from when that is not the phone itself, and how long a sleep timer
+/// has left. Both were lines of their own before, in two different bands, and
+/// both are the same kind of statement: not a control, not part of the
+/// identity, true only right now.
+///
+/// The row is sized by the two figures either side, which is what keeps this
+/// slot honest. It is empty most of the time — a downloaded song with no timer
+/// running says nothing here — and an empty slot has to cost exactly nothing,
+/// or every state of this screen would be a different height.
 class _SeekLine extends StatefulWidget {
-  const _SeekLine({required this.player, required this.width});
+  const _SeekLine({
+    required this.player,
+    required this.track,
+    required this.width,
+  });
 
   final PlayerController player;
+
+  /// Only for the slot in the middle: where this audio is coming from is a
+  /// fact about the song, not about the position.
+  final Track track;
 
   /// Passed in rather than measured. A `LayoutBuilder` cannot answer an
   /// intrinsic-height question, and the page is measured for one.
@@ -1594,6 +1862,8 @@ class _SeekLineState extends State<_SeekLine> {
     // WCAG sets for something that is not text, against this record's own
     // field.
     final inkFaint = PosterSurface.inkFaintOf(context);
+    final figures =
+        AppType.monoSmall.copyWith(color: PosterSurface.inkSoftOf(context));
 
     return StreamBuilder<Duration>(
       stream: widget.player.positionStream,
@@ -1733,25 +2003,36 @@ class _SeekLineState extends State<_SeekLine> {
                 ),
               ),
             ),
-            const SizedBox(height: AppSpace.xs),
+            const SizedBox(height: PlayerRhythm.lineToFigures),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                // Two figures, two jobs. The elapsed one is the answer to
-                // "where am I", and while a drag is in flight it is the
-                // number being changed; the one on the right is context for
-                // it. Setting them both at full ink made a pair, and a pair
-                // is read as two equal facts — [PosterPalette.inkSoft] is
-                // measured against the body-text floor on this record's own
-                // field, so stepping the second one back costs nothing in
-                // legibility and buys the first one an emphasis it was doing
-                // without.
-                Text(elapsed, style: AppType.monoSmall.copyWith(color: ink)),
-                Text(
-                  left,
-                  style: AppType.monoSmall
-                      .copyWith(color: PosterSurface.inkSoftOf(context)),
+                // Both figures in the stepped-back ink now, and the elapsed
+                // one used to be at full ink to mark it as the number a drag
+                // changes. That emphasis had a better home the moment the line
+                // above learned to thicken under a finger: the confirmation
+                // arrives on contact, on the control being touched, rather
+                // than as a difference in weight between two figures somebody
+                // would have to compare to notice. What is left is a pair of
+                // small mono figures bracketing a slot, which is a frame
+                // rather than a statement — and this whole band is meant to be
+                // read after the title, not with it.
+                //
+                // Both are `inkSoft`, which is measured against the body-text
+                // floor on this record's own field, so stepping down costs
+                // nothing in legibility.
+                Text(elapsed, style: figures),
+                // The slot takes what is left, so the two figures stay pinned
+                // to the ends of the line above them however long the label
+                // between them is — or is not.
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: PlayerRhythm.titleToArtist,
+                    ),
+                    child: _NowLabel(player: widget.player, track: widget.track),
+                  ),
                 ),
+                Text(left, style: figures),
               ],
             ),
           ],
@@ -1761,91 +2042,97 @@ class _SeekLineState extends State<_SeekLine> {
   }
 }
 
-/// Shuffle · previous · play · next · repeat, as flat ink glyphs.
+/// Previous · play · next, as flat ink glyphs.
 ///
-/// No filled circle. The accent circle is the right answer on an ordinary page,
+/// ## Why three
+///
+/// There were five. Shuffle and repeat sat at the ends of this row, and both
+/// are statements about the *queue* rather than about the song under the
+/// finger: shuffle decides what plays after this, repeat decides what happens
+/// when the list runs out. Put inside the cluster that plays this song they
+/// made the transport read as a control panel, and they made scale stop
+/// carrying hierarchy — a row of five things where two are quiet and one is
+/// enormous is a row you have to parse rather than one you can hit.
+///
+/// Both are still one tap away and they were before this pass: the queue
+/// sheet's own header has carried them for as long as it has existed, which is
+/// the place they are contextually about something. Nothing was deleted here;
+/// two glyphs stopped being drawn twice.
+///
+/// ## Why no filled circle, and why the play button came down
+///
+/// No fill. The accent circle is the right answer on an ordinary page,
 /// whichever of the two grounds that page is standing on, and the wrong one
-/// here: an accent dropped onto a saturated field is either invisible against a
-/// blue record or a second, competing hue against a red one, and either way it
-/// turns the one confident colour on the page into two arguing ones. Scale
-/// carries the play button instead — it is roughly three times the glyph beside
-/// it, which is a larger difference than fill ever gave it, and it stays part
-/// of the poster rather than sitting on its own little surface.
+/// here: an accent dropped onto a saturated field is either invisible against
+/// a blue record or a second, competing hue against a red one, and either way
+/// it turns the one confident colour on the page into two arguing ones. Scale
+/// carries the play button instead.
 ///
-/// Shuffle and repeat still say "on" twice: full ink instead of the stepped-back
-/// ink, and the dot underneath.
+/// It carries it at [_play] rather than the 76 it used to, and 76 was the
+/// "traditional music player" note in a composition that is not one. At 76 the
+/// transport was the largest object on the page after the cover and it was
+/// competing with the title for that place; at [_play] it is still half again
+/// the size of the skips beside it, which is all the difference hierarchy
+/// needs when nothing else in the row is fighting it.
+///
+/// Centred with a stated gap rather than spread across the column — see
+/// [PlayerRhythm.withinTransport] for why three controls at the page edges
+/// read as three unrelated buttons.
 class _Transport extends StatelessWidget {
   const _Transport();
+
+  /// The dominant control.
+  static const double _play = 56;
+
+  /// The two beside it. Deliberately not [_Identity._glyph]: these are
+  /// transport, and the row below is marginalia, and the two rows should not
+  /// be reachable by the same reflex.
+  static const double _skip = 36;
 
   @override
   Widget build(BuildContext context) {
     // The whole row genuinely depends on player state — playing, buffering,
-    // both modes and whether there is a next song — so it watches, and it is
-    // the only part of the screen that does.
+    // and whether there is a next song — so it watches, and it is the only
+    // part of the screen that does.
     final player = context.watch<PlayerController>();
 
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        _Glyph(
-          icon: Icons.shuffle_rounded,
-          semanticLabel: player.shuffle ? 'Shuffle on' : 'Shuffle off',
-          iconSize: 24,
-          quiet: true,
-          active: player.shuffle,
-          badge: true,
-          onPressed: () {
-            Haptics.toggle();
-            player.toggleShuffle();
-          },
-        ),
         _Glyph(
           icon: Icons.skip_previous_rounded,
           semanticLabel: 'Previous',
-          iconSize: 44,
+          iconSize: _skip,
           onPressed: () {
             Haptics.tap();
             player.previous();
           },
         ),
+        const SizedBox(width: PlayerRhythm.withinTransport),
         _Glyph(
           icon: player.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
           semanticLabel: player.isPlaying ? 'Pause' : 'Play',
-          iconSize: 76,
+          iconSize: _play,
+          // Drawn inside the same box the glyph occupies — see [_GlyphState] —
+          // so a song that has to buffer before it starts swaps a triangle for
+          // a ring and moves nothing else on the page.
           loading: player.isBuffering,
           onPressed: () {
             Haptics.tap();
             player.togglePlayPause();
           },
         ),
+        const SizedBox(width: PlayerRhythm.withinTransport),
         _Glyph(
           icon: Icons.skip_next_rounded,
           semanticLabel: 'Next',
-          iconSize: 44,
+          iconSize: _skip,
           onPressed: player.hasNext
               ? () {
                   Haptics.tap();
                   player.next();
                 }
               : null,
-        ),
-        _Glyph(
-          icon: player.repeat == PlayerRepeat.one
-              ? Icons.repeat_one_rounded
-              : Icons.repeat_rounded,
-          semanticLabel: switch (player.repeat) {
-            PlayerRepeat.off => 'Repeat off',
-            PlayerRepeat.all => 'Repeating queue',
-            PlayerRepeat.one => 'Repeating song',
-          },
-          iconSize: 24,
-          quiet: true,
-          active: player.repeat != PlayerRepeat.off,
-          badge: true,
-          onPressed: () {
-            Haptics.toggle();
-            player.cycleRepeat();
-          },
         ),
       ],
     );
@@ -1869,7 +2156,6 @@ class _Glyph extends StatefulWidget {
     required this.iconSize,
     this.quiet = false,
     this.active = false,
-    this.badge = false,
     this.loading = false,
     this.toggled,
   });
@@ -1883,30 +2169,33 @@ class _Glyph extends StatefulWidget {
 
   final double iconSize;
 
-  /// Marginalia and mode switches, set in the stepped-back ink until they are
-  /// on. The primary transport is never quiet.
+  /// The secondary rows — the actions at the foot, the two controls beside the
+  /// identity — set in the stepped-back ink until they are on. The transport is
+  /// never quiet.
   final bool quiet;
 
-  /// True when the mode this button controls is switched on.
+  /// True when the thing this button controls is switched on. Draws it at full
+  /// ink, which is the whole of what "on" looks like here: every control on
+  /// this page that has a state also changes its glyph to say so, so the colour
+  /// is reinforcement rather than the only signal.
   final bool active;
 
-  /// Draws a dot under the glyph. This is what stops "on" being communicated by
-  /// colour alone, which matters for repeat and shuffle specifically: they are
-  /// the same icon in both states.
-  final bool badge;
-
-  /// Shows a ring in place of the glyph while the engine buffers, so the button
-  /// doesn't claim to be playing before any sound arrives.
+  /// Shows a ring in place of the glyph while something is being waited for —
+  /// the engine buffering, a plugin being asked for a video — so a button does
+  /// not look untouched across a round trip. Drawn inside the same box the
+  /// glyph occupies, so nothing on the page moves while it is up.
   final bool loading;
 
   /// On/off, as announced to a screen reader.
   ///
-  /// Defaulted from [badge] rather than required, because until the heart
-  /// arrived the two were the same question: the buttons that had a state were
-  /// exactly the ones that drew a dot to say so. The heart has a state and no
-  /// dot — a filled heart and a hollow one are already two different glyphs, so
-  /// a dot underneath would be the same fact stated twice — and it still has to
-  /// tell a reader which one it is.
+  /// Optional rather than derived, because most of these have no state at all
+  /// and a node that reports `toggled: false` for a button that cannot be
+  /// toggled is worse than one that says nothing. There used to be a `badge`
+  /// flag — a dot drawn under the glyph — that this defaulted from, and both
+  /// went with shuffle and repeat: they were the only two controls here whose
+  /// icon was the same in both states, which is the whole reason a dot was
+  /// needed to say which one it was in. The heart says it by being filled or
+  /// hollow.
   final bool? toggled;
 
   @override
@@ -1931,7 +2220,7 @@ class _GlyphState extends State<_Glyph> {
     return Semantics(
       button: true,
       enabled: enabled,
-      toggled: widget.toggled ?? (widget.badge ? widget.active : null),
+      toggled: widget.toggled,
       label: widget.semanticLabel,
       excludeSemantics: true,
       child: GestureDetector(
@@ -1975,18 +2264,6 @@ class _GlyphState extends State<_Glyph> {
                       color: color,
                     ),
                   ),
-                if (widget.active && widget.badge)
-                  Positioned(
-                    bottom: 2,
-                    child: Container(
-                      width: 3,
-                      height: 3,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: ink,
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),
@@ -1996,12 +2273,76 @@ class _GlyphState extends State<_Glyph> {
   }
 }
 
-/// The footer: the like, the queue and the system output route on the left,
-/// the sleep timer on the right — and, once one is running, how long is left
-/// on it.
+/// The system volume slider, with a speaker glyph at each end.
 ///
-/// Set at the foot of the page as marginalia, small enough that the transport
-/// above it is unambiguously the thing you reach for.
+/// The slider is `MPVolumeView` behind a `UiKitView` — the AirPlay-aware
+/// system control, drawn by iOS itself. Nothing here reimplements it and
+/// nothing here should: an app-side slider against its own audio engine is a
+/// different number from the one the hardware buttons move, and two volumes
+/// that disagree is worse than one that is not ours.
+///
+/// The two glyphs are ours, and they are the reason this is a widget rather
+/// than a line in [_Poster]. `MPVolumeView` is a bare track: at either end of
+/// a page with no other horizontal control on it, it reads as an unexplained
+/// rule. A small speaker at each end says what the rule is for, and says it in
+/// the same faint ink the unplayed half of the seek line is set in — quiet
+/// enough that this band sits below the transport in the reading order, which
+/// is where it belongs.
+class _Volume extends StatelessWidget {
+  const _Volume();
+
+  /// The speaker glyphs. Smaller than every other glyph on the page on
+  /// purpose: these are labels for a control rather than controls, and drawing
+  /// them at [_Identity._glyph] would offer two taps that do nothing.
+  static const double _speaker = 16;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = PosterSurface.inkOf(context);
+    final faint = PosterSurface.inkFaintOf(context);
+
+    return Row(
+      children: [
+        Icon(Icons.volume_down_rounded, size: _speaker, color: faint),
+        const SizedBox(width: AppSpace.xs),
+        Expanded(
+          // Wrapped, and this is the fix for the one bug on this screen that
+          // no amount of Flutter-side ordering could have reached: this is a
+          // real UIKit view rather than something Flutter paints, so an action
+          // sheet raised from the overflow was landing *under* it — a tinted
+          // track and a white thumb sitting across the sheet's own rows. See
+          // [Frontmost] for why that happens and why unmounting is the only
+          // thing that answers it. The overflow menu, the queue sheet, the
+          // sleep timer and every dialog all present a route above this one,
+          // so all of them are covered by the one wrapper rather than each
+          // needing to say so.
+          child: Frontmost(
+            height: _Poster.volume,
+            child: VolumeSlider(color: ink, height: _Poster.volume),
+          ),
+        ),
+        const SizedBox(width: AppSpace.xs),
+        Icon(Icons.volume_up_rounded, size: _speaker, color: faint),
+      ],
+    );
+  }
+}
+
+/// The foot of the page: lyrics, the system output route, the queue.
+///
+/// ## Why three, evenly spread
+///
+/// There were four, in two clusters at opposite ends of a row — like, queue
+/// and route on the left, sleep timer on the right — and the arrangement was
+/// saying something that was not true. Two clusters reads as two categories,
+/// and these were never two categories: they were four unrelated things that
+/// happened to be the ones left over. The like belonged with the identity, and
+/// it is there now; the sleep timer belonged in the overflow, and it is there
+/// now, with the time remaining stated on the row.
+///
+/// What is left is three, evenly spread, and they *are* one category: three
+/// other places to go with the song that is playing. Words for it, somewhere
+/// to hear it, what is coming after it.
 ///
 /// ## Why these are bare glyphs and not capsules
 ///
@@ -2010,88 +2351,56 @@ class _GlyphState extends State<_Glyph> {
 /// against an opaque background at all. That tint is the tell. Glass is a
 /// material for letting something show through, and on a poster there is
 /// nothing behind these controls but one flat colour — so the capsule was a
-/// shape drawn to look like a material rather than a material doing a job,
-/// and the tint was the cost of admitting it. [_Transport] states the rule
-/// this footer had quietly stopped keeping: the page has no fills and no
-/// boxes, and a control on it "stays part of the poster rather than sitting
-/// on its own little surface".
-///
-/// Nothing is lost by taking them off. The two clusters are still two
-/// clusters — one at each end of a row, in the stepped-back ink, under a
-/// transport set at three times their scale — because that is what was
-/// grouping them in the first place. The capsules were drawing a boundary
-/// round a group the composition had already made.
-///
-/// The heart is here rather than in [_Transport], and that is a composition
-/// decision rather than a shortage of room. That row is five glyphs arranged
-/// symmetrically about a play button three times their size, and the symmetry
-/// is what makes scale legible as hierarchy on a page with no fills and no
-/// boxes; a sixth glyph in it would break the arrangement *and* put a control
-/// that has nothing to do with playback inside the playback cluster. The
-/// marginalia is where the things that are true of this song rather than of the
-/// transport already live, and the like leads it.
-class _Marginalia extends StatelessWidget {
-  const _Marginalia({required this.player, required this.track});
+/// shape drawn to look like a material rather than a material doing a job, and
+/// the tint was the cost of admitting it. [_Transport] states the rule this
+/// footer had quietly stopped keeping: the page has no fills and no boxes, and
+/// a control on it stays part of the poster rather than sitting on its own
+/// little surface.
+class _Actions extends StatelessWidget {
+  const _Actions({required this.player, required this.onLyrics});
 
   final PlayerController player;
-  final Track track;
+
+  /// The lyrics stage. Never null while a song is playing: unlike the video,
+  /// the consent prompt for the Genius half lives inside the stage itself, so
+  /// there is no fact about a plugin to check before offering it, and LRCLIB
+  /// alone is always worth a look.
+  final VoidCallback onLyrics;
 
   /// How big the system output-route glyph is drawn — the same number twice,
-  /// for the same reason [_Poster._volume] is stated rather than defaulted:
-  /// the [Frontmost] around it reserves this, and the two must not drift.
-  static const double _routeGlyph = 22;
+  /// for the same reason [_Poster.volume] is stated rather than defaulted: the
+  /// [Frontmost] around it reserves this, and the two must not drift.
+  static const double _routeGlyph = _Identity._glyph;
 
   @override
   Widget build(BuildContext context) {
-    final sleeping =
-        context.select<PlayerController, bool>((p) => p.sleepAt != null);
-
-    // By hash rather than by id: a like belongs to the recording, so the copy
-    // of this song that happens to be in the queue and the one filed elsewhere
-    // in the library are the same like. Answered from the store's own index,
-    // which is one lookup rather than a walk of the liked list.
-    final liked =
-        context.select<LibraryStore, bool>((s) => s.isLikedHash(track.hash));
-
     return Row(
+      // Evenly, which is the whole composition of this row. Three glyphs of
+      // one size at one weight with equal air between them read as three
+      // equal options, which is exactly what they are — and it is what stops
+      // any of them being mistaken for the transport a step above.
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
         _Glyph(
-          // Filled or hollow, never a colour change alone — which is also what
-          // lets the "on" state be the field's own ink. The accent is not
-          // available on a poster at all (see [_Transport]) and would be the
-          // wrong answer if it were: it means "this is the live thing", and a
-          // like is true of a song whether or not it is playing.
-          icon: liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-          semanticLabel: 'Like',
-          iconSize: 22,
+          icon: Icons.lyrics_rounded,
+          semanticLabel: 'Show lyrics',
+          iconSize: _Identity._glyph,
           quiet: true,
-          active: liked,
-          toggled: liked,
-          onPressed: () {
-            Haptics.toggle();
-            context.read<LibraryStore>().toggleLiked(track.id);
-          },
-        ),
-        _Glyph(
-          icon: Icons.queue_music_rounded,
-          semanticLabel: 'Up next',
-          iconSize: 22,
-          quiet: true,
-          onPressed: () => showQueueSheet(context, player),
+          onPressed: onLyrics,
         ),
         // The second native view on this page, wrapped for the same reason as
         // the volume slider above it: `AVRoutePickerView` is a `UiKitView`
-        // too, and it sits in the footer — which is the band of the screen an
-        // action sheet's own rows land on.
+        // too, and it sits in the band of the screen an action sheet's own
+        // rows land on.
         //
         // Behind a platform check as well as inside [Frontmost], which reads
         // as one guard too many and is not. [Frontmost] passes its child
         // straight through off iOS, and off iOS that child is
-        // [OutputRouteButton]'s own empty box — so the row was reserving a gap
-        // beside a control that renders nothing on every platform but one.
-        // Centred in a target of its own, because the glyphs either side of it
-        // are 22 points inside 44 and a bare 22-point native view set against
-        // them is a control half the size of its neighbours.
+        // [OutputRouteButton]'s own empty box — so the row would be reserving
+        // a third of its width for a control that renders nothing on every
+        // platform but one. Centred in a target of its own, because the glyphs
+        // either side of it are 22 points inside 44 and a bare 22-point native
+        // view set against them is a control half the size of its neighbours.
         if (Platform.isIOS)
           const SizedBox(
             width: AppSizes.minTouchTarget,
@@ -2104,29 +2413,112 @@ class _Marginalia extends StatelessWidget {
               ),
             ),
           ),
-        const Spacer(),
-        if (sleeping)
-          _SleepCountdown(player: player)
-        else
-          _Glyph(
-            icon: Icons.bedtime_rounded,
-            semanticLabel: 'Sleep timer',
-            iconSize: 22,
-            quiet: true,
-            onPressed: () => showSleepTimerSheet(context, player),
-          ),
+        _Glyph(
+          icon: Icons.queue_music_rounded,
+          semanticLabel: 'Up next',
+          iconSize: _Identity._glyph,
+          quiet: true,
+          onPressed: () => showQueueSheet(context, player),
+        ),
       ],
     );
   }
 }
 
-/// Counts a running sleep timer down.
+/// The one line on this page that says what is true right now.
+///
+/// Set between the two figures under the progress line, which is where Apple
+/// puts "Dolby Atmos" and is the right slot for the same reason: it is beside
+/// the numbers that describe the audio rather than among the words that name
+/// the song.
+///
+/// It answers, in order of urgency:
+///
+/// * **A running sleep timer**, counting down. This was a glyph and a label in
+///   the footer before, and it lost its permanent seat when the sleep timer
+///   moved into the overflow — but "the music stops in four minutes" is
+///   exactly the kind of fact this slot exists for, so it takes the slot while
+///   it is true and gives it back when it is not.
+/// * **Where the audio is coming from**, when that is not this device. The one
+///   thing a streaming app never has to say. Silent when the file is on the
+///   phone, because that is the normal case.
+/// * **Nothing**, which is most of the time, and costs nothing: the figures
+///   either side set the height of the row.
+///
+/// The timer wins when both are true. The source of the audio will still be
+/// what it was in a minute; the countdown will not.
+class _NowLabel extends StatelessWidget {
+  const _NowLabel({required this.player, required this.track});
+
+  final PlayerController player;
+  final Track track;
+
+  @override
+  Widget build(BuildContext context) {
+    final sleeping =
+        context.select<PlayerController, bool>((p) => p.sleepAt != null);
+    if (sleeping) return _SleepCountdown(player: player);
+
+    if (track.isPlayableOffline) return const SizedBox.shrink();
+
+    return Text(
+      _sourceLabel(context, track).toUpperCase(),
+      style: AppType.utility.copyWith(color: PosterSurface.inkSoftOf(context)),
+      textAlign: TextAlign.center,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+
+  /// What to call the place this audio is coming from.
+  ///
+  /// The library's own name when this phone knows it, and the state word
+  /// otherwise — which covers the computer, where there is no registry to ask,
+  /// and a song whose library has since been forgotten. Named where the name
+  /// is known: "ON PC" was true of a phone that could be paired with exactly
+  /// one computer and is a guess on one that can reach several. The controller
+  /// is asked for only on the phone, the same guard every shared screen uses,
+  /// because the computer does not register one; that branch is unreachable
+  /// there anyway, since a computer's own files are always playable offline.
+  ///
+  /// Selected on the name rather than watched for the controller, and the
+  /// difference is the whole poster. A `watch` here subscribed everything this
+  /// label is drawn inside to every notification the controller makes — a sync
+  /// makes several a second — to re-derive one string that is the same string
+  /// each time. Worse than the rebuild is what produced it: `libraryFor`
+  /// composes a whole `MusicLibrary`, and for a library that has not yet said
+  /// how big it is that composition counts the entire track table.
+  ///
+  /// Selecting the string keeps the one cheap fact and drops the rest: the
+  /// composition still runs when the controller notifies, and nothing above it
+  /// redraws unless the name it produced actually changed.
+  String _sourceLabel(BuildContext context, Track track) {
+    if (!context.read<AppRole>().isMobile) return Availability.streaming;
+    return context.select<MobileController, String>(
+      (mobile) => mobile.libraryFor(track)?.name ?? Availability.streaming,
+    );
+  }
+}
+
+/// Counts a running sleep timer down, in [_NowLabel]'s slot.
 ///
 /// Coarse while there is a while to go — "Sleeps in 44 min", refreshed every
 /// twenty seconds — and second-by-second only in the last minute, when the
 /// number is actually worth watching. A per-second tick for three quarters of
 /// an hour would rebuild this subtree, and republish it to assistive
 /// technology, far more often than anyone needs.
+///
+/// One line of small uppercase type and no glyph beside it, which is a change
+/// from the chip this used to be at the foot of the page. The slot it now sits
+/// in is bracketed by two mono figures and its height is set by them: an icon
+/// and vertical padding here would make the row taller whenever a timer
+/// happened to be running, and a band that changes height with a setting is
+/// exactly the reflow the rest of this composition is built to avoid. The word
+/// SLEEPS carries what the glyph was carrying.
+///
+/// Still a button — tapping it reopens the timer sheet, which is the shortest
+/// route to cancelling or extending it, and is the one thing anybody wants
+/// from a countdown they are reading.
 class _SleepCountdown extends StatefulWidget {
   const _SleepCountdown({required this.player});
 
@@ -2172,7 +2564,6 @@ class _SleepCountdownState extends State<_SleepCountdown> {
     final remaining = widget.player.sleepRemaining;
     if (remaining == null) return const SizedBox.shrink();
 
-    final ink = PosterSurface.inkOf(context);
     final label = remaining.inMinutes >= 1
         ? formatDurationLong(remaining)
         : formatDuration(remaining);
@@ -2184,22 +2575,16 @@ class _SleepCountdownState extends State<_SleepCountdown> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => showSleepTimerSheet(context, widget.player),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpace.xs,
-            vertical: AppSpace.sm,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.bedtime_rounded, size: 18, color: ink),
-              const SizedBox(width: AppSpace.xs),
-              Text(
-                'SLEEPS IN ${label.toUpperCase()}',
-                style: AppType.utility.copyWith(color: ink),
-              ),
-            ],
-          ),
+        child: Text(
+          'SLEEPS IN ${label.toUpperCase()}',
+          // Full ink rather than the stepped-back ink the source label in the
+          // same slot uses, and it is the one place on this page below the
+          // title that asks for the eye. A countdown is the only thing this
+          // screen ever says that stops being true if you do not read it.
+          style: AppType.utility.copyWith(color: PosterSurface.inkOf(context)),
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
       ),
     );

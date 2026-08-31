@@ -546,6 +546,98 @@ abstract final class PosterRhythm {
   const PosterRhythm._();
 }
 
+/// The vertical rhythm of the full-screen player, from the grabber to the foot
+/// of the page.
+///
+/// ## Why this is a sibling of [PosterRhythm] rather than the same ramp
+///
+/// Both are posters and both take their colour from one record, so the
+/// temptation is to make the player read [PosterRhythm] directly. It does not,
+/// because the two pages are not the same composition with different content
+/// in it. [PosterRhythm] describes a *hero introducing a list*: artwork, the
+/// name of the thing, figures about it, controls, and then the fall-off into
+/// the songs — which is why its widest relationship is [PosterRhythm.heroToList]
+/// and why nothing in it is called "transport to volume". The player has no
+/// list at all. It is five stacked bands that each answer a different question
+/// about one song — what it looks like, what it is called, how far in, how to
+/// move, how loud — and the boundaries between them are what the ramp has to
+/// describe. Reusing the album's names for those would mean calling a volume
+/// slider a "subtitle", which is how a shared constant stops being shared and
+/// starts being coincidence.
+///
+/// What *is* shared is the principle, and it is worth restating: a gap here
+/// communicates hierarchy or it does not exist. The player earned this class by
+/// failing that. It used to stack two [Flexible] spans between the artwork and
+/// the seek line, so on a tall phone the distance from the title to the
+/// progress bar was a hundred points of nothing — a gap that occupied space and
+/// said none of the things a gap can say. The two compositions below,
+/// [PosterRhythm]'s page and its landscape spread, also each spelled their own
+/// stack out in local literals and had already drifted apart by a step.
+///
+/// ## The shape of the ramp
+///
+/// Between bands the step is 24, and it is 24 everywhere: five bands set at
+/// five different distances read as five separate objects, which is the exact
+/// complaint this pass exists to answer. The one boundary set wider is
+/// [artworkToIdentity], because that is where the page stops being a picture
+/// and starts being words about it. Inside a band the steps are 8 and 16 — far
+/// enough below 24 that no relationship inside a group can be mistaken for a
+/// boundary between two.
+abstract final class PlayerRhythm {
+  /// The grabber to the top edge of the artwork.
+  ///
+  /// Shorter than a band boundary on purpose: the grabber is not a band, it is
+  /// the page's own handle, and setting it a full step away from the artwork
+  /// would reintroduce the toolbar-shaped void that used to sit there.
+  static const grabberToArtwork = AppSpace.md;
+
+  /// Artwork to the title that names it. The widest gap on the page, and the
+  /// only one wider than a band boundary.
+  static const artworkToIdentity = AppSpace.xl;
+
+  /// A title to the artist under it. The tightest relationship here, because
+  /// those two lines name one thing between them — the same reasoning, and the
+  /// same value, as [PosterRhythm.titleToSubtitle].
+  static const titleToArtist = AppSpace.xs;
+
+  /// The identity column to the two controls set beside it on the same band.
+  ///
+  /// Horizontal rather than vertical, and it belongs here anyway: it is the
+  /// distance that stops a long title being cropped hard against a heart. Wide
+  /// enough that the crop lands in white space and reads as a page edge.
+  static const identityToActions = AppSpace.md;
+
+  /// Identity to the progress line. A band boundary.
+  static const identityToProgress = AppSpace.lg;
+
+  /// The progress line to the figures under it — elapsed, what this audio is,
+  /// remaining. Inside one band: those figures are about that line.
+  static const lineToFigures = AppSpace.xs;
+
+  /// Progress to the transport. A band boundary.
+  static const progressToTransport = AppSpace.lg;
+
+  /// The gap either side of the play button, between it and the two skips.
+  ///
+  /// The transport is centred with a stated gap rather than spread across the
+  /// column, and the difference is legible. Three controls spaced evenly over a
+  /// phone's full width sit a finger's width from each page edge and read as
+  /// three unrelated buttons; grouped, they read as one instrument with a
+  /// dominant key in the middle.
+  static const withinTransport = AppSpace.xl;
+
+  /// Transport to the system volume slider. A band boundary.
+  static const transportToVolume = AppSpace.lg;
+
+  /// Volume to the row of secondary actions. A band boundary.
+  static const volumeToActions = AppSpace.lg;
+
+  /// Under the last row on the page, before the safe area takes over.
+  static const belowActions = AppSpace.md;
+
+  const PlayerRhythm._();
+}
+
 /// Which renderer a [PosterScaffold] paints its background with.
 enum PosterBackground {
   /// [PosterField]: one flat field, edge to edge. The default, and unchanged

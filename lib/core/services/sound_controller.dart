@@ -70,7 +70,6 @@ class SoundController extends ChangeNotifier {
   bool _pauseOnUnplug = true;
   bool _tuned = false;
   bool _launchSound = true;
-  bool _ambientVisualizer = true;
   int _visualizerStyleIndex = 0;
 
   /// The rate the chain was last designed for.
@@ -112,19 +111,6 @@ class SoundController extends ChangeNotifier {
   /// [SoundBridge.levelChanges] — most callers want `LevelEnvelope` instead
   /// of this directly.
   Stream<LevelReading> levelChanges() => _bridge.levelChanges();
-
-  /// Whether the record on Now Playing is allowed to breathe with the music.
-  /// The full-screen visualiser stage needs no such switch — reaching it is
-  /// itself the opt-in — this is only for motion nobody explicitly asked to
-  /// see.
-  bool get ambientVisualizerEnabled => _ambientVisualizer;
-
-  void setAmbientVisualizerEnabled(bool value) {
-    if (_ambientVisualizer == value) return;
-    _ambientVisualizer = value;
-    _db.setBoolSetting(SettingKeys.soundAmbientVisualizer, value);
-    notifyListeners();
-  }
 
   /// Which of `VisualizerStyle.values` the full-screen stage was last left
   /// on. Kept here rather than as local state on `VisualizerStage` so
@@ -547,8 +533,6 @@ class SoundController extends ChangeNotifier {
         _db.getBoolSetting(SettingKeys.soundPauseOnUnplug, fallback: true);
     _tuned = _db.getBoolSetting(SettingKeys.soundTuned);
     _launchSound = _db.getBoolSetting(SettingKeys.launchSound, fallback: true);
-    _ambientVisualizer =
-        _db.getBoolSetting(SettingKeys.soundAmbientVisualizer, fallback: true);
     _visualizerStyleIndex = _db.getIntSetting(SettingKeys.soundVisualizerStyle);
 
     for (final kind in OutputKind.values) {

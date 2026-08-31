@@ -2776,9 +2776,16 @@ abstract final class SettingKeys {
   static const soundMatchSampleRate = 'sound_match_sample_rate';
   static const soundPauseOnUnplug = 'sound_pause_on_unplug';
 
-  /// Whether the record on Now Playing breathes with the music. Independent
-  /// of [soundEnabled] — see `SoundController.levelsSupported`'s doc comment.
-  static const soundAmbientVisualizer = 'sound_ambient_visualizer';
+  /// Retired. It held "whether the record on Now Playing breathes with the
+  /// music", and there is no longer a record: Now Playing draws the cover as a
+  /// clean square, so the only thing that ever read a live level on that
+  /// screen has gone. Nothing writes this key and nothing reads it.
+  ///
+  /// Named here rather than deleted so that a row left in somebody's settings
+  /// table has an explanation attached to it, and so the string is not
+  /// reachable for reuse under a different meaning — the one way a retired
+  /// setting can still cause a bug.
+  static const soundAmbientVisualizerRetired = 'sound_ambient_visualizer';
 
   /// Which of `VisualizerStyle.values` the full-screen visualiser stage was
   /// last left on, by index — so swiping to one and coming back later finds
