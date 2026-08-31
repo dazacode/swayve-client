@@ -101,7 +101,7 @@ dependencies:
     git:
       url: https://github.com/dazacode/swayve-plugins.git
       path: packages/swayve_plugin_registry
-      ref: 333e0b4425c81c0ad03054a4eab19becbf5caccd
+      ref: 1ac66f7e7e591a27c216e430e728082167be4abb
   just_audio: ^0.10.6
   just_audio_background: ^0.0.1-beta.17
   # Already pulled in by just_audio; named here because the sound settings use
