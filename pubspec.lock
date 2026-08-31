@@ -1103,8 +1103,8 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/swayve_plugin_registry"
-      ref: e8baee349393fbc3c089b2c94e1e9e45cacb9e5d
-      resolved-ref: e8baee349393fbc3c089b2c94e1e9e45cacb9e5d
+      ref: "333e0b4425c81c0ad03054a4eab19becbf5caccd"
+      resolved-ref: "333e0b4425c81c0ad03054a4eab19becbf5caccd"
       url: "https://github.com/dazacode/swayve-plugins.git"
     source: git
     version: "0.1.0"
@@ -1237,6 +1237,15 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.4.2"
+  visuals:
+    dependency: transitive
+    description:
+      path: visuals
+      ref: "97c989e148f644de60b8141a287902aa79e66d2f"
+      resolved-ref: "97c989e148f644de60b8141a287902aa79e66d2f"
+      url: "https://github.com/dazacode/Daza-Swayve-plugins.git"
+    source: git
+    version: "0.1.0"
   vm_service:
     dependency: transitive
     description:
