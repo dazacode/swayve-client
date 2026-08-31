@@ -32,12 +32,9 @@ void showQueueSheet(BuildContext context, PlayerController player) {
   if (AppPlatform.isCupertino) {
     showCupertinoModalPopup<void>(
       context: context,
-      builder: (popupContext) => ClipRRect(
-        borderRadius: AppRadii.topLarge,
-        child: ColoredBox(
-          color: popupContext.music.surface,
-          child: QueueSheet(player: player),
-        ),
+      builder: (popupContext) => QueueSheetSurface(
+        ground: popupContext.music.surface,
+        child: QueueSheet(player: player),
       ),
     );
   } else {
@@ -47,6 +44,66 @@ void showQueueSheet(BuildContext context, PlayerController player) {
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: AppRadii.topLarge),
       builder: (_) => QueueSheet(player: player),
+    );
+  }
+}
+
+/// The surface a Cupertino modal popup's body needs and does not get.
+///
+/// ## The bug this exists to make untestable-by-eye
+///
+/// `showCupertinoModalPopup` puts a route on screen with **no [Material]
+/// anywhere above it**. A [Text] in that position resolves its style against
+/// `WidgetsApp`'s own fallback, which is red with a yellow *double underline* —
+/// the framework's way of saying "this text has no style". [AppType] then
+/// merges over the top, and merging is exactly what hides the cause: it sets
+/// colour, size, weight and letter-spacing, so all of those look right, but not
+/// one of its styles sets `decoration`. So the underline came through on every
+/// string in the sheet, and the red showed wherever [AppType] left the colour
+/// alone. On a device it reads as a stylesheet that failed to load.
+///
+/// `showModalBottomSheet` — the Android branch — builds its contents inside a
+/// [Material] of its own and never had it. That asymmetry is the whole
+/// difficulty: the same body is correct in one shell and broken in the other,
+/// and nothing in the widget tree says so.
+///
+/// ## Why this is a widget rather than three lines inline
+///
+/// Because it has already been got wrong twice. The search filter sheet hit
+/// exactly this and fixed it in place; the queue sheet, presented through the
+/// same primitive on the same platform, was left with a [ColoredBox] and
+/// shipped underlined. Inline is not a form the next sheet can reuse, and the
+/// failure is invisible on the machine the tests run on: [AppPlatform]
+/// resolves from a compile-time define, so a Windows or Linux test run always
+/// takes the Material branch and can never see this at all.
+///
+/// A named widget can be pumped on its own, on any platform — see
+/// `test/sheet_surface_test.dart`, which asserts a [Text] under one does not
+/// inherit the fallback's underline.
+class QueueSheetSurface extends StatelessWidget {
+  const QueueSheetSurface({
+    required this.ground,
+    required this.child,
+    super.key,
+  });
+
+  /// The sheet's own background. Read from the presenting context rather than
+  /// resolved here, matching how the filter sheet and [showAdaptiveMenu] both
+  /// settle a sheet's ground when the route is created.
+  final Color ground;
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    // [Material] clips its own corners, so there is no [ClipRRect] around this.
+    // The rounding and the surface are the same object, which is also the shape
+    // the filter sheet's Cupertino shell settled on.
+    return Material(
+      color: ground,
+      borderRadius: AppRadii.topLarge,
+      clipBehavior: Clip.antiAlias,
+      child: child,
     );
   }
 }
