@@ -635,10 +635,28 @@ class _SortMenu extends StatelessWidget {
   // destination sits in, so that `Tooltip` is mounted from the moment the app
   // opens. That's the crash in HoverTip's doc comment, so this calls
   // `showMenu` itself and draws its own icon through [HoverTip] instead.
+  /// Three of the four lookups below can answer null, and every one of them
+  /// used to be asserted away with a `!`.
+  ///
+  /// That reads as safe and is not. `findRenderObject` answers null for an
+  /// element that is not currently laid out, and `Navigator.overlay` answers
+  /// null while a navigator is being torn down or has not built its overlay
+  /// yet — and this button lives inside the `IndexedStack` every desktop
+  /// destination sits in, so it is mounted the whole time the app is open and
+  /// can be tapped while its own destination is swapping out from underneath
+  /// it. In a debug build the `!` would at least name itself; in a release
+  /// build all three collapse into `Null check operator used on a null value`
+  /// with a stack that names the framework rather than this method.
+  ///
+  /// A menu that cannot be positioned is not worth a crash. Returning leaves
+  /// the sort order exactly as it was, which is the same outcome as the menu
+  /// opening and being dismissed.
   Future<void> _open(BuildContext context) async {
-    final button = context.findRenderObject()! as RenderBox;
+    final button = context.findRenderObject();
     final overlay =
-        Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
+        Navigator.of(context).overlay?.context.findRenderObject();
+    if (button is! RenderBox || overlay is! RenderBox) return;
+
     final position = RelativeRect.fromRect(
       Rect.fromPoints(
         button.localToGlobal(Offset.zero, ancestor: overlay),
