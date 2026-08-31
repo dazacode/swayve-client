@@ -176,7 +176,12 @@ class SwayveApp extends StatelessWidget {
         // watch, only something Now Playing calls into — and cross-platform
         // like the two above it, unlike [ArtistProfileService]: a lyrics view
         // has to work wherever a song is playing, mobile included.
-        Provider<LyricsService>(create: (_) => LyricsService(database)),
+        Provider<LyricsService>(
+          create: (context) => LyricsService(
+            database,
+            pluginCatalog: context.read<PluginCatalog>(),
+          ),
+        ),
         // Artist wordmarks — an artist's name in their own lettering, on
         // their own page. A plain class for the same reason the lyrics
         // service above is one, cross-platform for the same reason too: the
@@ -528,6 +533,40 @@ class SwayveApp extends StatelessWidget {
         // which is exactly what has happened.
         return null;
       }
+    };
+
+    // Where nonstop goes when the queue runs out and something can say what
+    // comes next. Two functions rather than a reference to [catalog], for the
+    // reason the two above are: the player keeps knowing nothing about
+    // plugins, and the station handle it holds is an opaque object it never
+    // looks inside.
+    //
+    // Nothing here names a plugin. `startRadio` asks whichever of them
+    // declared the capability, `Track.canSeedRadio` is the row's own answer
+    // about itself, and an app with nothing installed simply never gets a
+    // station and keeps the library-shuffle nonstop it always had.
+    player.radioOpener = (seed) async {
+      if (!seed.canSeedRadio) return null;
+      final outcome = await catalog.startRadio(
+        seed,
+        // What the seed was a row of, when the queue came from a release. A
+        // provider may steer the station with it and must work without it.
+        context: seed.albumId,
+      );
+      return outcome.radio;
+    };
+
+    player.radioPager = (station, cursor) async {
+      final page = await catalog.radioTracks(
+        station as PluginRadio,
+        cursor: cursor,
+      );
+      // The catalogue already filed the rows, so what comes back is ids —
+      // held rather than copied, for the reason `PluginSearchOutcome.trackIds`
+      // gives. The store is where a row's downloaded file, its like and its
+      // play count live, so this is where they are picked back up.
+      final rows = [for (final id in page.trackIds) ?library.trackById(id)];
+      return RadioPage(tracks: rows, cursor: page.cursor);
     };
 
     // A source that turned out to be dead is dropped from the catalogue's own

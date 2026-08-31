@@ -37,7 +37,7 @@ class AppDatabase {
   /// whatever the first has committed.
   final String? path;
 
-  static const _schemaVersion = 21;
+  static const _schemaVersion = 22;
 
   static AppDatabase open(String path) {
     final db = sqlite3.open(path);
@@ -115,6 +115,7 @@ class AppDatabase {
         source_url        TEXT,
         explicit          INTEGER NOT NULL DEFAULT 0,
         is_video          INTEGER NOT NULL DEFAULT 0,
+        can_seed_radio    INTEGER NOT NULL DEFAULT 0,
         alternates        TEXT
       )
     ''');
@@ -513,6 +514,38 @@ class AppDatabase {
       // every library that predates this.
       _db.execute(_createArtistLogosTable);
     }
+
+    if (from < 22) {
+      // Two facts a plugin can now state that nothing could ask about before:
+      // whether a row can seed a station, and the word-level timing of a
+      // lyric.
+      //
+      // `can_seed_radio` defaults to 0, which is the SDK's own default and
+      // the only reading that cannot mislead: a row nothing has asked about
+      // is a row the "Start radio" affordance stays disabled on, rather than
+      // one that offers a station and fails when tapped. Every scanned file
+      // and every row filed before this stays 0 forever, which is true — a
+      // song in a music folder has no service behind it to generate anything.
+      //
+      // `word_lyrics` is null on every cached lyric already here, which reads
+      // as "nobody published word timing for this", and that is exactly what
+      // was known: the only two sources that had ever answered were LRCLIB
+      // and Genius, and neither carries it.
+      //
+      // Guarded one at a time, for the reason spelled out at version 8.
+      for (final column in const ['can_seed_radio INTEGER NOT NULL DEFAULT 0']) {
+        final name = column.split(' ').first;
+        if (!_hasColumn('tracks', name)) {
+          _db.execute('ALTER TABLE tracks ADD COLUMN $column');
+        }
+      }
+      for (final column in const ['word_lyrics TEXT']) {
+        final name = column.split(' ').first;
+        if (!_hasColumn('lyrics_cache', name)) {
+          _db.execute('ALTER TABLE lyrics_cache ADD COLUMN $column');
+        }
+      }
+    }
   }
 
   /// Corrections made by hand, or accepted from a metadata lookup.
@@ -602,6 +635,7 @@ class AppDatabase {
       match_confidence  INTEGER,
       plain_lyrics      TEXT,
       synced_lyrics     TEXT,
+      word_lyrics       TEXT,
       annotations       TEXT,
       lyrics_source     TEXT,
       explicit_content  INTEGER NOT NULL DEFAULT 0,
@@ -1001,8 +1035,9 @@ class AppDatabase {
         local_codec, local_sample_rate, local_bit_depth, local_bitrate,
         local_channels, local_profile, local_size,
         media_id, album_id, artist_media_id, source_url, explicit, is_video,
+        can_seed_radio,
         alternates
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET
         hash = excluded.hash,
         title = excluded.title,
@@ -1089,6 +1124,12 @@ class AppDatabase {
         -- true, or a row mislabelled once could never be corrected.
         explicit = excluded.explicit,
         is_video = excluded.is_video,
+        -- Restated by the source every time it describes the song, exactly
+        -- like the two above, and overwritable in both directions for the
+        -- same reason: a service that has since found neighbours for an
+        -- obscure recording has to be able to say so, and one that has run
+        -- out has to be able to take the offer back.
+        can_seed_radio = excluded.can_seed_radio,
         -- Silence preserves; a statement overwrites. The one clause in here
         -- that had to be argued from both ends.
         --
@@ -1184,6 +1225,7 @@ class AppDatabase {
           track.sourceUrl,
           track.explicit ? 1 : 0,
           track.isVideo ? 1 : 0,
+          track.canSeedRadio ? 1 : 0,
           track.alternates.encode(),
         ]);
       }
@@ -1966,8 +2008,8 @@ class AppDatabase {
     _db.execute(
       'INSERT INTO lyrics_cache (cache_key, genius_song_id, genius_url, '
       'match_tier, match_confidence, plain_lyrics, synced_lyrics, '
-      'annotations, lyrics_source, explicit_content, fetched_at) '
-      'VALUES (?,?,?,?,?,?,?,?,?,?,?) '
+      'word_lyrics, annotations, lyrics_source, explicit_content, fetched_at) '
+      'VALUES (?,?,?,?,?,?,?,?,?,?,?,?) '
       'ON CONFLICT(cache_key) DO UPDATE SET '
       'genius_song_id = excluded.genius_song_id, '
       'genius_url = excluded.genius_url, '
@@ -1975,6 +2017,7 @@ class AppDatabase {
       'match_confidence = excluded.match_confidence, '
       'plain_lyrics = excluded.plain_lyrics, '
       'synced_lyrics = excluded.synced_lyrics, '
+      'word_lyrics = excluded.word_lyrics, '
       'annotations = excluded.annotations, '
       'lyrics_source = excluded.lyrics_source, '
       'explicit_content = excluded.explicit_content, '
@@ -1987,6 +2030,7 @@ class AppDatabase {
         entry.matchConfidence,
         entry.plainLyrics,
         entry.syncedLyrics,
+        entry.wordLyrics,
         entry.annotations,
         entry.lyricsSource,
         entry.explicitContent ? 1 : 0,
@@ -2466,6 +2510,11 @@ class AppDatabase {
         sourceUrl: _override(row, 'source_url') as String?,
         explicit: (_override(row, 'explicit') as int? ?? 0) != 0,
         isVideo: (_override(row, 'is_video') as int? ?? 0) != 0,
+        // Guarded like every column added after the first query in this file
+        // was written: it arrived at schema 22, so a row read through a
+        // statement that predates it reads as "this row cannot seed a
+        // station" — which is what every row in an upgrading database is.
+        canSeedRadio: (_override(row, 'can_seed_radio') as int? ?? 0) != 0,
         // Guarded like `source_url` above, and for the same reason one step
         // later: it arrived at schema 19, so a query written before it existed
         // reads as "no other names known" — which is what every row in an
@@ -2583,6 +2632,7 @@ class LyricsCacheEntry {
     this.matchConfidence,
     this.plainLyrics,
     this.syncedLyrics,
+    this.wordLyrics,
     this.annotations,
     this.lyricsSource,
     this.explicitContent = false,
@@ -2610,6 +2660,16 @@ class LyricsCacheEntry {
   /// opaque about it and only `LyricsService` decodes it.
   final String? syncedLyrics;
 
+  /// A JSON-encoded list of lines, each a list of `SwayveLyricWord.toJson()`,
+  /// or null when whoever answered published no word-level timing.
+  ///
+  /// Beside [syncedLyrics] rather than replacing it, because the SDK models
+  /// the two as independent facts about the same lyric rather than as two
+  /// rungs of one ladder — a document may carry either, both or neither, and
+  /// a surface that scrolls lines wants the first while a surface that lights
+  /// words wants the second.
+  final String? wordLyrics;
+
   /// JSON-encoded `List<MappedAnnotation>`-shaped data, or null when no
   /// annotations were ever fetched for this song.
   final String? annotations;
@@ -2629,6 +2689,12 @@ class LyricsCacheEntry {
         matchConfidence: row['match_confidence'] as int?,
         plainLyrics: row['plain_lyrics'] as String?,
         syncedLyrics: row['synced_lyrics'] as String?,
+        // Read defensively rather than by index: a `SELECT *` against a
+        // database still being stepped up to schema 22 has no such column,
+        // and sqlite3 throws for a name a result set does not carry.
+        wordLyrics: row.containsKey('word_lyrics')
+            ? row['word_lyrics'] as String?
+            : null,
         annotations: row['annotations'] as String?,
         lyricsSource: row['lyrics_source'] as String?,
         explicitContent: (row['explicit_content'] as int? ?? 0) != 0,

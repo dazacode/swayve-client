@@ -5,6 +5,8 @@ import 'package:provider/provider.dart';
 import '../../app/router.dart';
 import '../../app/theme/platform.dart';
 import '../../core/services/library_store.dart';
+import '../../core/plugins/plugin_catalog.dart';
+import '../../core/models/track.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/utils/haptics.dart';
@@ -157,7 +159,14 @@ class _QueueSheetState extends State<QueueSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const SheetGrabber(),
-            _Header(player: _player),
+            _Header(
+              player: _player,
+              onStartRadio:
+                  _player.current?.canSeedRadio == true &&
+                      context.read<PluginCatalog>().canStartRadio
+                  ? () => _startRadio(context, _player.current!)
+                  : null,
+            ),
             // No "Now playing" label over it. [MusicTrackRow] marks a current
             // row itself — accent type and the equaliser glyph, which the
             // design suite pins as a rule — so a label above it was the same
@@ -185,8 +194,9 @@ class _QueueSheetState extends State<QueueSheet> {
                       ),
                       child: Text(
                         'Nothing after this one.',
-                        style: AppType.metadata
-                            .copyWith(color: context.music.textSecondary),
+                        style: AppType.metadata.copyWith(
+                          color: context.music.textSecondary,
+                        ),
                       ),
                     )
                   : ReorderableListView.builder(
@@ -232,13 +242,34 @@ class _QueueSheetState extends State<QueueSheet> {
     Haptics.tap();
     _player.reorderQueue(offset + from, offset + to);
   }
+
+  Future<void> _startRadio(BuildContext context, Track seed) async {
+    final catalog = context.read<PluginCatalog>();
+    final library = context.read<LibraryStore>();
+    final outcome = await catalog.startRadio(seed, context: seed.albumId);
+    final radio = outcome.radio;
+    if (radio == null || !context.mounted) return;
+    final page = await catalog.radioTracks(radio);
+    if (!context.mounted) return;
+    final tracks = [
+      seed,
+      for (final id in page.trackIds) ?library.trackById(id),
+    ];
+    if (tracks.length < 2) return;
+    await _player.playAll(
+      tracks,
+      queueTitle: radio.title ?? '${seed.title} Radio',
+    );
+    if (context.mounted) Navigator.of(context).pop();
+  }
 }
 
 /// Where the queue came from, and the two modes that change what follows.
 class _Header extends StatelessWidget {
-  const _Header({required this.player});
+  const _Header({required this.player, this.onStartRadio});
 
   final PlayerController player;
+  final VoidCallback? onStartRadio;
 
   @override
   Widget build(BuildContext context) {
@@ -306,6 +337,14 @@ class _Header extends StatelessWidget {
               player.cycleRepeat();
             },
           ),
+          if (onStartRadio != null)
+            TransportButton(
+              icon: Icons.radio_rounded,
+              semanticLabel: 'Start radio',
+              size: AppSizes.minTouchTarget,
+              iconSize: 20,
+              onPressed: onStartRadio,
+            ),
         ],
       ),
     );
@@ -368,15 +407,15 @@ class _QueueRow extends StatelessWidget {
         // sheet left open behind an album page reads as two navigations
         // fighting over the screen rather than one.
         onArtworkTap: () {
-          final album =
-              context.read<LibraryStore>().albumByKey(track.albumKey);
+          final album = context.read<LibraryStore>().albumByKey(track.albumKey);
           if (album == null) return;
           Navigator.of(context).pop();
           AppNavigator.openAlbum(context, album);
         },
         onArtistTap: () {
-          final artist =
-              context.read<LibraryStore>().artistByKey(track.artistKey);
+          final artist = context.read<LibraryStore>().artistByKey(
+            track.artistKey,
+          );
           if (artist == null) return;
           Navigator.of(context).pop();
           AppNavigator.openArtist(context, artist);
@@ -392,8 +431,9 @@ class _QueueRow extends StatelessWidget {
             const SizedBox(width: AppSpace.xxs),
             Text(
               formatDuration(track.duration),
-              style: AppType.monoSmall
-                  .copyWith(color: context.music.textSecondary),
+              style: AppType.monoSmall.copyWith(
+                color: context.music.textSecondary,
+              ),
             ),
             if (dragHandleIndex != null) ...[
               const SizedBox(width: AppSpace.xxs),

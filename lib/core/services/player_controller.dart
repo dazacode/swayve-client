@@ -80,6 +80,47 @@ class ResolvedSource {
 /// its own service, and the answer can need a round trip and can expire.
 typedef RemoteAudioResolver = Future<ResolvedSource?> Function(Track track);
 
+/// One page of a station, as the player receives it.
+///
+/// Deliberately not a list. A station is endless and pages, so a caller has to
+/// be told where to carry on from as well as what arrived — and, much more
+/// importantly, it has to be told the difference between a page that happened
+/// to be empty and a station that has ended. Those are different facts and
+/// only one of them means stop.
+class RadioPage {
+  const RadioPage({this.tracks = const [], this.cursor});
+
+  /// The station has run out. The only way that is ever said.
+  static const ended = RadioPage();
+
+  /// What arrived, already filtered to things worth queueing.
+  final List<Track> tracks;
+
+  /// Where the next page begins, and null once there is genuinely no more.
+  final String? cursor;
+
+  /// Whether to ask again.
+  ///
+  /// Defined by the cursor alone, and never by whether [tracks] is empty.
+  /// Somebody's station returning nothing this page while still handing back
+  /// a cursor is an ordinary event — it is what a source does when a whole
+  /// page of its answer turned out to be things this app cannot play — and
+  /// treating it as the end is how radio appears to stop at random.
+  bool get hasMore => cursor != null;
+}
+
+/// Opens an endless station seeded by [seed], or null when nothing can.
+///
+/// Returns an opaque handle rather than anything this file has a type for.
+/// That is the same arrangement [RemoteAudioResolver] already uses and it is
+/// load-bearing for the same reason: this class plays audio and has no
+/// business knowing where more of it comes from. The handle goes straight back
+/// to [RadioPager] and is never looked inside.
+typedef RadioOpener = Future<Object?> Function(Track seed);
+
+/// Fetches the page of [station] following [cursor].
+typedef RadioPager = Future<RadioPage> Function(Object station, String? cursor);
+
 /// Whether a track could be played at all, answered without asking the
 /// network.
 ///
@@ -248,6 +289,11 @@ class PlayerController extends ChangeNotifier {
       // purpose: this is work for a song two ahead of the one that just
       // started, and nothing on screen is waiting for it.
       unawaited(_resolveAhead());
+      // And the station tops itself up before the queue runs dry rather than
+      // at the moment it does, which is the one moment a round trip would be
+      // heard as a gap. Also unawaited, and a cheap no-op until the tail is
+      // actually close — see [_maybeExtendRadio].
+      unawaited(_maybeExtendRadio());
       notifyListeners();
     });
 
@@ -372,6 +418,37 @@ class PlayerController extends ChangeNotifier {
   /// Set by the app wiring so the player can tell which songs belong in a
   /// queue without asking anything over the network. See [PlayabilityCheck].
   PlayabilityCheck? playabilityCheck;
+
+  /// Set by the app wiring so nonstop can carry on into a station rather than
+  /// only into the rest of this device's library. Null leaves nonstop exactly
+  /// as it was — see [_pickMore].
+  RadioOpener? radioOpener;
+
+  /// The other half of [radioOpener]. Both or neither; one without the other
+  /// is a station that can be started and never continued, so [_radioRefill]
+  /// checks for both before it does anything.
+  RadioPager? radioPager;
+
+  /// The station currently feeding nonstop, as an opaque handle, and null
+  /// when none is open.
+  Object? _radio;
+
+  /// Where the station left off. Null both before the first page and, once
+  /// [_radioEnded] is set, after the last.
+  String? _radioCursor;
+
+  /// Whether this queue's station has been tried and is finished with —
+  /// either because nothing could seed one or because a page came back empty
+  /// with no cursor.
+  ///
+  /// Sticky per queue on purpose. Without it, every boundary of a long
+  /// local-library nonstop run would re-ask the network whether a station
+  /// exists for a seed that has already said no once.
+  bool _radioEnded = false;
+
+  /// True while a page is being fetched, so a boundary and a look-ahead
+  /// arriving together cost one request rather than two.
+  bool _radioBusy = false;
 
   /// Where each track in the queue is being fetched from.
   ///
@@ -922,6 +999,10 @@ class PlayerController extends ChangeNotifier {
     final generation = ++_loadGeneration;
     _loading = true;
     _retried.clear();
+    // A new queue is a new station. Whatever was feeding the last one was
+    // seeded by a song nobody is listening to any more, and carrying it over
+    // would refill an album with neighbours of something else entirely.
+    _forgetRadio();
     _natural = playable;
     _queue = running;
     _index = resolvedIndex;
@@ -1547,6 +1628,7 @@ class PlayerController extends ChangeNotifier {
     _natural = const [];
     _index = 0;
     _queueTitle = null;
+    _forgetRadio();
     // The addresses go with the queue. Several of them expire, and a stopped
     // player is exactly the state that can sit for an hour before anything
     // happens next.
@@ -1629,8 +1711,26 @@ class PlayerController extends ChangeNotifier {
     if (_repeat != PlayerRepeat.off) return;
     if (_queue.isEmpty || hasNext) return;
 
-    final more = _pickMore();
-    if (more.isEmpty) return;
+    // The station first, this device's own library second. Both are "more
+    // music"; only one of them is more music *like this*, and a source that
+    // can say what comes after a song is a better answer than a shuffle of
+    // everything on the phone. The local path is untouched below it and is
+    // still the whole of nonstop for a library with no plugins at all.
+    final more = await _radioRefill();
+    if (more.isEmpty) {
+      final local = _pickMore();
+      if (local.isEmpty) return;
+      await _extendQueue(local, fromRadio: false);
+      return;
+    }
+    await _extendQueue(more, fromRadio: true);
+  }
+
+  /// Adds [more] to the running queue and hands the engine the longer list.
+  Future<void> _extendQueue(
+    List<Track> more, {
+    required bool fromRadio,
+  }) async {
 
     final startIndex = _queue.length;
     final extended = [..._queue, ...more];
@@ -1661,7 +1761,7 @@ class PlayerController extends ChangeNotifier {
       Log.info(
         LogSubsystem.playback,
         'Nonstop refilled the queue',
-        data: {'added': more.length},
+        data: {'added': more.length, 'from': fromRadio ? 'radio' : 'library'},
       );
     } catch (error, stack) {
       if (generation == _loadGeneration) {
@@ -1670,6 +1770,123 @@ class PlayerController extends ChangeNotifier {
       }
     }
     if (generation == _loadGeneration) notifyListeners();
+  }
+
+  /// How close to the end of the queue the station tops itself up.
+  ///
+  /// A station's page is a network round trip, and asking for it at the exact
+  /// moment the last song ends means a gap. Three songs ahead is far enough
+  /// that even a slow answer lands before anybody could reach the end and
+  /// near enough that a queue somebody is about to abandon has not fetched
+  /// half an hour of music nobody will hear.
+  static const _radioLookAhead = 3;
+
+  /// How many consecutive empty-but-continuing pages to follow before giving
+  /// up on a station.
+  ///
+  /// Not a correctness rule — an empty page with a cursor genuinely means
+  /// "ask again", and following it is the whole point — but a stop against a
+  /// source whose cursor never terminates and never returns anything, which
+  /// would otherwise be an infinite loop of network requests inside one
+  /// refill.
+  static const _radioEmptyPageLimit = 5;
+
+  /// Tops the station up before the queue actually runs out.
+  ///
+  /// Called on every song boundary rather than only at the end, because the
+  /// end is the one moment where the round trip is audible. A no-op unless
+  /// there are fewer than [_radioLookAhead] songs left after the current one.
+  Future<void> _maybeExtendRadio() async {
+    if (!_nonstopEnabled) return;
+    if (_repeat != PlayerRepeat.off) return;
+    if (_radioBusy || _radioEnded) return;
+    if (_queue.isEmpty) return;
+    if (_queue.length - _index - 1 > _radioLookAhead) return;
+
+    final more = await _radioRefill();
+    if (more.isEmpty) return;
+    await _extendQueue(more, fromRadio: true);
+  }
+
+  /// The next batch of songs from the station, or an empty list when there is
+  /// no station to be had.
+  ///
+  /// An empty list is the caller's signal to fall back to [_pickMore], and it
+  /// covers every way this can decline: no wiring, a seed that cannot start a
+  /// station, a station that has ended, a page that failed. That is
+  /// deliberate — nonstop's promise is that the music does not stop, and the
+  /// local library is always there to keep it.
+  Future<List<Track>> _radioRefill() async {
+    final opener = radioOpener;
+    final pager = radioPager;
+    if (opener == null || pager == null) return const [];
+    if (_radioEnded || _radioBusy) return const [];
+
+    final seed = current;
+    if (seed == null) return const [];
+
+    _radioBusy = true;
+    try {
+      if (_radio == null) {
+        // Asked of the song actually playing rather than of whatever started
+        // the queue: a station seeded by where somebody has *got to* is the
+        // one they are more likely to want, and by the time nonstop runs the
+        // two are usually not the same song.
+        final station = await opener(seed);
+        if (station == null) {
+          _radioEnded = true;
+          return const [];
+        }
+        _radio = station;
+        _radioCursor = null;
+      }
+
+      final station = _radio!;
+      final heard = {for (final track in _queue) track.id};
+
+      for (var attempt = 0; attempt < _radioEmptyPageLimit; attempt++) {
+        final page = await pager(station, _radioCursor);
+        _radioCursor = page.cursor;
+
+        final fresh = [
+          for (final track in page.tracks)
+            if (!heard.contains(track.id) && _canPlay(track)) track,
+        ];
+        if (fresh.isNotEmpty) return fresh;
+
+        // Nothing usable this page. Whether that is the end is decided by the
+        // cursor and by nothing else — see [RadioPage.hasMore], and see the
+        // failure it exists to prevent.
+        if (!page.hasMore) {
+          _radioEnded = true;
+          _radio = null;
+          return const [];
+        }
+      }
+
+      // Several pages in a row with nothing on them. The station has not said
+      // it is over, so it is not marked as over — the cursor is kept and the
+      // next boundary picks up exactly where this left off — but this refill
+      // gives up rather than spinning, and the local library covers the gap.
+      return const [];
+    } catch (error) {
+      // A station that could not be reached is not a reason for the music to
+      // stop, so this is logged and the caller falls through to the library.
+      // The station is *not* ended: a phone that changed network mid-page has
+      // not run out of music.
+      Log.warn(LogSubsystem.playback, 'Radio refill failed', error: error);
+      return const [];
+    } finally {
+      _radioBusy = false;
+    }
+  }
+
+  /// Drops the station, so the next refill starts a new one from whatever is
+  /// playing then.
+  void _forgetRadio() {
+    _radio = null;
+    _radioCursor = null;
+    _radioEnded = false;
   }
 
   /// The next batch of songs nonstop should add, picked from what this device

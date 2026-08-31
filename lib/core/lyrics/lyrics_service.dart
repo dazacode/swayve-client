@@ -34,6 +34,7 @@ import '../diagnostics/log_event.dart';
 import '../localization/search_text.dart';
 import '../metadata/resolver/confidence_scorer.dart';
 import '../models/track.dart';
+import '../plugins/plugin_catalog.dart';
 import 'annotation_mapper.dart';
 import 'genius_client.dart';
 import 'genius_match.dart';
@@ -42,6 +43,7 @@ import 'lrc_parser.dart';
 import 'lrclib_client.dart';
 import 'lrclib_match.dart';
 import 'lyrics_document.dart';
+import 'lyrics_quality.dart';
 
 /// Below this tier a Genius match is not trusted enough to spend a
 /// `referents` call on — see [LyricsService.lyricsFor]'s doc comment for why
@@ -82,10 +84,10 @@ class LyricsOutcome {
   const LyricsOutcome._(this.kind, this.document);
 
   const LyricsOutcome.consentRequired()
-      : this._(LyricsOutcomeKind.consentRequired, null);
+    : this._(LyricsOutcomeKind.consentRequired, null);
   const LyricsOutcome.notFound() : this._(LyricsOutcomeKind.notFound, null);
   const LyricsOutcome.found(LyricsDocument document)
-      : this._(LyricsOutcomeKind.found, document);
+    : this._(LyricsOutcomeKind.found, document);
 
   final LyricsOutcomeKind kind;
   final LyricsDocument? document;
@@ -101,13 +103,16 @@ class LyricsService {
     this._db, {
     GeniusClient Function(String token)? geniusClientFactory,
     LrclibClient? lrclibClient,
-  })  : _geniusClientFactory =
-            geniusClientFactory ?? ((token) => GeniusClient(accessToken: token)),
-        _lrclib = lrclibClient ?? LrclibClient();
+    PluginCatalog? pluginCatalog,
+  }) : _geniusClientFactory =
+           geniusClientFactory ?? ((token) => GeniusClient(accessToken: token)),
+       _lrclib = lrclibClient ?? LrclibClient(),
+       _plugins = pluginCatalog;
 
   final AppDatabase _db;
   final GeniusClient Function(String token) _geniusClientFactory;
   final LrclibClient _lrclib;
+  final PluginCatalog? _plugins;
 
   /// Whether this device may ask Genius to verify a song and fetch its
   /// annotations. Does not gate LRCLIB — see the class doc comment.
@@ -146,7 +151,32 @@ class LyricsService {
   /// into whichever half of the picture is still available, or into
   /// [LyricsOutcome.notFound] — never into an uncaught exception reaching a
   /// screen that just wants to show a record spinning.
-  Future<LyricsOutcome> lyricsFor(Track track, {bool forceRefresh = false}) async {
+  Future<LyricsOutcome> lyricsFor(
+    Track track, {
+    bool forceRefresh = false,
+  }) async {
+    final plugin = _plugins;
+    if (plugin != null && plugin.canFetchLyrics) {
+      final candidate = await plugin.lyricsFor(track);
+      if (candidate != null) {
+        final legacy = await _legacyLyricsFor(
+          track,
+          forceRefresh: forceRefresh,
+        );
+        if (lyricsBeat(candidate.lyrics, legacy.document?.lyrics) ||
+            legacy.kind == LyricsOutcomeKind.notFound) {
+          return LyricsOutcome.found(LyricsDocument(lyrics: candidate.lyrics));
+        }
+        return legacy;
+      }
+    }
+    return _legacyLyricsFor(track, forceRefresh: forceRefresh);
+  }
+
+  Future<LyricsOutcome> _legacyLyricsFor(
+    Track track, {
+    required bool forceRefresh,
+  }) async {
     final cacheKey = _cacheKeyFor(track);
     final token = geniusToken;
     final canFetchGenius = lookupAllowed && token != null;
@@ -272,12 +302,18 @@ class LyricsService {
   String _cacheKeyFor(Track track) =>
       normalizeForSearch('${track.artist}|${track.title}');
 
-  Future<LyricsOutcome> _lyricsFromLrclibOnly(Track track, String cacheKey) async {
+  Future<LyricsOutcome> _lyricsFromLrclibOnly(
+    Track track,
+    String cacheKey,
+  ) async {
     final lrclibTrack = await _fetchLrclibSafely(track);
     return _lyricsFromLrclibResult(cacheKey, lrclibTrack);
   }
 
-  LyricsOutcome _lyricsFromLrclibResult(String cacheKey, LrclibTrack? lrclibTrack) {
+  LyricsOutcome _lyricsFromLrclibResult(
+    String cacheKey,
+    LrclibTrack? lrclibTrack,
+  ) {
     if (lrclibTrack == null) return const LyricsOutcome.notFound();
 
     final document = LyricsDocument(lyrics: _lyricsFromLrclib(lrclibTrack));
@@ -304,7 +340,8 @@ class LyricsService {
       final best = matches.isEmpty ? null : matches.first;
       // MatchTier's index runs strong(0)..weak(3), so a *higher* index is a
       // *worse* tier — this is the "at least [MatchTier.likely]" test.
-      if (best == null || best.score.tier.index > _minimumAnnotationTier.index) {
+      if (best == null ||
+          best.score.tier.index > _minimumAnnotationTier.index) {
         return _lyricsFromLrclibResult(cacheKey, lrclibTrack);
       }
 
@@ -352,9 +389,15 @@ class LyricsService {
       'Annotations assembled from a fresh Genius fetch',
       data: {
         'annotations': mapped.length,
-        'withBlocks': mapped.where((m) => m.annotation.blocks.isNotEmpty).length,
+        'withBlocks': mapped
+            .where((m) => m.annotation.blocks.isNotEmpty)
+            .length,
         'withImageBlocks': mapped
-            .where((m) => m.annotation.blocks.whereType<AnnotationImageBlock>().isNotEmpty)
+            .where(
+              (m) => m.annotation.blocks
+                  .whereType<AnnotationImageBlock>()
+                  .isNotEmpty,
+            )
             .length,
       },
     );
@@ -366,12 +409,14 @@ class LyricsService {
       matchTier: match.score.tier,
     );
 
-    _db.saveLyricsCacheEntry(_entryFor(
-      cacheKey: cacheKey,
-      document: document,
-      geniusSongId: match.hit.id,
-      matchConfidence: match.score.value,
-    ));
+    _db.saveLyricsCacheEntry(
+      _entryFor(
+        cacheKey: cacheKey,
+        document: document,
+        geniusSongId: match.hit.id,
+        matchConfidence: match.score.value,
+      ),
+    );
     return LyricsOutcome.found(document);
   }
 
@@ -397,16 +442,21 @@ class LyricsService {
         artist: track.artist,
         title: track.title,
         album: track.album,
-        durationSeconds:
-            track.duration.inSeconds == 0 ? null : track.duration.inSeconds,
+        durationSeconds: track.duration.inSeconds == 0
+            ? null
+            : track.duration.inSeconds,
       );
       if (exact != null) return exact;
 
-      final hits = await _lrclib.search(artist: track.artist, title: track.title);
+      final hits = await _lrclib.search(
+        artist: track.artist,
+        title: track.title,
+      );
       final matches = scoreLrclibHits(track, hits);
       final best = matches.isEmpty ? null : matches.first;
       // Same "higher index is a worse tier" reading _lyricsWithGenius uses.
-      if (best == null || best.score.tier.index > _minimumLrclibSearchTier.index) {
+      if (best == null ||
+          best.score.tier.index > _minimumLrclibSearchTier.index) {
         return null;
       }
       return best.result.asTrack;
@@ -416,15 +466,16 @@ class LyricsService {
   }
 
   SwayveLyrics _lyricsFromLrclib(LrclibTrack lrclibTrack) => SwayveLyrics(
-        plain: lrclibTrack.plainLyrics,
-        synced: lrclibTrack.syncedLyrics == null
-            ? null
-            : parseLrc(lrclibTrack.syncedLyrics!),
-        source: 'LRCLIB',
-      );
+    plain: lrclibTrack.plainLyrics,
+    synced: lrclibTrack.syncedLyrics == null
+        ? null
+        : parseLrc(lrclibTrack.syncedLyrics!),
+    source: 'LRCLIB',
+  );
 
   LyricsOutcome _outcomeFromCache(LyricsCacheEntry entry) {
-    final hasLyrics = (entry.plainLyrics ?? '').isNotEmpty ||
+    final hasLyrics =
+        (entry.plainLyrics ?? '').isNotEmpty ||
         (entry.syncedLyrics ?? '').isNotEmpty;
     if (!hasLyrics) return const LyricsOutcome.notFound();
 
@@ -448,7 +499,9 @@ class LyricsService {
       data: {
         'fetchedAt': entry.fetchedAt.toIso8601String(),
         'annotations': annotations.length,
-        'withBlocks': annotations.where((m) => m.annotation.blocks.isNotEmpty).length,
+        'withBlocks': annotations
+            .where((m) => m.annotation.blocks.isNotEmpty)
+            .length,
       },
     );
 
@@ -466,62 +519,63 @@ class LyricsService {
     required LyricsDocument document,
     String? geniusSongId,
     int? matchConfidence,
-  }) =>
-      LyricsCacheEntry(
-        cacheKey: cacheKey,
-        geniusSongId: geniusSongId,
-        geniusUrl: document.geniusUrl,
-        matchTier: document.matchTier?.name,
-        matchConfidence: matchConfidence,
-        plainLyrics: document.lyrics.plain,
-        syncedLyrics: document.lyrics.synced == null
-            ? null
-            : jsonEncode([
-                for (final line in document.lyrics.synced!) line.toJson(),
-              ]),
-        annotations: document.annotations.isEmpty
-            ? null
-            : jsonEncode([
-                for (final mapped in document.annotations) _annotationToJson(mapped),
-              ]),
-        lyricsSource: document.lyrics.source,
-        explicitContent: document.lyrics.explicitContent,
-        fetchedAt: DateTime.now(),
-      );
+  }) => LyricsCacheEntry(
+    cacheKey: cacheKey,
+    geniusSongId: geniusSongId,
+    geniusUrl: document.geniusUrl,
+    matchTier: document.matchTier?.name,
+    matchConfidence: matchConfidence,
+    plainLyrics: document.lyrics.plain,
+    syncedLyrics: document.lyrics.synced == null
+        ? null
+        : jsonEncode([
+            for (final line in document.lyrics.synced!) line.toJson(),
+          ]),
+    annotations: document.annotations.isEmpty
+        ? null
+        : jsonEncode([
+            for (final mapped in document.annotations)
+              _annotationToJson(mapped),
+          ]),
+    lyricsSource: document.lyrics.source,
+    explicitContent: document.lyrics.explicitContent,
+    fetchedAt: DateTime.now(),
+  );
 
   static Map<String, Object?> _annotationToJson(MappedAnnotation mapped) => {
-        'lineIndex': mapped.lineIndex,
-        'bodyPlain': mapped.annotation.bodyPlain,
-        'votesTotal': mapped.annotation.votesTotal,
-        'authorName': mapped.annotation.authorName,
-        'url': mapped.annotation.url?.toString(),
-        if (mapped.annotation.blocks.isNotEmpty)
-          'blocks': [
-            for (final block in mapped.annotation.blocks) _blockToJson(block),
-          ],
-      };
+    'lineIndex': mapped.lineIndex,
+    'bodyPlain': mapped.annotation.bodyPlain,
+    'votesTotal': mapped.annotation.votesTotal,
+    'authorName': mapped.annotation.authorName,
+    'url': mapped.annotation.url?.toString(),
+    if (mapped.annotation.blocks.isNotEmpty)
+      'blocks': [
+        for (final block in mapped.annotation.blocks) _blockToJson(block),
+      ],
+  };
 
-  static Map<String, Object?> _blockToJson(AnnotationBlock block) => switch (block) {
+  static Map<String, Object?> _blockToJson(AnnotationBlock block) =>
+      switch (block) {
         AnnotationTextBlock(:final text) => {'type': 'text', 'text': text},
         AnnotationImageBlock(:final url) => {
-            'type': 'image',
-            'url': url.toString(),
-          },
+          'type': 'image',
+          'url': url.toString(),
+        },
       };
 
   static AnnotationBlock? _blockFromJson(Map<String, Object?> json) =>
       switch (json['type']) {
         'text' => switch (json['text']) {
-            final String text => AnnotationTextBlock(text),
-            _ => null,
-          },
+          final String text => AnnotationTextBlock(text),
+          _ => null,
+        },
         'image' => switch (json['url']) {
-            final String url => switch (Uri.tryParse(url)) {
-                final Uri uri => AnnotationImageBlock(uri),
-                null => null,
-              },
-            _ => null,
+          final String url => switch (Uri.tryParse(url)) {
+            final Uri uri => AnnotationImageBlock(uri),
+            null => null,
           },
+          _ => null,
+        },
         _ => null,
       };
 
@@ -559,18 +613,20 @@ class LyricsService {
                   block,
         ];
 
-        result.add(MappedAnnotation(
-          lineIndex: lineIndex,
-          annotation: GeniusAnnotation(
-            bodyPlain: bodyPlain,
-            blocks: blocks,
-            votesTotal: (entry['votesTotal'] as num?)?.toInt() ?? 0,
-            authorName: entry['authorName'] as String?,
-            url: entry['url'] == null
-                ? null
-                : Uri.tryParse(entry['url'] as String),
+        result.add(
+          MappedAnnotation(
+            lineIndex: lineIndex,
+            annotation: GeniusAnnotation(
+              bodyPlain: bodyPlain,
+              blocks: blocks,
+              votesTotal: (entry['votesTotal'] as num?)?.toInt() ?? 0,
+              authorName: entry['authorName'] as String?,
+              url: entry['url'] == null
+                  ? null
+                  : Uri.tryParse(entry['url'] as String),
+            ),
           ),
-        ));
+        );
       }
       return result;
     } catch (_) {

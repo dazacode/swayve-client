@@ -35,6 +35,7 @@ import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
 import '../database/app_database.dart';
 import '../diagnostics/log.dart';
 import '../diagnostics/log_event.dart';
+import '../lyrics/lyrics_quality.dart';
 import '../models/installed_plugin.dart';
 import '../models/music_library.dart';
 import '../models/track.dart';
@@ -1801,6 +1802,686 @@ class PluginCatalog extends ChangeNotifier {
     return null;
   }
 
+  // ----------------------------------------------------------------- radio
+
+  /// Whether anything running can start a station at all.
+  ///
+  /// The declared-capability question, not the per-track one. A row still has
+  /// to say [Track.canSeedRadio] before the affordance is offered on it — see
+  /// that field for why the two are separate — but there is no point asking a
+  /// row anything when nothing in the app could act on the answer.
+  bool get canStartRadio => _plugins.active.any(
+    (entry) => entry.context.registeredRadioProviders.isNotEmpty,
+  );
+
+  /// Starts a station seeded by [seed].
+  ///
+  /// Asked of every running plugin that registered a [SwayveRadioProvider],
+  /// concurrently, and the first one that claims the seed wins. Nothing here
+  /// looks at which plugin published [seed]: an id another plugin minted is
+  /// opaque, a provider that does not recognise one answers `null` rather
+  /// than throwing — the SDK says so — and that null *is* the routing. Adding
+  /// an "only ask the owner" shortcut would be this class deciding on a
+  /// provider's behalf which seeds it can build a station from, which is
+  /// exactly the knowledge it does not have.
+  ///
+  /// [context] is what the seed was a row of — the album, playlist or artist
+  /// somebody was listening in — passed through untouched for a provider that
+  /// wants to steer the station with it. Null is ordinary and providers are
+  /// required to work without it.
+  ///
+  /// Failures are per plugin and never sink the call: one service being down
+  /// leaves the others free to answer, exactly as [search] does.
+  Future<PluginRadioOutcome> startRadio(Track seed, {String? context}) async {
+    final mediaId = seed.mediaId;
+    final id = mediaId == null ? null : SwayveMediaId.tryParse(mediaId);
+    if (id == null) return PluginRadioOutcome.empty;
+
+    final sources = _plugins.active
+        .where((e) => e.context.registeredRadioProviders.isNotEmpty)
+        .toList();
+    if (sources.isEmpty) return PluginRadioOutcome.empty;
+
+    final seededIn = context == null ? null : SwayveMediaId.tryParse(context);
+
+    final answers = await Future.wait([
+      for (final entry in sources) _startRadioOne(entry, id, seededIn),
+    ]);
+
+    final failures = <PluginFailure>[];
+    PluginRadio? started;
+    for (final answer in answers) {
+      if (answer.failure != null) {
+        failures.add(answer.failure!);
+        continue;
+      }
+      // First claim wins, and the loop still runs to the end so that a plugin
+      // which failed *after* the winner is still reported. A station that
+      // started is not a reason to hide that another source is broken.
+      started ??= answer.radio;
+    }
+    return PluginRadioOutcome(radio: started, failures: failures);
+  }
+
+  Future<_RadioAnswer> _startRadioOne(
+    ({InstalledPlugin plugin, PluginHostContext context}) entry,
+    SwayveMediaId seed,
+    SwayveMediaId? seededIn,
+  ) async {
+    final cancel = _Deadline();
+    try {
+      for (final provider in entry.context.registeredRadioProviders) {
+        final radio = await provider
+            .startRadio(seed, context: seededIn, cancel: cancel)
+            .timeout(SwayveTimeouts.operation);
+        if (radio != null) {
+          return _RadioAnswer(
+            radio: PluginRadio(
+              pluginId: entry.plugin.id,
+              pluginName: entry.plugin.name,
+              radio: radio,
+            ),
+          );
+        }
+      }
+      return const _RadioAnswer();
+    } on SwayvePluginUnsupportedException {
+      // "I cannot do this at all", from a plugin that registered the provider
+      // anyway. Not a failure worth putting on screen — it is the same answer
+      // as not having registered one, arriving a round trip later.
+      cancel.cancel();
+      return const _RadioAnswer();
+    } catch (error) {
+      cancel.cancel();
+      return _RadioAnswer(
+        failure: PluginFailure(
+          pluginId: entry.plugin.id,
+          pluginName: entry.plugin.name,
+          message: _describe(
+            error,
+            entry.plugin.name,
+            pluginId: entry.plugin.id,
+            operation: 'radio',
+          ),
+        ),
+      );
+    }
+  }
+
+  /// The next page of [radio], filed into the library.
+  ///
+  /// [cursor] is where the last page left off, and null asks for the first.
+  ///
+  /// ## The one thing worth getting right here
+  ///
+  /// A radio is endless by definition, so there is exactly one way a provider
+  /// can say it has run out: an empty page **with a null cursor**. An empty
+  /// page that still carries a cursor means "my upstream pages oddly, ask
+  /// again" — which happens for real, and routinely, when a service returns a
+  /// page whose every row turns out to be something this app cannot play and
+  /// the provider filters them all out. Reading that as the end of the
+  /// station is how radio appears to stop at random, so
+  /// [PluginRadioPage.hasMore] is defined by the cursor alone and never by
+  /// whether anything arrived.
+  Future<PluginRadioPage> radioTracks(
+    PluginRadio radio, {
+    String? cursor,
+  }) async {
+    final entry = _entryFor(radio.pluginId);
+    if (entry == null) return PluginRadioPage.ended;
+    final providers = entry.context.registeredRadioProviders;
+    if (providers.isEmpty) return PluginRadioPage.ended;
+
+    final cancel = _Deadline();
+    try {
+      final page = await providers.first
+          .radioTracks(
+            radio.radio,
+            SwayveBrowseRequest(limit: _browseLimit, cursor: cursor),
+            cancel: cancel,
+          )
+          .timeout(SwayveTimeouts.operation);
+
+      final found = [
+        for (final track in page.items)
+          (track: track, pluginId: entry.plugin.id),
+      ];
+      final ids = found.isEmpty ? const <String>[] : _file(found);
+      if (found.isNotEmpty) {
+        notifyListeners();
+        unawaited(_fillArtwork(found));
+      }
+      return PluginRadioPage(trackIds: ids, cursor: page.cursor);
+    } catch (error) {
+      cancel.cancel();
+      // A page that failed keeps the cursor it was asked with, so a retry asks
+      // for the same page rather than skipping it — the same contract the
+      // search and browse cursors work to. A null cursor here would end the
+      // station over one bad round trip.
+      return PluginRadioPage(
+        cursor: cursor,
+        failure: PluginFailure(
+          pluginId: entry.plugin.id,
+          pluginName: entry.plugin.name,
+          message: _describe(
+            error,
+            entry.plugin.name,
+            pluginId: entry.plugin.id,
+            operation: 'radio page',
+          ),
+        ),
+      );
+    }
+  }
+
+  /// Tracks related to [track], most related first, filed into the library.
+  ///
+  /// Not a station and deliberately not paged: this is the "more like this"
+  /// shelf, a finite answer given in one call. Asked of every plugin that
+  /// registered a [SwayveRadioProvider], for the reason [startRadio] gives.
+  Future<PluginSearchOutcome> related(Track track) async {
+    final mediaId = track.mediaId;
+    final id = mediaId == null ? null : SwayveMediaId.tryParse(mediaId);
+    if (id == null) return PluginSearchOutcome.empty;
+
+    final sources = _plugins.active
+        .where((e) => e.context.registeredRadioProviders.isNotEmpty)
+        .toList();
+    if (sources.isEmpty) return PluginSearchOutcome.empty;
+
+    final answers = await Future.wait([
+      for (final entry in sources) _relatedOne(entry, id),
+    ]);
+
+    final failures = <PluginFailure>[];
+    final found = <({SwayveTrack track, String pluginId})>[];
+    var partial = false;
+    for (final answer in answers) {
+      if (answer.failure != null) {
+        failures.add(answer.failure!);
+        partial = true;
+        continue;
+      }
+      for (final item in answer.tracks) {
+        found.add((track: item, pluginId: answer.pluginId));
+      }
+    }
+
+    final ids = _file(found);
+    notifyListeners();
+    unawaited(_fillArtwork(found));
+    return PluginSearchOutcome(
+      trackIds: ids,
+      failures: failures,
+      partial: partial,
+    );
+  }
+
+  Future<_PluginAnswer> _relatedOne(
+    ({InstalledPlugin plugin, PluginHostContext context}) entry,
+    SwayveMediaId id,
+  ) async {
+    final cancel = _Deadline();
+    try {
+      final tracks = <SwayveTrack>[];
+      for (final provider in entry.context.registeredRadioProviders) {
+        tracks.addAll(
+          await provider
+              .related(id, cancel: cancel)
+              .timeout(SwayveTimeouts.operation),
+        );
+      }
+      return _PluginAnswer(
+        pluginId: entry.plugin.id,
+        tracks: tracks,
+        cursors: const [],
+        partial: false,
+      );
+    } on SwayvePluginUnsupportedException {
+      return _PluginAnswer(
+        pluginId: entry.plugin.id,
+        tracks: const [],
+        cursors: const [],
+        partial: false,
+      );
+    } catch (error) {
+      cancel.cancel();
+      return _PluginAnswer.failed(
+        pluginId: entry.plugin.id,
+        failure: PluginFailure(
+          pluginId: entry.plugin.id,
+          pluginName: entry.plugin.name,
+          message: _describe(
+            error,
+            entry.plugin.name,
+            pluginId: entry.plugin.id,
+            operation: 'related',
+          ),
+        ),
+      );
+    }
+  }
+
+  // ------------------------------------------------------------- playlists
+
+  /// Every running plugin that publishes playlists, by id.
+  ///
+  /// The runtime fact rather than the declared one, exactly as [canBrowse]
+  /// and `_abilityOf` read it: a manifest can claim `playlist_read` and
+  /// register nothing, and what predicts the answer to asking is whether a
+  /// provider is actually there.
+  List<String> get playlistPluginIds => [
+    for (final entry in _plugins.active)
+      if (entry.context.registeredPlaylistProviders.isNotEmpty) entry.plugin.id,
+  ];
+
+  /// What [pluginId] has published so far. Empty until [loadPlaylists] has
+  /// answered, and for a plugin with no playlists to publish.
+  List<SwayvePlaylist> playlistsFor(String pluginId) =>
+      _playlists[pluginId]?.items ?? const [];
+
+  /// Whether a page of [pluginId]'s playlists is being fetched right now.
+  bool isLoadingPlaylists(String pluginId) =>
+      _playlists[pluginId]?.loading ?? false;
+
+  /// Whether [pluginId] has another page of playlists to give.
+  bool hasMorePlaylists(String pluginId) =>
+      _playlists[pluginId]?.hasMore ?? false;
+
+  /// Why [pluginId]'s playlists could not be read, when they could not be.
+  PluginFailure? playlistsFailure(String pluginId) =>
+      _playlists[pluginId]?.failure;
+
+  /// Whether [pluginId] answered "sign in first" rather than failing.
+  ///
+  /// Its own question rather than a shape of [playlistsFailure], because the
+  /// two want different things on screen: one is a sentence and a Try again
+  /// button, the other is a sign-in prompt. Only a *personal* listing throws
+  /// this — a service's own curated playlists are public and answer perfectly
+  /// well signed out, which is why nothing in this surface waits to be signed
+  /// in before it will ask.
+  bool playlistsNeedAuth(String pluginId) =>
+      _playlists[pluginId]?.needsAuth ?? false;
+
+  /// Fills [pluginId]'s playlist shelf, if it has not already this session.
+  ///
+  /// Idempotent per session and clearing its own mark on failure, the same
+  /// contract [browse] works to and for the same reasons.
+  Future<void> loadPlaylists(String pluginId) =>
+      _loadPlaylists(pluginId, more: false);
+
+  /// Takes the next page of [pluginId]'s playlists.
+  Future<void> loadMorePlaylists(String pluginId) =>
+      _loadPlaylists(pluginId, more: true);
+
+  Future<void> _loadPlaylists(String pluginId, {required bool more}) async {
+    final entry = _entryFor(pluginId);
+    if (entry == null) return;
+
+    final providers = entry.context.registeredPlaylistProviders;
+    final state = _playlists.putIfAbsent(pluginId, _PlaylistShelf.new);
+    if (state.loading) return;
+    if (more ? !state.hasMore : state.asked) return;
+    if (providers.isEmpty) {
+      state.asked = true;
+      return;
+    }
+
+    state
+      ..loading = true
+      ..asked = true
+      ..failure = null
+      ..needsAuth = false;
+    // Deferred for the reason spelled out in `_browse`: this is called from a
+    // screen's `initState`, and a synchronous notification there throws.
+    scheduleMicrotask(notifyListeners);
+
+    final cancel = _Deadline();
+    final fetched = <SwayvePlaylist>[];
+    PluginFailure? failure;
+    var needsAuth = false;
+    String? next;
+
+    try {
+      final page = await providers.first
+          .playlists(
+            SwayveBrowseRequest(
+              limit: _browseLimit,
+              cursor: more ? state.cursor : null,
+            ),
+            cancel: cancel,
+          )
+          .timeout(SwayveTimeouts.operation);
+      fetched.addAll(page.items);
+      next = page.cursor;
+    } on SwayvePluginAuthRequiredException catch (error) {
+      // The one failure this surface handles rather than merely reports. A
+      // provider whose playlist listing is the signed-in user's own says so
+      // here, and the screen offers a sign-in instead of an error.
+      cancel.cancel();
+      needsAuth = true;
+      failure = PluginFailure(
+        pluginId: entry.plugin.id,
+        pluginName: entry.plugin.name,
+        message: _describe(
+          error,
+          entry.plugin.name,
+          pluginId: entry.plugin.id,
+          operation: 'playlists',
+        ),
+      );
+    } catch (error) {
+      cancel.cancel();
+      failure = PluginFailure(
+        pluginId: entry.plugin.id,
+        pluginName: entry.plugin.name,
+        message: _describe(
+          error,
+          entry.plugin.name,
+          pluginId: entry.plugin.id,
+          operation: 'playlists',
+        ),
+      );
+    }
+
+    state
+      ..loading = false
+      ..failure = failure
+      ..needsAuth = needsAuth
+      ..asked = failure == null
+      ..cursor = failure == null ? next : state.cursor;
+    if (fetched.isNotEmpty) {
+      state.items = more ? [...state.items, ...fetched] : fetched;
+    }
+    notifyListeners();
+  }
+
+  /// The ids of the tracks in [playlistMediaId], in playlist order, once
+  /// [openPlaylist] has answered.
+  List<String> playlistTrackIds(String playlistMediaId) =>
+      _playlistTracks[playlistMediaId]?.trackIds ?? const [];
+
+  /// Whether [playlistMediaId]'s listing is being fetched right now.
+  bool isOpeningPlaylist(String playlistMediaId) =>
+      _playlistTracks[playlistMediaId]?.loading ?? false;
+
+  /// Whether [playlistMediaId] has another page of tracks to give.
+  bool hasMorePlaylistTracks(String playlistMediaId) =>
+      _playlistTracks[playlistMediaId]?.hasMore ?? false;
+
+  /// Why [playlistMediaId] could not be read, when it could not be.
+  PluginFailure? playlistTracksFailure(String playlistMediaId) =>
+      _playlistTracks[playlistMediaId]?.failure;
+
+  /// Whether [playlistMediaId] answered "sign in first". See
+  /// [playlistsNeedAuth].
+  bool playlistTracksNeedAuth(String playlistMediaId) =>
+      _playlistTracks[playlistMediaId]?.needsAuth ?? false;
+
+  /// Fetches a playlist's tracks from the plugin that published it.
+  Future<void> openPlaylist(String playlistMediaId) =>
+      _loadPlaylistTracks(playlistMediaId, more: false);
+
+  /// Takes the next page of [playlistMediaId]'s tracks.
+  Future<void> loadMorePlaylistTracks(String playlistMediaId) =>
+      _loadPlaylistTracks(playlistMediaId, more: true);
+
+  Future<void> _loadPlaylistTracks(
+    String playlistMediaId, {
+    required bool more,
+  }) async {
+    final id = SwayveMediaId.tryParse(playlistMediaId);
+    if (id == null) return;
+    final entry = _entryFor(id.pluginId);
+    if (entry == null) return;
+
+    final providers = entry.context.registeredPlaylistProviders;
+    final state = _playlistTracks.putIfAbsent(
+      playlistMediaId,
+      _PlaylistTracks.new,
+    );
+    if (state.loading) return;
+    if (more ? !state.hasMore : state.asked) return;
+    if (providers.isEmpty) {
+      state.asked = true;
+      return;
+    }
+
+    state
+      ..loading = true
+      ..asked = true
+      ..failure = null
+      ..needsAuth = false;
+    scheduleMicrotask(notifyListeners);
+
+    final cancel = _Deadline();
+    final found = <({SwayveTrack track, String pluginId})>[];
+    PluginFailure? failure;
+    var needsAuth = false;
+    String? next;
+
+    try {
+      final page = await providers.first
+          .playlistTracks(
+            id,
+            SwayveBrowseRequest(
+              limit: _browseLimit,
+              cursor: more ? state.cursor : null,
+            ),
+            cancel: cancel,
+          )
+          .timeout(SwayveTimeouts.operation);
+      for (final track in page.items) {
+        found.add((track: track, pluginId: entry.plugin.id));
+      }
+      next = page.cursor;
+    } on SwayvePluginAuthRequiredException catch (error) {
+      cancel.cancel();
+      needsAuth = true;
+      failure = PluginFailure(
+        pluginId: entry.plugin.id,
+        pluginName: entry.plugin.name,
+        message: _describe(
+          error,
+          entry.plugin.name,
+          pluginId: entry.plugin.id,
+          operation: 'playlist',
+        ),
+      );
+    } catch (error) {
+      cancel.cancel();
+      failure = PluginFailure(
+        pluginId: entry.plugin.id,
+        pluginName: entry.plugin.name,
+        message: _describe(
+          error,
+          entry.plugin.name,
+          pluginId: entry.plugin.id,
+          operation: 'playlist',
+        ),
+      );
+    }
+
+    state
+      ..loading = false
+      ..failure = failure
+      ..needsAuth = needsAuth
+      ..asked = failure == null
+      ..cursor = failure == null ? next : state.cursor;
+
+    if (found.isNotEmpty) {
+      final ids = _file(found);
+      state.trackIds = more ? [...state.trackIds, ...ids] : ids;
+    }
+    notifyListeners();
+    if (found.isNotEmpty) unawaited(_fillArtwork(found));
+  }
+
+  // ---------------------------------------------------------------- lyrics
+
+  /// Whether anything running can answer for a lyric.
+  bool get canFetchLyrics => _plugins.active.any(
+    (entry) => entry.context.registeredLyricsProviders.isNotEmpty,
+  );
+
+  /// The best lyric any running plugin has for [track], or null when none
+  /// has one.
+  ///
+  /// Asked of **every** plugin declaring `lyrics`, not only the one that
+  /// published the song, and that is the capability's design rather than a
+  /// convenience here: the SDK widened this call to take a whole
+  /// [SwayveTrack] precisely because a lyrics service holds no music and a
+  /// media id another plugin minted means nothing to it. What it can work
+  /// from is the recording, so that is what it is handed — see
+  /// [trackToPluginTrack].
+  ///
+  /// The answers are ranked rather than raced. First-to-answer is the wrong
+  /// rule here for the same reason it is wrong anywhere the answers differ in
+  /// kind: a plain lyric that arrived in 40ms is not better than a word-timed
+  /// one that took 400. See `lyrics_quality.dart`, which is the one place
+  /// that ordering is written down, and which is also what `LyricsService`
+  /// ranks LRCLIB against these with.
+  Future<PluginLyrics?> lyricsFor(Track track) async {
+    final sources = _plugins.active
+        .where((e) => e.context.registeredLyricsProviders.isNotEmpty)
+        .toList();
+    if (sources.isEmpty) return null;
+
+    final answers = await Future.wait([
+      for (final entry in sources) _lyricsFromOne(entry, track),
+    ]);
+
+    PluginLyrics? best;
+    for (final answer in answers) {
+      if (answer == null) continue;
+      // Strictly better, never merely equal — so a tie leaves the earlier
+      // provider's answer standing rather than the last one iterated.
+      if (best == null || lyricsBeat(answer.lyrics, best.lyrics)) {
+        best = answer;
+      }
+    }
+    return best;
+  }
+
+  Future<PluginLyrics?> _lyricsFromOne(
+    ({InstalledPlugin plugin, PluginHostContext context}) entry,
+    Track track,
+  ) async {
+    final described = trackToPluginTrack(track, localPluginId: entry.plugin.id);
+    final cancel = _Deadline();
+    try {
+      PluginLyrics? best;
+      for (final provider in entry.context.registeredLyricsProviders) {
+        final lyrics = await provider
+            .lyrics(described, cancel: cancel)
+            .timeout(SwayveTimeouts.operation);
+        if (lyrics == null) continue;
+        final candidate = PluginLyrics(
+          pluginId: entry.plugin.id,
+          pluginName: entry.plugin.name,
+          lyrics: lyrics,
+        );
+        if (best == null || lyricsBeat(lyrics, best.lyrics)) best = candidate;
+      }
+      return best;
+    } catch (error) {
+      cancel.cancel();
+      // Logged and dropped rather than reported. A lyric is decoration on a
+      // screen whose job is to play a song, and there is always another
+      // source — the built-in ones included — with its own answer to give.
+      _describe(
+        error,
+        entry.plugin.name,
+        pluginId: entry.plugin.id,
+        operation: 'lyrics',
+      );
+      return null;
+    }
+  }
+
+  // --------------------------------------------------------------- visuals
+
+  /// Whether anything running can put a moving picture behind a song.
+  bool get canFetchVisuals => _plugins.active.any(
+    (entry) => entry.context.registeredVisualsProviders.isNotEmpty,
+  );
+
+  /// A visual to play behind [track], or null when nothing has one.
+  ///
+  /// Asked of every plugin declaring `visuals`, for exactly the reason
+  /// [lyricsFor] is: the service holding a music video is very often not the
+  /// service the audio is coming from, so the provider is handed the
+  /// recording rather than an id it could not read.
+  ///
+  /// First non-null wins. Unlike a lyric there is nothing to rank — a video
+  /// and a motion cover are different kinds of thing rather than better and
+  /// worse versions of one, and the SDK already asks a provider to answer
+  /// null rather than offer a near miss.
+  ///
+  /// Cached for the session under the same staleness idiom [resolve] uses,
+  /// and for the same reason: a visual is a media address the now-playing
+  /// screen will ask for again every time somebody opens it.
+  Future<SwayveVisual?> visualFor(Track track) async {
+    final key = track.mediaId ?? track.id;
+    final cached = _visuals[key];
+    if (cached != null && !cached.isStale) return cached.visual;
+
+    final sources = _plugins.active
+        .where((e) => e.context.registeredVisualsProviders.isNotEmpty)
+        .toList();
+    if (sources.isEmpty) return null;
+
+    final answers = await Future.wait([
+      for (final entry in sources) _visualFromOne(entry, track),
+    ]);
+    for (final answer in answers) {
+      if (answer == null) continue;
+      _visuals[key] = _CachedVisual(answer);
+      return answer;
+    }
+    // The negative answer is cached too, and on purpose: most recordings have
+    // no video anywhere, and without this every visit to the now-playing
+    // screen would ask every visuals plugin about the same song again.
+    _visuals[key] = _CachedVisual(null);
+    return null;
+  }
+
+  Future<SwayveVisual?> _visualFromOne(
+    ({InstalledPlugin plugin, PluginHostContext context}) entry,
+    Track track,
+  ) async {
+    final described = trackToPluginTrack(track, localPluginId: entry.plugin.id);
+    final cancel = _Deadline();
+    try {
+      for (final provider in entry.context.registeredVisualsProviders) {
+        final visual = await provider
+            .visual(described, cancel: cancel)
+            .timeout(SwayveTimeouts.operation);
+        if (visual != null) return visual;
+      }
+      return null;
+    } catch (error) {
+      cancel.cancel();
+      _describe(
+        error,
+        entry.plugin.name,
+        pluginId: entry.plugin.id,
+        operation: 'visual',
+      );
+      return null;
+    }
+  }
+
+  /// What each plugin has published as a playlist shelf, by plugin id.
+  final Map<String, _PlaylistShelf> _playlists = {};
+
+  /// How far through one playlist's tracks this session has read, keyed by the
+  /// playlist's own media id.
+  final Map<String, _PlaylistTracks> _playlistTracks = {};
+
+  /// The last visual answered for a media id, and when it goes stale.
+  final Map<String, _CachedVisual> _visuals = {};
+
   // -------------------------------------------------------------- playback
 
   /// Resolves [track] to something that can be played.
@@ -2179,6 +2860,163 @@ class _LikedSync {
   List<String> trackIds = [];
 
   bool get hasMore => cursor != null;
+}
+
+/// A station a plugin minted, and which plugin to keep asking.
+///
+/// The plugin id is carried beside the [SwayveRadio] rather than dug back out
+/// of the station id, because the two are not required to agree: a provider
+/// may mint a station id in whatever namespace it likes, and the only
+/// guaranteed answer to "who do I hand this back to" is "whoever answered
+/// `startRadio`".
+class PluginRadio {
+  const PluginRadio({
+    required this.pluginId,
+    required this.pluginName,
+    required this.radio,
+  });
+
+  final String pluginId;
+
+  /// The plugin's display name, for a queue heading that says where the music
+  /// is coming from.
+  final String pluginName;
+
+  final SwayveRadio radio;
+
+  /// What to call the station.
+  ///
+  /// The provider's own name for it when it gave one, and null otherwise —
+  /// at which point the caller phrases it. That split is the SDK's: a host
+  /// has the seed too and can name a station in the reader's own language,
+  /// which a plugin cannot.
+  String? get title => radio.title;
+}
+
+/// The result of asking every plugin to start a station.
+class PluginRadioOutcome {
+  const PluginRadioOutcome({this.radio, this.failures = const []});
+
+  static const empty = PluginRadioOutcome();
+
+  /// The station that started, or null when nothing could seed one. Null is
+  /// an ordinary answer and not a failure — see [failures] for that.
+  final PluginRadio? radio;
+
+  /// The plugins that could not answer. Empty is the ordinary case, and a
+  /// non-empty list alongside a non-null [radio] is perfectly possible.
+  final List<PluginFailure> failures;
+}
+
+/// One page of a station.
+class PluginRadioPage {
+  const PluginRadioPage({
+    this.trackIds = const [],
+    this.cursor,
+    this.failure,
+  });
+
+  /// The station has run dry. The *only* way that is said — see
+  /// [PluginCatalog.radioTracks].
+  static const ended = PluginRadioPage();
+
+  /// The ids of this page's tracks, in the order the provider gave them.
+  final List<String> trackIds;
+
+  /// Where to carry on from, and null once there is genuinely no more.
+  final String? cursor;
+
+  /// Why this page could not be read, when it could not be.
+  final PluginFailure? failure;
+
+  /// Whether to ask again.
+  ///
+  /// Defined by the cursor and by nothing else. An empty page carrying a
+  /// cursor is a provider saying "my upstream pages oddly, ask again", which
+  /// is a thing that really happens — a page whose every row was filtered out
+  /// — and reading it as the end is how a station stops for no reason.
+  bool get hasMore => cursor != null;
+}
+
+/// A lyric one plugin answered with, and who answered.
+class PluginLyrics {
+  const PluginLyrics({
+    required this.pluginId,
+    required this.pluginName,
+    required this.lyrics,
+  });
+
+  final String pluginId;
+  final String pluginName;
+
+  /// Everything the provider published, unaltered — including
+  /// [SwayveLyrics.words], which nothing draws yet and which is carried
+  /// through rather than dropped so that the surface which will draw it does
+  /// not have to re-fetch every lyric in the library to get it back.
+  final SwayveLyrics lyrics;
+}
+
+/// What one plugin has published as playlists this session.
+class _PlaylistShelf {
+  bool loading = false;
+
+  /// Whether a first page has been asked for and not since failed.
+  bool asked = false;
+
+  List<SwayvePlaylist> items = const [];
+
+  /// The continuation token, and null once the shelf has ended.
+  String? cursor;
+
+  PluginFailure? failure;
+
+  /// Whether the last attempt was refused for want of a session rather than
+  /// having failed. See [PluginCatalog.playlistsNeedAuth].
+  bool needsAuth = false;
+
+  bool get hasMore => cursor != null;
+}
+
+/// How far through one playlist's tracks this session has read.
+class _PlaylistTracks {
+  bool loading = false;
+  bool asked = false;
+  List<String> trackIds = [];
+  String? cursor;
+  PluginFailure? failure;
+  bool needsAuth = false;
+
+  bool get hasMore => cursor != null;
+}
+
+/// One plugin's answer to `startRadio`, with the failure already described.
+class _RadioAnswer {
+  const _RadioAnswer({this.radio, this.failure});
+
+  final PluginRadio? radio;
+  final PluginFailure? failure;
+}
+
+/// A visual, and when to stop believing its address.
+///
+/// The same shape as [_CachedSource] below, and kept apart from it because the
+/// two expire on different information: a `SwayvePlayableSource` states its
+/// own lifetime and a [SwayveVisual] does not, so this has to pick one. Ten
+/// minutes is long enough that opening and closing the now-playing screen
+/// costs nothing, and short enough that a signed CDN address which typically
+/// lives about an hour has not gone bad underneath it.
+///
+/// A null [visual] is a real cached answer — "nobody has a video for this" —
+/// which is the common case and the one most worth not re-asking about.
+class _CachedVisual {
+  _CachedVisual(this.visual) : _until = DateTime.now().add(_ttl);
+
+  static const _ttl = Duration(minutes: 10);
+
+  final SwayveVisual? visual;
+  final DateTime _until;
+
+  bool get isStale => !DateTime.now().isBefore(_until);
 }
 
 class _CachedSource {

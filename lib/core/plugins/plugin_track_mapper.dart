@@ -99,6 +99,18 @@ Track pluginTrackToTrack(
     // such distinction files everything it has as ordinary music, which is what
     // a source with one catalogue actually has.
     isVideo: source.kind == SwayveTrackKind.video,
+    // Restated by the provider every time it describes the song, like the two
+    // above and for the same reason: this is the service's own current answer
+    // about its own catalogue, not something this device learned once. A
+    // recording that has since acquired enough neighbours to seed a station
+    // has to be able to start offering one, and one whose station the service
+    // has stopped generating has to be able to stop.
+    //
+    // Not merged with `existing` either. A `false` that cannot overwrite a
+    // `true` is an affordance that stays on a row forever after the one page
+    // that happened to claim it, and fails when tapped — which is the exact
+    // failure `SwayveTrack.canSeedRadio` exists to prevent.
+    canSeedRadio: source.canSeedRadio,
     title: source.title,
     // Empty when the source credited nobody, never a placeholder.
     //
@@ -274,6 +286,53 @@ AlternateNames pluginAlternateNames(SwayveTrack source) {
       if (romanizedAlbum != null) 'romanizedAlbum': NameOrigin.source,
       if (translatedAlbum != null) 'translatedAlbum': NameOrigin.source,
     },
+  );
+}
+
+/// One of this app's rows, described the way the SDK describes a recording.
+///
+/// The mapping [pluginTrackToTrack] runs the other way, and this one exists
+/// for a narrower reason than that one does. Two capabilities — `lyrics` and
+/// `visuals` — take a whole [SwayveTrack] rather than a [SwayveMediaId],
+/// because the plugin answering them is very often not the plugin that
+/// published the song: a lyrics service holds no music at all, and a
+/// [SwayveMediaId] another plugin minted is opaque by design. What those
+/// providers can work from is the recording — a title, a credit, a running
+/// time — and this is where a row becomes one.
+///
+/// It is deliberately lossy, and only in the direction that is safe to lose.
+/// Everything omitted is either device-local knowledge no provider has any
+/// business receiving (the downloaded file, its size, the play count, the
+/// like) or a claim this app cannot make on the service's behalf
+/// ([SwayveTrack.canSeedRadio], which is the *provider's* answer about its own
+/// catalogue and would be a lie coming from here). A song off a disk maps
+/// perfectly well: [SwayveMediaId] takes a plugin id, so a local row is
+/// described under the [localPluginId] the caller gives it, which is the
+/// asking plugin's own — the provider is being handed a description to match
+/// against, not an id to look up, and the SDK says so in as many words.
+SwayveTrack trackToPluginTrack(Track track, {required String localPluginId}) {
+  final existing = track.mediaId == null
+      ? null
+      : SwayveMediaId.tryParse(track.mediaId!);
+  final artist = track.artist.trim();
+  final album = track.album.trim();
+  return SwayveTrack(
+    // The song's own media id where it has one, so a provider that *is* this
+    // track's source can read it and ignore the rest. A local file has none,
+    // and gets one minted under the asking plugin's namespace rather than a
+    // fabricated id in somebody else's — a media id is a claim about who
+    // minted it, and minting one in another plugin's name is the one thing
+    // that would make this dishonest rather than merely partial.
+    id: existing ?? SwayveMediaId(localPluginId, track.id),
+    title: track.title,
+    artists: artist.isEmpty ? const [] : [SwayveArtistRef(name: artist)],
+    album: album.isEmpty ? null : SwayveAlbumRef(title: album),
+    duration: track.duration == Duration.zero ? null : track.duration,
+    trackNumber: track.trackNumber,
+    discNumber: track.discNumber,
+    year: track.year,
+    explicit: track.explicit,
+    kind: track.isVideo ? SwayveTrackKind.video : SwayveTrackKind.song,
   );
 }
 

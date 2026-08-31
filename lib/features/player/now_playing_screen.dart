@@ -344,9 +344,9 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     if (pluginId == null) return false;
     return PluginHostContext.supportedEmbedsHere().isNotEmpty &&
         context.read<PluginManager>().declaresCapability(
-              pluginId,
-              SwayveCapability.webview,
-            );
+          pluginId,
+          SwayveCapability.webview,
+        );
   }
 
   /// Switches between the record, the lyrics and the visualiser.
@@ -536,7 +536,9 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     BuildContext context,
     Track track,
   ) async {
-    final matches = await context.read<LyricsService>().searchGeniusMatches(track);
+    final matches = await context.read<LyricsService>().searchGeniusMatches(
+      track,
+    );
     if (!context.mounted) return;
 
     if (matches.isEmpty) {
@@ -560,8 +562,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   }
 
   Future<void> _useGeniusMatch(Track track, GeniusMatch match) async {
-    final outcome =
-        await context.read<LyricsService>().useGeniusMatch(track, match);
+    final outcome = await context.read<LyricsService>().useGeniusMatch(
+      track,
+      match,
+    );
     if (!mounted) return;
     setState(() {
       _lyrics = outcome;
@@ -605,8 +609,9 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     // Selected rather than watched: this screen otherwise has no reason to
     // rebuild over an equaliser edit or any other `SoundController` change,
     // only over this one fact.
-    final levelsSupported =
-        context.select<SoundController, bool>((s) => s.levelsSupported);
+    final levelsSupported = context.select<SoundController, bool>(
+      (s) => s.levelsSupported,
+    );
     _syncLevelEnvelope(levelsSupported && _stage == _Stage.visualizer);
 
     if (_stage == _Stage.visualizer) {
@@ -671,8 +676,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     // at a phone's tighter landscape height — see its own `compact` switch.
     final landscape = media.width > media.height;
     final wide = landscape
-        ? breakpoint.isAtLeastMedium && media.width >= NowPlayingScreen._landscapeFloor
-        : breakpoint.isAtLeastExpanded && media.height >= NowPlayingScreen._wideFloor;
+        ? breakpoint.isAtLeastMedium &&
+              media.width >= NowPlayingScreen._landscapeFloor
+        : breakpoint.isAtLeastExpanded &&
+              media.height >= NowPlayingScreen._wideFloor;
     final column = wide
         ? math.min(media.width, Layout.maxContentWidth(breakpoint))
         : math.min(media.width, NowPlayingScreen._column);
@@ -718,8 +725,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                             column - gutter * 2,
                             HeroArtwork.disc.ceiling,
                           );
-                          final coverFloor =
-                              math.min(HeroArtwork.disc.floor, coverCap);
+                          final coverFloor = math.min(
+                            HeroArtwork.disc.floor,
+                            coverCap,
+                          );
 
                           // Sized here rather than from the screen, because
                           // this is the only place that knows how much page is
@@ -850,6 +859,13 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
             icon: Icons.smart_display_rounded,
             onPressed: () => unawaited(_watch(track)),
           ),
+        if (track.canSeedRadio && context.read<PluginCatalog>().canStartRadio)
+          AdaptiveAction(
+            label: 'Start radio',
+            subtitle: 'Keep playing songs like this one',
+            icon: Icons.radio_rounded,
+            onPressed: () => unawaited(_startRadio(context, track)),
+          ),
         // Absent wherever the native level tap hasn't been ported — see
         // `SoundController.levelsSupported` — the same "no row that would only
         // ever say no" reasoning as the video above.
@@ -869,8 +885,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           label: player.sleepAt == null
               ? 'Sleep timer'
               : 'Sleep timer — stops in '
-                  '${formatDuration(player.sleepRemaining!)}',
-          subtitle: player.sleepAt == null ? 'Stop playing after a while' : null,
+                    '${formatDuration(player.sleepRemaining!)}',
+          subtitle: player.sleepAt == null
+              ? 'Stop playing after a while'
+              : null,
           icon: Icons.bedtime_rounded,
           onPressed: () => showSleepTimerSheet(context, player),
         ),
@@ -892,6 +910,32 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           ),
       ],
     );
+  }
+
+  Future<void> _startRadio(BuildContext context, Track seed) async {
+    final catalog = context.read<PluginCatalog>();
+    final library = context.read<LibraryStore>();
+    final outcome = await catalog.startRadio(seed, context: seed.albumId);
+    final radio = outcome.radio;
+    if (radio == null || !context.mounted) {
+      if (context.mounted) showAppMessage(context, 'Radio is unavailable.');
+      return;
+    }
+    final page = await catalog.radioTracks(radio);
+    if (!context.mounted) return;
+    final tracks = [
+      seed,
+      for (final id in page.trackIds) ?library.trackById(id),
+    ];
+    if (tracks.length == 1) {
+      showAppMessage(context, 'Radio could not find any playable songs.');
+      return;
+    }
+    await context.read<PlayerController>().playAll(
+      tracks,
+      queueTitle: radio.title ?? '${seed.title} Radio',
+    );
+    if (context.mounted) Navigator.of(context).pop();
   }
 
   Future<void> _copyLink(BuildContext context, String url) async {
@@ -1134,8 +1178,10 @@ class _WidePoster extends StatelessWidget {
           HeroArtwork.disc.floor,
           math.min(HeroArtwork.disc.ceiling, constraints.maxHeight * 0.82),
         );
-        final cover =
-            (available * 0.46).clamp(HeroArtwork.disc.floor, coverCeiling);
+        final cover = (available * 0.46).clamp(
+          HeroArtwork.disc.floor,
+          coverCeiling,
+        );
         final infoWidth = math.max(available - cover - _coverSpan, 0.0);
 
         final compact = constraints.maxHeight < _compactHeight;
@@ -1147,8 +1193,9 @@ class _WidePoster extends StatelessWidget {
         // rebuilds when playback starts or stops — the screen above selects
         // only the current track — so without this the cover would settle when
         // the song was paused and then stay settled through the next one.
-        final playing =
-            context.select<PlayerController, bool>((p) => p.isPlaying);
+        final playing = context.select<PlayerController, bool>(
+          (p) => p.isPlaying,
+        );
 
         // The same scroll treatment the phone composition has, and for the
         // same reason: the parts of this spread that can grow — type scaled to
@@ -1426,10 +1473,7 @@ class _Cover extends StatelessWidget {
 /// from the page edge across the gutter, which is the part of the gesture that
 /// tells you what you are dragging towards before you have committed to it.
 class _RecordCarousel extends StatefulWidget {
-  const _RecordCarousel({
-    required this.player,
-    required this.size,
-  });
+  const _RecordCarousel({required this.player, required this.size});
 
   final PlayerController player;
 
@@ -1513,9 +1557,7 @@ class _RecordCarouselState extends State<_RecordCarousel> {
   Widget build(BuildContext context) {
     // Watched rather than read: this widget is *about* which song is playing,
     // so the two facts it draws are the two it subscribes to.
-    final queue = context.select<PlayerController, List<Track>>(
-      (p) => p.queue,
-    );
+    final queue = context.select<PlayerController, List<Track>>((p) => p.queue);
     final index = context.select<PlayerController, int>((p) => p.index);
     final playing = context.select<PlayerController, bool>((p) => p.isPlaying);
 
@@ -1680,8 +1722,9 @@ class _Identity extends StatelessWidget {
                 const SizedBox(height: PlayerRhythm.titleToArtist),
                 Text(
                   track.artist,
-                  style: AppType.title
-                      .copyWith(color: PosterSurface.inkSoftOf(context)),
+                  style: AppType.title.copyWith(
+                    color: PosterSurface.inkSoftOf(context),
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1728,8 +1771,9 @@ class _LikeGlyph extends StatelessWidget {
     // of this song that happens to be in the queue and the one filed elsewhere
     // in the library are the same like. Answered from the store's own index,
     // which is one lookup rather than a walk of the liked list.
-    final liked =
-        context.select<LibraryStore, bool>((s) => s.isLikedHash(track.hash));
+    final liked = context.select<LibraryStore, bool>(
+      (s) => s.isLikedHash(track.hash),
+    );
 
     return _Glyph(
       // Filled or hollow, never a colour change alone — which is also what
@@ -1862,8 +1906,9 @@ class _SeekLineState extends State<_SeekLine> {
     // WCAG sets for something that is not text, against this record's own
     // field.
     final inkFaint = PosterSurface.inkFaintOf(context);
-    final figures =
-        AppType.monoSmall.copyWith(color: PosterSurface.inkSoftOf(context));
+    final figures = AppType.monoSmall.copyWith(
+      color: PosterSurface.inkSoftOf(context),
+    );
 
     return StreamBuilder<Duration>(
       stream: widget.player.positionStream,
@@ -1879,7 +1924,8 @@ class _SeekLineState extends State<_SeekLine> {
         // back at the old position before the controller's own held target
         // arrives on the next tick.
         final settledMs = _held.resolve(streamed.inMilliseconds.toDouble());
-        final fraction = _dragFraction ??
+        final fraction =
+            _dragFraction ??
             (totalMs <= 0 ? 0.0 : (settledMs / totalMs).clamp(0.0, 1.0));
         final held = _dragFraction != null;
         final position = _dragFraction == null
@@ -1909,25 +1955,30 @@ class _SeekLineState extends State<_SeekLine> {
               // node exists for.
               increasedValue: totalMs <= 0
                   ? null
-                  : _nudgedLabel(const Duration(seconds: 10), position, duration),
+                  : _nudgedLabel(
+                      const Duration(seconds: 10),
+                      position,
+                      duration,
+                    ),
               decreasedValue: totalMs <= 0
                   ? null
-                  : _nudgedLabel(const Duration(seconds: -10), position, duration),
+                  : _nudgedLabel(
+                      const Duration(seconds: -10),
+                      position,
+                      duration,
+                    ),
               excludeSemantics: true,
               onIncrease: totalMs <= 0
                   ? null
-                  : () => _nudge(
-                        const Duration(seconds: 10),
-                        position,
-                        duration,
-                      ),
+                  : () =>
+                        _nudge(const Duration(seconds: 10), position, duration),
               onDecrease: totalMs <= 0
                   ? null
                   : () => _nudge(
-                        const Duration(seconds: -10),
-                        position,
-                        duration,
-                      ),
+                      const Duration(seconds: -10),
+                      position,
+                      duration,
+                    ),
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 // On the way *up*, not on the way down. A drag that begins
@@ -1942,9 +1993,9 @@ class _SeekLineState extends State<_SeekLine> {
                 onTapUp: totalMs <= 0
                     ? null
                     : (details) => _seekTo(
-                          _fractionAt(details.localPosition.dx),
-                          duration,
-                        ),
+                        _fractionAt(details.localPosition.dx),
+                        duration,
+                      ),
                 onHorizontalDragStart: totalMs <= 0
                     ? null
                     : (details) {
@@ -1954,16 +2005,18 @@ class _SeekLineState extends State<_SeekLine> {
                         // audio engine to answer.
                         Haptics.tap();
                         setState(
-                          () => _dragFraction =
-                              _fractionAt(details.localPosition.dx),
+                          () => _dragFraction = _fractionAt(
+                            details.localPosition.dx,
+                          ),
                         );
                       },
                 onHorizontalDragUpdate: totalMs <= 0
                     ? null
                     : (details) => setState(
-                          () =>
-                              _dragFraction = _fractionAt(details.localPosition.dx),
+                        () => _dragFraction = _fractionAt(
+                          details.localPosition.dx,
                         ),
+                      ),
                 onHorizontalDragEnd: totalMs <= 0
                     ? null
                     : (_) {
@@ -2029,7 +2082,10 @@ class _SeekLineState extends State<_SeekLine> {
                     padding: const EdgeInsets.symmetric(
                       horizontal: PlayerRhythm.titleToArtist,
                     ),
-                    child: _NowLabel(player: widget.player, track: widget.track),
+                    child: _NowLabel(
+                      player: widget.player,
+                      track: widget.track,
+                    ),
                   ),
                 ),
                 Text(left, style: figures),
@@ -2110,7 +2166,9 @@ class _Transport extends StatelessWidget {
         ),
         const SizedBox(width: PlayerRhythm.withinTransport),
         _Glyph(
-          icon: player.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+          icon: player.isPlaying
+              ? Icons.pause_rounded
+              : Icons.play_arrow_rounded,
           semanticLabel: player.isPlaying ? 'Pause' : 'Play',
           iconSize: _play,
           // Drawn inside the same box the glyph occupies — see [_GlyphState] —
@@ -2212,8 +2270,8 @@ class _GlyphState extends State<_Glyph> {
     final color = !enabled
         ? ink.withValues(alpha: 0.26)
         : widget.quiet && !widget.active
-            ? PosterSurface.inkSoftOf(context)
-            : ink;
+        ? PosterSurface.inkSoftOf(context)
+        : ink;
 
     final target = math.max(widget.iconSize, AppSizes.minTouchTarget);
 
@@ -2455,8 +2513,9 @@ class _NowLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sleeping =
-        context.select<PlayerController, bool>((p) => p.sleepAt != null);
+    final sleeping = context.select<PlayerController, bool>(
+      (p) => p.sleepAt != null,
+    );
     if (sleeping) return _SleepCountdown(player: player);
 
     if (track.isPlayableOffline) return const SizedBox.shrink();
@@ -2614,12 +2673,14 @@ class _PlaybackError extends StatelessWidget {
     // on the stage that was asked for it — see `watch_stage.dart` — rather than
     // here, because by the time somebody is back on the record they have
     // already left the thing that failed.
-    final message =
-        context.select<PlayerController, String?>((p) => p.lastError);
+    final message = context.select<PlayerController, String?>(
+      (p) => p.lastError,
+    );
     if (message == null) return const SizedBox.shrink();
 
-    final kind = context
-        .select<PlayerController, PlaybackFailure?>((p) => p.lastFailure);
+    final kind = context.select<PlayerController, PlaybackFailure?>(
+      (p) => p.lastFailure,
+    );
     final headline = switch (kind) {
       PlaybackFailure.unreachable => 'COULD NOT REACH IT',
       _ => 'PLAYBACK FAILED',
@@ -2637,15 +2698,9 @@ class _PlaybackError extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            headline,
-            style: AppType.utility.copyWith(color: ink),
-          ),
+          Text(headline, style: AppType.utility.copyWith(color: ink)),
           const SizedBox(height: AppSpace.xs),
-          Text(
-            message,
-            style: AppType.metadata.copyWith(color: ink),
-          ),
+          Text(message, style: AppType.metadata.copyWith(color: ink)),
         ],
       ),
     );

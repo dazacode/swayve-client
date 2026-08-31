@@ -69,6 +69,7 @@ class Track {
     this.sourceUrl,
     this.explicit = false,
     this.isVideo = false,
+    this.canSeedRadio = false,
     this.alternates = AlternateNames.empty,
   });
 
@@ -315,6 +316,23 @@ class Track {
   /// asked a song in a music folder.
   final bool isVideo;
 
+  /// Whether a station can be started from *this* song.
+  ///
+  /// A fact about the row rather than about its source, which is the whole
+  /// reason it is stored per track instead of being asked of a plugin once.
+  /// A service that generates a station out of its own licensed catalogue has
+  /// nothing to build one from for a track somebody uploaded, and may simply
+  /// have too few neighbours for an obscure recording — so the same source
+  /// answers yes for one row and no for the next, and the affordance has to
+  /// be able to disable itself per row rather than offer a menu item that
+  /// fails when tapped.
+  ///
+  /// False for everything off a disk or a paired computer, and false for any
+  /// source that has not said otherwise. That is the honest reading in both
+  /// directions: a file in a music folder has no recommender behind it, and a
+  /// source that never mentioned radio has not promised one.
+  final bool canSeedRadio;
+
   /// The other names this song goes by — romanized, translated, and whatever
   /// aliases the source published. See [AlternateNames], which is where the
   /// whole argument for keeping them beside the canonical title rather than
@@ -494,6 +512,7 @@ class Track {
     String? sourceUrl,
     bool? explicit,
     bool? isVideo,
+    bool? canSeedRadio,
     AlternateNames? alternates,
     bool clearLocalPath = false,
     bool clearArtworkPath = false,
@@ -540,6 +559,7 @@ class Track {
       sourceUrl: sourceUrl ?? this.sourceUrl,
       explicit: explicit ?? this.explicit,
       isVideo: isVideo ?? this.isVideo,
+      canSeedRadio: canSeedRadio ?? this.canSeedRadio,
       // No `clearAlternates` beside the four flags below, and deliberately.
       // Emptying this set is not something any screen offers and not something
       // any sync does: names accumulate, and the way to correct a wrong one is
