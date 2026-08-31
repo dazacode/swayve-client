@@ -468,6 +468,84 @@ abstract final class PosterFalloff {
   const PosterFalloff._();
 }
 
+/// The vertical rhythm of a poster page, from the top inset to the first row
+/// of the list the hero introduces.
+///
+/// An album and an artist are the same composition told twice — artwork,
+/// identity, metadata, controls, content — and for a long time each screen
+/// spelled that composition out in its own literals. They drifted, the way two
+/// copies of anything do: the step from the transport row to the action under
+/// it was [AppSpace.sm] on the album and [AppSpace.xs] on the artist, and on
+/// the album alone it was written two different ways across the four places
+/// that spend it — so which of "Download album", "On device" and "Edit
+/// details" you happened to be looking at decided how far below Play it sat.
+/// Naming the relationships rather than the numbers is what
+/// makes that impossible: there is one place to change "how far a title sits
+/// from the name under it", and both screens move together when it changes.
+///
+/// ## The shape of the ramp
+///
+/// The values are not a flat grid. Inside the identity block the gaps grow as
+/// the relationship loosens — 8 between a title and its credit, 12 from the
+/// credit to the figures, 16 from the figures to the controls — so the eye
+/// reads the group as one object with an internal order rather than as four
+/// lines parked at equal distances. Between whole runs of content the step is
+/// [betweenSections], which is comfortably larger than anything inside a group
+/// and therefore reads as a boundary without needing a rule drawn on it.
+///
+/// Every gap here communicates hierarchy. A gap that only occupies space is
+/// the defect this exists to remove, and the largest one on either page was
+/// exactly that: the foot of the hero used to spend its own bottom padding
+/// *and* `PosterHeader`'s whole fall-off, which put a screenful of nothing
+/// between the last control and the first song. [heroToList] is now the only
+/// gap either page spends there, and the fall-off it sits above is a colour
+/// letting go rather than a margin.
+abstract final class PosterRhythm {
+  /// The top inset to the artwork — measured from the back arrow, which is
+  /// the first thing under the status bar on both pages.
+  static const aboveArtwork = AppSpace.md;
+
+  /// Artwork to the title that names it. The first major boundary on the
+  /// page, and the widest gap inside the hero.
+  static const artworkToTitle = AppSpace.lg;
+
+  /// A title to the line directly under it: an album's credit, an artist's
+  /// source labels. The tightest relationship on the page, because those two
+  /// lines name one thing between them.
+  static const titleToSubtitle = AppSpace.xs;
+
+  /// The identity block to the figures about it — type, tracks, duration,
+  /// album and song counts.
+  static const subtitleToMetadata = AppSpace.sm;
+
+  /// The figures to the transport row. The last step of the ramp inside the
+  /// hero, and still short of a section boundary: play is what the metadata
+  /// above it is describing, not a new subject.
+  static const metadataToControls = AppSpace.md;
+
+  /// The transport row to the text actions under it — download, remove
+  /// downloads, edit. Deliberately the same tight step as [titleToSubtitle],
+  /// because `PosterTextAction` carries [AppSpace.xs] of its own padding and
+  /// the two together read as the 16 the eye is looking for.
+  static const controlsToActions = AppSpace.xs;
+
+  /// The foot of the hero's content to the top of `PosterHeader`'s fall-off.
+  ///
+  /// The only spacing between the hero and the list, and short on purpose:
+  /// what actually separates them is the fall-off underneath this, which is
+  /// the record's colour letting go of the page. Stacking a section-sized
+  /// margin on top of a section-sized gradient is what made both pages read
+  /// as a poster floating above an unrelated list.
+  static const heroToList = AppSpace.md;
+
+  /// Between two runs of content below the hero — Albums to Songs, Songs to
+  /// Dig, one activity shelf to the next — and between the hero's controls
+  /// and a block of prose that is no longer about identity.
+  static const betweenSections = AppSpace.xl;
+
+  const PosterRhythm._();
+}
+
 /// Which renderer a [PosterScaffold] paints its background with.
 enum PosterBackground {
   /// [PosterField]: one flat field, edge to edge. The default, and unchanged

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -37,6 +38,11 @@ import '../player/play_actions.dart';
 /// an ordinary list on an ordinary page: [MusicTrackRow] reads ink the same
 /// way it does in the library or a search result, because past the header
 /// there is no [PosterSurface] telling it otherwise.
+///
+/// Every vertical gap in that header comes from [PosterRhythm], the scale this
+/// page shares with an artist's — the two are the same composition (artwork,
+/// identity, metadata, controls, content) told about two different objects,
+/// and they are meant to feel it.
 class AlbumDetailScreen extends StatefulWidget {
   const AlbumDetailScreen({required this.albumKey, super.key});
 
@@ -147,9 +153,9 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
                   Padding(
                     padding: EdgeInsets.fromLTRB(
                       gutter,
-                      AppSpace.md,
+                      PosterRhythm.aboveArtwork,
                       gutter,
-                      AppSpace.xl,
+                      PosterRhythm.heroToList,
                     ),
                     child: _AlbumPoster(album: album),
                   ),
@@ -158,9 +164,19 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
             ),
           ),
           SliverPadding(
+            // No top inset. The header above has already spent
+            // [PosterRhythm.heroToList] and then the whole of its fall-off,
+            // and a track row carries the clearance below that itself — which
+            // is what makes this optically the same hand-off the artist page
+            // spells out explicitly for a heading, which carries none.
+            // Anything more here is a fourth gap in a run meant to read as one.
+            //
+            // The rows are pulled back by [AppSpace.xs] so that their own
+            // horizontal padding lands them on the gutter, which is where the
+            // cover, the title and the controls above them all start.
             padding: EdgeInsets.fromLTRB(
               gutter - AppSpace.xs,
-              AppSpace.md,
+              AppSpace.none,
               gutter - AppSpace.xs,
               listBottomPadding(context).bottom,
             ),
@@ -196,6 +212,28 @@ class _AlbumPoster extends StatelessWidget {
 
   final Album album;
 
+  /// How much of the column a stacked cover takes.
+  ///
+  /// Nearly all of it: the air either side is what keeps the sleeve reading as
+  /// a record rather than as a header image, and a tenth of the column is
+  /// exactly as much air as that needs.
+  static const _coverShareOfWidth = 0.9;
+
+  /// …and how much of the *screen* it is allowed to take while doing it.
+  ///
+  /// A cover is square, so a size taken from the width alone is a height
+  /// nobody chose. On a tall phone the two agree and this changes nothing; on
+  /// a short one — a 4.7-inch phone, a landscape split view, an iPad in Slide
+  /// Over — a cover at [_coverShareOfWidth] is most of the viewport, and the
+  /// title, the credit, the figures and the transport row all land below the
+  /// fold on a page whose entire job is to introduce a record.
+  ///
+  /// Tuned so the cover, the identity block and the controls fit above the
+  /// fold on the shortest phone the app supports, which puts it a little over
+  /// a third of the viewport. The floor in [HeroArtwork.cover] still has the
+  /// last word, so this can never shrink the sleeve past legibility.
+  static const _coverShareOfHeight = 0.36;
+
   @override
   Widget build(BuildContext context) {
     final wide = Layout.of(context).isAtLeastExpanded;
@@ -216,10 +254,15 @@ class _AlbumPoster extends StatelessWidget {
         final available = constraints.maxWidth;
         final cover = wide
             ? (available * 0.42).clamp(240.0, HeroArtwork.cover.ceiling)
-            : (available * 0.9).clamp(
-                HeroArtwork.cover.floor,
-                HeroArtwork.cover.ceiling,
-              );
+            : math
+                  .min(
+                    available * _coverShareOfWidth,
+                    MediaQuery.sizeOf(context).height * _coverShareOfHeight,
+                  )
+                  .clamp(
+                    HeroArtwork.cover.floor,
+                    HeroArtwork.cover.ceiling,
+                  );
 
         final art = MusicArtwork(
           size: cover,
@@ -256,7 +299,7 @@ class _AlbumPoster extends StatelessWidget {
               width: double.infinity,
               child: Center(child: art),
             ),
-            const SizedBox(height: AppSpace.lg),
+            const SizedBox(height: PosterRhythm.artworkToTitle),
             info,
           ],
         );
@@ -318,7 +361,7 @@ class _AlbumInfo extends StatelessWidget {
         // other artist label in the app; the difference is only that a
         // headline has no separator to drop.
         if (album.artist.trim().isNotEmpty) ...[
-          const SizedBox(height: AppSpace.xs),
+          const SizedBox(height: PosterRhythm.titleToSubtitle),
           TranslatableText(
             album.artist,
             translation: published((names) => names.translatedArtist),
@@ -331,7 +374,7 @@ class _AlbumInfo extends StatelessWidget {
         // place — a plugin release fetched whole by `openAlbum` has exactly
         // one, and gets no clutter here.
         if (sources.length > 1) ...[
-          const SizedBox(height: AppSpace.xs),
+          const SizedBox(height: PosterRhythm.titleToSubtitle),
           Wrap(
             spacing: AppSpace.sm,
             runSpacing: AppSpace.xxs,
@@ -345,7 +388,7 @@ class _AlbumInfo extends StatelessWidget {
             ],
           ),
         ],
-        const SizedBox(height: AppSpace.md),
+        const SizedBox(height: PosterRhythm.subtitleToMetadata),
         Wrap(
           spacing: AppSpace.lg,
           runSpacing: AppSpace.xs,
@@ -368,7 +411,7 @@ class _AlbumInfo extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: AppSpace.lg),
+        const SizedBox(height: PosterRhythm.metadataToControls),
         _AlbumActions(album: album),
       ],
     );
@@ -432,7 +475,7 @@ class _AlbumActions extends StatelessWidget {
           ],
         ),
         if (mobile != null && pending > 0) ...[
-          const SizedBox(height: AppSpace.sm),
+          const SizedBox(height: PosterRhythm.controlsToActions),
           PosterTextAction(
             icon: Icons.download_rounded,
             label: 'Download album (${pluralize(pending, 'song')})',
@@ -450,7 +493,7 @@ class _AlbumActions extends StatelessWidget {
           ),
         ],
         if (mobile != null && pending == 0) ...[
-          const SizedBox(height: AppSpace.md),
+          const SizedBox(height: PosterRhythm.controlsToActions),
           // A [StatusLabel] here would state the good news in the sync green,
           // which is a third hue on a field that already has two and is not
           // guaranteed to be readable on it. The word is what carries the
@@ -471,7 +514,7 @@ class _AlbumActions extends StatelessWidget {
         // action on this page is set in, and the confirmation is where the
         // weight of it belongs.
         if (mobile != null && album.downloadedCount > 0) ...[
-          const SizedBox(height: AppSpace.sm),
+          const SizedBox(height: PosterRhythm.controlsToActions),
           PosterTextAction(
             icon: Icons.delete_outline_rounded,
             label:
@@ -494,7 +537,7 @@ class _AlbumActions extends StatelessWidget {
         // to correct on either side, since the service is the authority for
         // everything on it.
         if (!isMobile && !album.tracks.any((t) => t.isPluginTrack)) ...[
-          const SizedBox(height: AppSpace.sm),
+          const SizedBox(height: PosterRhythm.controlsToActions),
           PosterTextAction(
             icon: Icons.edit_outlined,
             label: 'Edit details',

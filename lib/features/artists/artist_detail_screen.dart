@@ -30,13 +30,18 @@ import '../player/play_actions.dart';
 /// One artist, introduced by their own portrait.
 ///
 /// The header takes its colour from their picture and holds it edge to edge —
-/// see [PosterHeader] — and the name is set at hero scale and allowed to run
-/// off the right edge rather than be shrunk to fit. That crop is the point: a
-/// name sized to the container reads as a field in a form, and a name that
-/// leaves the page reads as a printed spread. [BleedHeadline] carries the
+/// see [PosterHeader] — and the name is set at display scale and allowed to
+/// run off the right edge rather than be shrunk to fit. That crop is the
+/// point: a name sized to the container reads as a field in a form, and a name
+/// that leaves the page reads as a printed spread. [BleedHeadline] carries the
 /// whole string in semantics, so nothing is lost by the pixels being cut. The
 /// Wikipedia and photographer credits sit inside that same header field, in
 /// its ink, because they are part of the terms the picture is here under.
+///
+/// The whole hero is laid out on [PosterRhythm], the vertical scale it shares
+/// with an album's — the two pages are the same composition (artwork,
+/// identity, metadata, controls, content) told about two different objects,
+/// and they are meant to feel it.
 ///
 /// Everything below the header — the records, the songs, what's coming up,
 /// reposts, likes — is an ordinary page on the ordinary canvas.
@@ -131,6 +136,25 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
   /// pushing Songs off a phone screen.
   static const _activityPreviewCount = 5;
 
+  /// How much page this hero has to introduce, settled once per visit.
+  ///
+  /// The portrait is sized against it — see [_ArtistPoster] — so this is a
+  /// number the *layout* depends on, and a layout input that moves under the
+  /// reader is worse than one that is slightly out of date. Reposts and likes
+  /// arrive from a plugin seconds after the page opens, and a liked song this
+  /// artist happens to appear on would join [Artist.tracks] on the next
+  /// notification: recomputed, that would resize the portrait and shove every
+  /// row on screen down a few points while somebody was reading them.
+  ///
+  /// So it is latched on the first build that has an artist at all, and held
+  /// for the life of the route. Coming back to the page is a new
+  /// [State] and therefore a fresh measurement, which is the right moment for
+  /// the hero to notice that the discography grew.
+  int? _heroRows;
+
+  int _heroRowsFor(Artist artist, List<Album> albums) =>
+      _heroRows ??= artist.tracks.length + albums.length;
+
   /// The slivers for one of [artistMediaId]'s two activity feeds, or nothing
   /// at all when it has not answered yet or genuinely has none.
   ///
@@ -188,7 +212,7 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
           gutter - AppSpace.xs,
           AppSpace.md,
           gutter - AppSpace.xs,
-          AppSpace.xxl,
+          PosterRhythm.betweenSections,
         ),
         sliver: TrackListSliver(
           tracks: tracks.take(_activityPreviewCount).toList(),
@@ -251,6 +275,16 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
     final albums = _albumsOf(artist);
     final gutter = Layout.gutter(Layout.of(context));
     final headingPadding = EdgeInsets.symmetric(horizontal: gutter);
+    // The run directly under the hero brackets [PosterHeader]'s fall-off with
+    // the same clearance the hero's own foot spends above it, so the gradient
+    // arrives between two equal margins rather than hard against a heading.
+    // Every later run takes its air from the section that ends above it.
+    //
+    // The album next door needs no equivalent, because what follows its hero
+    // is a track row and a row carries that clearance itself.
+    final firstHeadingPadding = headingPadding.copyWith(
+      top: PosterRhythm.heroToList,
+    );
 
     // Read rather than watched, for the same reason Home reads it before
     // ranking its own shelf: this is a pass over the albums already grouped
@@ -314,11 +348,14 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
                   Padding(
                     padding: EdgeInsets.fromLTRB(
                       gutter,
-                      AppSpace.md,
+                      PosterRhythm.aboveArtwork,
                       gutter,
-                      AppSpace.xl,
+                      PosterRhythm.heroToList,
                     ),
-                    child: _ArtistPoster(artist: artist),
+                    child: _ArtistPoster(
+                      artist: artist,
+                      contentRows: _heroRowsFor(artist, albums),
+                    ),
                   ),
                 ],
               ),
@@ -327,25 +364,31 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
 
           if (albums.length > 1) ...[
             SliverPadding(
-              padding: headingPadding,
+              padding: firstHeadingPadding,
               sliver: SliverToBoxAdapter(
                 child: _PosterHeading(title: 'Albums', count: albums.length),
               ),
             ),
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.only(top: AppSpace.md),
+                // The gap to Songs belongs to the shelf that ends, not to a
+                // spacer sliver of its own: an empty box in a slat of slivers
+                // is a gap nothing owns, and it is how a page ends up with
+                // several different distances between its sections.
+                padding: const EdgeInsets.only(
+                  top: AppSpace.md,
+                  bottom: PosterRhythm.betweenSections,
+                ),
                 child: _PosterAlbumStrip(
                   albums: albums,
                   padding: headingPadding,
                 ),
               ),
             ),
-            const SliverToBoxAdapter(child: SizedBox(height: AppSpace.xxl)),
           ],
 
           SliverPadding(
-            padding: headingPadding,
+            padding: albums.length > 1 ? headingPadding : firstHeadingPadding,
             sliver: SliverToBoxAdapter(
               child: _PosterHeading(
                 title: 'Songs',
@@ -363,7 +406,7 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
               // both follow Songs — see [somethingFollowsSongs] above and the
               // trailing `SliverToBoxAdapter` below.
               somethingFollowsSongs
-                  ? AppSpace.xxl
+                  ? PosterRhythm.betweenSections
                   : listBottomPadding(context).bottom,
             ),
             sliver: TrackListSliver(
@@ -402,7 +445,7 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
                 gutter,
                 _pluginArtistMediaId == null
                     ? listBottomPadding(context).bottom
-                    : AppSpace.xxl,
+                    : PosterRhythm.betweenSections,
               ),
               sliver: SliverToBoxAdapter(child: DigModule(picks: digPicks)),
             ),
@@ -448,10 +491,59 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
 ///
 /// Wide layouts keep the portrait beside the details rather than above them,
 /// and are untouched.
+///
+/// ## Why the hero measures the page underneath it
+///
+/// A hero earns its height by introducing something. An artist with one
+/// record and one song has a page that is almost entirely hero — a portrait,
+/// a name, two counts, two buttons — and then it stops; giving that page the
+/// same portrait a forty-song discography gets makes it read as a poster
+/// somebody forgot to hang a record under, and puts the one song there is
+/// below the fold. So the circle is sized against [contentRows], over a short
+/// ramp between two states worth naming.
+///
+/// Only the stacked layout ramps. In wide mode the portrait is one column of
+/// a row and its height is set by the details beside it rather than by the
+/// page below, so shrinking it there would open a gap in the middle of the
+/// composition without buying a single point of scroll back.
 class _ArtistPoster extends StatelessWidget {
-  const _ArtistPoster({required this.artist});
+  const _ArtistPoster({required this.artist, required this.contentRows});
 
   final Artist artist;
+
+  /// How many records and songs follow this hero — see the class doc, and
+  /// `_ArtistDetailScreenState._heroRowsFor` for why it is measured once.
+  final int contentRows;
+
+  /// The point below which a page cannot fill a phone screen on its own, and
+  /// the point above which it certainly will.
+  ///
+  /// Four is a single record and a handful of songs: everything this page has
+  /// fits under the hero with room to spare, so the hero is what is taking the
+  /// screen. Sixteen rows is already longer than a phone viewport at
+  /// [MusicTrackRow]'s height, which means the list is carrying the page and
+  /// the portrait can have its full size back. Between them the share moves
+  /// smoothly, so nothing lands on a cliff edge one song either side of a
+  /// threshold.
+  static const _sparseRows = 4;
+  static const _denseRows = 16;
+
+  /// How much of the column the circle takes at each end of that ramp.
+  ///
+  /// [_denseShare] is the size this portrait has always been, so a real
+  /// discography sees no change at all; [_sparseShare] is as far down as it
+  /// goes, tuned to sit clear of [HeroArtwork.portrait]'s own floor on a
+  /// 390-point phone rather than being quietly swallowed by it.
+  static const _sparseShare = 0.46;
+  static const _denseShare = 0.62;
+
+  double get _portraitShare {
+    final t = ((contentRows - _sparseRows) / (_denseRows - _sparseRows)).clamp(
+      0.0,
+      1.0,
+    );
+    return _sparseShare + (_denseShare - _sparseShare) * t;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -467,7 +559,7 @@ class _ArtistPoster extends StatelessWidget {
         final available = constraints.maxWidth;
         final portrait = wide
             ? (available * 0.3).clamp(180.0, HeroArtwork.portrait.ceiling)
-            : (available * 0.62).clamp(
+            : (available * _portraitShare).clamp(
                 HeroArtwork.portrait.floor,
                 HeroArtwork.portrait.ceiling,
               );
@@ -505,7 +597,7 @@ class _ArtistPoster extends StatelessWidget {
               width: double.infinity,
               child: Center(child: art),
             ),
-            const SizedBox(height: AppSpace.lg),
+            const SizedBox(height: PosterRhythm.artworkToTitle),
             details,
           ],
         );
@@ -521,6 +613,7 @@ class _ArtistDetails extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
     final ink = PosterSurface.inkOf(context);
     final isMobile = context.read<AppRole>().isMobile;
     final mobile = isMobile ? context.watch<MobileController>() : null;
@@ -534,13 +627,26 @@ class _ArtistDetails extends StatelessWidget {
       children: [
         // Set to the composition rather than to the column: a long name runs
         // off the right edge instead of dropping two type sizes to fit.
-        BleedHeadline(artist.name, maxLines: 1),
+        //
+        // At [AppType.displayFor] rather than [BleedHeadline]'s own hero
+        // default, which is the scale reserved for a page whose *sections*
+        // are its headline — Home, the library, an empty state. A name is one
+        // line of identity with a portrait above it and counts, controls and a
+        // biography under it, and at hero scale it outweighed all of them and
+        // pushed the music another forty points down the page. This is the
+        // same size the album next door sets its title in, which is the point:
+        // the two screens are one composition told twice.
+        BleedHeadline(
+          artist.name,
+          maxLines: 1,
+          style: AppType.displayFor(width).copyWith(color: ink),
+        ),
         // Only when this artist's songs actually come from more than one
         // place — the overwhelmingly common single-source case gets no
         // clutter. What tells "Kanye West, on SoundCloud" apart from
         // "Kanye West, in your library" is exactly this line.
         if (sources.length > 1) ...[
-          const SizedBox(height: AppSpace.xs),
+          const SizedBox(height: PosterRhythm.titleToSubtitle),
           Wrap(
             spacing: AppSpace.sm,
             runSpacing: AppSpace.xxs,
@@ -554,7 +660,7 @@ class _ArtistDetails extends StatelessWidget {
             ],
           ),
         ],
-        const SizedBox(height: AppSpace.md),
+        const SizedBox(height: PosterRhythm.subtitleToMetadata),
         Wrap(
           spacing: AppSpace.lg,
           runSpacing: AppSpace.xs,
@@ -571,7 +677,7 @@ class _ArtistDetails extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: AppSpace.lg),
+        const SizedBox(height: PosterRhythm.metadataToControls),
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -601,7 +707,7 @@ class _ArtistDetails extends StatelessWidget {
         // to it. A phone showing this would be offering to edit something it
         // only holds a copy of.
         if (!isMobile) ...[
-          const SizedBox(height: AppSpace.xs),
+          const SizedBox(height: PosterRhythm.controlsToActions),
           PosterTextAction(
             icon: Icons.edit_outlined,
             label: 'Edit artist',
@@ -609,7 +715,9 @@ class _ArtistDetails extends StatelessWidget {
           ),
         ],
         if (_hasDetails(artist.profile)) ...[
-          const SizedBox(height: AppSpace.lg),
+          // A section step rather than a step inside the identity block: what
+          // follows is prose about the artist, not another line naming them.
+          const SizedBox(height: PosterRhythm.betweenSections),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: AppSizes.maxProseWidth),
             child: _ProfileDetails(profile: artist.profile!),

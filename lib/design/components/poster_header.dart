@@ -45,7 +45,7 @@ class PosterHeader extends StatefulWidget {
     this.seed = '',
     this.fallback,
     this.blurSigma = 60,
-    this.transitionHeight = AppSpace.xxxl * 2,
+    this.transitionHeight = AppSpace.xxxl,
     super.key,
   });
 
@@ -78,10 +78,37 @@ class PosterHeader extends StatefulWidget {
   /// still over before the eye has accepted it as a decay, and a long linear
   /// ramp only makes its two kinks easier to find.
   ///
-  /// [AppSpace.xxxl] twice over: a third of the width of a phone, so the
-  /// fall-off reads as a shallow angle rather than as a line, and the same
-  /// figure on both grounds because what changes between them is which colour
-  /// the field is arriving at, not how far it has to travel to get there.
+  /// ## Why one [AppSpace.xxxl] and not two
+  ///
+  /// It read `AppSpace.xxxl * 2` for as long as the callers stacked a
+  /// section-sized bottom padding on top of it. That is the arrangement worth
+  /// naming, because it is what the figure was actually tuned against: a
+  /// hundred and twenty-eight points of gradient under thirty-two points of
+  /// margin is a hundred and sixty points between the last control and the
+  /// first song, most of it flat field with nothing in it. What that produced
+  /// was not a field letting go of a page, it was a poster floating above an
+  /// unrelated list — and the fall-off got the blame for the margin's crime,
+  /// because the gradient is the part you can see.
+  ///
+  /// The margin is gone (`PosterRhythm.heroToList` is all a hero spends now),
+  /// which leaves the fall-off as the *whole* distance rather than the larger
+  /// half of it, and at that job sixty-four points is generous. Both reasons
+  /// the long ramp existed survive the halving:
+  ///
+  /// * **The Mach bands** were never about distance. They came from a two-stop
+  ///   ramp's slope discontinuity at each end, and [PosterFalloff]'s smoothstep
+  ///   is tangent to the flat field above it and to the flat canvas below it at
+  ///   any length. There is no kink to find at 64 for the same reason there is
+  ///   none at 128.
+  /// * **Quantisation** has an order of magnitude in hand. The arithmetic in
+  ///   [PosterFalloff]'s own doc puts the worst coloured case near two device
+  ///   pixels per code step at the old length on a 3x phone; halving the
+  ///   distance halves that to about one, and visible contouring wants nearer
+  ///   ten.
+  ///
+  /// The same figure on both grounds, because what changes between them is
+  /// which colour the field is arriving at, not how far it has to travel to
+  /// get there.
   final double transitionHeight;
 
   @override
