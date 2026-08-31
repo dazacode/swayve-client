@@ -27,9 +27,9 @@ import 'artist_logo_source.dart';
 
 class AudioDbLogoSource implements ArtistLogoSource {
   AudioDbLogoSource({HttpClient? client, Uri? base, String apiKey = _freeKey})
-      : _client = client ?? (HttpClient()..connectionTimeout = _timeout),
-        _base = base ?? Uri.parse('https://www.theaudiodb.com/api/v1/json/'),
-        _apiKey = apiKey;
+    : _client = client ?? (HttpClient()..connectionTimeout = _timeout),
+      _base = base ?? Uri.parse('https://www.theaudiodb.com/api/v1/json/'),
+      _apiKey = apiKey;
 
   final HttpClient _client;
   final Uri _base;
@@ -70,6 +70,9 @@ class AudioDbLogoSource implements ArtistLogoSource {
   }
 
   @override
+  String get sourceId => 'theaudiodb';
+
+  @override
   void close() => _client.close(force: true);
 
   @override
@@ -88,8 +91,10 @@ class AudioDbLogoSource implements ArtistLogoSource {
           ..set(HttpHeaders.acceptHeader, 'application/json');
 
         final response = await request.close().timeout(_timeout);
-        final body =
-            await response.transform(utf8.decoder).join().timeout(_timeout);
+        final body = await response
+            .transform(utf8.decoder)
+            .join()
+            .timeout(_timeout);
         if (response.statusCode != 200) return null;
 
         final decoded = jsonDecode(body);

@@ -3,7 +3,14 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart' show SwayveCapability;
+import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
+    show
+        SwayveAlbum,
+        SwayveArtist,
+        SwayveArtistSectionKind,
+        SwayveCapability,
+        SwayveMediaId,
+        SwayvePlaylist;
 
 import '../../app/router.dart';
 import '../../core/models/artist_profile.dart';
@@ -18,11 +25,13 @@ import '../../core/utils/external_url.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
+import '../../core/widgets/common.dart' show showAppMessage;
 import '../../core/wordmarks/artist_wordmarks.dart';
 import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
 import '../albums/album_detail_screen.dart'
     show PosterBackButton, PosterGlyphButton, PosterPlayDisc, PosterTextAction;
+import '../explore/playlist_detail_screen.dart' show PlaylistTile;
 import '../home/dig_module.dart';
 import '../home/discovery.dart' show digCandidatesForArtist;
 import '../library/like_actions.dart';
@@ -109,6 +118,24 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
   /// which is nearly all of them.
   String? _pluginArtistMediaId;
 
+  /// The same id, held separately for the artist's *page* rather than for
+  /// their activity feeds.
+  ///
+  /// Two fields for one string, because the two things this page asks a plugin
+  /// for are gated on entirely different answers. Reposts and likes need
+  /// `SwayveCapability.artistActivity`, which essentially only SoundCloud
+  /// declares; the artist's own page needs a catalogue provider, which nearly
+  /// every plugin registers. Folding them into one nullable id would tie the
+  /// page — the photograph, the top songs, the discography — to a capability
+  /// that has nothing to do with it, which is exactly the bug that kept
+  /// YouTube Music's artist data off this screen entirely.
+  ///
+  /// It is also what keeps a library-only artist library-only: null here means
+  /// this page never reads [PluginCatalog] at all, so an artist assembled out
+  /// of files on a disk costs precisely what it did before any of this
+  /// existed.
+  String? _pluginArtistPageId;
+
   @override
   void initState() {
     super.initState();
@@ -119,6 +146,17 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
     final artist = context.read<LibraryStore>().artistByKey(widget.artistKey);
     final resolved = artist == null ? null : _resolvePluginArtist(artist);
     if (resolved == null) return;
+
+    final catalog = context.read<PluginCatalog>();
+    // The artist's own page, from whichever plugin credits their songs.
+    // `canBrowse` is the catalogue-provider question — a plugin with no
+    // catalogue cannot answer `artist()` and asking it would only leave a
+    // spinner on screen.
+    if (catalog.canBrowse(resolved.pluginId)) {
+      _pluginArtistPageId = resolved.artistMediaId;
+      unawaited(catalog.openArtist(resolved.artistMediaId));
+    }
+
     // Likes and reposts are not something every plugin has — SoundCloud does,
     // most don't — so this only fires for one that actually declared it.
     if (!context.read<PluginManager>().declaresCapability(
@@ -128,9 +166,7 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
       return;
     }
     _pluginArtistMediaId = resolved.artistMediaId;
-    unawaited(
-      context.read<PluginCatalog>().openArtistActivity(resolved.artistMediaId),
-    );
+    unawaited(catalog.openArtistActivity(resolved.artistMediaId));
   }
 
   /// How many rows a Reposts or Likes shelf shows before "See all" is the
@@ -274,6 +310,15 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
       );
     }
 
+    // What the artist's own service says about them, or null for the ordinary
+    // case — an artist assembled out of files, whom no plugin has ever named.
+    // Watched rather than read, because the answer arrives a moment after this
+    // page opens and every shelf below is drawn from it; scoped behind the
+    // null check so a library-only artist subscribes to nothing.
+    final detail = _pluginArtistPageId == null
+        ? null
+        : context.watch<PluginCatalog>().artistDetail(_pluginArtistPageId!);
+
     final albums = _albumsOf(artist);
     final gutter = Layout.gutter(Layout.of(context));
     final headingPadding = EdgeInsets.symmetric(horizontal: gutter);
@@ -315,12 +360,49 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
       now: DateTime.now(),
       limit: _digWalkablePoolSize,
     );
-    // Whether anything at all still follows the songs list — either this
-    // artist's own dig shelf or, further down, their Reposts and Likes off
-    // whatever plugin credits them — decides how much air the songs list
-    // ends on. See the padding below.
-    final somethingFollowsSongs =
-        digPicks.isNotEmpty || _pluginArtistMediaId != null;
+    // The service's own shelves, resolved once each. A shelf that came back
+    // empty is treated as absent throughout — see [_shelf].
+    final topSongs = _shelfTracks(
+      context,
+      detail,
+      SwayveArtistSectionKind.topSongs,
+    );
+    final videos = _shelfTracks(
+      context,
+      detail,
+      SwayveArtistSectionKind.videos,
+    );
+    final singles = _shelf(detail, SwayveArtistSectionKind.singles);
+    final featuredOn = _shelf(detail, SwayveArtistSectionKind.playlists);
+    final similar = _shelf(detail, SwayveArtistSectionKind.relatedArtists);
+
+    // The releases the service lists that this library has not already grouped
+    // for itself, under one heading with them rather than under a second one
+    // of their own.
+    //
+    // Two "Albums" shelves is the obvious implementation and the wrong one:
+    // they would overlap almost entirely, because a plugin release and the
+    // library's own grouping of that release's songs share an album key
+    // ([Track.albumKeyForId]) and therefore open the same page. Showing the
+    // service's list *instead* was the other candidate and loses any record
+    // this artist has on disk. So they are merged: what is already here first,
+    // in the library's order, then the rest of the discography in the
+    // service's.
+    final localReleaseKeys = {for (final album in albums) album.key};
+    final extraReleases = [
+      for (final release
+          in _shelf(detail, SwayveArtistSectionKind.albums)?.albums ??
+              const <SwayveAlbum>[])
+        if (!localReleaseKeys.contains(Track.albumKeyForId(release.id.uri)))
+          release,
+    ];
+    final releaseCount = albums.length + extraReleases.length;
+
+    // Which run gets the clearance under the hero — see [firstHeadingPadding].
+    // It is whichever of these draws first, and the plugin's top songs now
+    // come before the library's own shelves when there are any.
+    final hasTopSongs = topSongs.isNotEmpty;
+    final hasReleases = releaseCount > 1;
 
     // A [PosterHeader], not a [PosterScaffold]: the portrait introduces the
     // page — see that widget's own doc — and everything under it (Albums,
@@ -336,7 +418,15 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
         slivers: [
           SliverToBoxAdapter(
             child: PosterHeader(
-              artworkPath: artist.artworkPath,
+              // The service's own banner when it published one, and the
+              // portrait when it did not. Before this the header re-blurred
+              // the same picture the circle in front of it was already
+              // showing, which is a backdrop that says nothing the foreground
+              // has not already said. A banner is a different photograph shot
+              // for exactly this job — and it is also what the page takes its
+              // colour from, since [PosterHeader] resolves its palette from
+              // whatever it is handed.
+              artworkPath: detail?.bannerPath ?? artist.artworkPath,
               seed: artist.key,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -356,6 +446,7 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
                     ),
                     child: _ArtistPoster(
                       artist: artist,
+                      detail: detail,
                       contentRows: _heroRowsFor(artist, albums),
                     ),
                   ),
@@ -364,11 +455,41 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
             ),
           ),
 
-          if (albums.length > 1) ...[
+          // The service's own ranking, and the one shelf on this page that
+          // this app could never have worked out for itself: "Songs" below is
+          // every song of theirs that happens to be in the library, sorted by
+          // title, which is not a statement about the artist at all. This is.
+          // Never re-sorted — the order *is* the ranking.
+          if (hasTopSongs) ...[
             SliverPadding(
               padding: firstHeadingPadding,
               sliver: SliverToBoxAdapter(
-                child: _PosterHeading(title: 'Albums', count: albums.length),
+                child: _PosterHeading(
+                  title: 'Top songs',
+                  count: topSongs.length,
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                gutter - AppSpace.xs,
+                AppSpace.md,
+                gutter - AppSpace.xs,
+                PosterRhythm.betweenSections,
+              ),
+              sliver: TrackListSliver(
+                tracks: topSongs,
+                queueTitle: artist.name,
+                numbered: true,
+              ),
+            ),
+          ],
+
+          if (hasReleases) ...[
+            SliverPadding(
+              padding: hasTopSongs ? headingPadding : firstHeadingPadding,
+              sliver: SliverToBoxAdapter(
+                child: _PosterHeading(title: 'Albums', count: releaseCount),
               ),
             ),
             SliverToBoxAdapter(
@@ -383,6 +504,7 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
                 ),
                 child: _PosterAlbumStrip(
                   albums: albums,
+                  releases: extraReleases,
                   padding: headingPadding,
                 ),
               ),
@@ -390,7 +512,9 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
           ],
 
           SliverPadding(
-            padding: albums.length > 1 ? headingPadding : firstHeadingPadding,
+            padding: hasTopSongs || hasReleases
+                ? headingPadding
+                : firstHeadingPadding,
             sliver: SliverToBoxAdapter(
               child: _PosterHeading(
                 title: 'Songs',
@@ -403,19 +527,72 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
               gutter - AppSpace.xs,
               AppSpace.md,
               gutter - AppSpace.xs,
-              // Bottom padding moves to whichever sliver actually ends the
-              // page now that the dig shelf and the activity sections can
-              // both follow Songs — see [somethingFollowsSongs] above and the
-              // trailing `SliverToBoxAdapter` below.
-              somethingFollowsSongs
-                  ? PosterRhythm.betweenSections
-                  : listBottomPadding(context).bottom,
+              // Every section on this page now ends on the same step and the
+              // page's own bottom inset is carried by one trailing box at the
+              // end of the list. It used to be pushed onto whichever section
+              // happened to be last, which meant each new shelf added another
+              // term to a growing chain of "is there anything after me"
+              // conditions — and each of those is a wrong gap the first time
+              // somebody adds a section and forgets one.
+              PosterRhythm.betweenSections,
             ),
             sliver: TrackListSliver(
               tracks: artist.tracks,
               queueTitle: artist.name,
             ),
           ),
+
+          // Singles and EPs, as the service counts them. A distinction this
+          // app has no way to make on its own — a single is a release with one
+          // song on it only if you already hold the whole release — so there
+          // is no library equivalent to merge with, unlike Albums above.
+          if (singles case final shelf? when shelf.albums.isNotEmpty) ...[
+            SliverPadding(
+              padding: headingPadding,
+              sliver: SliverToBoxAdapter(
+                child: _PosterHeading(
+                  title: shelf.title ?? 'Singles',
+                  count: shelf.albums.length,
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(
+                  top: AppSpace.md,
+                  bottom: PosterRhythm.betweenSections,
+                ),
+                child: _PosterAlbumStrip(
+                  albums: const [],
+                  releases: shelf.albums,
+                  padding: headingPadding,
+                ),
+              ),
+            ),
+          ],
+
+          // Videos are rows rather than a shelf of tiles, because they are
+          // recordings and this app plays them from a track row like anything
+          // else — `MusicTrackRow` already marks a video as one. A wall of
+          // thumbnails would look like a different product and would still
+          // have to open the same player.
+          if (videos.isNotEmpty) ...[
+            SliverPadding(
+              padding: headingPadding,
+              sliver: SliverToBoxAdapter(
+                child: _PosterHeading(title: 'Videos', count: videos.length),
+              ),
+            ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                gutter - AppSpace.xs,
+                AppSpace.md,
+                gutter - AppSpace.xs,
+                PosterRhythm.betweenSections,
+              ),
+              sliver: TrackListSliver(tracks: videos, queueTitle: artist.name),
+            ),
+          ],
 
           // Scoped to this one artist's own records — [digCandidatesForArtist]
           // never looks past the albums grouped above — and placed here,
@@ -445,11 +622,60 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
                 gutter,
                 AppSpace.md,
                 gutter,
-                _pluginArtistMediaId == null
-                    ? listBottomPadding(context).bottom
-                    : PosterRhythm.betweenSections,
+                PosterRhythm.betweenSections,
               ),
               sliver: SliverToBoxAdapter(child: DigModule(picks: digPicks)),
+            ),
+          ],
+
+          // The playlists the service has put this artist on — "Featured on",
+          // in most markets. Every one of them is the plugin's own collection
+          // and opens the page every other plugin playlist in this app opens.
+          if (featuredOn case final shelf? when shelf.playlists.isNotEmpty) ...[
+            SliverPadding(
+              padding: headingPadding,
+              sliver: SliverToBoxAdapter(
+                child: _PosterHeading(
+                  title: shelf.title ?? 'Featured on',
+                  count: shelf.playlists.length,
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(
+                  top: AppSpace.md,
+                  bottom: PosterRhythm.betweenSections,
+                ),
+                child: _PosterPlaylistStrip(
+                  playlists: shelf.playlists,
+                  padding: headingPadding,
+                ),
+              ),
+            ),
+          ],
+
+          if (similar case final shelf? when shelf.artists.isNotEmpty) ...[
+            SliverPadding(
+              padding: headingPadding,
+              sliver: SliverToBoxAdapter(
+                child: _PosterHeading(
+                  title: shelf.title ?? 'Fans might also like',
+                  count: shelf.artists.length,
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(
+                  top: AppSpace.md,
+                  bottom: PosterRhythm.betweenSections,
+                ),
+                child: _PosterArtistStrip(
+                  artists: shelf.artists,
+                  padding: headingPadding,
+                ),
+              ),
             ),
           ],
 
@@ -472,13 +698,53 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
               headingPadding: headingPadding,
               gutter: gutter,
             ),
-            SliverToBoxAdapter(
-              child: SizedBox(height: listBottomPadding(context).bottom),
-            ),
           ],
+
+          // The page's own bottom inset, in one place. See the note on the
+          // songs list above for why it is no longer pushed onto whichever
+          // section happens to be last.
+          SliverToBoxAdapter(
+            child: SizedBox(height: listBottomPadding(context).bottom),
+          ),
         ],
       ),
     );
+  }
+
+  /// The shelf of [kind] this artist's service published, or null when it
+  /// published none — or one with nothing on it.
+  ///
+  /// An empty shelf is folded into "no shelf" here rather than at every call
+  /// site, because there is exactly one thing a page can do with a titled row
+  /// that has nothing in it, and that is not draw it. A heading over a gap
+  /// teaches people to scroll past headings.
+  PluginArtistShelf? _shelf(
+    PluginArtist? detail,
+    SwayveArtistSectionKind kind,
+  ) {
+    for (final shelf in detail?.shelves ?? const <PluginArtistShelf>[]) {
+      if (shelf.kind == kind && !shelf.isEmpty) return shelf;
+    }
+    return null;
+  }
+
+  /// The library rows behind a shelf of songs, in the service's own order.
+  ///
+  /// [PluginCatalog.openArtist] files every song on the page into the ordinary
+  /// track table before it publishes the shelves, so this is a lookup rather
+  /// than a fetch. A row that is somehow missing is skipped rather than
+  /// standing in as a placeholder: the shelf is shorter by one and everything
+  /// on it is real, which is the same rule the reposts and likes shelves
+  /// follow.
+  List<Track> _shelfTracks(
+    BuildContext context,
+    PluginArtist? detail,
+    SwayveArtistSectionKind kind,
+  ) {
+    final shelf = _shelf(detail, kind);
+    if (shelf == null) return const [];
+    final library = context.watch<LibraryStore>();
+    return [for (final id in shelf.trackIds) ?library.trackById(id)];
   }
 }
 
@@ -509,9 +775,17 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
 /// page below, so shrinking it there would open a gap in the middle of the
 /// composition without buying a single point of scroll back.
 class _ArtistPoster extends StatelessWidget {
-  const _ArtistPoster({required this.artist, required this.contentRows});
+  const _ArtistPoster({
+    required this.artist,
+    required this.detail,
+    required this.contentRows,
+  });
 
   final Artist artist;
+
+  /// What the artist's own service says about them, or null when no plugin
+  /// credits their songs. Nothing in this hero requires it.
+  final PluginArtist? detail;
 
   /// How many records and songs follow this hero — see the class doc, and
   /// `_ArtistDetailScreenState._heroRowsFor` for why it is measured once.
@@ -567,14 +841,25 @@ class _ArtistPoster extends StatelessWidget {
               );
 
         // Circular, always, at every size (§5).
+        //
+        // [Artist.artworkPath] falls back to the first song's *album cover*
+        // when nobody has filled in a photograph, so an artist page has always
+        // been able to show a record sleeve in the circle where a face
+        // belongs — silently, with nothing on screen to say so.
+        // [Artist.hasPhoto] is what tells the two apart, and the service's own
+        // portrait is a better answer than a sleeve wherever it exists. A
+        // photograph somebody put there by hand still wins over both: it was
+        // chosen for this library, and the plugin's is only a default.
         final art = MusicArtwork(
           size: portrait,
           shape: ArtworkShape.artist,
-          path: artist.artworkPath,
+          path: artist.hasPhoto
+              ? artist.artworkPath
+              : detail?.imagePath ?? artist.artworkPath,
           label: artist.name,
         );
 
-        final details = _ArtistDetails(artist: artist);
+        final details = _ArtistDetails(artist: artist, detail: detail);
 
         if (wide) {
           return Row(
@@ -609,9 +894,87 @@ class _ArtistPoster extends StatelessWidget {
 }
 
 class _ArtistDetails extends StatelessWidget {
-  const _ArtistDetails({required this.artist});
+  const _ArtistDetails({required this.artist, required this.detail});
 
   final Artist artist;
+
+  /// What the artist's own service says about them, or null. Every line below
+  /// that reads it is additive: the counts, the buttons and the biography are
+  /// all drawn without it.
+  final PluginArtist? detail;
+
+  /// Plays this artist the way their own service would.
+  ///
+  /// `SwayveArtist.playAll` is the collection behind the play button on the
+  /// artist's own page — their whole catalogue in the order the service would
+  /// play it — and it is deliberately not the top-songs shelf, which is the
+  /// ten songs a page had room for. It is handed to the plugin's playlist
+  /// reader exactly as a playlist id from anywhere else would be.
+  ///
+  /// Falls back to the library on every path that does not produce songs: no
+  /// collection published, a plugin with no playlist reader, a service that
+  /// answered with nothing. What was here before this method existed is the
+  /// fallback, so the button cannot end up doing less than it used to.
+  Future<void> _play(BuildContext context, {required bool shuffle}) async {
+    final collection = detail?.artist.playAll?.uri;
+    if (collection != null) {
+      final catalog = context.read<PluginCatalog>();
+      final library = context.read<LibraryStore>();
+      await catalog.openPlaylist(collection);
+      if (!context.mounted) return;
+      final tracks = [
+        for (final id in catalog.playlistTrackIds(collection))
+          ?library.trackById(id),
+      ];
+      if (tracks.isNotEmpty) {
+        await playAndShow(
+          context,
+          tracks,
+          queueTitle: artist.name,
+          shuffle: shuffle,
+        );
+        return;
+      }
+      if (!context.mounted) return;
+    }
+    await playAndShow(
+      context,
+      artist.tracks,
+      queueTitle: artist.name,
+      shuffle: shuffle,
+    );
+  }
+
+  /// Starts the station the service keeps on this artist's own page.
+  ///
+  /// Seeded by `SwayveArtist.startRadio` rather than by one of their songs,
+  /// and the difference is real: a station seeded on a track is that
+  /// recording's neighbourhood, while this is the one the service itself
+  /// built for the artist. There is no [Track] anywhere in the gesture, which
+  /// is why [PluginCatalog.startRadioFrom] exists.
+  Future<void> _startRadio(BuildContext context, SwayveMediaId seed) async {
+    final catalog = context.read<PluginCatalog>();
+    final library = context.read<LibraryStore>();
+    final outcome = await catalog.startRadioFrom(seed);
+    if (!context.mounted) return;
+    final radio = outcome.radio;
+    if (radio == null) {
+      showAppMessage(context, 'Radio is unavailable.');
+      return;
+    }
+    final page = await catalog.radioTracks(radio);
+    if (!context.mounted) return;
+    final tracks = [for (final id in page.trackIds) ?library.trackById(id)];
+    if (tracks.isEmpty) {
+      showAppMessage(context, 'Radio could not find any playable songs.');
+      return;
+    }
+    await playAndShow(
+      context,
+      tracks,
+      queueTitle: radio.title ?? '${artist.name} Radio',
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -622,6 +985,22 @@ class _ArtistDetails extends StatelessWidget {
     final sources = mobile == null
         ? const <SourceGroup>[]
         : groupTracksBySource(artist.tracks, mobile, mobile.libraries);
+
+    // How the service says this artist is doing, in the service's own words.
+    //
+    // Printed verbatim, including the noun. Both of these arrive as display
+    // text — `1.2M monthly listeners`, `1,2 M d'abonnés` — already abbreviated
+    // and already localized to the market the request went out from, and the
+    // exact number is not in the payload at all. Splitting the figure off the
+    // word to set it as a [UtilityLabel] trailing count would mean parsing an
+    // abbreviation back into digits the service never stated. See
+    // `SwayveArtist.subscriberLabel`.
+    final counts = [
+      ?detail?.artist.monthlyListenerLabel,
+      ?detail?.artist.subscriberLabel,
+    ];
+
+    final radio = detail?.artist.startRadio;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -678,31 +1057,48 @@ class _ArtistDetails extends StatelessWidget {
             ),
           ],
         ),
+        // On a line of their own rather than in the wrap above, because they
+        // are a different kind of fact: the two counts above are about this
+        // library — what is on this device — and these are about the world.
+        if (counts.isNotEmpty) ...[
+          const SizedBox(height: AppSpace.xs),
+          Wrap(
+            spacing: AppSpace.lg,
+            runSpacing: AppSpace.xs,
+            children: [
+              for (final count in counts) UtilityLabel(count, color: ink),
+            ],
+          ),
+        ],
         const SizedBox(height: PosterRhythm.metadataToControls),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            PosterPlayDisc(
-              label: 'Play this artist',
-              onPressed: () => playAndShow(
-                context,
-                artist.tracks,
-                queueTitle: artist.name,
-                shuffle: false,
+        _BrandAccent(
+          artistKey: artist.key,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              PosterPlayDisc(
+                label: 'Play this artist',
+                onPressed: () => unawaited(_play(context, shuffle: false)),
               ),
-            ),
-            const SizedBox(width: AppSpace.sm),
-            PosterGlyphButton(
-              icon: Icons.shuffle_rounded,
-              label: 'Shuffle this artist',
-              onPressed: () => playAndShow(
-                context,
-                artist.tracks,
-                queueTitle: artist.name,
-                shuffle: true,
+              const SizedBox(width: AppSpace.sm),
+              PosterGlyphButton(
+                icon: Icons.shuffle_rounded,
+                label: 'Shuffle this artist',
+                onPressed: () => unawaited(_play(context, shuffle: true)),
               ),
-            ),
-          ],
+              // Only when the service named a station on this artist's own
+              // page. A radio button that has to guess a seed is a button that
+              // starts somebody else's station.
+              if (radio != null) ...[
+                const SizedBox(width: AppSpace.xxs),
+                PosterGlyphButton(
+                  icon: Icons.radio_rounded,
+                  label: 'Start ${artist.name} radio',
+                  onPressed: () => unawaited(_startRadio(context, radio)),
+                ),
+              ],
+            ],
+          ),
         ),
         // The computer owns the library, so it is the only side that can write
         // to it. A phone showing this would be offering to edit something it
@@ -818,9 +1214,9 @@ class _ArtistTitleState extends State<_ArtistTitle> {
     if (_logoPath != null) return;
 
     unawaited(
-      wordmarks
-          .wordmarkFor(artistKey: artist.key, name: artist.name)
-          .then((path) {
+      wordmarks.wordmarkFor(artistKey: artist.key, name: artist.name).then((
+        path,
+      ) {
         if (!mounted || path == null) return;
         if (artist.key != widget.artist.key) return;
         setState(() => _logoPath = path);
@@ -829,11 +1225,8 @@ class _ArtistTitleState extends State<_ArtistTitle> {
   }
 
   /// The name in type — the header this page has always had.
-  Widget _asText() => BleedHeadline(
-        widget.artist.name,
-        maxLines: 1,
-        style: widget.style,
-      );
+  Widget _asText() =>
+      BleedHeadline(widget.artist.name, maxLines: 1, style: widget.style);
 
   @override
   Widget build(BuildContext context) {
@@ -847,8 +1240,11 @@ class _ArtistTitleState extends State<_ArtistTitle> {
     // family instead of a rectangle cut out of it.
     final field = PosterSurface.maybeOf(context)?.field ?? context.music.canvas;
     final bright = field.computeLuminance() > 0.35;
-    final scrim = Color.lerp(field, const Color(0xFF000000), 0.72)!
-        .withValues(alpha: bright ? 0.62 : 0.38);
+    final scrim = Color.lerp(
+      field,
+      const Color(0xFF000000),
+      0.72,
+    )!.withValues(alpha: bright ? 0.62 : 0.38);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -896,6 +1292,91 @@ class _ArtistTitleState extends State<_ArtistTitle> {
           ),
         );
       },
+    );
+  }
+}
+
+/// Puts the artist's own brand colour into whatever controls it wraps.
+///
+/// Apple publishes a background colour alongside every wordmark it serves —
+/// the colour the mark was drawn to sit on, which in practice is the colour
+/// the artist's design says they are. `ArtistWordmarks` already stores it
+/// beside the logo, and this is what spends it: the play disc becomes a plate
+/// of that colour with the glyph punched through it, and shuffle and radio
+/// take it as their ink. It is the same gesture SimpMusic makes with its
+/// radio, shuffle and follow controls, and it is the difference between a page
+/// *about* an artist and a page that looks like it came from them.
+///
+/// ## Two ways this refuses
+///
+/// **No colour, no change.** The lookup is synchronous and cache-only by
+/// design — see [ArtistWordmarks.cachedBackgroundColorFor] — so this answers
+/// null for every artist whose wordmark has not been resolved on this device,
+/// which is most of them and always the first visit. Read once at build rather
+/// than watched for the same reason the mark itself is seeded synchronously: a
+/// control that changes colour a second after somebody has looked at it is
+/// worse than one that was never tinted, and the *next* visit paints it on the
+/// first frame.
+///
+/// **A colour that cannot be seen is not used.** The field behind this header
+/// is whatever the artist's banner or portrait resolved to, and a brand colour
+/// is under no obligation to be legible on it — a black wordmark plate on a
+/// near-black field is a play button that has disappeared. So it has to clear
+/// 3:1 against the field, the same floor [PosterPalette.inkFaint] holds
+/// non-text marks to, and falls back to the poster's own ink when it does not.
+/// Walking the colour until it cleared was the alternative and is worse here
+/// than it is for a field: a brand colour that has been lightened three steps
+/// is no longer the brand's colour, and the honest answer is then to use the
+/// ink that was already correct.
+class _BrandAccent extends StatelessWidget {
+  const _BrandAccent({required this.artistKey, required this.child});
+
+  final String artistKey;
+  final Widget child;
+
+  /// The contrast a mark that is not text has to clear on its own ground.
+  static const double _minContrast = 3;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = PosterSurface.maybeOf(context);
+    if (palette == null) return child;
+
+    final hex = context.read<ArtistWordmarks>().cachedBackgroundColorFor(
+      artistKey,
+    );
+    final value = hex == null || hex.length != 6
+        ? null
+        : int.tryParse(hex, radix: 16);
+    if (value == null) return child;
+
+    final brand = Color(0xFF000000 | value);
+    if (contrastRatio(brand, palette.field) < _minContrast) return child;
+
+    // Deliberately inverted against the enclosing poster, because the objects
+    // these colours name are inverted here. [PosterPlayDisc] fills itself with
+    // `ink` and cuts its glyph out in `field` — the disc *is* the ink and the
+    // hole shows the ground through — so the brand colour is the ink, and what
+    // shows through it is whichever of black or white can be read on the brand
+    // colour rather than on the page.
+    final glyph =
+        contrastRatio(const Color(0xFF000000), brand) >=
+            contrastRatio(const Color(0xFFFFFFFF), brand)
+        ? const Color(0xFF000000)
+        : const Color(0xFFFFFFFF);
+
+    return PosterSurface(
+      palette: PosterPalette(
+        field: glyph,
+        ink: brand,
+        // The disabled and secondary steps stay the page's own. Nothing inside
+        // this wrapper draws text, and a disabled control has no business
+        // wearing the brand.
+        inkSoft: palette.inkSoft,
+        inkFaint: palette.inkFaint,
+        highContrast: palette.highContrast,
+      ),
+      child: child,
     );
   }
 }
@@ -967,19 +1448,269 @@ class _PosterHeading extends StatelessWidget {
 /// cut to say the row scrolls — exactly as it does everywhere else; only the
 /// tile itself differs, because [AlbumTile] sets its caption in the canvas
 /// text colours and this needs the poster's ink instead.
+/// [releases] are the ones only the service has — see the merge in `build` —
+/// and they follow the library's own, which come first because they are the
+/// records somebody actually has.
 class _PosterAlbumStrip extends StatelessWidget {
-  const _PosterAlbumStrip({required this.albums, required this.padding});
+  const _PosterAlbumStrip({
+    required this.albums,
+    required this.padding,
+    this.releases = const [],
+  });
 
   final List<Album> albums;
+  final List<SwayveAlbum> releases;
   final EdgeInsets padding;
 
   @override
   Widget build(BuildContext context) {
     return MediaShelf(
-      itemCount: albums.length,
+      itemCount: albums.length + releases.length,
       padding: padding,
-      itemBuilder: (context, index, width) =>
-          _PosterAlbumTile(album: albums[index], size: width),
+      itemBuilder: (context, index, width) => index < albums.length
+          ? _PosterAlbumTile(album: albums[index], size: width)
+          : _PosterReleaseTile(
+              release: releases[index - albums.length],
+              size: width,
+            ),
+    );
+  }
+}
+
+/// A record the service lists that this library has never held.
+///
+/// Deliberately not [_PosterAlbumTile] with nullable fields. That tile carries
+/// a heart and a hover play button, and both of them act on an [Album] — a
+/// group of rows in the track table — which is precisely what a release nobody
+/// has played does not have. A tile drawn with two controls that cannot work
+/// is worse than one drawn without them.
+///
+/// Its cover comes off the network rather than off the artwork cache, for the
+/// same reason `PlaylistTile`'s does: caching one would mean writing files for
+/// every release on every artist page anybody scrolls past, to draw a
+/// hundred-point thumbnail once.
+class _PosterReleaseTile extends StatelessWidget {
+  const _PosterReleaseTile({required this.release, required this.size});
+
+  final SwayveAlbum release;
+  final double size;
+
+  /// The library key this release would group under if its songs were here.
+  ///
+  /// The same key `Track.albumKey` mints for a plugin row that names its
+  /// album, which is what lets the album page ask the plugin for the listing
+  /// before it holds a single one of the songs — see `AlbumDetailScreen`.
+  String get _albumKey => Track.albumKeyForId(release.id.uri);
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = PosterSurface.inkOf(context);
+    final inkSoft = PosterSurface.inkSoftOf(context);
+    final subtitle = release.year?.toString() ?? release.artistsLabel;
+    final artwork = release.artwork?.uri;
+
+    return Semantics(
+      button: true,
+      label: '${release.title}, ${release.artistsLabel}',
+      excludeSemantics: true,
+      child: Pressable(
+        onTap: () => AppNavigator.openAlbumKey(context, _albumKey),
+        overlay: false,
+        pressedScale: Pressable.cardScale,
+        child: SizedBox(
+          width: size,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ClipRRect(
+                borderRadius: ArtworkShape.album.radius(size),
+                child: artwork == null
+                    ? MusicArtwork(
+                        size: size,
+                        shape: ArtworkShape.album,
+                        label: release.title,
+                      )
+                    : Image.network(
+                        artwork.toString(),
+                        width: size,
+                        height: size,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => MusicArtwork(
+                          size: size,
+                          shape: ArtworkShape.album,
+                          label: release.title,
+                        ),
+                      ),
+              ),
+              const SizedBox(height: AppSpace.xs),
+              // Not [MediaTileLabel]: on the artist's own field a caption has
+              // to be set in the poster's ink, and that component sets its two
+              // lines in the canvas text tokens — the same reason
+              // [_PosterAlbumTile] writes its own.
+              Text(
+                release.title,
+                style: AppType.title.copyWith(color: ink),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              Text(
+                subtitle,
+                style: AppType.metadata.copyWith(color: inkSoft),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The playlists a service has put this artist on, along the field.
+class _PosterPlaylistStrip extends StatelessWidget {
+  const _PosterPlaylistStrip({required this.playlists, required this.padding});
+
+  final List<SwayvePlaylist> playlists;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return MediaShelf(
+      itemCount: playlists.length,
+      padding: padding,
+      itemBuilder: (context, index, width) => PlaylistTile(
+        playlist: playlists[index],
+        width: width,
+        onTap: () => AppNavigator.openPlaylist(context, playlists[index]),
+      ),
+    );
+  }
+}
+
+/// Other artists the service associates with this one.
+///
+/// ## Why some of these tiles do not open anything
+///
+/// This page is keyed by an [Artist], and an [Artist] in this app is a group
+/// of rows in the track table — so there is a page to open for a related
+/// artist whose music is already here, and none at all for one whose isn't,
+/// which is most of them. Three ways out were considered:
+///
+/// * Push the page anyway. It resolves to "ARTIST GONE", which is a lie: they
+///   are not gone, they were never here.
+/// * Teach this screen to draw an artist who has no library rows behind them.
+///   That is a real feature and a large one — every section of this page is
+///   built from [Artist] — and it is not what this shelf is for.
+/// * Draw the shelf and let the tiles that lead somewhere lead there.
+///
+/// The third is what this does. The shelf's job is to say who else the service
+/// files beside this artist, and it does that whether or not each name is also
+/// a door. A tile with nowhere to go is drawn without a pointer cursor and
+/// without a button role, so it does not claim to be one.
+class _PosterArtistStrip extends StatelessWidget {
+  const _PosterArtistStrip({required this.artists, required this.padding});
+
+  final List<SwayveArtist> artists;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    // Read rather than watched: this shelf is a set of names off a browse
+    // response, and it does not change when the library does.
+    final library = context.read<LibraryStore>();
+
+    return MediaShelf(
+      itemCount: artists.length,
+      padding: padding,
+      centeredLabels: true,
+      itemBuilder: (context, index, width) {
+        final artist = artists[index];
+        // The same normalisation `groupIntoArtists` files a library under.
+        final known = library.artistByKey(artist.name.trim().toLowerCase());
+        return _PosterArtistTile(
+          artist: artist,
+          size: width,
+          onTap: known == null
+              ? null
+              : () => AppNavigator.openArtist(context, known),
+        );
+      },
+    );
+  }
+}
+
+class _PosterArtistTile extends StatelessWidget {
+  const _PosterArtistTile({
+    required this.artist,
+    required this.size,
+    required this.onTap,
+  });
+
+  final SwayveArtist artist;
+  final double size;
+
+  /// Null when this library has never heard of them — see the strip's doc.
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = PosterSurface.inkOf(context);
+    final artwork = artist.image?.uri;
+
+    final tile = SizedBox(
+      width: size,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ClipRRect(
+            borderRadius: ArtworkShape.artist.radius(size),
+            child: artwork == null
+                ? MusicArtwork(
+                    size: size,
+                    shape: ArtworkShape.artist,
+                    label: artist.name,
+                  )
+                : Image.network(
+                    artwork.toString(),
+                    width: size,
+                    height: size,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => MusicArtwork(
+                      size: size,
+                      shape: ArtworkShape.artist,
+                      label: artist.name,
+                    ),
+                  ),
+          ),
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            artist.name,
+            style: AppType.title.copyWith(color: ink),
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+
+    if (onTap == null) {
+      return Semantics(label: artist.name, excludeSemantics: true, child: tile);
+    }
+    return Semantics(
+      button: true,
+      label: artist.name,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: Pressable(
+        onTap: onTap,
+        overlay: false,
+        pressedScale: Pressable.cardScale,
+        child: tile,
+      ),
     );
   }
 }

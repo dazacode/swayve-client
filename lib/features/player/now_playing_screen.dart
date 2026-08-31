@@ -10,10 +10,12 @@ import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
         SwayveCapability,
         SwayvePlayableSource,
         SwayvePluginException,
-        SwayveVisual;
+        SwayveVisual,
+        SwayveVisualKind;
 
 import '../../app/router.dart';
 import '../../core/audio/level_envelope.dart';
+import '../../core/database/app_database.dart';
 import '../../core/localization/translatable_text.dart';
 import '../../core/lyrics/genius_match.dart';
 import '../../core/lyrics/lyrics_service.dart';
@@ -32,6 +34,7 @@ import '../../core/widgets/common.dart' show showAppMessage;
 import '../../design/design.dart';
 import '../../mobile/mobile_controller.dart';
 import 'lyrics_stage.dart';
+import 'motion_backdrop.dart';
 import 'queue_end_dig.dart';
 import 'queue_sheet.dart';
 import 'seek_hold.dart';
@@ -203,6 +206,36 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   String? _visualFor;
   bool _resolvingVisual = false;
   String? _visualError;
+
+  /// The moving cover playing behind the record, when this song has one.
+  ///
+  /// Not a stage, which is the whole point of it. [_Stage] is a set of pages
+  /// somebody chooses between; this is a layer that arrives on its own and is
+  /// composed *into* the record page, so it does not appear in that enum and
+  /// cannot be reached by [_setStage]. See `motion_backdrop.dart` for why a
+  /// [SwayveVisualKind.motionArtwork] belongs here and a
+  /// [SwayveVisualKind.video] belongs on the full-screen stage.
+  SwayveVisual? _ambient;
+
+  /// Which song [_ambient] is for — the same guard [_videoFor] gives [_video],
+  /// and it does the same job here: the queue running on must not leave one
+  /// record's scenery playing behind another's cover.
+  ///
+  /// Also set *before* a lookup rather than after it, which is what stops a
+  /// build from starting a second lookup for a song a first one is already
+  /// out asking about. A track with no visual at all therefore costs exactly
+  /// one round trip per skip rather than one per frame.
+  String? _ambientFor;
+
+  /// The song somebody explicitly asked to see a moving cover for from the
+  /// overflow menu, when the setting that would have fetched one is off.
+  ///
+  /// A row that resolves a canvas and then declines to draw it because a
+  /// preference says not to is a row that does nothing, and a preference is
+  /// not a refusal — the switch says "fetch these on your own", and reaching
+  /// past it by name is a different act. So a tap wins for the song it was
+  /// made on, and the next song goes back to whatever the setting says.
+  String? _ambientAskedFor;
 
   /// What the last completed lyrics lookup answered.
   LyricsOutcome? _lyrics;
@@ -398,6 +431,91 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
       PluginHostContext.supportedEmbedsHere().isNotEmpty &&
       context.read<PluginCatalog>().canFetchVisuals;
 
+  /// Whether a moving cover should be fetched for whatever is playing, without
+  /// anybody having asked for this one in particular.
+  ///
+  /// Four questions, cheapest first, and each of them is a fact about the
+  /// device or the install rather than about the song:
+  ///
+  /// * **Can this platform play one.** `video_player` covers Android and iOS,
+  ///   which is the same answer `PluginHostContext.supportedEmbedsHere()`
+  ///   already gives for plugin embeds — see [MotionBackdrop.supportedHere].
+  ///   The desktops keep the blurred still.
+  /// * **Has this person asked for less motion.** A moving cover is exactly
+  ///   the kind of unrequested movement `disableAnimations` is about, and it
+  ///   is the one thing on this screen that moves continuously for three
+  ///   minutes. It is checked here, on the automatic path, and deliberately
+  ///   *not* inside [MotionBackdrop] — somebody who reaches into the overflow
+  ///   menu and asks for the visual by name has asked for it, and a system
+  ///   preference about incidental animation should not overrule a direct
+  ///   request.
+  /// * **Is there anything that could answer.** No visuals plugin installed
+  ///   means no round trip and no question — the same reasoning [_couldWatch]
+  ///   sets out at length for the video row.
+  /// * **Is the switch on.** Last because it is the only one of the four that
+  ///   touches the settings table. Absent means on; see
+  ///   [SettingKeys.movingVisuals] for why this is the rare default-on setting
+  ///   in a file full of default-off ones.
+  bool _wantsAmbient() {
+    if (!MotionBackdrop.supportedHere) return false;
+    if (MediaQuery.disableAnimationsOf(context)) return false;
+    if (!context.read<PluginCatalog>().canFetchVisuals) return false;
+    return context.read<AppDatabase>().getBoolSetting(
+      SettingKeys.movingVisuals,
+      fallback: true,
+    );
+  }
+
+  /// Asks for [track]'s moving cover and, if what comes back is one, hangs it
+  /// behind the record.
+  ///
+  /// Called from `build` and never awaited, which is why the bookkeeping
+  /// before the first `await` matters more than the code after it. [_ambientFor]
+  /// is claimed immediately so the build that started this — and every build
+  /// until the answer lands — sees the request as already made; [_ambient] is
+  /// cleared in the same breath so the previous record's scenery leaves with
+  /// the previous record rather than lingering under a new cover for the
+  /// length of a round trip. Both are written without `setState` on purpose:
+  /// this runs *inside* a build that is about to read them, which is the same
+  /// idiom [_dropVisual] is called with a few lines above.
+  ///
+  /// `PluginCatalog.visualFor` caches per session, so this is very rarely a
+  /// network call at all — a song played twice, or a screen reopened, answers
+  /// from memory.
+  ///
+  /// A [SwayveVisualKind.video] that comes back here is dropped rather than
+  /// drawn. A music video is content: it has a beginning, it is worth
+  /// watching, and starting one silently behind a record nobody asked to watch
+  /// would be both a waste of a stream and the wrong reading of what the
+  /// plugin said it had.
+  Future<void> _resolveAmbient(Track track) async {
+    _ambientFor = track.id;
+    _ambient = null;
+    final SwayveVisual? visual = await context.read<PluginCatalog>().visualFor(
+      track,
+    );
+    // The queue moved while this was in flight, or the screen closed. Whatever
+    // is on screen now owns the layer.
+    if (!mounted || _ambientFor != track.id) return;
+    if (visual == null || visual.kind != SwayveVisualKind.motionArtwork) return;
+    setState(() => _ambient = visual);
+  }
+
+  /// Takes the moving cover down and forgets the song it was for, so the next
+  /// build asks again from a clean slate.
+  void _dropAmbient() {
+    _ambient = null;
+    _ambientFor = null;
+    _ambientAskedFor = null;
+  }
+
+  /// The overflow menu's "Show moving visual" row.
+  ///
+  /// It resolves and then reads `kind`, which is the branch this whole feature
+  /// turned on: a music video takes the screen over, a moving cover goes
+  /// behind the record. The row cannot know which it is about to get — that is
+  /// a fact about the song and the plugin, not about the tap — so it asks for
+  /// "the moving visual" and lets the answer decide where it lands.
   Future<void> _showVisual(Track track) async {
     if (_resolvingVisual) return;
     setState(() {
@@ -414,6 +532,19 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         _visualError = 'There is no moving visual for this song.';
       });
       showAppMessage(context, _visualError!);
+      return;
+    }
+    if (visual.kind == SwayveVisualKind.motionArtwork) {
+      // No message and no navigation. The record page is already on screen and
+      // the backdrop fades up behind it, so the tap explains itself — a
+      // snackbar saying a thing happened, over the thing visibly happening, is
+      // an interruption charged for nothing.
+      setState(() {
+        _resolvingVisual = false;
+        _ambient = visual;
+        _ambientFor = track.id;
+        _ambientAskedFor = track.id;
+      });
       return;
     }
     final controller = PluginVideoController(embed: visualAsEmbed(visual));
@@ -661,6 +792,24 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
       unawaited(_ensureLyrics(track));
     }
 
+    // The moving cover, which is the one thing on this screen that resolves
+    // without being asked for. Everything above waits for a stage to have been
+    // entered, because a video or a lyric sheet is a page somebody navigated
+    // to; scenery is not navigated to at all, so "when does it appear" has to
+    // be answered by the queue rather than by a tap. That was the whole of
+    // what was wrong before: a canvas existed, and the only way to see it was
+    // to know it was there and go looking in a menu for it.
+    //
+    // Written as the same shape as the three guards above — a condition that
+    // is true for at most one build per song, because the call claims the
+    // song id before its first `await`.
+    final wantsAmbient = _wantsAmbient() || _ambientAskedFor == track.id;
+    if (!wantsAmbient) {
+      _dropAmbient();
+    } else if (_ambientFor != track.id) {
+      unawaited(_resolveAmbient(track));
+    }
+
     // Selected rather than watched: this screen otherwise has no reason to
     // rebuild over an equaliser edit or any other `SoundController` change,
     // only over this one fact.
@@ -752,10 +901,24 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         ? math.min(media.width, Layout.maxContentWidth(breakpoint))
         : math.min(media.width, NowPlayingScreen._column);
 
+    final ambient = _ambientFor == track.id ? _ambient : null;
+
     return PosterScaffold(
       artworkPath: track.artworkPath,
       seed: track.albumKey,
       background: PosterBackground.environment,
+      // The record's own cover is still handed to the scaffold above,
+      // unchanged, and that is load-bearing rather than incidental. Every
+      // colour on this page — the field the type is set in, the ink it is set
+      // with, the accent — is derived from that path by `PosterPalette
+      // .resolve` decoding the bitmap, not from anything that reaches the
+      // screen. Swapping the artwork out for the video, or passing null while
+      // one is playing, would take the whole page's palette with it and leave
+      // a record-coloured composition sitting on grey. The still is not
+      // removed from the composition either, only occluded by an opaque layer
+      // drawn over it — see [PosterEnvironment.backdrop], which is also where
+      // the reasoning for that lives.
+      backdrop: ambient == null ? null : MotionBackdrop(visual: ambient),
       body: Center(
         child: SizedBox(
           width: column,
@@ -896,6 +1059,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     // rows describe what the plugins can do right now.
     final couldWatch = _couldWatch(track);
     final couldShowVisuals = _couldShowVisuals();
+    final showingAmbient = _ambient != null && _ambientFor == track.id;
     final levelsSupported = context.read<SoundController>().levelsSupported;
 
     showAdaptiveMenu(
@@ -928,7 +1092,12 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
             icon: Icons.smart_display_rounded,
             onPressed: () => unawaited(_watch(track)),
           ),
-        if (couldShowVisuals)
+        // Absent once the moving cover is already up for this song, which is
+        // the same "no row that could only ever be a no-op" rule the two rows
+        // above follow. The row's whole promise is that something visible
+        // happens when it is pressed, and behind a canvas that is already
+        // playing there is nothing left for it to do.
+        if (couldShowVisuals && !showingAmbient)
           AdaptiveAction(
             label: 'Show moving visual',
             subtitle: 'Play the official visual behind the song',

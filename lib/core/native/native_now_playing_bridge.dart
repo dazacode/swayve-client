@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/services.dart';
 
@@ -50,10 +51,13 @@ const MethodChannel _channel = MethodChannel(
 /// listener with the same lifetime needs no removal path that has no
 /// precedent anywhere else at this point in the app's life.
 class NativeNowPlayingRelay {
-  NativeNowPlayingRelay({required PlayerController player, AccentController? accent, PluginCatalog? catalog})
-      : _player = player,
-        _accent = accent,
-        _catalog = catalog {
+  NativeNowPlayingRelay({
+    required PlayerController player,
+    AccentController? accent,
+    PluginCatalog? catalog,
+  }) : _player = player,
+       _accent = accent,
+       _catalog = catalog {
     try {
       _player.addListener(_playerChanged);
       _accent?.addListener(_playerChanged);
@@ -172,20 +176,32 @@ class NativeNowPlayingRelay {
   }
 
   Future<void> _refreshAnimatedArtwork(Track? track) async {
+    // The one place in this file that does look at the platform first, and
+    // deliberately unlike the idiom described at the top: every other call
+    // here is a channel invocation that costs nothing when nothing is
+    // listening, whereas this one asks [PluginCatalog.visualFor] first, and
+    // that is a network round-trip through every installed visuals plugin —
+    // once per track change, on Android and Windows, for a dictionary only
+    // `MPNowPlayingInfoCenter` on iOS 26 can ever read.
+    if (!Platform.isIOS) return;
     final visual = track == null ? null : await _catalog?.visualFor(track);
     if (track == null || visual == null) {
-      await _channel.invokeMethod<void>('updateAnimatedArtwork', <String, Object?>{
-        'trackId': track?.id,
-      }).catchError((Object _) {});
+      await _channel
+          .invokeMethod<void>('updateAnimatedArtwork', <String, Object?>{
+            'trackId': track?.id,
+          })
+          .catchError((Object _) {});
       return;
     }
-    await _channel.invokeMethod<void>('updateAnimatedArtwork', <String, Object?>{
-      'trackId': track.id,
-      'artworkPath': track.artworkPath,
-      'videoUrl': visual.uri.toString(),
-      'aspectRatio': visual.aspectRatio,
-      'loops': visual.loops,
-    }).catchError((Object _) {});
+    await _channel
+        .invokeMethod<void>('updateAnimatedArtwork', <String, Object?>{
+          'trackId': track.id,
+          'artworkPath': track.artworkPath,
+          'videoUrl': visual.uri.toString(),
+          'aspectRatio': visual.aspectRatio,
+          'loops': visual.loops,
+        })
+        .catchError((Object _) {});
   }
 
   /// The record's colour, as a packed ARGB int native can unpack without

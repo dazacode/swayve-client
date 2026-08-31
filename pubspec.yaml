@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.2.0-beta.3+8
+version: 1.2.0-beta.4+9
 
 environment:
   sdk: ^3.12.2
@@ -93,7 +93,7 @@ dependencies:
     git:
       url: https://github.com/dazacode/swayve-plugins.git
       path: packages/swayve_plugin_sdk
-      ref: e0c105d2d917bccf8c5cd2a7f3241f5c050e6213
+      ref: 3d1ffa237bfc7c0b3f7acb0651682fc9448e5bbd
   # The first-party plugin catalogue, in one dependency. This app never
   # depends on an individual plugin package like `youtube_music` directly —
   # see lib/core/plugins/compiled_plugins.dart for why.
@@ -101,7 +101,7 @@ dependencies:
     git:
       url: https://github.com/dazacode/swayve-plugins.git
       path: packages/swayve_plugin_registry
-      ref: 471862a290e5284d597057b29df19e724e39a1dd
+      ref: 2e941f59dd9aadd344b7b94c7ea21acaa34ef444
   just_audio: ^0.10.6
   just_audio_background: ^0.0.1-beta.17
   # Already pulled in by just_audio; named here because the sound settings use
@@ -155,6 +155,28 @@ dependencies:
   # compile error nobody can explain.
   webview_flutter_android: ^4.14.0
   webview_flutter_wkwebview: ^3.26.0
+
+  # The moving cover that plays behind Now Playing, and the one moving picture
+  # in this app that is not a web page.
+  #
+  # It could have been one: the full-screen visual stage renders its video by
+  # wrapping the URL in a hand-written HTML document and handing that to
+  # `webview_flutter`, and the backdrop began life doing the same. That is the
+  # wrong instrument for this layer. A canvas is a few hundred kilobytes of
+  # square MP4 that has to start on every track change and loop for the length
+  # of the song, and serving it through the web view means standing up a
+  # browser engine, parsing a document and installing a platform view per song
+  # — for something whose entire job is to sit behind the artwork and be
+  # looked past. It also cannot be made to fill the frame honestly: the
+  # document sets `object-fit: contain`, which is why the stage letterboxes.
+  #
+  # No `media_kit`, which is the package that would bring this to Windows.
+  # Windows has nowhere to put it. `PluginHostContext.supportedEmbedsHere()`
+  # already answers `{}` on every desktop, so visuals are a mobile feature end
+  # to end and the desktop composition keeps the blurred still it has today.
+  # That is `video_player`'s exact platform coverage, which is why the Windows
+  # implementation it does not have costs this app nothing.
+  video_player: ^2.9.2
 
   # The desktop half of the same job: `webview_flutter` ships no Windows or
   # Linux backend at all, which is what left `PluginHostContext._webView`

@@ -66,6 +66,7 @@ import '../metadata/musicbrainz.dart';
 import '../models/artist_logo.dart';
 import '../services/app_paths.dart';
 import '../utils/file_hash.dart';
+import 'apple_music_logo_source.dart';
 import 'artist_logo_source.dart';
 import 'audiodb_logo_source.dart';
 import 'wordmark_match.dart';
@@ -81,17 +82,25 @@ class ArtistWordmarks {
     required AppPaths paths,
     MusicBrainzClient? musicBrainz,
     ArtistLogoSource? source,
+    List<NamedArtistLogoSource>? namedSources,
     HttpClient? imageClient,
-  })  : _db = database,
-        _paths = paths,
-        _musicBrainz = musicBrainz ?? MusicBrainzClient(),
-        _source = source ?? AudioDbLogoSource(),
-        _imageClient =
-            imageClient ?? (HttpClient()..connectionTimeout = _timeout);
+  }) : _db = database,
+       _paths = paths,
+       _musicBrainz = musicBrainz ?? MusicBrainzClient(),
+       _source = source ?? AudioDbLogoSource(),
+       _namedSources =
+           namedSources ?? <NamedArtistLogoSource>[AppleMusicLogoSource()],
+       _imageClient =
+           imageClient ?? (HttpClient()..connectionTimeout = _timeout);
 
   final AppDatabase _db;
   final AppPaths _paths;
   final MusicBrainzClient _musicBrainz;
+
+  /// Sources that can answer from the artist's name alone, tried in order
+  /// before [_source]. See [_resolve] for why the order matters.
+  final List<NamedArtistLogoSource> _namedSources;
+
   final ArtistLogoSource _source;
   final HttpClient _imageClient;
 
@@ -168,6 +177,23 @@ class ArtistWordmarks {
     return File(path).existsSync() ? path : null;
   }
 
+  /// The brand colour recorded alongside [artistKey]'s wordmark, or null.
+  ///
+  /// Synchronous and cache-only, for the same reason [cachedWordmarkFor] is:
+  /// a header tinted one frame after it paints is worse than one that was
+  /// never tinted.
+  String? cachedBackgroundColorFor(String artistKey) {
+    final row = _db.artistLogo(artistKey);
+    return row != null && row.hasLogo ? row.backgroundColor : null;
+  }
+
+  /// The tag recorded on a row when a lookup ran and found nothing.
+  ///
+  /// Deliberately not either source's own id: what a negative row records is
+  /// that *every* source configured at the time was asked, and naming only
+  /// the last of them would read as though the others had not been.
+  static const _askedTag = 'asked';
+
   Future<String?> _resolve({required String key, required String name}) async {
     try {
       final cached = _db.artistLogo(key);
@@ -194,26 +220,49 @@ class ArtistWordmarks {
         return await _download(cached);
       }
 
-      // Nothing is known about this artist yet, so answering means asking —
-      // and asking starts here, with a request to MusicBrainz carrying the
-      // name. This is the gate, and it is above that call rather than above
+      // Nothing is known about this artist yet, so answering means asking.
+      // This is the gate, and it is above the first request rather than above
       // the picture fetch below it for exactly that reason.
       if (!lookupAllowed) return null;
 
+      // Name-keyed sources first, and the ordering is the point rather than a
+      // preference. Apple Music answers from the name this app already has,
+      // so a hit here resolves a wordmark in two requests and — much more to
+      // the point — without troubling MusicBrainz at all. Every artist
+      // answered here is one whose name never reaches a donated server. The
+      // MBID path below is what runs only when this one had nothing.
+      for (final named in _namedSources) {
+        final asset = await named.logoFor(name: name);
+        if (asset == null) continue;
+        return await _download(
+          ArtistLogo(
+            key: key,
+            logoUrl: asset.url.toString(),
+            backgroundColor: asset.backgroundColor,
+            source: named.sourceId,
+          ),
+        );
+      }
+
       final mbid = await _resolveMbid(name);
       if (mbid == null) {
-        _remember(ArtistLogo(key: key));
+        _remember(ArtistLogo(key: key, source: _askedTag));
         return null;
       }
 
       final url = await _source.logoFor(mbid: mbid);
       if (url == null) {
-        _remember(ArtistLogo(key: key, mbid: mbid));
+        _remember(ArtistLogo(key: key, mbid: mbid, source: _askedTag));
         return null;
       }
 
       return await _download(
-        ArtistLogo(key: key, mbid: mbid, logoUrl: url.toString()),
+        ArtistLogo(
+          key: key,
+          mbid: mbid,
+          logoUrl: url.toString(),
+          source: _source.sourceId,
+        ),
       );
     } catch (error) {
       // Nothing above is allowed to reach the header. A wordmark that could
@@ -242,10 +291,16 @@ class ArtistWordmarks {
     //
     // The exception approved for this feature is deliberately narrow, and it
     // is this call: MusicBrainz resolves a **join key** for an asset class no
-    // streaming service exposes at all. A wordmark cannot be asked for by
-    // name — every provider that has one keys it by MBID — so without this
-    // hop the feature does not exist. What comes back is used to look up a
-    // picture and then discarded. Nothing MusicBrainz returns is displayed,
+    // streaming service exposes at all. What comes back is used to look up a
+    // picture and then discarded.
+    //
+    // That exception used to rest on "a wordmark cannot be asked for by name —
+    // every provider that has one keys it by MBID". That is no longer true:
+    // Apple Music publishes an editorial mark keyed by name, and it is asked
+    // first (see `_resolve`). So this hop now runs only for the artists Apple
+    // has nothing for, which is a real reduction in what this app asks of
+    // MusicBrainz rather than a rewording. The narrowness of the exception is
+    // unchanged; the number of times it is invoked is smaller. Nothing MusicBrainz returns is displayed,
     // merged into a row, or written anywhere: not the artist's name, not a
     // disambiguation, not a country, not a life span. `ArtistMatch` carries
     // three fields for exactly that reason, and `artist_logos` has no column
@@ -329,6 +384,9 @@ class ArtistWordmarks {
 
   void close() {
     _musicBrainz.close();
+    for (final named in _namedSources) {
+      named.close();
+    }
     _source.close();
     _imageClient.close(force: true);
   }

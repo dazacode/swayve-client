@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/database/app_database.dart';
 import '../../core/localization/title_display.dart';
 import '../../core/localization/translation_service.dart';
+import '../../core/plugins/plugin_host_context.dart';
 import '../../core/services/accent_controller.dart';
 import '../../core/services/theme_controller.dart';
 import '../../core/widgets/adaptive.dart';
@@ -51,11 +53,19 @@ class AppearanceSettingsScreen extends StatelessWidget {
             ),
       slivers: [
         SettingsList.sliver(
-          children: const [
-            _AppearanceSection(),
-            _ColourSection(),
-            _SongTitlesSection(),
-            _TranslationSection(),
+          children: [
+            const _AppearanceSection(),
+            const _ColourSection(),
+            // Only where there is somewhere to draw one. `video_player` covers
+            // Android and iOS, and so does the plugin host's own web-embed
+            // answer, so the desktops have never been able to show a moving
+            // cover and a switch offering them one would be a switch that
+            // changes nothing — the same rule the player's overflow menu
+            // already applies to the video and visualiser rows.
+            if (PluginHostContext.supportedEmbedsHere().isNotEmpty)
+              const _MotionSection(),
+            const _SongTitlesSection(),
+            const _TranslationSection(),
           ],
         ),
       ],
@@ -105,14 +115,16 @@ class _AppearanceSection extends StatelessWidget {
         ),
         SettingsOptionRow(
           title: 'Dark',
-          summary: 'The near-black page the app is designed on. Covers read '
+          summary:
+              'The near-black page the app is designed on. Covers read '
               'against it the way a sleeve reads against a shelf.',
           selected: mode == ThemeMode.dark,
           onTap: () => theme.setMode(ThemeMode.dark),
         ),
         SettingsOptionRow(
           title: 'Light',
-          summary: 'A white page, for daylight and for sitting beside every '
+          summary:
+              'A white page, for daylight and for sitting beside every '
               'other window on the machine.',
           selected: mode == ThemeMode.light,
           onTap: () => theme.setMode(ThemeMode.light),
@@ -177,7 +189,8 @@ class _ColourSection extends StatelessWidget {
       rows: [
         SettingsOptionRow(
           title: 'Follow the music',
-          summary: 'The accent is taken from the cover of whatever is '
+          summary:
+              'The accent is taken from the cover of whatever is '
               'playing, and changes with it.',
           selected: following,
           onTap: () => accent.setSource(AccentSource.artwork),
@@ -193,6 +206,83 @@ class _ColourSection extends StatelessWidget {
         selected: accent.chosenColor,
         dimmed: following,
         onPick: accent.chooseColor,
+      ),
+    );
+  }
+}
+
+/// Whether the record's own moving cover plays behind Now Playing.
+///
+/// ## Why this is on by default, on a screen where the last section is not
+///
+/// [_TranslationSection] below is off on a fresh install and its doc explains
+/// why at length: it sends words describing somebody's music to a company that
+/// is not us, and a setting like that is not one to arrive already agreed to.
+/// None of that reasoning reaches this row, and it is worth saying which part
+/// fails rather than leaving the difference to look arbitrary.
+///
+/// Nothing here is a consent, because nothing here decides whether the app
+/// talks to anybody. A moving cover is fetched by a plugin somebody installed
+/// and gave credentials to, through the same lookup the player's "Show moving
+/// visual" row has always made, and the answer is streamed into a surface and
+/// forgotten — no file, no cache on disk, nothing kept. What is left once that
+/// is taken away is a question about how the page looks: a few seconds of
+/// square video looping behind the artwork, or the blurred still of the same
+/// artwork. That is the same kind of question as light-or-dark two sections
+/// up, and it is answered the same way.
+///
+/// ## What the subtitle does and does not claim
+///
+/// It says the cover is the record's own and that it comes from the service,
+/// because both are true and both are the reason somebody would want it. It
+/// does not say "uses mobile data", which was the obvious thing to add and is
+/// the wrong thing to add: this app has no data-saver preference for such a
+/// warning to be actionable against, so the sentence would be a worry with
+/// nothing attached to it. The honest version of that concern is a data-saver
+/// setting, and if one is ever added this is the first row that should read
+/// it — see [SettingKeys.movingVisuals].
+///
+/// Somebody who has asked their system to reduce motion is never shown one
+/// whatever this says, and the switch is left alone rather than forced off to
+/// match: the system preference is an override, not an edit of a choice
+/// somebody made here, and turning reduce-motion off again should give back
+/// the setting they had. `_NowPlayingScreenState._wantsAmbient` is where the
+/// two are combined.
+class _MotionSection extends StatefulWidget {
+  const _MotionSection();
+
+  @override
+  State<_MotionSection> createState() => _MotionSectionState();
+}
+
+class _MotionSectionState extends State<_MotionSection> {
+  @override
+  Widget build(BuildContext context) {
+    // Read from the database directly, the way the lyrics screen's own
+    // switches are, rather than through a controller of its own. A controller
+    // exists to publish a value the whole app watches — the ground, the
+    // accent, the title language all do — and exactly one widget in the app
+    // reads this one, on a screen that is already rebuilt when it opens.
+    final db = context.read<AppDatabase>();
+
+    return SettingsSection(
+      title: 'Motion',
+      rows: [
+        SettingsSwitchRow(
+          title: 'Moving visuals',
+          subtitle:
+              'Where a service has one, the record\'s own moving cover '
+              'plays behind the song on the player instead of the still '
+              'artwork.',
+          value: db.getBoolSetting(SettingKeys.movingVisuals, fallback: true),
+          onChanged: (value) => setState(
+            () => db.setBoolSetting(SettingKeys.movingVisuals, value),
+          ),
+        ),
+      ],
+      footer: const SettingsNote(
+        'Nothing is downloaded or kept. Songs whose service has no moving '
+        'cover are unaffected, and so is every song already on this device.',
       ),
     );
   }
@@ -359,14 +449,16 @@ class _SongTitlesSection extends StatelessWidget {
         ),
         SettingsOptionRow(
           title: 'Translated',
-          summary: 'The translated title where one is known. Songs without one '
+          summary:
+              'The translated title where one is known. Songs without one '
               'are shown as they are.',
           selected: mode == TitleDisplay.translated,
           onTap: () => titles.setMode(TitleDisplay.translated),
         ),
         SettingsOptionRow(
           title: 'Original + Translation',
-          summary: 'The original, with the translation on a second line where '
+          summary:
+              'The original, with the translation on a second line where '
               'there is one.',
           selected: mode == TitleDisplay.both,
           onTap: () => titles.setMode(TitleDisplay.both),
@@ -429,7 +521,8 @@ class _TranslationSection extends StatelessWidget {
       rows: [
         SettingsSwitchRow(
           title: 'Translate titles',
-          subtitle: 'Sends song and artist names to ${translation.sourceName}, '
+          subtitle:
+              'Sends song and artist names to ${translation.sourceName}, '
               'a translation service run by someone else, so they can be '
               'translated. It does not send your audio, and it does not send '
               'anything about what you have played. You can turn it off again '

@@ -21,6 +21,8 @@ class ArtistLogo {
     this.mbid,
     this.logoUrl,
     this.logoPath,
+    this.backgroundColor,
+    this.source,
     DateTime? checkedAt,
   }) : checkedAt = checkedAt ?? DateTime.now();
 
@@ -46,6 +48,23 @@ class ArtistLogo {
   /// machine's cache of a picture, not something any other device could use.
   final String? logoPath;
 
+  /// The colour the mark was drawn to sit on, as six hex digits with no
+  /// leading `#`, when the provider published one.
+  ///
+  /// Only Apple Music says. A wordmark is usually one flat colour, and which
+  /// colour it is says nothing about the ground it belongs on — a white mark
+  /// and a black one are the same brand drawn for opposite pages — so this is
+  /// worth keeping rather than inferring from the pixels later.
+  final String? backgroundColor;
+
+  /// Which source answered, as a short stable tag.
+  ///
+  /// Recorded so that a source added later can tell which artists were never
+  /// asked. Without it, the only safe response to adding a provider is to
+  /// discard every negative row, which is what schema 23 had to do once and
+  /// should not have to do again.
+  final String? source;
+
   /// When the lookup ran. The field a future expiry policy would read; nothing
   /// re-checks today, because a brand mark is not a thing that changes weekly
   /// and a wrong answer is corrected by clearing the row, not by waiting.
@@ -58,25 +77,31 @@ class ArtistLogo {
     String? mbid,
     String? logoUrl,
     String? logoPath,
+    String? backgroundColor,
+    String? source,
     DateTime? checkedAt,
     bool clearLogoPath = false,
-  }) =>
-      ArtistLogo(
-        key: key,
-        mbid: mbid ?? this.mbid,
-        logoUrl: logoUrl ?? this.logoUrl,
-        logoPath: clearLogoPath ? null : (logoPath ?? this.logoPath),
-        checkedAt: checkedAt ?? this.checkedAt,
-      );
+  }) => ArtistLogo(
+    key: key,
+    mbid: mbid ?? this.mbid,
+    logoUrl: logoUrl ?? this.logoUrl,
+    logoPath: clearLogoPath ? null : (logoPath ?? this.logoPath),
+    backgroundColor: backgroundColor ?? this.backgroundColor,
+    source: source ?? this.source,
+    checkedAt: checkedAt ?? this.checkedAt,
+  );
 
   static ArtistLogo fromRow(Row row) => ArtistLogo(
-        key: row['key'] as String,
-        mbid: row['mbid'] as String?,
-        logoUrl: row['logo_url'] as String?,
-        logoPath: row['logo_path'] as String?,
-        checkedAt:
-            DateTime.fromMillisecondsSinceEpoch(row['checked_at'] as int? ?? 0),
-      );
+    key: row['key'] as String,
+    mbid: row['mbid'] as String?,
+    logoUrl: row['logo_url'] as String?,
+    logoPath: row['logo_path'] as String?,
+    backgroundColor: row['logo_bg_color'] as String?,
+    source: row['logo_source'] as String?,
+    checkedAt: DateTime.fromMillisecondsSinceEpoch(
+      row['checked_at'] as int? ?? 0,
+    ),
+  );
 
   @override
   String toString() => 'ArtistLogo($key, logo: ${hasLogo ? logoUrl : 'none'})';

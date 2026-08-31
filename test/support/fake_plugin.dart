@@ -169,6 +169,8 @@ final class FakeCatalogProvider implements SwayveCatalogProvider {
     this.pages = const <List<SwayveTrack>>[],
     this.failure,
     this.release,
+    this.performer,
+    this.artistFailure,
   });
 
   /// What each successive browse comes back with.
@@ -177,8 +179,22 @@ final class FakeCatalogProvider implements SwayveCatalogProvider {
   /// What a lookup comes back with, or null for "no such release here".
   SwayveAlbum? release;
 
+  /// What an artist lookup comes back with, or null for "not mine".
+  SwayveArtist? performer;
+
+  /// Thrown by [artist] instead of answering, when set.
+  ///
+  /// Its own field rather than a reuse of [failure], because the two halves of
+  /// this provider fail independently in practice and a test that wants a
+  /// broken artist lookup should not also have to break browsing.
+  Object? artistFailure;
+
   /// Every album id this provider has been asked to look up.
   final List<SwayveMediaId> lookups = <SwayveMediaId>[];
+
+  /// Every artist id this provider has been asked to look up. What a test
+  /// watches to prove the host does not re-ask a page it has already read.
+  final List<SwayveMediaId> artistLookups = <SwayveMediaId>[];
 
   /// Thrown instead of answering, when set.
   Object? failure;
@@ -238,7 +254,17 @@ final class FakeCatalogProvider implements SwayveCatalogProvider {
   Future<SwayveArtist?> artist(
     SwayveMediaId id, {
     SwayveCancellationToken? cancel,
-  }) async => null;
+  }) async {
+    artistLookups.add(id);
+    final Object? thrown = artistFailure;
+    if (thrown != null) throw thrown;
+    final SwayveArtist? found = performer;
+    // Null, not an exception, for an id this provider did not publish — the
+    // same rule [album] follows and the signal the host uses to ask the next
+    // provider.
+    if (found == null || found.id != id) return null;
+    return found;
+  }
 }
 
 /// A playlist provider that hands out a fixed track list for one id.
@@ -592,12 +618,23 @@ SwayveTrack fakePluginTrack({
   Duration duration = const Duration(minutes: 3),
   Uri? artwork,
   String? albumId,
+  String? artistId,
   bool explicit = false,
   SwayveTrackKind kind = SwayveTrackKind.song,
 }) => SwayveTrack(
   id: SwayveMediaId(pluginId, value),
   title: title,
-  artists: <SwayveArtistRef>[SwayveArtistRef(name: artist)],
+  artists: <SwayveArtistRef>[
+    SwayveArtistRef(
+      name: artist,
+      // Null unless a test asks for one, which is the ordinary shape of a
+      // search result: a provider names the credit and does not always
+      // publish an id to browse it by. `Track.artistMediaId` is null exactly
+      // then, and that is what decides whether an artist page has a service
+      // behind it at all.
+      id: artistId == null ? null : SwayveMediaId(pluginId, artistId),
+    ),
+  ],
   album: album == null
       ? null
       : SwayveAlbumRef(
@@ -609,6 +646,50 @@ SwayveTrack fakePluginTrack({
   duration: duration,
   artwork: artwork == null ? null : SwayveImageRef(uri: artwork),
   availability: SwayveAvailability.streamOnly,
+);
+
+/// One artist's own page, as a plugin's `catalog` provider would describe it.
+///
+/// The thin/thick distinction `SwayveArtist` documents matters to the callers
+/// of this: a listing mints an artist out of one tile and a lookup fetches
+/// their page, so a test about shelves has to pass [sections] and a test about
+/// a page with nothing on it has to be able to leave them out.
+SwayveArtist fakePluginArtist({
+  required String pluginId,
+  required String value,
+  String name = 'An Artist',
+  Uri? image,
+  Uri? banner,
+  String? monthlyListenerLabel,
+  String? subscriberLabel,
+  String? playAll,
+  String? startRadio,
+  List<SwayveArtistSection> sections = const <SwayveArtistSection>[],
+}) => SwayveArtist(
+  id: SwayveMediaId(pluginId, value),
+  name: name,
+  image: image == null ? null : SwayveImageRef(uri: image),
+  banner: banner == null ? null : SwayveImageRef(uri: banner),
+  monthlyListenerLabel: monthlyListenerLabel,
+  subscriberLabel: subscriberLabel,
+  playAll: playAll == null ? null : SwayveMediaId(pluginId, playAll),
+  startRadio: startRadio == null ? null : SwayveMediaId(pluginId, startRadio),
+  sections: sections,
+);
+
+/// One release on an artist's page, as a shelf of tiles carries it — an id, a
+/// title and a picture, and no track listing.
+SwayveAlbum fakePluginRelease({
+  required String pluginId,
+  required String value,
+  String title = 'A Record',
+  String artist = 'An Artist',
+  int? year,
+}) => SwayveAlbum(
+  id: SwayveMediaId(pluginId, value),
+  title: title,
+  artists: <SwayveArtistRef>[SwayveArtistRef(name: artist)],
+  year: year,
 );
 
 /// One metadata candidate, as a plugin's `metadataSearch` provider would

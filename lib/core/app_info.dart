@@ -20,7 +20,7 @@ import 'package:flutter/foundation.dart' show kProfileMode, kReleaseMode;
 /// uselessly, that an update was available.
 const String kAppVersion = String.fromEnvironment(
   'MUSICSYNC_VERSION',
-  defaultValue: '1.2.0-beta.3',
+  defaultValue: '1.2.0-beta.4',
 );
 
 /// Which binary this is, within a version.
@@ -33,7 +33,7 @@ const String kAppVersion = String.fromEnvironment(
 /// which is what the App Store and Play both read as the build number.
 const int kBuildNumber = int.fromEnvironment(
   'MUSICSYNC_BUILD',
-  defaultValue: 8,
+  defaultValue: 9,
 );
 
 /// Which audience this build was made for: `beta`, or `stable`.

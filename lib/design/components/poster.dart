@@ -668,8 +668,20 @@ class PosterScaffold extends StatelessWidget {
     this.fallback,
     this.safeAreaBottom = true,
     this.background = PosterBackground.flat,
+    this.backdrop,
     super.key,
-  });
+  }) : // A backdrop is a layer *inside* [PosterEnvironment]'s stack — see that
+       // class's own `backdrop` doc — and [PosterField] has no stack to put one
+       // in: it is one flat colour edge to edge, by its own stated contract.
+       // Silently dropping the widget would leave a caller who passed one on
+       // the wrong background staring at a composition that looks untouched,
+       // with nothing anywhere to say why.
+       assert(
+         backdrop == null || background == PosterBackground.environment,
+         'PosterScaffold.backdrop only has somewhere to be drawn under '
+         'PosterBackground.environment; PosterField is one flat field with no '
+         'layer behind its content.',
+       );
 
   /// The cover this page takes its colour from.
   final String? artworkPath;
@@ -694,6 +706,16 @@ class PosterScaffold extends StatelessWidget {
   /// [PosterBackground].
   final PosterBackground background;
 
+  /// Something moving to stand in the blurred cover's place — the moving cover
+  /// on Now Playing, and nothing else so far.
+  ///
+  /// Passed straight through to [PosterEnvironment.backdrop], which owns both
+  /// the reasoning and the placement; only valid alongside
+  /// [PosterBackground.environment], which the constructor asserts. Null on
+  /// every other screen and on every frame where there is nothing to play,
+  /// which is the overwhelming majority of them.
+  final Widget? backdrop;
+
   @override
   Widget build(BuildContext context) {
     final content = SafeArea(bottom: safeAreaBottom, child: body);
@@ -717,6 +739,7 @@ class PosterScaffold extends StatelessWidget {
           artworkPath: artworkPath,
           seed: seed,
           fallback: fallback,
+          backdrop: backdrop,
           child: content,
         ),
       },

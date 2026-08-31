@@ -29,10 +29,7 @@ void main() {
         ArtistMatch(id: id, name: name, score: score);
 
     test('an exact match is accepted', () {
-      expect(
-        pickArtistMbid('Radiohead', [match('Radiohead', 100)]),
-        'mbid-1',
-      );
+      expect(pickArtistMbid('Radiohead', [match('Radiohead', 100)]), 'mbid-1');
     });
 
     test('case and diacritics are not a difference', () {
@@ -185,7 +182,14 @@ void main() {
     /// Stands in for a wordmark: a PNG magic number and some noise, so the
     /// bytes that landed can be told apart from bytes that did not.
     final wordmark = <int>[
-      0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+      0x89,
+      0x50,
+      0x4E,
+      0x47,
+      0x0D,
+      0x0A,
+      0x1A,
+      0x0A,
       ...List<int>.generate(512, (i) => (i * 7) & 0xff),
     ];
 
@@ -226,14 +230,101 @@ void main() {
       sandbox.deleteSync(recursive: true);
     });
 
-    ArtistWordmarks build(ArtistLogoSource source) => ArtistWordmarks(
-          database: db,
-          paths: paths,
-          musicBrainz: MusicBrainzClient(
-            base: Uri.parse('http://127.0.0.1:${musicBrainz.port}/ws/2/'),
-          ),
-          source: source,
-        );
+    ArtistWordmarks build(
+      ArtistLogoSource source, {
+      List<NamedArtistLogoSource> named = const <NamedArtistLogoSource>[],
+    }) => ArtistWordmarks(
+      database: db,
+      paths: paths,
+      musicBrainz: MusicBrainzClient(
+        base: Uri.parse('http://127.0.0.1:${musicBrainz.port}/ws/2/'),
+      ),
+      source: source,
+      // Empty unless a test says otherwise. The default is a live Apple
+      // Music source, and a test suite that reached the network would be
+      // testing Apple's uptime rather than this class.
+      namedSources: named,
+    );
+
+    test('a name-keyed source answers without asking MusicBrainz', () async {
+      // The whole reason the named sources are tried first: a hit here costs
+      // no MusicBrainz search at all, so the artist's name never reaches a
+      // donated server.
+      final named = _FakeNamedLogoSource(
+        ArtistLogoAsset(
+          url: Uri.parse('http://127.0.0.1:${images.port}/logo.png'),
+          backgroundColor: '99331a',
+        ),
+      );
+      final fallback = _FakeLogoSource(
+        Uri.parse('http://127.0.0.1:${images.port}/logo.png'),
+      );
+      final wordmarks = build(fallback, named: [named]);
+      addTearDown(wordmarks.close);
+
+      final path = await wordmarks.wordmarkFor(
+        artistKey: 'sigur rós',
+        name: 'Sigur Rós',
+      );
+
+      expect(path, isNotNull);
+      expect(File(path!).readAsBytesSync(), wordmark);
+      expect(named.asked, ['Sigur Rós']);
+      // The MBID-keyed source was never reached, which is the point.
+      expect(fallback.asked, isEmpty);
+
+      final row = db.artistLogo('sigur rós')!;
+      expect(row.hasLogo, isTrue);
+      expect(row.source, 'fake_named');
+      expect(row.backgroundColor, '99331a');
+      // Nothing resolved an MBID, so none is recorded — a row that claimed
+      // one would be inventing a fact nobody looked up.
+      expect(row.mbid, isNull);
+      expect(wordmarks.cachedBackgroundColorFor('sigur rós'), '99331a');
+    });
+
+    test('a name-keyed miss falls through to the MBID path', () async {
+      final named = _FakeNamedLogoSource(null);
+      final fallback = _FakeLogoSource(
+        Uri.parse('http://127.0.0.1:${images.port}/logo.png'),
+      );
+      final wordmarks = build(fallback, named: [named]);
+      addTearDown(wordmarks.close);
+
+      final path = await wordmarks.wordmarkFor(
+        artistKey: 'sigur rós',
+        name: 'Sigur Rós',
+      );
+
+      expect(path, isNotNull);
+      expect(named.asked, ['Sigur Rós']);
+      expect(fallback.asked, ['f4a31f0a-51dd-4fa7-986d-3095c40c5ed9']);
+
+      final row = db.artistLogo('sigur rós')!;
+      expect(row.source, 'fake');
+      // TheAudioDB says nothing about a background colour, and a made-up one
+      // would be worse than none.
+      expect(row.backgroundColor, isNull);
+    });
+
+    test('a negative row records that every source was asked', () async {
+      final named = _FakeNamedLogoSource(null);
+      final wordmarks = build(_FakeLogoSource(null), named: [named]);
+      addTearDown(wordmarks.close);
+
+      expect(
+        await wordmarks.wordmarkFor(artistKey: 'sigur rós', name: 'Sigur Rós'),
+        isNull,
+      );
+
+      final row = db.artistLogo('sigur rós')!;
+      expect(row.hasLogo, isFalse);
+      // Not either source's own id: the row records that the whole configured
+      // set came up empty, and naming only the last would read as though the
+      // others had not run.
+      expect(row.source, 'asked');
+      expect(wordmarks.cachedBackgroundColorFor('sigur rós'), isNull);
+    });
 
     test('a resolved wordmark lands on disk and in the row', () async {
       final source = _FakeLogoSource(
@@ -260,30 +351,32 @@ void main() {
       expect(row.logoPath, path);
     });
 
-    test('a second visit answers from the row without asking anybody',
-        () async {
-      final source = _FakeLogoSource(
-        Uri.parse('http://127.0.0.1:${images.port}/logo.png'),
-      );
-      final wordmarks = build(source);
-      addTearDown(wordmarks.close);
+    test(
+      'a second visit answers from the row without asking anybody',
+      () async {
+        final source = _FakeLogoSource(
+          Uri.parse('http://127.0.0.1:${images.port}/logo.png'),
+        );
+        final wordmarks = build(source);
+        addTearDown(wordmarks.close);
 
-      final first = await wordmarks.wordmarkFor(
-        artistKey: 'sigur rós',
-        name: 'Sigur Rós',
-      );
-      final second = await wordmarks.wordmarkFor(
-        artistKey: 'sigur rós',
-        name: 'Sigur Rós',
-      );
+        final first = await wordmarks.wordmarkFor(
+          artistKey: 'sigur rós',
+          name: 'Sigur Rós',
+        );
+        final second = await wordmarks.wordmarkFor(
+          artistKey: 'sigur rós',
+          name: 'Sigur Rós',
+        );
 
-      expect(second, first);
-      expect(musicBrainzCalls, 1);
-      expect(source.asked, hasLength(1));
-      // And it is available synchronously, so the header paints the mark on
-      // its first frame rather than the name and then the mark.
-      expect(wordmarks.cachedWordmarkFor('sigur rós'), first);
-    });
+        expect(second, first);
+        expect(musicBrainzCalls, 1);
+        expect(source.asked, hasLength(1));
+        // And it is available synchronously, so the header paints the mark on
+        // its first frame rather than the name and then the mark.
+        expect(wordmarks.cachedWordmarkFor('sigur rós'), first);
+      },
+    );
 
     test('an artist with no wordmark is asked about exactly once', () async {
       final source = _FakeLogoSource(null);
@@ -352,30 +445,32 @@ void main() {
       expect(source.asked, hasLength(1));
     });
 
-    test('a lost file is re-fetched without re-running either lookup',
-        () async {
-      final source = _FakeLogoSource(
-        Uri.parse('http://127.0.0.1:${images.port}/logo.png'),
-      );
-      final wordmarks = build(source);
-      addTearDown(wordmarks.close);
+    test(
+      'a lost file is re-fetched without re-running either lookup',
+      () async {
+        final source = _FakeLogoSource(
+          Uri.parse('http://127.0.0.1:${images.port}/logo.png'),
+        );
+        final wordmarks = build(source);
+        addTearDown(wordmarks.close);
 
-      final path = await wordmarks.wordmarkFor(
-        artistKey: 'sigur rós',
-        name: 'Sigur Rós',
-      );
-      File(path!).deleteSync();
+        final path = await wordmarks.wordmarkFor(
+          artistKey: 'sigur rós',
+          name: 'Sigur Rós',
+        );
+        File(path!).deleteSync();
 
-      final again = await wordmarks.wordmarkFor(
-        artistKey: 'sigur rós',
-        name: 'Sigur Rós',
-      );
+        final again = await wordmarks.wordmarkFor(
+          artistKey: 'sigur rós',
+          name: 'Sigur Rós',
+        );
 
-      expect(again, path);
-      expect(File(again!).existsSync(), isTrue);
-      expect(musicBrainzCalls, 1);
-      expect(source.asked, hasLength(1));
-    });
+        expect(again, path);
+        expect(File(again!).existsSync(), isTrue);
+        expect(musicBrainzCalls, 1);
+        expect(source.asked, hasLength(1));
+      },
+    );
 
     group('and what consent gates', () {
       test('with the switch off nothing is asked of anybody', () async {
@@ -409,8 +504,7 @@ void main() {
         expect(db.artistLogo('sigur rós'), isNull);
       });
 
-      test('a wordmark already on this disk still draws with it off',
-          () async {
+      test('a wordmark already on this disk still draws with it off', () async {
         final source = _FakeLogoSource(
           Uri.parse('http://127.0.0.1:${images.port}/logo.png'),
         );
@@ -481,8 +575,35 @@ class _FakeLogoSource implements ArtistLogoSource {
   final List<String> asked = [];
 
   @override
+  String get sourceId => 'fake';
+
+  @override
   Future<Uri?> logoFor({required String mbid}) async {
     asked.add(mbid);
+    return answer;
+  }
+
+  @override
+  void close() {}
+}
+
+/// A name-keyed provider that answers from memory.
+///
+/// The counterpart to [_FakeLogoSource] for the seam Apple Music slots into,
+/// and the cheapest proof that a name-keyed source really does short-circuit
+/// the MusicBrainz hop.
+class _FakeNamedLogoSource implements NamedArtistLogoSource {
+  _FakeNamedLogoSource(this.answer);
+
+  final ArtistLogoAsset? answer;
+  final List<String> asked = [];
+
+  @override
+  String get sourceId => 'fake_named';
+
+  @override
+  Future<ArtistLogoAsset?> logoFor({required String name}) async {
+    asked.add(name);
     return answer;
   }
 

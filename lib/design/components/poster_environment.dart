@@ -37,6 +37,7 @@ class PosterEnvironment extends StatefulWidget {
     this.artworkPath,
     this.seed = '',
     this.fallback,
+    this.backdrop,
     this.opaqueFrom = 0.46,
     this.blurSigma = 70,
     super.key,
@@ -53,6 +54,40 @@ class PosterEnvironment extends StatefulWidget {
   /// Pins a specific palette regardless of artwork — an empty state has no
   /// record to read a colour from.
   final PosterPalette? fallback;
+
+  /// Something moving to stand in the blurred cover's place, drawn in the
+  /// headroom above [opaqueFrom] and under the same scrim.
+  ///
+  /// This exists for one caller — the moving cover on Now Playing — and it is
+  /// a slot rather than a mode for the reason the whole class is a sibling of
+  /// [PosterField] rather than a flag on it: what goes in here is a video
+  /// surface, which is a `features/` concern with a plugin, a network fetch
+  /// and a platform view behind it, and the design system has no business
+  /// knowing any of that. It is handed a widget and it decides where in the
+  /// stack the widget goes.
+  ///
+  /// **Where it goes is the whole of what this slot buys**, and it is
+  /// deliberately not "on top". It is composited *above the blurred artwork
+  /// and below the scrim*, which places it in exactly the band the blur
+  /// already occupied and leaves every guarantee in the class doc untouched:
+  /// the gradient still closes over it, everything below [opaqueFrom] is still
+  /// flat [PosterPalette.field], and nothing meant to be read is ever set on
+  /// moving pixels. A backdrop layered over the scrim instead would have put
+  /// arbitrary video under the title and the transport, and would have needed
+  /// a second scrim of its own to undo the damage.
+  ///
+  /// The blurred cover underneath is **kept, not replaced**. It costs one
+  /// occluded layer and it buys two things. The palette this whole surface is
+  /// painted from is resolved from [artworkPath] rather than from anything on
+  /// screen, so it is unaffected either way — but the *first frame* is not: a
+  /// video takes a network round trip and a decode to produce its first
+  /// picture, and an environment that had dropped the still would show flat
+  /// field for that whole window and then cut to motion. With the still left
+  /// in place the backdrop simply fades in over the picture that was already
+  /// there. The second thing is failure: a video that never loads, or a track
+  /// with no canvas at all, leaves the composition exactly as it has always
+  /// looked rather than as a version of itself with a hole in it.
+  final Widget? backdrop;
 
   /// Fraction of the screen's height at which the scrim reaches full
   /// opacity — solid [PosterPalette.field] from here down. Fixed rather than
@@ -102,6 +137,7 @@ class _PosterEnvironmentState extends State<PosterEnvironment>
         return _Environment(
           palette: resolved,
           artworkPath: widget.artworkPath,
+          backdrop: widget.backdrop,
           opaqueFrom: widget.opaqueFrom,
           blurSigma: widget.blurSigma,
           child: PosterSurface(
@@ -118,11 +154,13 @@ class _PosterEnvironmentState extends State<PosterEnvironment>
   }
 }
 
-/// The actual paint: blurred cover, gradient scrim, content — back to front.
+/// The actual paint: blurred cover, backdrop, gradient scrim, content — back
+/// to front.
 class _Environment extends StatelessWidget {
   const _Environment({
     required this.palette,
     required this.artworkPath,
+    required this.backdrop,
     required this.opaqueFrom,
     required this.blurSigma,
     required this.child,
@@ -130,6 +168,7 @@ class _Environment extends StatelessWidget {
 
   final PosterPalette palette;
   final String? artworkPath;
+  final Widget? backdrop;
   final double opaqueFrom;
   final double blurSigma;
   final Widget child;
@@ -182,6 +221,11 @@ class _Environment extends StatelessWidget {
                 ),
               ),
             ),
+          // Over the still, under the scrim. See [PosterEnvironment.backdrop]
+          // for why this is the one place in the stack it can go, and why the
+          // blurred cover above stays composed underneath it rather than
+          // being swapped out for it.
+          if (backdrop case final Widget moving) moving,
           // Through [PosterFalloff] rather than as three hand-placed stops.
           // The endpoints and the distance are the ones this screen was tuned
           // with — 0.28 alpha at the top, fully opaque field by [opaqueFrom] —

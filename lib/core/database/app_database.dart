@@ -37,7 +37,7 @@ class AppDatabase {
   /// whatever the first has committed.
   final String? path;
 
-  static const _schemaVersion = 22;
+  static const _schemaVersion = 23;
 
   static AppDatabase open(String path) {
     final db = sqlite3.open(path);
@@ -58,7 +58,8 @@ class AppDatabase {
   }
 
   void _migrate() {
-    final current = _db.select('PRAGMA user_version').first['user_version'] as int;
+    final current =
+        _db.select('PRAGMA user_version').first['user_version'] as int;
     if (current >= _schemaVersion) return;
 
     // A fresh database is created at the current schema; an existing one is
@@ -122,9 +123,11 @@ class AppDatabase {
     _db
       ..execute('CREATE INDEX IF NOT EXISTS idx_tracks_hash ON tracks(hash)')
       ..execute(
-          'CREATE INDEX IF NOT EXISTS idx_tracks_source ON tracks(source_path)')
+        'CREATE INDEX IF NOT EXISTS idx_tracks_source ON tracks(source_path)',
+      )
       ..execute(
-          'CREATE INDEX IF NOT EXISTS idx_tracks_album ON tracks(album_artist, album)')
+        'CREATE INDEX IF NOT EXISTS idx_tracks_album ON tracks(album_artist, album)',
+      )
       ..execute('''
         CREATE TABLE IF NOT EXISTS settings (
           key   TEXT PRIMARY KEY,
@@ -533,7 +536,9 @@ class AppDatabase {
       // and Genius, and neither carries it.
       //
       // Guarded one at a time, for the reason spelled out at version 8.
-      for (final column in const ['can_seed_radio INTEGER NOT NULL DEFAULT 0']) {
+      for (final column in const [
+        'can_seed_radio INTEGER NOT NULL DEFAULT 0',
+      ]) {
         final name = column.split(' ').first;
         if (!_hasColumn('tracks', name)) {
           _db.execute('ALTER TABLE tracks ADD COLUMN $column');
@@ -545,6 +550,41 @@ class AppDatabase {
           _db.execute('ALTER TABLE lyrics_cache ADD COLUMN $column');
         }
       }
+    }
+
+    if (from < 23) {
+      // A wordmark can now come from more than one place, and one of those
+      // places publishes the colour the mark was drawn to sit on.
+      //
+      // `logo_source` is not decoration: it is what makes the negative rows
+      // below safe to keep in future. A row saying "no wordmark" is only ever
+      // true of the sources that were actually asked, and recording which
+      // those were is what lets a later source be added without discarding
+      // everything again.
+      //
+      // Guarded one at a time, for the reason spelled out at version 8.
+      for (final column in const ['logo_bg_color TEXT', 'logo_source TEXT']) {
+        final name = column.split(' ').first;
+        if (!_hasColumn('artist_logos', name)) {
+          _db.execute('ALTER TABLE artist_logos ADD COLUMN $column');
+        }
+      }
+
+      // The negative rows have to go, exactly once.
+      //
+      // Every one of them means "TheAudioDB had nothing", because TheAudioDB
+      // was the only source there was. Apple Music is now asked first and its
+      // coverage is close to complementary — the pop catalogue it answers for
+      // is largely the one TheAudioDB does not — so leaving these in place
+      // would permanently hide the new source from precisely the artists it
+      // was added for.
+      //
+      // Only the negatives. A row that found a wordmark keeps it: the file is
+      // already on this disk, it is still the artist's mark, and re-fetching
+      // it would be a network round-trip to arrive at the same picture.
+      _db.execute(
+        "DELETE FROM artist_logos WHERE logo_url IS NULL OR trim(logo_url) = ''",
+      );
     }
   }
 
@@ -667,11 +707,13 @@ class AppDatabase {
   /// every single visit to their page. See [ArtistLogo].
   static const _createArtistLogosTable = '''
     CREATE TABLE IF NOT EXISTS artist_logos (
-      key        TEXT PRIMARY KEY,
-      mbid       TEXT,
-      logo_url   TEXT,
-      logo_path  TEXT,
-      checked_at INTEGER NOT NULL
+      key           TEXT PRIMARY KEY,
+      mbid          TEXT,
+      logo_url      TEXT,
+      logo_path     TEXT,
+      logo_bg_color TEXT,
+      logo_source   TEXT,
+      checked_at    INTEGER NOT NULL
     )
   ''';
 
@@ -881,7 +923,10 @@ class AppDatabase {
     final file = path;
     if (file == null) {
       return Future.value(
-        LibrarySnapshot(tracks: allTracks(), artistProfiles: allArtistProfiles()),
+        LibrarySnapshot(
+          tracks: allTracks(),
+          artistProfiles: allArtistProfiles(),
+        ),
       );
     }
     return Isolate.run(() => _readLibrarySnapshot(file));
@@ -994,8 +1039,9 @@ class AppDatabase {
   }
 
   Track? trackBySourcePath(String path) {
-    final rows =
-        _db.select('$_selectTracks WHERE t.source_path = ? LIMIT 1', [path]);
+    final rows = _db.select('$_selectTracks WHERE t.source_path = ? LIMIT 1', [
+      path,
+    ]);
     return rows.isEmpty ? null : _rowToTrack(rows.first);
   }
 
@@ -1281,10 +1327,12 @@ class AppDatabase {
       .toList();
 
   /// How many songs a given library supplied, without building any of them.
-  int trackCountForOrigin(String originDeviceId) => _db.select(
-        'SELECT COUNT(*) AS c FROM tracks WHERE origin_device_id = ?',
-        [originDeviceId],
-      ).first['c'] as int;
+  int trackCountForOrigin(String originDeviceId) =>
+      _db.select(
+            'SELECT COUNT(*) AS c FROM tracks WHERE origin_device_id = ?',
+            [originDeviceId],
+          ).first['c']
+          as int;
 
   /// Forgets every row a given library supplied.
   ///
@@ -1326,10 +1374,10 @@ class AppDatabase {
         [state.name, localPath, id],
       );
     } else {
-      _db.execute(
-        'UPDATE tracks SET sync_state = ? WHERE id = ?',
-        [state.name, id],
-      );
+      _db.execute('UPDATE tracks SET sync_state = ? WHERE id = ?', [
+        state.name,
+        id,
+      ]);
     }
   }
 
@@ -1406,7 +1454,9 @@ class AppDatabase {
         // empty set and merging onto that would waste the work; skipping says
         // the same thing and is honest about why.
         if (rows.isEmpty) return;
-        final stored = AlternateNames.decode(rows.first['alternates'] as String?);
+        final stored = AlternateNames.decode(
+          rows.first['alternates'] as String?,
+        );
         final merged = stored.mergedWith(incoming);
         final encoded = merged.encode();
         // Compared as the stored text rather than with `==`, which is written
@@ -1430,8 +1480,7 @@ class AppDatabase {
 
   /// The correction stored against [hash], or null when there isn't one.
   TrackEdit? editFor(String hash) {
-    final rows =
-        _db.select('SELECT * FROM track_edits WHERE hash = ?', [hash]);
+    final rows = _db.select('SELECT * FROM track_edits WHERE hash = ?', [hash]);
     return rows.isEmpty ? null : TrackEdit.fromRow(rows.first);
   }
 
@@ -1444,9 +1493,8 @@ class AppDatabase {
     return result;
   }
 
-  int editCount() => _db
-      .select('SELECT COUNT(*) AS c FROM track_edits')
-      .first['c'] as int;
+  int editCount() =>
+      _db.select('SELECT COUNT(*) AS c FROM track_edits').first['c'] as int;
 
   /// Stores [edit], replacing whatever was there.
   ///
@@ -1524,9 +1572,10 @@ class AppDatabase {
   // ----------------------------------------------------------------- likes
 
   /// Whether the song with these bytes is liked.
-  bool isLiked(String hash) => _db
-      .select('SELECT 1 FROM track_likes WHERE hash = ? LIMIT 1', [hash])
-      .isNotEmpty;
+  bool isLiked(String hash) => _db.select(
+    'SELECT 1 FROM track_likes WHERE hash = ? LIMIT 1',
+    [hash],
+  ).isNotEmpty;
 
   int likedCount() =>
       _db.select('SELECT COUNT(*) AS c FROM track_likes').first['c'] as int;
@@ -1552,7 +1601,7 @@ class AppDatabase {
     _db.execute(
       'INSERT INTO track_likes (hash, liked_at) VALUES (?, ?) '
       'ON CONFLICT(hash) DO ${at == null ? 'NOTHING' : 'UPDATE SET '
-          'liked_at = excluded.liked_at'}',
+                'liked_at = excluded.liked_at'}',
       [hash, (at ?? DateTime.now()).millisecondsSinceEpoch],
     );
   }
@@ -1688,7 +1737,7 @@ class AppDatabase {
         outcome == null
             ? 'SELECT * FROM intake_files WHERE batch = ? ORDER BY id'
             : 'SELECT * FROM intake_files WHERE batch = ? AND outcome = ? '
-                'ORDER BY id',
+                  'ORDER BY id',
         outcome == null ? [batch] : [batch, outcome.name],
       )
       .map(_rowToIntakeRecord)
@@ -1702,15 +1751,17 @@ class AppDatabase {
   /// that failed will fail again for the same reason — offering either of them
   /// a second time is offering the user work that has already been decided.
   Set<String> knownIntakeSources() => _db
-      .select('SELECT DISTINCT source_path FROM intake_files WHERE outcome != ?',
-          [IntakeOutcome.pending.name])
+      .select(
+        'SELECT DISTINCT source_path FROM intake_files WHERE outcome != ?',
+        [IntakeOutcome.pending.name],
+      )
       .map((row) => row['source_path'] as String)
       .toSet();
 
   void finishIntake(String batch, IntakeState state) => _db.execute(
-        'UPDATE intake_batches SET state = ?, finished_at = ? WHERE id = ?',
-        [state.name, DateTime.now().millisecondsSinceEpoch, batch],
-      );
+    'UPDATE intake_batches SET state = ?, finished_at = ? WHERE id = ?',
+    [state.name, DateTime.now().millisecondsSinceEpoch, batch],
+  );
 
   /// The batch that was running when the app last closed, if there was one.
   IntakeBatch? unfinishedIntake() {
@@ -1723,16 +1774,14 @@ class AppDatabase {
   }
 
   List<IntakeBatch> intakeBatches({int limit = 20}) => _db
-      .select(
-        'SELECT * FROM intake_batches ORDER BY started_at DESC LIMIT ?',
-        [limit],
-      )
+      .select('SELECT * FROM intake_batches ORDER BY started_at DESC LIMIT ?', [
+        limit,
+      ])
       .map(_rowToBatch)
       .toList();
 
   IntakeBatch? intakeBatch(String id) {
-    final rows =
-        _db.select('SELECT * FROM intake_batches WHERE id = ?', [id]);
+    final rows = _db.select('SELECT * FROM intake_batches WHERE id = ?', [id]);
     return rows.isEmpty ? null : _rowToBatch(rows.first);
   }
 
@@ -1751,20 +1800,20 @@ class AppDatabase {
   }
 
   IntakeRecord _rowToIntakeRecord(Row row) => IntakeRecord(
-        id: row['id'] as int,
-        batch: row['batch'] as String,
-        sourcePath: row['source_path'] as String,
-        destPath: row['dest_path'] as String?,
-        hash: row['hash'] as String?,
-        size: row['size'] as int? ?? 0,
-        mode: _intakeMode(row['mode'] as String?),
-        outcome: IntakeOutcome.values.firstWhere(
-          (value) => value.name == row['outcome'],
-          orElse: () => IntakeOutcome.pending,
-        ),
-        detail: row['detail'] as String?,
-        at: DateTime.fromMillisecondsSinceEpoch(row['at'] as int),
-      );
+    id: row['id'] as int,
+    batch: row['batch'] as String,
+    sourcePath: row['source_path'] as String,
+    destPath: row['dest_path'] as String?,
+    hash: row['hash'] as String?,
+    size: row['size'] as int? ?? 0,
+    mode: _intakeMode(row['mode'] as String?),
+    outcome: IntakeOutcome.values.firstWhere(
+      (value) => value.name == row['outcome'],
+      orElse: () => IntakeOutcome.pending,
+    ),
+    detail: row['detail'] as String?,
+    at: DateTime.fromMillisecondsSinceEpoch(row['at'] as int),
+  );
 
   /// Reads a batch and its tallies in one pass.
   ///
@@ -1819,8 +1868,9 @@ class AppDatabase {
       ),
       roots: roots,
       startedAt: DateTime.fromMillisecondsSinceEpoch(row['started_at'] as int),
-      finishedAt:
-          finished == null ? null : DateTime.fromMillisecondsSinceEpoch(finished),
+      finishedAt: finished == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(finished),
       totalFiles: totalFiles,
       totalBytes: totalBytes,
       doneFiles: doneFiles,
@@ -1837,18 +1887,17 @@ class AppDatabase {
   /// declines to offer an undo. Treating a copy as a move would offer to put
   /// files "back" on top of the originals that never left.
   static IntakeMode _intakeMode(String? name) => IntakeMode.values.firstWhere(
-        (value) => value.name == name,
-        orElse: () => IntakeMode.copy,
-      );
+    (value) => value.name == name,
+    orElse: () => IntakeMode.copy,
+  );
 
   // -------------------------------------------------------- artist profiles
 
   /// The profile stored against [key], or null when nobody has filled one in.
   ArtistProfile? artistProfile(String key) {
-    final rows = _db.select(
-      'SELECT * FROM artist_profiles WHERE key = ?',
-      [key.trim().toLowerCase()],
-    );
+    final rows = _db.select('SELECT * FROM artist_profiles WHERE key = ?', [
+      key.trim().toLowerCase(),
+    ]);
     return rows.isEmpty ? null : ArtistProfile.fromRow(rows.first);
   }
 
@@ -1863,9 +1912,8 @@ class AppDatabase {
     return result;
   }
 
-  int artistProfileCount() => _db
-      .select('SELECT COUNT(*) AS c FROM artist_profiles')
-      .first['c'] as int;
+  int artistProfileCount() =>
+      _db.select('SELECT COUNT(*) AS c FROM artist_profiles').first['c'] as int;
 
   /// Stores [profile], replacing whatever was there.
   ///
@@ -1924,9 +1972,9 @@ class AppDatabase {
 
   /// Puts an artist back to being nothing but their songs.
   void deleteArtistProfile(String key) => _db.execute(
-        'DELETE FROM artist_profiles WHERE key = ?',
-        [key.trim().toLowerCase()],
-      );
+    'DELETE FROM artist_profiles WHERE key = ?',
+    [key.trim().toLowerCase()],
+  );
 
   void deleteArtistProfiles(Iterable<String> keys) {
     if (keys.isEmpty) return;
@@ -1953,10 +2001,9 @@ class AppDatabase {
   /// A returned row whose [ArtistLogo.hasLogo] is false is an answer, not an
   /// absence — see [_createArtistLogosTable].
   ArtistLogo? artistLogo(String key) {
-    final rows = _db.select(
-      'SELECT * FROM artist_logos WHERE key = ?',
-      [key.trim().toLowerCase()],
-    );
+    final rows = _db.select('SELECT * FROM artist_logos WHERE key = ?', [
+      key.trim().toLowerCase(),
+    ]);
     return rows.isEmpty ? null : ArtistLogo.fromRow(rows.first);
   }
 
@@ -1967,16 +2014,23 @@ class AppDatabase {
   /// remember, and deleting it would send the next visit back to the network.
   void saveArtistLogo(ArtistLogo logo) {
     _db.execute(
-      'INSERT INTO artist_logos (key, mbid, logo_url, logo_path, checked_at) '
-      'VALUES (?,?,?,?,?) '
+      'INSERT INTO artist_logos '
+      '(key, mbid, logo_url, logo_path, logo_bg_color, logo_source, '
+      'checked_at) '
+      'VALUES (?,?,?,?,?,?,?) '
       'ON CONFLICT(key) DO UPDATE SET '
       'mbid = excluded.mbid, logo_url = excluded.logo_url, '
-      'logo_path = excluded.logo_path, checked_at = excluded.checked_at',
+      'logo_path = excluded.logo_path, '
+      'logo_bg_color = excluded.logo_bg_color, '
+      'logo_source = excluded.logo_source, '
+      'checked_at = excluded.checked_at',
       [
         logo.key.trim().toLowerCase(),
         logo.mbid,
         logo.logoUrl,
         logo.logoPath,
+        logo.backgroundColor,
+        logo.source,
         logo.checkedAt.millisecondsSinceEpoch,
       ],
     );
@@ -1987,19 +2041,18 @@ class AppDatabase {
   /// The one way a wrong answer is corrected — see [ArtistLogo.checkedAt] for
   /// why nothing expires on a timer.
   void deleteArtistLogo(String key) => _db.execute(
-        'DELETE FROM artist_logos WHERE key = ?',
-        [key.trim().toLowerCase()],
-      );
+    'DELETE FROM artist_logos WHERE key = ?',
+    [key.trim().toLowerCase()],
+  );
 
   // ---------------------------------------------------------- lyrics cache
 
   /// What was cached for [cacheKey], or null when nothing has been looked
   /// up yet.
   LyricsCacheEntry? lyricsCacheEntry(String cacheKey) {
-    final rows = _db.select(
-      'SELECT * FROM lyrics_cache WHERE cache_key = ?',
-      [cacheKey.trim().toLowerCase()],
-    );
+    final rows = _db.select('SELECT * FROM lyrics_cache WHERE cache_key = ?', [
+      cacheKey.trim().toLowerCase(),
+    ]);
     return rows.isEmpty ? null : LyricsCacheEntry.fromRow(rows.first);
   }
 
@@ -2040,14 +2093,14 @@ class AppDatabase {
   }
 
   void deleteLyricsCacheEntry(String cacheKey) => _db.execute(
-        'DELETE FROM lyrics_cache WHERE cache_key = ?',
-        [cacheKey.trim().toLowerCase()],
-      );
+    'DELETE FROM lyrics_cache WHERE cache_key = ?',
+    [cacheKey.trim().toLowerCase()],
+  );
 
   void updateArtworkPath(String id, String? artworkPath) => _db.execute(
-        'UPDATE tracks SET artwork_path = ? WHERE id = ?',
-        [artworkPath, id],
-      );
+    'UPDATE tracks SET artwork_path = ? WHERE id = ?',
+    [artworkPath, id],
+  );
 
   /// Every row whose cover is the file at [artworkPath].
   ///
@@ -2099,9 +2152,9 @@ class AppDatabase {
   }
 
   void markPlayed(String id, DateTime when) => _db.execute(
-        'UPDATE tracks SET last_played = ?, play_count = play_count + 1 WHERE id = ?',
-        [when.millisecondsSinceEpoch, id],
-      );
+    'UPDATE tracks SET last_played = ?, play_count = play_count + 1 WHERE id = ?',
+    [when.millisecondsSinceEpoch, id],
+  );
 
   /// Counts a song that was left before it had really started.
   ///
@@ -2111,9 +2164,9 @@ class AppDatabase {
   /// adding one and storing the result would lose any increment that landed in
   /// between, and would need the row read back first for no reason.
   void markSkipped(String id) => _db.execute(
-        'UPDATE tracks SET skip_count = skip_count + 1 WHERE id = ?',
-        [id],
-      );
+    'UPDATE tracks SET skip_count = skip_count + 1 WHERE id = ?',
+    [id],
+  );
 
   /// Counts a song that was heard through to the end, and forgets where it was
   /// left.
@@ -2122,19 +2175,19 @@ class AppDatabase {
   /// two are one fact: a song that finished has no resume point, and a process
   /// that died between two statements would leave one saying otherwise.
   void markCompleted(String id) => _db.execute(
-        'UPDATE tracks SET completed_count = completed_count + 1, '
-        'last_position_ms = NULL WHERE id = ?',
-        [id],
-      );
+    'UPDATE tracks SET completed_count = completed_count + 1, '
+    'last_position_ms = NULL WHERE id = ?',
+    [id],
+  );
 
   /// Remembers where a song was left, for the ones abandoned in the middle.
   ///
   /// Overwrites rather than accumulates: there is one place a song was last
   /// left, and the newest answer is the only interesting one.
   void markPosition(String id, Duration position) => _db.execute(
-        'UPDATE tracks SET last_position_ms = ? WHERE id = ?',
-        [position.inMilliseconds, id],
-      );
+    'UPDATE tracks SET last_position_ms = ? WHERE id = ?',
+    [position.inMilliseconds, id],
+  );
 
   int trackCount() =>
       _db.select('SELECT COUNT(*) AS c FROM tracks').first['c'] as int;
@@ -2143,12 +2196,14 @@ class AppDatabase {
   /// other album grouping in this app is, by album artist and album title
   /// together, so a various-artists compilation and a same-named solo album
   /// don't collapse into one.
-  int albumCount() => _db
-      .select(
-        'SELECT COUNT(*) AS c FROM '
-        '(SELECT DISTINCT album_artist, album FROM tracks)',
-      )
-      .first['c'] as int;
+  int albumCount() =>
+      _db
+              .select(
+                'SELECT COUNT(*) AS c FROM '
+                '(SELECT DISTINCT album_artist, album FROM tracks)',
+              )
+              .first['c']
+          as int;
 
   // -------------------------------------------------------------- settings
 
@@ -2158,10 +2213,10 @@ class AppDatabase {
   }
 
   void setSetting(String key, String value) => _db.execute(
-        'INSERT INTO settings (key, value) VALUES (?, ?) '
-        'ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-        [key, value],
-      );
+    'INSERT INTO settings (key, value) VALUES (?, ?) '
+    'ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+    [key, value],
+  );
 
   void deleteSetting(String key) =>
       _db.execute('DELETE FROM settings WHERE key = ?', [key]);
@@ -2197,42 +2252,42 @@ class AppDatabase {
   }
 
   void upsertDevice(PairedDevice device) => _db.execute(
-        'INSERT INTO devices (id, name, token, host, port, paired_at, last_seen, '
-        'kind, allow_streaming, allow_download, access_expires_at, track_count, '
-        'hidden) '
-        'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) '
-        'ON CONFLICT(id) DO UPDATE SET name = excluded.name, token = excluded.token, '
-        'host = excluded.host, port = excluded.port, last_seen = excluded.last_seen, '
-        'kind = excluded.kind, allow_streaming = excluded.allow_streaming, '
-        'allow_download = excluded.allow_download, '
-        'access_expires_at = excluded.access_expires_at, '
-        // The count a library reports is the one thing here a re-pairing must
-        // not be allowed to zero. Re-pairing writes a fresh token before any
-        // sync has run, and `excluded.track_count` at that moment is whatever
-        // the caller happened to know — which for the pairing path is nothing.
-        'track_count = CASE WHEN excluded.track_count > 0 '
-        'THEN excluded.track_count ELSE devices.track_count END, '
-        // Left alone by a re-pairing, deliberately. Reconnecting to a library
-        // is not a statement about whether you want it in your lists, and
-        // un-hiding one behind somebody's back would undo a choice they made
-        // on purpose.
-        'hidden = devices.hidden',
-        [
-          device.id,
-          device.name,
-          device.token,
-          device.host,
-          device.port,
-          device.pairedAt.millisecondsSinceEpoch,
-          device.lastSeen?.millisecondsSinceEpoch,
-          device.kind.name,
-          device.grant.allowStreaming ? 1 : 0,
-          device.grant.allowDownload ? 1 : 0,
-          device.grant.expiresAt?.millisecondsSinceEpoch,
-          device.trackCount,
-          device.hidden ? 1 : 0,
-        ],
-      );
+    'INSERT INTO devices (id, name, token, host, port, paired_at, last_seen, '
+    'kind, allow_streaming, allow_download, access_expires_at, track_count, '
+    'hidden) '
+    'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) '
+    'ON CONFLICT(id) DO UPDATE SET name = excluded.name, token = excluded.token, '
+    'host = excluded.host, port = excluded.port, last_seen = excluded.last_seen, '
+    'kind = excluded.kind, allow_streaming = excluded.allow_streaming, '
+    'allow_download = excluded.allow_download, '
+    'access_expires_at = excluded.access_expires_at, '
+    // The count a library reports is the one thing here a re-pairing must
+    // not be allowed to zero. Re-pairing writes a fresh token before any
+    // sync has run, and `excluded.track_count` at that moment is whatever
+    // the caller happened to know — which for the pairing path is nothing.
+    'track_count = CASE WHEN excluded.track_count > 0 '
+    'THEN excluded.track_count ELSE devices.track_count END, '
+    // Left alone by a re-pairing, deliberately. Reconnecting to a library
+    // is not a statement about whether you want it in your lists, and
+    // un-hiding one behind somebody's back would undo a choice they made
+    // on purpose.
+    'hidden = devices.hidden',
+    [
+      device.id,
+      device.name,
+      device.token,
+      device.host,
+      device.port,
+      device.pairedAt.millisecondsSinceEpoch,
+      device.lastSeen?.millisecondsSinceEpoch,
+      device.kind.name,
+      device.grant.allowStreaming ? 1 : 0,
+      device.grant.allowDownload ? 1 : 0,
+      device.grant.expiresAt?.millisecondsSinceEpoch,
+      device.trackCount,
+      device.hidden ? 1 : 0,
+    ],
+  );
 
   void deleteDevice(String id) =>
       _db.execute('DELETE FROM devices WHERE id = ?', [id]);
@@ -2244,9 +2299,9 @@ class AppDatabase {
   /// the one the computer gave — a library that reads "12 songs" halfway
   /// through arriving looks like a library that has lost most of itself.
   void setDeviceTrackCount(String id, int count) => _db.execute(
-        'UPDATE devices SET track_count = ? WHERE id = ?',
-        [count, id],
-      );
+    'UPDATE devices SET track_count = ? WHERE id = ?',
+    [count, id],
+  );
 
   /// Takes a library out of the browsing lists, or puts it back.
   ///
@@ -2254,9 +2309,9 @@ class AppDatabase {
   /// one field on a library that the person holding the phone sets — everything
   /// else there is something the far end said about itself.
   void setDeviceHidden(String id, bool hidden) => _db.execute(
-        'UPDATE devices SET hidden = ? WHERE id = ?',
-        [hidden ? 1 : 0, id],
-      );
+    'UPDATE devices SET hidden = ? WHERE id = ?',
+    [hidden ? 1 : 0, id],
+  );
 
   /// Replaces what a library is permitted to do.
   ///
@@ -2264,15 +2319,15 @@ class AppDatabase {
   /// reason than an address does: one is the far end changing its mind, the
   /// other is a laptop getting a new DHCP lease.
   void setDeviceGrant(String id, LibraryGrant grant) => _db.execute(
-        'UPDATE devices SET allow_streaming = ?, allow_download = ?, '
-        'access_expires_at = ? WHERE id = ?',
-        [
-          grant.allowStreaming ? 1 : 0,
-          grant.allowDownload ? 1 : 0,
-          grant.expiresAt?.millisecondsSinceEpoch,
-          id,
-        ],
-      );
+    'UPDATE devices SET allow_streaming = ?, allow_download = ?, '
+    'access_expires_at = ? WHERE id = ?',
+    [
+      grant.allowStreaming ? 1 : 0,
+      grant.allowDownload ? 1 : 0,
+      grant.expiresAt?.millisecondsSinceEpoch,
+      id,
+    ],
+  );
 
   // --------------------------------------------------------------- plugins
 
@@ -2287,26 +2342,26 @@ class AppDatabase {
   }
 
   void upsertPlugin(InstalledPlugin plugin) => _db.execute(
-        'INSERT INTO plugins (id, name, version, manifest_json, enabled, '
-        'installed_at) '
-        'VALUES (?,?,?,?,?,?) '
-        'ON CONFLICT(id) DO UPDATE SET name = excluded.name, '
-        'version = excluded.version, manifest_json = excluded.manifest_json, '
-        'enabled = excluded.enabled',
-        [
-          plugin.id,
-          plugin.name,
-          plugin.version,
-          jsonEncode(plugin.manifestJson),
-          plugin.enabled ? 1 : 0,
-          plugin.installedAt.millisecondsSinceEpoch,
-        ],
-      );
+    'INSERT INTO plugins (id, name, version, manifest_json, enabled, '
+    'installed_at) '
+    'VALUES (?,?,?,?,?,?) '
+    'ON CONFLICT(id) DO UPDATE SET name = excluded.name, '
+    'version = excluded.version, manifest_json = excluded.manifest_json, '
+    'enabled = excluded.enabled',
+    [
+      plugin.id,
+      plugin.name,
+      plugin.version,
+      jsonEncode(plugin.manifestJson),
+      plugin.enabled ? 1 : 0,
+      plugin.installedAt.millisecondsSinceEpoch,
+    ],
+  );
 
   void setPluginEnabled(String id, bool enabled) => _db.execute(
-        'UPDATE plugins SET enabled = ? WHERE id = ?',
-        [enabled ? 1 : 0, id],
-      );
+    'UPDATE plugins SET enabled = ? WHERE id = ?',
+    [enabled ? 1 : 0, id],
+  );
 
   void deletePlugin(String id) =>
       _db.execute('DELETE FROM plugins WHERE id = ?', [id]);
@@ -2321,8 +2376,9 @@ class AppDatabase {
           ? rawManifest
           : const <String, Object?>{},
       enabled: (row['enabled'] as int) == 1,
-      installedAt:
-          DateTime.fromMillisecondsSinceEpoch(row['installed_at'] as int),
+      installedAt: DateTime.fromMillisecondsSinceEpoch(
+        row['installed_at'] as int,
+      ),
     );
   }
 
@@ -2339,40 +2395,39 @@ class AppDatabase {
   }
 
   Invite? inviteByShortCode(String shortCode) {
-    final rows = _db.select(
-      'SELECT * FROM invites WHERE short_code = ?',
-      [shortCode],
-    );
+    final rows = _db.select('SELECT * FROM invites WHERE short_code = ?', [
+      shortCode,
+    ]);
     return rows.isEmpty ? null : _rowToInvite(rows.first);
   }
 
   void insertInvite(Invite invite) => _db.execute(
-        'INSERT INTO invites (id, short_code, label, created_at, expires_at, '
-        'max_redemptions, redemption_count, revoked, allow_streaming, '
-        'allow_download, access_expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-        [
-          invite.id,
-          invite.shortCode,
-          invite.label,
-          invite.createdAt.millisecondsSinceEpoch,
-          invite.expiresAt?.millisecondsSinceEpoch,
-          invite.maxRedemptions,
-          invite.redemptionCount,
-          invite.revoked ? 1 : 0,
-          invite.grant.allowStreaming ? 1 : 0,
-          invite.grant.allowDownload ? 1 : 0,
-          invite.grant.expiresAt?.millisecondsSinceEpoch,
-        ],
-      );
+    'INSERT INTO invites (id, short_code, label, created_at, expires_at, '
+    'max_redemptions, redemption_count, revoked, allow_streaming, '
+    'allow_download, access_expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+    [
+      invite.id,
+      invite.shortCode,
+      invite.label,
+      invite.createdAt.millisecondsSinceEpoch,
+      invite.expiresAt?.millisecondsSinceEpoch,
+      invite.maxRedemptions,
+      invite.redemptionCount,
+      invite.revoked ? 1 : 0,
+      invite.grant.allowStreaming ? 1 : 0,
+      invite.grant.allowDownload ? 1 : 0,
+      invite.grant.expiresAt?.millisecondsSinceEpoch,
+    ],
+  );
 
   /// Records one more redemption. Never rejected here — [InviteManager] is
   /// what decides whether an invite is still good before this is called, so
   /// by the time a row is touched the answer was already yes.
   void markInviteRedeemed(String id) => _db.execute(
-        'UPDATE invites SET redemption_count = redemption_count + 1 '
-        'WHERE id = ?',
-        [id],
-      );
+    'UPDATE invites SET redemption_count = redemption_count + 1 '
+    'WHERE id = ?',
+    [id],
+  );
 
   /// Turns this one invite off, without touching the library identity it
   /// points at or anybody else's invite to the same library.
@@ -2380,26 +2435,26 @@ class AppDatabase {
       _db.execute('UPDATE invites SET revoked = 1 WHERE id = ?', [id]);
 
   Invite _rowToInvite(Row row) => Invite(
-        id: row['id'] as String,
-        shortCode: row['short_code'] as String,
-        label: row['label'] as String?,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at'] as int),
-        expiresAt: switch (row['expires_at']) {
-          final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
-          _ => null,
-        },
-        maxRedemptions: row['max_redemptions'] as int?,
-        redemptionCount: row['redemption_count'] as int,
-        revoked: (row['revoked'] as int) == 1,
-        grant: LibraryGrant(
-          allowStreaming: (row['allow_streaming'] as int) != 0,
-          allowDownload: (row['allow_download'] as int) != 0,
-          expiresAt: switch (row['access_expires_at']) {
-            final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
-            _ => null,
-          },
-        ),
-      );
+    id: row['id'] as String,
+    shortCode: row['short_code'] as String,
+    label: row['label'] as String?,
+    createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at'] as int),
+    expiresAt: switch (row['expires_at']) {
+      final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
+      _ => null,
+    },
+    maxRedemptions: row['max_redemptions'] as int?,
+    redemptionCount: row['redemption_count'] as int,
+    revoked: (row['revoked'] as int) == 1,
+    grant: LibraryGrant(
+      allowStreaming: (row['allow_streaming'] as int) != 0,
+      allowDownload: (row['allow_download'] as int) != 0,
+      expiresAt: switch (row['access_expires_at']) {
+        final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
+        _ => null,
+      },
+    ),
+  );
 
   // --------------------------------------------------------------- mapping
 
@@ -2417,139 +2472,143 @@ class AppDatabase {
   }
 
   static Track _rowToTrack(Row row) => Track(
-        id: row['id'] as String,
-        hash: row['hash'] as String,
-        title: (_override(row, 'edit_title') as String?) ?? row['title'] as String,
-        artist:
-            (_override(row, 'edit_artist') as String?) ?? row['artist'] as String,
-        albumArtist: (_override(row, 'edit_album_artist') as String?) ??
-            row['album_artist'] as String,
-        album:
-            (_override(row, 'edit_album') as String?) ?? row['album'] as String,
-        trackNumber: (_override(row, 'edit_track_number') as int?) ??
-            row['track_number'] as int?,
-        discNumber: (_override(row, 'edit_disc_number') as int?) ??
-            row['disc_number'] as int?,
-        year: (_override(row, 'edit_year') as int?) ?? row['year'] as int?,
-        genre: (_override(row, 'edit_genre') as String?) ?? row['genre'] as String?,
-        duration: Duration(milliseconds: row['duration_ms'] as int),
-        format: row['format'] as String,
-        fileSize: row['file_size'] as int,
-        sourcePath: row['source_path'] as String?,
-        localPath: row['local_path'] as String?,
-        artworkPath: (_override(row, 'edit_artwork_path') as String?) ??
-            row['artwork_path'] as String?,
-        // Guarded like the joined columns above, for the same reason: an ad-hoc
-        // query that selected a few named columns rather than `t.*` should read
-        // as "no answer" instead of throwing.
-        originDeviceId: _override(row, 'origin_device_id') as String?,
-        dateAdded: DateTime.fromMillisecondsSinceEpoch(row['date_added'] as int),
-        lastModified:
-            DateTime.fromMillisecondsSinceEpoch(row['last_modified'] as int),
-        syncState: SyncState.fromName(row['sync_state'] as String?),
-        lastPlayed: row['last_played'] == null
-            ? null
-            : DateTime.fromMillisecondsSinceEpoch(row['last_played'] as int),
-        playCount: row['play_count'] as int,
-        // Guarded like the columns above rather than read straight off the row:
-        // they arrived at schema 18, so a query written before they existed
-        // reads as "nothing observed yet" — which is what every row in an
-        // upgrading database is, and what the migration deliberately leaves
-        // them as.
-        skipCount: (_override(row, 'skip_count') as int?) ?? 0,
-        completedCount: (_override(row, 'completed_count') as int?) ?? 0,
-        lastPosition: switch (_override(row, 'last_position_ms')) {
-          final int ms => Duration(milliseconds: ms),
-          _ => null,
-        },
-        spec: AudioSpec(
-          codec: AudioCodec.fromName(row['codec'] as String?),
-          sampleRate: row['sample_rate'] as int?,
-          bitDepth: row['bit_depth'] as int?,
-          bitrate: row['bitrate'] as int?,
-          channels: row['channels'] as int?,
-        ),
-        localSpec: row['local_codec'] == null
-            ? null
-            : AudioSpec(
-                codec: AudioCodec.fromName(row['local_codec'] as String?),
-                sampleRate: row['local_sample_rate'] as int?,
-                bitDepth: row['local_bit_depth'] as int?,
-                bitrate: row['local_bitrate'] as int?,
-                channels: row['local_channels'] as int?,
-              ),
-        localProfile: row['local_profile'] as String?,
-        localSize: row['local_size'] as int?,
-        // The overlay row's mere existence is the answer, so a query that
-        // didn't join it reads as "not liked" rather than throwing — same
-        // guard, and same reasoning, as the corrections above.
-        likedAt: switch (_override(row, 'liked_at')) {
-          final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
-          _ => null,
-        },
-        // Guarded like `origin_device_id` above, and additionally because this
-        // column arrived at schema 13: a row read through a query written
-        // before it existed should read as "not from a plugin", which is what
-        // every row in an upgrading database is.
-        mediaId: _override(row, 'media_id') as String?,
-        // Both guarded like `media_id` above, and for the same reason one step
-        // later: they arrived at schema 14, so a query written before they
-        // existed reads as "no release named, nothing claimed" — which is what
-        // every row in an upgrading database is.
-        albumId: _override(row, 'album_id') as String?,
-        // Guarded like `album_id` above, and for the same reason one step
-        // later: it arrived at schema 16, so a query written before it
-        // existed reads as "nothing to resolve this artist's own plugin
-        // activity with" — which is what every row in an upgrading database
-        // is.
-        artistMediaId: _override(row, 'artist_media_id') as String?,
-        // Guarded like `artist_media_id` above, and for the same reason one
-        // step later: it arrived at schema 17, so a query written before it
-        // existed reads as "nowhere to view this" — which is what every row
-        // in an upgrading database is.
-        sourceUrl: _override(row, 'source_url') as String?,
-        explicit: (_override(row, 'explicit') as int? ?? 0) != 0,
-        isVideo: (_override(row, 'is_video') as int? ?? 0) != 0,
-        // Guarded like every column added after the first query in this file
-        // was written: it arrived at schema 22, so a row read through a
-        // statement that predates it reads as "this row cannot seed a
-        // station" — which is what every row in an upgrading database is.
-        canSeedRadio: (_override(row, 'can_seed_radio') as int? ?? 0) != 0,
-        // Guarded like `source_url` above, and for the same reason one step
-        // later: it arrived at schema 19, so a query written before it existed
-        // reads as "no other names known" — which is what every row in an
-        // upgrading database is. [AlternateNames.decode] is forgiving beyond
-        // that: a blob some future writer manages to mangle degrades to the
-        // same empty answer rather than taking a library load down with it.
-        alternates: AlternateNames.decode(_override(row, 'alternates') as String?),
-      );
+    id: row['id'] as String,
+    hash: row['hash'] as String,
+    title: (_override(row, 'edit_title') as String?) ?? row['title'] as String,
+    artist:
+        (_override(row, 'edit_artist') as String?) ?? row['artist'] as String,
+    albumArtist:
+        (_override(row, 'edit_album_artist') as String?) ??
+        row['album_artist'] as String,
+    album: (_override(row, 'edit_album') as String?) ?? row['album'] as String,
+    trackNumber:
+        (_override(row, 'edit_track_number') as int?) ??
+        row['track_number'] as int?,
+    discNumber:
+        (_override(row, 'edit_disc_number') as int?) ??
+        row['disc_number'] as int?,
+    year: (_override(row, 'edit_year') as int?) ?? row['year'] as int?,
+    genre: (_override(row, 'edit_genre') as String?) ?? row['genre'] as String?,
+    duration: Duration(milliseconds: row['duration_ms'] as int),
+    format: row['format'] as String,
+    fileSize: row['file_size'] as int,
+    sourcePath: row['source_path'] as String?,
+    localPath: row['local_path'] as String?,
+    artworkPath:
+        (_override(row, 'edit_artwork_path') as String?) ??
+        row['artwork_path'] as String?,
+    // Guarded like the joined columns above, for the same reason: an ad-hoc
+    // query that selected a few named columns rather than `t.*` should read
+    // as "no answer" instead of throwing.
+    originDeviceId: _override(row, 'origin_device_id') as String?,
+    dateAdded: DateTime.fromMillisecondsSinceEpoch(row['date_added'] as int),
+    lastModified: DateTime.fromMillisecondsSinceEpoch(
+      row['last_modified'] as int,
+    ),
+    syncState: SyncState.fromName(row['sync_state'] as String?),
+    lastPlayed: row['last_played'] == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(row['last_played'] as int),
+    playCount: row['play_count'] as int,
+    // Guarded like the columns above rather than read straight off the row:
+    // they arrived at schema 18, so a query written before they existed
+    // reads as "nothing observed yet" — which is what every row in an
+    // upgrading database is, and what the migration deliberately leaves
+    // them as.
+    skipCount: (_override(row, 'skip_count') as int?) ?? 0,
+    completedCount: (_override(row, 'completed_count') as int?) ?? 0,
+    lastPosition: switch (_override(row, 'last_position_ms')) {
+      final int ms => Duration(milliseconds: ms),
+      _ => null,
+    },
+    spec: AudioSpec(
+      codec: AudioCodec.fromName(row['codec'] as String?),
+      sampleRate: row['sample_rate'] as int?,
+      bitDepth: row['bit_depth'] as int?,
+      bitrate: row['bitrate'] as int?,
+      channels: row['channels'] as int?,
+    ),
+    localSpec: row['local_codec'] == null
+        ? null
+        : AudioSpec(
+            codec: AudioCodec.fromName(row['local_codec'] as String?),
+            sampleRate: row['local_sample_rate'] as int?,
+            bitDepth: row['local_bit_depth'] as int?,
+            bitrate: row['local_bitrate'] as int?,
+            channels: row['local_channels'] as int?,
+          ),
+    localProfile: row['local_profile'] as String?,
+    localSize: row['local_size'] as int?,
+    // The overlay row's mere existence is the answer, so a query that
+    // didn't join it reads as "not liked" rather than throwing — same
+    // guard, and same reasoning, as the corrections above.
+    likedAt: switch (_override(row, 'liked_at')) {
+      final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
+      _ => null,
+    },
+    // Guarded like `origin_device_id` above, and additionally because this
+    // column arrived at schema 13: a row read through a query written
+    // before it existed should read as "not from a plugin", which is what
+    // every row in an upgrading database is.
+    mediaId: _override(row, 'media_id') as String?,
+    // Both guarded like `media_id` above, and for the same reason one step
+    // later: they arrived at schema 14, so a query written before they
+    // existed reads as "no release named, nothing claimed" — which is what
+    // every row in an upgrading database is.
+    albumId: _override(row, 'album_id') as String?,
+    // Guarded like `album_id` above, and for the same reason one step
+    // later: it arrived at schema 16, so a query written before it
+    // existed reads as "nothing to resolve this artist's own plugin
+    // activity with" — which is what every row in an upgrading database
+    // is.
+    artistMediaId: _override(row, 'artist_media_id') as String?,
+    // Guarded like `artist_media_id` above, and for the same reason one
+    // step later: it arrived at schema 17, so a query written before it
+    // existed reads as "nowhere to view this" — which is what every row
+    // in an upgrading database is.
+    sourceUrl: _override(row, 'source_url') as String?,
+    explicit: (_override(row, 'explicit') as int? ?? 0) != 0,
+    isVideo: (_override(row, 'is_video') as int? ?? 0) != 0,
+    // Guarded like every column added after the first query in this file
+    // was written: it arrived at schema 22, so a row read through a
+    // statement that predates it reads as "this row cannot seed a
+    // station" — which is what every row in an upgrading database is.
+    canSeedRadio: (_override(row, 'can_seed_radio') as int? ?? 0) != 0,
+    // Guarded like `source_url` above, and for the same reason one step
+    // later: it arrived at schema 19, so a query written before it existed
+    // reads as "no other names known" — which is what every row in an
+    // upgrading database is. [AlternateNames.decode] is forgiving beyond
+    // that: a blob some future writer manages to mangle degrades to the
+    // same empty answer rather than taking a library load down with it.
+    alternates: AlternateNames.decode(_override(row, 'alternates') as String?),
+  );
 
   PairedDevice _rowToDevice(Row row) => PairedDevice(
-        id: row['id'] as String,
-        name: row['name'] as String,
-        token: row['token'] as String,
-        host: row['host'] as String?,
-        port: row['port'] as int?,
-        pairedAt: DateTime.fromMillisecondsSinceEpoch(row['paired_at'] as int),
-        lastSeen: row['last_seen'] == null
-            ? null
-            : DateTime.fromMillisecondsSinceEpoch(row['last_seen'] as int),
-        // Guarded through [_override] rather than read straight off the row:
-        // the desktop's pairing manager selects specific columns in places, and
-        // a missing column here should read as "the old behaviour" rather than
-        // throw. Absent means unrestricted, exactly as it does on the wire.
-        kind: LibraryKind.fromName(_override(row, 'kind') as String?),
-        grant: LibraryGrant(
-          allowStreaming: (_override(row, 'allow_streaming') as int?) != 0,
-          allowDownload: (_override(row, 'allow_download') as int?) != 0,
-          expiresAt: switch (_override(row, 'access_expires_at')) {
-            final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
-            _ => null,
-          },
-        ),
-        trackCount: (_override(row, 'track_count') as int?) ?? 0,
-        hidden: (_override(row, 'hidden') as int?) == 1,
-      );
+    id: row['id'] as String,
+    name: row['name'] as String,
+    token: row['token'] as String,
+    host: row['host'] as String?,
+    port: row['port'] as int?,
+    pairedAt: DateTime.fromMillisecondsSinceEpoch(row['paired_at'] as int),
+    lastSeen: row['last_seen'] == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(row['last_seen'] as int),
+    // Guarded through [_override] rather than read straight off the row:
+    // the desktop's pairing manager selects specific columns in places, and
+    // a missing column here should read as "the old behaviour" rather than
+    // throw. Absent means unrestricted, exactly as it does on the wire.
+    kind: LibraryKind.fromName(_override(row, 'kind') as String?),
+    grant: LibraryGrant(
+      allowStreaming: (_override(row, 'allow_streaming') as int?) != 0,
+      allowDownload: (_override(row, 'allow_download') as int?) != 0,
+      expiresAt: switch (_override(row, 'access_expires_at')) {
+        final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
+        _ => null,
+      },
+    ),
+    trackCount: (_override(row, 'track_count') as int?) ?? 0,
+    hidden: (_override(row, 'hidden') as int?) == 1,
+  );
 }
 
 /// What [AppDatabase.loadLibrarySnapshot] hands back — everything
@@ -2575,7 +2634,10 @@ class LibrarySnapshot {
 LibrarySnapshot _readLibrarySnapshot(String path) {
   final db = sqlite3.open(path, mode: OpenMode.readOnly);
   try {
-    final tracks = db.select(AppDatabase._selectTracks).map(AppDatabase._rowToTrack).toList();
+    final tracks = db
+        .select(AppDatabase._selectTracks)
+        .map(AppDatabase._rowToTrack)
+        .toList();
     final artistProfiles = <String, ArtistProfile>{};
     for (final row in db.select('SELECT * FROM artist_profiles')) {
       final profile = ArtistProfile.fromRow(row);
@@ -2610,8 +2672,7 @@ class ScannedFileState {
   /// True when the file on disk looks byte-identical to the indexed copy, so
   /// the (expensive) hash and metadata read can be skipped.
   bool matches(FileStat stat) =>
-      stat.size == size &&
-      stat.modified.millisecondsSinceEpoch == modifiedMs;
+      stat.size == size && stat.modified.millisecondsSinceEpoch == modifiedMs;
 }
 
 /// One row of `lyrics_cache`, as raw column values.
@@ -2682,26 +2743,26 @@ class LyricsCacheEntry {
   final DateTime fetchedAt;
 
   static LyricsCacheEntry fromRow(Row row) => LyricsCacheEntry(
-        cacheKey: row['cache_key'] as String,
-        geniusSongId: row['genius_song_id'] as String?,
-        geniusUrl: row['genius_url'] as String?,
-        matchTier: row['match_tier'] as String?,
-        matchConfidence: row['match_confidence'] as int?,
-        plainLyrics: row['plain_lyrics'] as String?,
-        syncedLyrics: row['synced_lyrics'] as String?,
-        // Read defensively rather than by index: a `SELECT *` against a
-        // database still being stepped up to schema 22 has no such column,
-        // and sqlite3 throws for a name a result set does not carry.
-        wordLyrics: row.containsKey('word_lyrics')
-            ? row['word_lyrics'] as String?
-            : null,
-        annotations: row['annotations'] as String?,
-        lyricsSource: row['lyrics_source'] as String?,
-        explicitContent: (row['explicit_content'] as int? ?? 0) != 0,
-        fetchedAt: DateTime.fromMillisecondsSinceEpoch(
-          row['fetched_at'] as int? ?? 0,
-        ),
-      );
+    cacheKey: row['cache_key'] as String,
+    geniusSongId: row['genius_song_id'] as String?,
+    geniusUrl: row['genius_url'] as String?,
+    matchTier: row['match_tier'] as String?,
+    matchConfidence: row['match_confidence'] as int?,
+    plainLyrics: row['plain_lyrics'] as String?,
+    syncedLyrics: row['synced_lyrics'] as String?,
+    // Read defensively rather than by index: a `SELECT *` against a
+    // database still being stepped up to schema 22 has no such column,
+    // and sqlite3 throws for a name a result set does not carry.
+    wordLyrics: row.containsKey('word_lyrics')
+        ? row['word_lyrics'] as String?
+        : null,
+    annotations: row['annotations'] as String?,
+    lyricsSource: row['lyrics_source'] as String?,
+    explicitContent: (row['explicit_content'] as int? ?? 0) != 0,
+    fetchedAt: DateTime.fromMillisecondsSinceEpoch(
+      row['fetched_at'] as int? ?? 0,
+    ),
+  );
 }
 
 /// Setting keys, kept in one place so both roles agree on spelling.
@@ -3014,6 +3075,44 @@ abstract final class SettingKeys {
   // accent is running, so switching back and forth doesn't lose it.
   static const accentSource = 'accent_source';
   static const accentColor = 'accent_color';
+
+  /// Whether Now Playing plays a moving cover behind the record when a plugin
+  /// has one for the song.
+  ///
+  /// **On by default**, and that is worth an explanation, because almost
+  /// everything else in this file that governs a *feature* rather than a
+  /// *taste* defaults off. [metadataLookup], [artistLookup],
+  /// [artistWordmarks], [translateTitles] and [lyricsLookup] are consents:
+  /// each one sends something about somebody's music to an organisation that
+  /// is not us, and [artistWordmarks] additionally writes what comes back into
+  /// the library and leaves it there. That is the category "off until asked
+  /// for" exists to protect, and none of it describes this key.
+  ///
+  /// Nothing here reaches the network on this switch's account. The lookup
+  /// that finds a canvas is `PluginCatalog.visualFor`, which is already gated
+  /// twice over by facts that have nothing to do with this row — a visuals
+  /// plugin has to be installed, and it has to have been given credentials —
+  /// and it is the same call the player's "Show moving visual" row has made
+  /// since visuals existed. Nothing this switch controls is kept: the video is
+  /// streamed into a surface and forgotten, and no file lands on disk. What is
+  /// left when the consent question is taken away is a *rendering preference*
+  /// — whether a few seconds of square video loops behind the artwork, or the
+  /// blurred still of the same artwork does — and that is the same kind of
+  /// question as [themeMode] or [accentSource], both of which arrive already
+  /// answered.
+  ///
+  /// There is deliberately no data-saver interlock. Both reference clients
+  /// force their canvas off under one, and this app has no such preference for
+  /// this to defer to; inventing a whole new setting so that this one could
+  /// honour it would be manufacturing the dependency rather than respecting
+  /// it. If a data-saver preference is ever added, this is the first key that
+  /// should read it.
+  ///
+  /// Read with `getBoolSetting(..., fallback: true)` rather than seeded by a
+  /// migration, so an absent row means "never touched the switch" and stays
+  /// distinguishable from a deliberate off — the same reading [crossfadeEnabled]
+  /// and [nonstopEnabled] already document for themselves.
+  static const movingVisuals = 'moving_visuals';
 
   /// Whether somebody has been through the first-launch introduction.
   ///

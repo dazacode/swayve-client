@@ -76,11 +76,24 @@ abstract final class AppNavigator {
   /// Every other push in this class leaves the chrome alone, which is both
   /// the iOS convention and what Apple's own apps do — a list you tapped into
   /// is not a modal.
-  static Future<void> openAlbum(BuildContext context, Album album) {
+  static Future<void> openAlbum(BuildContext context, Album album) =>
+      openAlbumKey(context, album.key);
+
+  /// The same page, for a release this library has never held.
+  ///
+  /// An artist page lists a service's whole discography, and most of it is
+  /// records nobody here has played — so there is no [Album] to hand
+  /// [openAlbum], because an [Album] in this app is a group of rows in the
+  /// track table. `AlbumDetailScreen` has taken a key rather than an object
+  /// since plugins arrived, precisely so that it can ask a plugin for a
+  /// listing it does not hold (`Track.albumKeyForId`); this is the door to
+  /// that, and it keeps such a push on the same chrome and the same transition
+  /// as every other album.
+  static Future<void> openAlbumKey(BuildContext context, String albumKey) {
     return _push(
       context,
       _slideRoute(
-        (_) => AlbumDetailScreen(albumKey: album.key),
+        (_) => AlbumDetailScreen(albumKey: albumKey),
         chrome: ChromePresentationKind.focused,
       ),
     );

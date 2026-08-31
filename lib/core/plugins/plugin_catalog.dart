@@ -1162,10 +1162,7 @@ class PluginCatalog extends ChangeNotifier {
     final entry = mediaId == null ? null : _entryFor(mediaId.pluginId);
     if (entry == null) return null;
 
-    final described = trackToPluginTrack(
-      track,
-      localPluginId: entry.plugin.id,
-    );
+    final described = trackToPluginTrack(track, localPluginId: entry.plugin.id);
     final cancel = _Deadline();
     try {
       for (final provider in entry.context.registeredMetadataProviders) {
@@ -1449,6 +1446,199 @@ class PluginCatalog extends ChangeNotifier {
     } catch (_) {
       cancel.cancel();
     }
+  }
+
+  // ---------------------------------------------------------------- artists
+
+  /// What each artist's own plugin has published about them, keyed by the
+  /// artist's media id. Absent until [openArtist] has been asked.
+  final Map<String, _ArtistDetail> _artists = {};
+
+  /// Whether [artistMediaId]'s page is being fetched right now.
+  bool isOpeningArtist(String artistMediaId) =>
+      _artists[artistMediaId]?.loading ?? false;
+
+  /// Why [artistMediaId]'s page could not be read, when it could not be.
+  PluginFailure? artistFailure(String artistMediaId) =>
+      _artists[artistMediaId]?.failure;
+
+  /// The artist's own page as the plugin that publishes them describes it.
+  ///
+  /// Null before [openArtist] has answered, for an artist whose plugin does
+  /// not know them, and — permanently — for the overwhelming majority of an
+  /// ordinary library, which is files on a disk that no service ever named.
+  /// Every caller has to draw a good page without this; see [openArtist].
+  PluginArtist? artistDetail(String artistMediaId) =>
+      _artists[artistMediaId]?.artist;
+
+  /// Fetches an artist's own page from the plugin that credits them.
+  ///
+  /// [artistMediaId] is the artist's own plugin media id, as
+  /// `Track.artistMediaId` carries it — the host never resolves a name back to
+  /// an id itself, because an `Artist`'s key is a normalised *name* and two
+  /// services' artists can share one.
+  ///
+  /// ## Why an artist page cannot be assembled from what is already here
+  ///
+  /// Exactly [openAlbum]'s argument, one level up. Swayve derives an artist
+  /// from the tracks it holds, which is the truth about a music folder and a
+  /// half-truth about a service: the songs on this phone are whatever a search
+  /// happened to drag back, so "Songs" is an alphabetical list of the handful
+  /// somebody looked for and every release nobody has played yet is simply
+  /// absent. What the service knows and this app cannot work out — which songs
+  /// are actually this artist's biggest, what a photograph of *them* looks
+  /// like as opposed to one of their sleeves, how many people listen — arrives
+  /// only by asking.
+  ///
+  /// The answer is additive and never load-bearing. An artist with no plugin
+  /// behind them is the common case in this app, and their page is exactly as
+  /// good as it was before this method existed: nothing here is required for
+  /// the screen to draw, and every caller treats a null answer as "no extra
+  /// facts" rather than as an error.
+  ///
+  /// Fetched once per session, and a failure clears that mark so reopening the
+  /// page tries again — the same contract [browse] and [openAlbum] work to,
+  /// and the same distinction [visualFor] draws for the same reason: a plugin
+  /// that *threw* has told us nothing about this artist, while one that
+  /// answered null has told us something worth remembering.
+  Future<void> openArtist(String artistMediaId) async {
+    final id = SwayveMediaId.tryParse(artistMediaId);
+    if (id == null) return;
+    final entry = _entryFor(id.pluginId);
+    if (entry == null) return;
+
+    final providers = entry.context.registeredCatalogProviders;
+    final state = _artists.putIfAbsent(artistMediaId, _ArtistDetail.new);
+    if (state.loading || state.asked) return;
+    if (providers.isEmpty) {
+      // Nothing to ask. Marked as asked so a page watching this stops waiting
+      // on an answer that is never coming.
+      state.asked = true;
+      return;
+    }
+
+    state
+      ..loading = true
+      ..asked = true
+      ..failure = null;
+    // See the matching comment in `_browse`: `openArtist` is called from an
+    // artist page's `initState`, so a synchronous `notifyListeners` here hits
+    // the same "during build" crash.
+    scheduleMicrotask(notifyListeners);
+
+    final cancel = _Deadline();
+    SwayveArtist? found;
+    PluginFailure? failure;
+
+    try {
+      // The first provider that knows this artist wins, mirroring
+      // [openAlbum]'s "first provider that knows this release" — a plugin
+      // registering several catalogues is unusual, but the SDK permits it, and
+      // `artist` answers null rather than throwing for an id it did not mint,
+      // which is precisely the signal to ask the next one.
+      for (final provider in providers) {
+        found = await provider
+            .artist(id, cancel: cancel)
+            .timeout(SwayveTimeouts.operation);
+        if (found != null) break;
+      }
+    } catch (error) {
+      cancel.cancel();
+      failure = PluginFailure(
+        pluginId: entry.plugin.id,
+        pluginName: entry.plugin.name,
+        message: _describe(
+          error,
+          entry.plugin.name,
+          pluginId: entry.plugin.id,
+          operation: 'artist',
+        ),
+      );
+    }
+
+    // Every song on the page, filed in one statement rather than one per
+    // shelf. `_file` reloads the library when it returns, and an artist page
+    // with a top-songs shelf and a videos shelf would otherwise re-read and
+    // re-group the whole table twice for one visit.
+    final songs = found == null
+        ? const <({SwayveTrack track, String pluginId})>[]
+        : [
+            for (final section in found.sections)
+              for (final track in section.tracks)
+                (track: track, pluginId: entry.plugin.id),
+          ];
+    if (songs.isNotEmpty) _file(songs);
+
+    state
+      ..loading = false
+      ..failure = failure
+      ..asked = failure == null
+      ..artist = found == null
+          ? null
+          : PluginArtist(
+              pluginId: entry.plugin.id,
+              pluginName: entry.plugin.name,
+              artist: found,
+              shelves: [
+                for (final section in found.sections)
+                  PluginArtistShelf(
+                    kind: section.kind,
+                    title: section.title,
+                    // The ids the rows were filed under, in the provider's own
+                    // order. Taken from the section rather than from `_file`'s
+                    // return, which is one deduplicated list for the whole page
+                    // and has no idea which shelf a row came off.
+                    trackIds: [
+                      for (final track in section.tracks) track.id.uri,
+                    ],
+                    albums: section.albums,
+                    artists: section.artists,
+                    playlists: section.playlists,
+                  ),
+              ],
+            );
+
+    notifyListeners();
+    if (songs.isNotEmpty) unawaited(_fillArtwork(songs));
+    if (found != null) unawaited(_fillArtistPictures(artistMediaId, found));
+  }
+
+  /// Puts an artist's portrait and banner on disk, then says so.
+  ///
+  /// A second phase rather than part of the fetch above, because the shelves
+  /// are the page and two image downloads are not worth holding them behind:
+  /// the songs, the counts and the discography paint as soon as the browse
+  /// answers, and the pictures arrive into the header a moment later.
+  ///
+  /// Cached to files for the reason [_cacheOne] gives — the whole interface
+  /// draws artwork from a path, `PosterHeader` reads one to derive the page's
+  /// colour from it, and a remote address would mean teaching every one of
+  /// those to fetch. The two share the artist's media id as their cache key
+  /// and are told apart by [_cacheOne]'s own address fingerprint, so a portrait
+  /// and a banner for one artist never overwrite each other.
+  Future<void> _fillArtistPictures(
+    String artistMediaId,
+    SwayveArtist artist,
+  ) async {
+    final image = artist.image?.uri;
+    final banner = artist.banner?.uri;
+    if (image == null && banner == null) return;
+
+    final paths = await Future.wait([
+      image == null ? Future<String?>.value() : _cacheOne(artistMediaId, image),
+      banner == null
+          ? Future<String?>.value()
+          : _cacheOne(artistMediaId, banner),
+    ]);
+    if (paths.every((path) => path == null)) return;
+
+    final state = _artists[artistMediaId];
+    final current = state?.artist;
+    // The lookup can have been forgotten under us — the plugin was switched
+    // off, or `invalidate` cleared it — while two images were downloading.
+    if (state == null || current == null) return;
+    state.artist = current.copyWith(imagePath: paths[0], bannerPath: paths[1]);
+    notifyListeners();
   }
 
   // -------------------------------------------------------- artist activity
@@ -1896,17 +2086,40 @@ class PluginCatalog extends ChangeNotifier {
   ///
   /// Failures are per plugin and never sink the call: one service being down
   /// leaves the others free to answer, exactly as [search] does.
-  Future<PluginRadioOutcome> startRadio(Track seed, {String? context}) async {
+  Future<PluginRadioOutcome> startRadio(Track seed, {String? context}) {
     final mediaId = seed.mediaId;
     final id = mediaId == null ? null : SwayveMediaId.tryParse(mediaId);
-    if (id == null) return PluginRadioOutcome.empty;
+    if (id == null) return Future.value(PluginRadioOutcome.empty);
+    return startRadioFrom(
+      id,
+      context: context == null ? null : SwayveMediaId.tryParse(context),
+    );
+  }
+
+  /// Starts a station seeded by a media id rather than by a row.
+  ///
+  /// The same call as [startRadio] with the track step taken out, and it
+  /// exists because not every seed is a song somebody is listening to. An
+  /// artist page's "Radio" is seeded by `SwayveArtist.startRadio` — a station
+  /// the service itself named on that artist's own page — and there is no
+  /// [Track] anywhere in that gesture to carry it: the id came off a browse
+  /// response, not out of the library, and minting a row for it so that this
+  /// method could take one would be inventing a song that does not exist.
+  ///
+  /// [startRadio] is kept as the row-shaped door because every other caller in
+  /// the app has a row in hand, and making them all unwrap a media id first
+  /// would push this class's own id handling out into the player.
+  Future<PluginRadioOutcome> startRadioFrom(
+    SwayveMediaId seed, {
+    SwayveMediaId? context,
+  }) async {
+    final id = seed;
+    final seededIn = context;
 
     final sources = _plugins.active
         .where((e) => e.context.registeredRadioProviders.isNotEmpty)
         .toList();
     if (sources.isEmpty) return PluginRadioOutcome.empty;
-
-    final seededIn = context == null ? null : SwayveMediaId.tryParse(context);
 
     final answers = await Future.wait([
       for (final entry in sources) _startRadioOne(entry, id, seededIn),
@@ -2499,18 +2712,32 @@ class PluginCatalog extends ChangeNotifier {
       for (final entry in sources) _visualFromOne(entry, track),
     ]);
     for (final answer in answers) {
-      if (answer == null) continue;
-      _visuals[key] = _CachedVisual(answer);
-      return answer;
+      final visual = answer.visual;
+      if (visual == null) continue;
+      _visuals[key] = _CachedVisual(visual);
+      return visual;
     }
     // The negative answer is cached too, and on purpose: most recordings have
     // no video anywhere, and without this every visit to the now-playing
     // screen would ask every visuals plugin about the same song again.
-    _visuals[key] = _CachedVisual(null);
+    //
+    // A *failure* is not a negative answer, though, and treating the two
+    // alike is why configuring a visuals plugin used to need an app restart
+    // to take effect: the first lookup ran before there were any credentials,
+    // threw, and left behind a cached null that outlived the fix. Only an
+    // answer a provider actually gave is worth remembering — a plugin that
+    // threw has told us nothing about this track.
+    if (answers.every((answer) => !answer.failed)) {
+      _visuals[key] = _CachedVisual(null);
+    }
     return null;
   }
 
-  Future<SwayveVisual?> _visualFromOne(
+  /// One plugin's answer, and whether it managed to give one at all.
+  ///
+  /// The two null cases have to stay distinguishable all the way back up to
+  /// [visualFor]'s cache — see the comment there.
+  Future<({SwayveVisual? visual, bool failed})> _visualFromOne(
     ({InstalledPlugin plugin, PluginHostContext context}) entry,
     Track track,
   ) async {
@@ -2521,9 +2748,9 @@ class PluginCatalog extends ChangeNotifier {
         final visual = await provider
             .visual(described, cancel: cancel)
             .timeout(SwayveTimeouts.operation);
-        if (visual != null) return visual;
+        if (visual != null) return (visual: visual, failed: false);
       }
-      return null;
+      return (visual: null, failed: false);
     } catch (error) {
       cancel.cancel();
       _describe(
@@ -2532,7 +2759,7 @@ class PluginCatalog extends ChangeNotifier {
         pluginId: entry.plugin.id,
         operation: 'visual',
       );
-      return null;
+      return (visual: null, failed: true);
     }
   }
 
@@ -2669,6 +2896,9 @@ class PluginCatalog extends ChangeNotifier {
     _browses.remove(pluginId);
     _albums.removeWhere(
       (albumId, _) => SwayveMediaId.tryParse(albumId)?.pluginId == pluginId,
+    );
+    _artists.removeWhere(
+      (artistId, _) => SwayveMediaId.tryParse(artistId)?.pluginId == pluginId,
     );
 
     final origin = Track.originForPlugin(pluginId);
@@ -2873,6 +3103,28 @@ class _Browse {
   bool get hasMore => cursors.any((cursor) => cursor != null);
 }
 
+/// One artist's own page, as fetched this session.
+///
+/// Deliberately not [_Browse]: an artist lookup is a single call with no
+/// cursor — the page a service publishes is the page, and there is no second
+/// one to ask for — so the paging half of that class would sit unused, and the
+/// answer here is an object rather than a list of track ids.
+class _ArtistDetail {
+  /// Whether the lookup is in flight.
+  bool loading = false;
+
+  /// Whether it has been asked and has not since failed.
+  bool asked = false;
+
+  /// What the plugin said, or null both before it has answered and when it
+  /// answered that it does not know this artist.
+  PluginArtist? artist;
+
+  /// Why the artist could not be read, when they could not be. Cleared at the
+  /// start of every attempt.
+  PluginFailure? failure;
+}
+
 /// How far through one artist's public activity this session has read.
 class _ArtistActivity {
   /// Whether a page is in flight.
@@ -2926,6 +3178,109 @@ class _LikedSync {
   bool get hasMore => cursor != null;
 }
 
+/// An artist's own page as a plugin published it, ready to be drawn.
+///
+/// A wrapper around [SwayveArtist] rather than the SDK type handed straight to
+/// the screen, and the two things it adds are the two things a screen cannot
+/// work out for itself: which plugin answered — so a failure can be named
+/// after the service rather than after "a plugin" — and where the pictures
+/// ended up on this device. Everything else is forwarded untouched, because
+/// the SDK model is already the shape the page wants.
+@immutable
+class PluginArtist {
+  const PluginArtist({
+    required this.pluginId,
+    required this.pluginName,
+    required this.artist,
+    required this.shelves,
+    this.imagePath,
+    this.bannerPath,
+  });
+
+  /// Who answered.
+  final String pluginId;
+
+  /// And what they are called, for anything shown to a person.
+  final String pluginName;
+
+  /// The artist exactly as the provider described them — the counts, the
+  /// biography, the play and radio ids.
+  final SwayveArtist artist;
+
+  /// The page's shelves, in the order the provider put them. See
+  /// [PluginArtistShelf].
+  final List<PluginArtistShelf> shelves;
+
+  /// The artist's portrait on this device, once it has been downloaded.
+  ///
+  /// A path and not the address, because every image in this interface is
+  /// drawn from a file — see `MusicArtwork` — and the poster header derives
+  /// the page's whole colour scheme by reading one.
+  final String? imagePath;
+
+  /// Their banner on this device, on the same terms.
+  final String? bannerPath;
+
+  /// Returns a copy with the pictures filled in.
+  PluginArtist copyWith({String? imagePath, String? bannerPath}) =>
+      PluginArtist(
+        pluginId: pluginId,
+        pluginName: pluginName,
+        artist: artist,
+        shelves: shelves,
+        imagePath: imagePath ?? this.imagePath,
+        bannerPath: bannerPath ?? this.bannerPath,
+      );
+}
+
+/// One shelf of an artist's page.
+///
+/// [SwayveArtistSection] with its tracks swapped for the library ids they were
+/// filed under. That swap is the whole reason this type exists: a shelf of
+/// songs has to be drawn by the same row widget, played by the same queue and
+/// hearted by the same button as every other list in the app, and all three of
+/// those take a [Track] off [LibraryStore]. The releases, artists and
+/// playlists are passed through as the SDK's own types, because there is no
+/// local table for any of them to be filed into.
+@immutable
+class PluginArtistShelf {
+  const PluginArtistShelf({
+    required this.kind,
+    required this.trackIds,
+    required this.albums,
+    required this.artists,
+    required this.playlists,
+    this.title,
+  });
+
+  /// What this shelf is a shelf of. What a page lays out by — never [title],
+  /// which is localized to whatever market the request was made from.
+  final SwayveArtistSectionKind kind;
+
+  /// The provider's own heading, when it had one.
+  final String? title;
+
+  /// The songs on this shelf, in provider order — which for a top-songs shelf
+  /// is the ranking, and must not be re-sorted before it is drawn.
+  final List<String> trackIds;
+
+  /// The releases on this shelf, in provider order.
+  final List<SwayveAlbum> albums;
+
+  /// The artists on this shelf, in provider order.
+  final List<SwayveArtist> artists;
+
+  /// The playlists on this shelf, in provider order.
+  final List<SwayvePlaylist> playlists;
+
+  /// Whether the shelf holds nothing at all.
+  bool get isEmpty =>
+      trackIds.isEmpty &&
+      albums.isEmpty &&
+      artists.isEmpty &&
+      playlists.isEmpty;
+}
+
 /// A station a plugin minted, and which plugin to keep asking.
 ///
 /// The plugin id is carried beside the [SwayveRadio] rather than dug back out
@@ -2974,11 +3329,7 @@ class PluginRadioOutcome {
 
 /// One page of a station.
 class PluginRadioPage {
-  const PluginRadioPage({
-    this.trackIds = const [],
-    this.cursor,
-    this.failure,
-  });
+  const PluginRadioPage({this.trackIds = const [], this.cursor, this.failure});
 
   /// The station has run dry. The *only* way that is said — see
   /// [PluginCatalog.radioTracks].

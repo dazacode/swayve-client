@@ -153,20 +153,28 @@ class _PluginRow extends StatelessWidget {
       ),
     );
 
-    // Only a plugin that declared `authentication` gets an account panel at
-    // all — every other plugin's row is exactly what it was before this
-    // capability existed.
-    if (!manager.declaresCapability(
+    // Two different reasons a row grows a panel beneath it.
+    //
+    // A plugin that declared `authentication` gets the whole account panel:
+    // status line, sign-out, and whichever sign-in surface suits it.
+    //
+    // A plugin that declared no such thing but *does* declare `secret`
+    // settings still has to be given somewhere to put them. `visuals` asks
+    // for TIDAL application credentials and has no account to be signed in
+    // to; gating the fields on `authentication` alone rendered no field for
+    // it at all, which made a required setting unreachable rather than
+    // optional — the manifest asked for a value the app never offered to
+    // collect.
+    final declaresAuth = manager.declaresCapability(
       plugin.id,
       SwayveCapability.authentication,
-    )) {
-      return row;
-    }
+    );
+    if (!declaresAuth && plugin.secretSettings.isEmpty) return row;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         row,
-        _PluginAuthPanel(plugin: plugin),
+        _PluginAuthPanel(plugin: plugin, declaresAuth: declaresAuth),
         if (manager.declaresCapability(
           plugin.id,
           SwayveCapability.personalLibraryPush,
@@ -222,9 +230,19 @@ class _PluginRow extends StatelessWidget {
 /// setting is the whole of it, because `secret` is the only setting kind this
 /// slice builds host UI for at all.
 class _PluginAuthPanel extends StatefulWidget {
-  const _PluginAuthPanel({required this.plugin});
+  const _PluginAuthPanel({required this.plugin, required this.declaresAuth});
 
   final InstalledPlugin plugin;
+
+  /// Whether the plugin declared `authentication`.
+  ///
+  /// False for a plugin that reached this panel only because it declares
+  /// `secret` settings. Such a plugin has no account, so the status line, the
+  /// sign-out action and the sign-in-methods footer are all meaningless for
+  /// it and are left out; the masked fields — the entire reason it is here —
+  /// stay, and stay visible, because there is no signed-in state that could
+  /// ever fold them away.
+  final bool declaresAuth;
 
   @override
   State<_PluginAuthPanel> createState() => _PluginAuthPanelState();
@@ -285,7 +303,13 @@ class _PluginAuthPanelState extends State<_PluginAuthPanel> {
         authState?.status == SwayveAuthStatus.expired ||
         authState?.status == SwayveAuthStatus.failed;
 
-    if (_lastSignedIn == null) {
+    // A plugin that reached this panel on its `secret` settings alone has no
+    // account, so there is no signed-in state for the fields to fold away
+    // behind and none of the timing care below applies to it.
+    final tracksAccount = widget.declaresAuth;
+    if (!tracksAccount) {
+      _showFields = true;
+    } else if (_lastSignedIn == null) {
       _showFields = !signedIn;
     } else if (signedIn && _lastSignedIn == false) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -301,35 +325,39 @@ class _PluginAuthPanelState extends State<_PluginAuthPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  _accountLine(authState, pluginRunning: pluginContext != null),
-                  style: AppType.metadata.copyWith(
-                    color: signedIn ? music.positive : music.textSecondary,
+          if (tracksAccount)
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _accountLine(
+                      authState,
+                      pluginRunning: pluginContext != null,
+                    ),
+                    style: AppType.metadata.copyWith(
+                      color: signedIn ? music.positive : music.textSecondary,
+                    ),
                   ),
                 ),
-              ),
-              // The only way back to the paste-a-cookie field once
-              // `authState`'s own optimism has said "signed in" and nothing
-              // has since proven otherwise — `authState` never makes a
-              // network call, so a cookie that has quietly stopped working
-              // can leave this panel reporting "Connected" indefinitely with
-              // no field left to fix it from. Signing out costs nothing a
-              // fresh sign-in cannot immediately redo, and unlike waiting
-              // for something else to notice the cookie is bad, it is always
-              // available.
-              if (pluginContext != null && signedIn)
-                SettingsAction(
-                  label: 'Sign out',
-                  tone: SettingsActionTone.quiet,
-                  onPressed: () => unawaited(
-                    pluginContext.registeredAuthProviders.first.signOut(),
+                // The only way back to the paste-a-cookie field once
+                // `authState`'s own optimism has said "signed in" and nothing
+                // has since proven otherwise — `authState` never makes a
+                // network call, so a cookie that has quietly stopped working
+                // can leave this panel reporting "Connected" indefinitely with
+                // no field left to fix it from. Signing out costs nothing a
+                // fresh sign-in cannot immediately redo, and unlike waiting
+                // for something else to notice the cookie is bad, it is always
+                // available.
+                if (pluginContext != null && signedIn)
+                  SettingsAction(
+                    label: 'Sign out',
+                    tone: SettingsActionTone.quiet,
+                    onPressed: () => unawaited(
+                      pluginContext.registeredAuthProviders.first.signOut(),
+                    ),
                   ),
-                ),
-            ],
-          ),
+              ],
+            ),
           if (needsReauth && authState?.message != null) ...[
             const SizedBox(height: AppSpace.xxs),
             Text(
@@ -391,11 +419,13 @@ class _PluginAuthPanelState extends State<_PluginAuthPanel> {
                     ),
               secondChild: const SizedBox(width: double.infinity),
             ),
-          const SizedBox(height: AppSpace.xs),
-          Text(
-            'More sign-in options coming.',
-            style: AppType.caption.copyWith(color: music.textDisabled),
-          ),
+          if (tracksAccount) ...[
+            const SizedBox(height: AppSpace.xs),
+            Text(
+              'More sign-in options coming.',
+              style: AppType.caption.copyWith(color: music.textDisabled),
+            ),
+          ],
         ],
       ),
     );

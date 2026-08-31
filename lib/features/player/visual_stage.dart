@@ -9,6 +9,25 @@ import 'video_view.dart';
 /// The plugin supplies the URL and metadata; the host owns the muted video
 /// element and its lifecycle. This deliberately uses the same web surface as
 /// plugin video embeds, so no plugin-specific player code is needed here.
+///
+/// ## One of two surfaces now, not the only one
+///
+/// This is where a [SwayveVisualKind.video] goes, and nothing else. A music
+/// video is content in its own right — the SDK's own words — so a screen of
+/// its own, entered on purpose from the player's overflow menu, is the honest
+/// shape for it.
+///
+/// A [SwayveVisualKind.motionArtwork] is not content, it is scenery, and it
+/// now goes to `motion_backdrop.dart` instead: a layer behind the record on
+/// Now Playing that nobody navigates to. That distinction is what `kind` was
+/// always for, and until this split existed nothing in the app read it — every
+/// visual, of either kind, was dropped onto this black screen behind a menu
+/// row, which is why a moving *cover* appeared to be a feature that did
+/// nothing.
+///
+/// Nothing about this class changed in the split. It is documented here
+/// because "why is my canvas not on this screen" is the question somebody
+/// reading this file will have arrived with.
 class VisualStage extends StatelessWidget {
   const VisualStage({
     required this.controller,

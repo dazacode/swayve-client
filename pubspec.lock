@@ -193,6 +193,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.7"
+  csslib:
+    dependency: transitive
+    description:
+      name: csslib
+      sha256: "09bad715f418841f976c77db72d5398dc1253c21fb9c0c7f0b0b985860b2d58e"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.0.2"
   cupertino_icons:
     dependency: "direct main"
     description:
@@ -455,6 +463,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.0"
+  html:
+    dependency: transitive
+    description:
+      name: html
+      sha256: "43b67b8f43321ab066817dfac5619596c98bb1b61624e77203bb4351785f9699"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.15.7"
   http:
     dependency: "direct main"
     description:
@@ -483,8 +499,8 @@ packages:
     dependency: transitive
     description:
       path: "."
-      ref: "7be42665e1a579fc76d20c05949f6283b0087400"
-      resolved-ref: "7be42665e1a579fc76d20c05949f6283b0087400"
+      ref: "58c7f0f80e1c3a712cf4f5adbebfbc555fd3529e"
+      resolved-ref: "58c7f0f80e1c3a712cf4f5adbebfbc555fd3529e"
       url: "https://github.com/dazacode/ibroadcast-swayve-plugin.git"
     source: git
     version: "0.1.0"
@@ -600,10 +616,9 @@ packages:
   just_audio:
     dependency: "direct main"
     description:
-      name: just_audio
-      sha256: e60aa97b233ddea025e13dfac59195207f528fa5e9e4a4a49a8c0766701e5fe6
-      url: "https://pub.dev"
-    source: hosted
+      path: "packages/just_audio_fork"
+      relative: true
+    source: path
     version: "0.10.6"
   just_audio_background:
     dependency: "direct main"
@@ -673,8 +688,8 @@ packages:
     dependency: transitive
     description:
       path: lyrics
-      ref: "655acbdd028bf9017281c3957d14694293bb77bc"
-      resolved-ref: "655acbdd028bf9017281c3957d14694293bb77bc"
+      ref: "18a5c6973739a3abfc3f07881551a26a886d4c54"
+      resolved-ref: "18a5c6973739a3abfc3f07881551a26a886d4c54"
       url: "https://github.com/dazacode/Daza-Swayve-plugins.git"
     source: git
     version: "0.1.0"
@@ -1014,8 +1029,8 @@ packages:
     dependency: transitive
     description:
       path: soundcloud
-      ref: d7dd998e1774c9b12595381624a16cda7b92d130
-      resolved-ref: d7dd998e1774c9b12595381624a16cda7b92d130
+      ref: "18a5c6973739a3abfc3f07881551a26a886d4c54"
+      resolved-ref: "18a5c6973739a3abfc3f07881551a26a886d4c54"
       url: "https://github.com/dazacode/Daza-Swayve-plugins.git"
     source: git
     version: "0.4.0"
@@ -1103,8 +1118,8 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/swayve_plugin_registry"
-      ref: "471862a290e5284d597057b29df19e724e39a1dd"
-      resolved-ref: "471862a290e5284d597057b29df19e724e39a1dd"
+      ref: "2e941f59dd9aadd344b7b94c7ea21acaa34ef444"
+      resolved-ref: "2e941f59dd9aadd344b7b94c7ea21acaa34ef444"
       url: "https://github.com/dazacode/swayve-plugins.git"
     source: git
     version: "0.1.0"
@@ -1112,8 +1127,8 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/swayve_plugin_sdk"
-      ref: e0c105d2d917bccf8c5cd2a7f3241f5c050e6213
-      resolved-ref: e0c105d2d917bccf8c5cd2a7f3241f5c050e6213
+      ref: "3d1ffa237bfc7c0b3f7acb0651682fc9448e5bbd"
+      resolved-ref: "3d1ffa237bfc7c0b3f7acb0651682fc9448e5bbd"
       url: "https://github.com/dazacode/swayve-plugins.git"
     source: git
     version: "0.1.0"
@@ -1237,12 +1252,52 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.4.2"
+  video_player:
+    dependency: "direct main"
+    description:
+      name: video_player
+      sha256: "8c837b570dccb9ae6ff73d2e0b03c7e708bfefd3bd1194faa7f3e7f200dfc399"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.14.0"
+  video_player_android:
+    dependency: transitive
+    description:
+      name: video_player_android
+      sha256: "39cf6b79ead3e5b339a8a27651359bde5ed47f753b4c3d0c0942db033591f5ba"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.12.1"
+  video_player_avfoundation:
+    dependency: transitive
+    description:
+      name: video_player_avfoundation
+      sha256: "436fd029bd1c1e303b2d95ebd76948893f3c28dab286e7235ba9dd7b22533bf0"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.11.1"
+  video_player_platform_interface:
+    dependency: transitive
+    description:
+      name: video_player_platform_interface
+      sha256: "92c0fbabe20c788e71fd10d26cea998d0d253282e65d145aed0818731cf593ce"
+      url: "https://pub.dev"
+    source: hosted
+    version: "6.9.0"
+  video_player_web:
+    dependency: transitive
+    description:
+      name: video_player_web
+      sha256: "9f3c00be2ef9b76a95d94ac5119fb843dca6f2c69e6c9968f6f2b6c9e7afbdeb"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.4.0"
   visuals:
     dependency: transitive
     description:
       path: visuals
-      ref: "614e69144b3540ad8ea5710c74f22e929faf99c9"
-      resolved-ref: "614e69144b3540ad8ea5710c74f22e929faf99c9"
+      ref: "18a5c6973739a3abfc3f07881551a26a886d4c54"
+      resolved-ref: "18a5c6973739a3abfc3f07881551a26a886d4c54"
       url: "https://github.com/dazacode/Daza-Swayve-plugins.git"
     source: git
     version: "0.1.0"
@@ -1330,8 +1385,8 @@ packages:
     dependency: transitive
     description:
       path: youtube_music
-      ref: c017f06e9e2ccfd131d14decd92dbf16a2246685
-      resolved-ref: c017f06e9e2ccfd131d14decd92dbf16a2246685
+      ref: "18a5c6973739a3abfc3f07881551a26a886d4c54"
+      resolved-ref: "18a5c6973739a3abfc3f07881551a26a886d4c54"
       url: "https://github.com/dazacode/Daza-Swayve-plugins.git"
     source: git
     version: "0.3.0"

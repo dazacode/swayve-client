@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:music_sync/core/database/app_database.dart';
+import 'package:music_sync/core/models/collections.dart';
 import 'package:music_sync/core/models/track.dart';
 import 'package:music_sync/core/plugins/plugin_catalog.dart';
 import 'package:music_sync/core/plugins/plugin_manager.dart';
@@ -847,6 +848,218 @@ void main() {
         expect(library.albums, hasLength(1));
       },
     );
+  });
+
+  group('opening an artist asks their own plugin for their page', () {
+    const artistId = 'swayve://$alpha/UCaster';
+
+    /// An artist page with the two shelves that behave differently: songs,
+    /// which become library rows, and releases, which cannot.
+    FakeCatalogProvider pageWithShelves() => FakeCatalogProvider(
+      performer: fakePluginArtist(
+        pluginId: alpha,
+        value: 'UCaster',
+        name: 'Aster Vale',
+        monthlyListenerLabel: '1.2M monthly listeners',
+        subscriberLabel: '84.3K subscribers',
+        startRadio: 'RDEMaster',
+        sections: <SwayveArtistSection>[
+          SwayveArtistSection(
+            kind: SwayveArtistSectionKind.topSongs,
+            title: 'Songs',
+            tracks: <SwayveTrack>[
+              fakePluginTrack(
+                pluginId: alpha,
+                value: 'biggest',
+                title: 'The Biggest One',
+                artist: 'Aster Vale',
+              ),
+              fakePluginTrack(
+                pluginId: alpha,
+                value: 'second',
+                title: 'The Second Biggest',
+                artist: 'Aster Vale',
+              ),
+            ],
+          ),
+          SwayveArtistSection(
+            kind: SwayveArtistSectionKind.albums,
+            title: 'Albums',
+            albums: <SwayveAlbum>[
+              fakePluginRelease(
+                pluginId: alpha,
+                value: 'MPREb_1',
+                title: 'Long Way Home',
+                artist: 'Aster Vale',
+                year: 2023,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    test('the page the service publishes arrives whole', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(catalog: pageWithShelves()),
+      });
+
+      await catalog.openArtist(artistId);
+
+      final PluginArtist? detail = catalog.artistDetail(artistId);
+      expect(detail, isNotNull);
+      expect(detail!.artist.monthlyListenerLabel, '1.2M monthly listeners');
+      expect(detail.artist.subscriberLabel, '84.3K subscribers');
+      expect(
+        detail.shelves.map((PluginArtistShelf s) => s.kind),
+        <SwayveArtistSectionKind>[
+          SwayveArtistSectionKind.topSongs,
+          SwayveArtistSectionKind.albums,
+        ],
+        reason:
+            'Shelf order is editorial. A service leads with the songs '
+            'somebody came for, and re-sorting throws that judgement away.',
+      );
+    });
+
+    test('a top-songs shelf becomes ordinary library rows', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(catalog: pageWithShelves()),
+      });
+
+      await catalog.openArtist(artistId);
+
+      expect(
+        library.allTracks.map((Track t) => t.title),
+        containsAll(<String>['The Biggest One', 'The Second Biggest']),
+        reason:
+            'Every list in this app plays a Track off LibraryStore. A shelf '
+            'of songs that were never filed is a shelf nothing can draw.',
+      );
+      final PluginArtistShelf songs = catalog
+          .artistDetail(artistId)!
+          .shelves
+          .first;
+      expect(songs.trackIds, <String>[
+        'swayve://$alpha/biggest',
+        'swayve://$alpha/second',
+      ], reason: 'The order is the ranking and must survive the round trip.');
+    });
+
+    test('releases are carried without being filed', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(catalog: pageWithShelves()),
+      });
+
+      await catalog.openArtist(artistId);
+
+      final PluginArtistShelf releases = catalog
+          .artistDetail(artistId)!
+          .shelves
+          .last;
+      expect(releases.albums.single.title, 'Long Way Home');
+      expect(
+        library.albums.where((Album a) => a.name == 'Long Way Home'),
+        isEmpty,
+        reason:
+            'A release on a shelf carries no track listing, so there is '
+            'nothing to file. Its page asks for one when it is opened.',
+      );
+    });
+
+    test('the page is fetched once per session', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final FakeCatalogProvider provider = pageWithShelves();
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(catalog: provider),
+      });
+
+      await catalog.openArtist(artistId);
+      await catalog.openArtist(artistId);
+
+      expect(
+        provider.artistLookups,
+        hasLength(1),
+        reason:
+            'Reopening an artist must not re-ask a page that has not '
+            'changed — the same contract browse and openAlbum work to.',
+      );
+    });
+
+    test('a failure is not remembered as an answer', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final FakeCatalogProvider provider = FakeCatalogProvider(
+        artistFailure: const SwayvePluginUnavailableException('offline'),
+      );
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(catalog: provider),
+      });
+
+      await catalog.openArtist(artistId);
+      expect(catalog.artistFailure(artistId), isNotNull);
+
+      provider
+        ..artistFailure = null
+        ..performer = fakePluginArtist(
+          pluginId: alpha,
+          value: 'UCaster',
+          name: 'Aster Vale',
+        );
+      await catalog.openArtist(artistId);
+
+      expect(
+        catalog.artistDetail(artistId),
+        isNotNull,
+        reason:
+            'A plugin that threw has told us nothing about this artist. '
+            'Caching that as "no page" is what made a fixed credential need '
+            'an app restart, and the same rule applies here.',
+      );
+      expect(catalog.artistFailure(artistId), isNull);
+    });
+
+    test('an artist the plugin does not know is asked about once', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      final FakeCatalogProvider provider = FakeCatalogProvider();
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(catalog: provider),
+      });
+
+      await catalog.openArtist(artistId);
+      await catalog.openArtist(artistId);
+
+      expect(catalog.artistDetail(artistId), isNull);
+      expect(
+        provider.artistLookups,
+        hasLength(1),
+        reason:
+            'A genuine null is an answer, unlike a failure, and is worth '
+            'remembering.',
+      );
+    });
+
+    test('a plugin with no catalogue is not asked at all', () async {
+      installFakePlugin(db, id: alpha, name: 'Alpha');
+      await start(<String, FakePlugin Function()>{
+        alpha: () => FakePlugin(search: FakeSearchProvider()),
+      });
+
+      await catalog.openArtist(artistId);
+
+      expect(catalog.artistDetail(artistId), isNull);
+      expect(catalog.isOpeningArtist(artistId), isFalse);
+    });
+
+    test('an id nothing running published is ignored', () async {
+      await start(const <String, FakePlugin Function()>{});
+
+      await catalog.openArtist('swayve://$beta/UCnobody');
+
+      expect(catalog.artistDetail('swayve://$beta/UCnobody'), isNull);
+    });
   });
 
   group('a blank-artist single is refreshed rather than left wrong', () {
