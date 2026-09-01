@@ -13,6 +13,9 @@ import 'package:http_parser/http_parser.dart' show MediaType;
 import 'package:path/path.dart' as p;
 import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
 
+import '../diagnostics/log.dart';
+import '../diagnostics/log_event.dart';
+
 import '../app_info.dart';
 import '../services/plugin_secret_store.dart';
 import 'plugin_webview_controller.dart';
@@ -560,29 +563,72 @@ class _UnsupportedSessionCaptureController
 
 // --------------------------------------------------------------------- logger
 
-/// Routes every line through `dart:developer`'s `log()`, tagged with the
-/// plugin's id so a report carries evidence of which plugin misbehaved.
+/// Routes every line into the app's own log *and* `dart:developer`'s `log()`,
+/// tagged with the plugin's id so a report carries evidence of which plugin
+/// said what.
+///
+/// ## Why both, and why the app log is the important half
+///
+/// This used to write to `dart:developer` alone. That is the debugger
+/// console: useful while attached to a running debug build, and completely
+/// invisible everywhere else. In a release build on somebody's phone —
+/// which is the only place most of these lines will ever be written —
+/// a plugin's own logging went nowhere at all.
+///
+/// The cost of that is not academic. `visuals` announces which of its
+/// sources are configured the moment it starts, exactly so that "the
+/// background isn't moving" can be answered by reading one line. That line
+/// was being written to a console nobody was watching, so a diagnostic
+/// report — the thing a person actually sends when something is wrong —
+/// showed a plugin that had apparently said nothing at all, and there was no
+/// way to tell an unconfigured plugin from a broken one from a silent one.
+///
+/// So every line now also goes to [AppLog] under [LogSubsystem.plugin],
+/// carrying the plugin id as data. `dart:developer` is kept because it is
+/// still the nicer surface when a debugger *is* attached, and because
+/// dropping it would make debug builds worse to fix a release problem.
+///
+/// Errors and stack traces travel with the line rather than being flattened
+/// into the message, so a report keeps the same detail a console would.
 class _DeveloperPluginLogger implements SwayvePluginLogger {
   const _DeveloperPluginLogger(this._pluginId);
 
   final String _pluginId;
 
   @override
-  void debug(String message, {Object? error, StackTrace? stackTrace}) =>
-      _log(message, level: 500, error: error, stackTrace: stackTrace);
+  void debug(String message, {Object? error, StackTrace? stackTrace}) {
+    Log.debug(LogSubsystem.plugin, message, data: _data);
+    _developer(message, level: 500, error: error, stackTrace: stackTrace);
+  }
 
   @override
-  void info(String message) => _log(message, level: 800);
+  void info(String message) {
+    Log.info(LogSubsystem.plugin, message, data: _data);
+    _developer(message, level: 800);
+  }
 
   @override
-  void warn(String message, {Object? error, StackTrace? stackTrace}) =>
-      _log(message, level: 900, error: error, stackTrace: stackTrace);
+  void warn(String message, {Object? error, StackTrace? stackTrace}) {
+    Log.warn(LogSubsystem.plugin, message, data: _data, error: error);
+    _developer(message, level: 900, error: error, stackTrace: stackTrace);
+  }
 
   @override
-  void error(String message, {Object? error, StackTrace? stackTrace}) =>
-      _log(message, level: 1000, error: error, stackTrace: stackTrace);
+  void error(String message, {Object? error, StackTrace? stackTrace}) {
+    Log.error(
+      LogSubsystem.plugin,
+      message,
+      data: _data,
+      error: error,
+      stack: stackTrace,
+    );
+    _developer(message, level: 1000, error: error, stackTrace: stackTrace);
+  }
 
-  void _log(
+  /// The one field every line carries: which plugin is talking.
+  Map<String, Object?> get _data => <String, Object?>{'plugin': _pluginId};
+
+  void _developer(
     String message, {
     required int level,
     Object? error,

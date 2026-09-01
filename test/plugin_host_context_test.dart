@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:music_sync/core/diagnostics/log.dart';
+import 'package:music_sync/core/diagnostics/log_event.dart';
 import 'package:music_sync/core/plugins/plugin_host_context.dart';
 import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
 
@@ -17,12 +19,14 @@ void main() {
   late Directory storageDir;
 
   setUp(() {
+    Log.resetForTest();
     storageDir = Directory.systemTemp.createTempSync(
       'swayve_plugin_host_context_',
     );
   });
 
   tearDown(() {
+    Log.resetForTest();
     if (storageDir.existsSync()) storageDir.deleteSync(recursive: true);
   });
 
@@ -106,5 +110,16 @@ void main() {
       expect(() => context.credentials, returnsNormally);
       expect(() => context.webView, returnsNormally);
     });
+  });
+
+  test('plugin logger writes to the diagnostic ring with its plugin id', () {
+    final context = contextWith(const {});
+
+    context.log.info('Moving visuals ready');
+
+    expect(Log.events, hasLength(1));
+    expect(Log.events.single.subsystem, LogSubsystem.plugin);
+    expect(Log.events.single.message, 'Moving visuals ready');
+    expect(Log.events.single.data, <String, Object?>{'plugin': 'test.plugin'});
   });
 }
