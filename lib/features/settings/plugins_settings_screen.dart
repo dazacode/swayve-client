@@ -208,12 +208,23 @@ class _PluginRow extends StatelessWidget {
       plugin.id,
       SwayveCapability.authentication,
     );
-    if (!declaresAuth && plugin.secretSettings.isEmpty) return row;
+    // An app update can ship a plugin that asks for more than this install
+    // ever agreed to. It is not granted — see
+    // [PluginManager.pendingPermissionsFor] — and this is where it is asked
+    // for, because a grant withheld with nowhere to say yes is just a broken
+    // plugin with no explanation.
+    final pending = manager.pendingPermissionsFor(plugin.id);
+    if (pending.isEmpty && !declaresAuth && plugin.secretSettings.isEmpty) {
+      return row;
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         row,
-        _PluginAuthPanel(plugin: plugin, declaresAuth: declaresAuth),
+        if (pending.isNotEmpty)
+          _PendingPermissionsPanel(plugin: plugin, permissions: pending),
+        if (declaresAuth || plugin.secretSettings.isNotEmpty)
+          _PluginAuthPanel(plugin: plugin, declaresAuth: declaresAuth),
         if (manager.declaresCapability(
           plugin.id,
           SwayveCapability.personalLibraryPush,
@@ -253,6 +264,82 @@ class _PluginRow extends StatelessWidget {
     showAppMessage(
       context,
       error ?? '${plugin.name} removed.',
+      isError: error != null,
+    );
+    if (error != null) manager.clearError();
+  }
+}
+
+/// The consent surface for a permission a plugin's new version asks for.
+///
+/// A first-party plugin's code is updated by updating the app, which is not
+/// an act anybody performs plugin by plugin — so an update that widened what
+/// `visuals` or `ibroadcast` can reach would otherwise take effect without
+/// ever being mentioned. The refresh that delivers a new manifest deliberately
+/// does not deliver its new permissions with it (see
+/// [PluginManager.grantPendingPermissions]); this row is the only thing that
+/// does, and only when somebody presses it.
+///
+/// Stated in the same words as the import sheet, because it is the same
+/// question asked later: what this plugin will be able to do.
+class _PendingPermissionsPanel extends StatelessWidget {
+  const _PendingPermissionsPanel({
+    required this.plugin,
+    required this.permissions,
+  });
+
+  final InstalledPlugin plugin;
+
+  /// Newly declared permissions in wire spelling, from
+  /// [PluginManager.pendingPermissionsFor].
+  final List<String> permissions;
+
+  @override
+  Widget build(BuildContext context) {
+    final labels = permissions.map(_permissionLabel).toList();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpace.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'This version of ${plugin.name} asks for access it does not have '
+            'yet:\n${labels.map((label) => '• $label').join('\n')}',
+            style: AppType.metadata.copyWith(
+              color: context.music.textSecondary,
+            ),
+          ),
+          const SizedBox(height: AppSpace.xs),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SettingsAction(
+              label: 'Review…',
+              onPressed: () => _review(context, labels),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _review(BuildContext context, List<String> labels) async {
+    final manager = context.read<PluginManager>();
+    final confirmed = await showAdaptiveConfirm(
+      context,
+      title: 'Allow ${plugin.name} more access?',
+      message:
+          '${plugin.name} will also be able to:\n'
+          '${labels.map((label) => '• $label').join('\n')}',
+      confirmLabel: 'Allow',
+    );
+    if (!confirmed) return;
+
+    await manager.grantPendingPermissions(plugin.id);
+    if (!context.mounted) return;
+    final error = manager.error;
+    showAppMessage(
+      context,
+      error ?? '${plugin.name} updated.',
       isError: error != null,
     );
     if (error != null) manager.clearError();
@@ -426,6 +513,7 @@ class _PluginAuthPanelState extends State<_PluginAuthPanel> {
                         const SizedBox(height: AppSpace.sm),
                         for (final setting in widget.plugin.secretSettings)
                           _SecretSettingField(
+                            pluginId: widget.plugin.id,
                             pluginContext: pluginContext,
                             setting: setting,
                           ),
@@ -522,9 +610,16 @@ class _PushLibraryAction extends StatelessWidget {
 /// copy of it sitting in a controller, and every real reason to not.
 class _SecretSettingField extends StatefulWidget {
   const _SecretSettingField({
+    required this.pluginId,
     required this.pluginContext,
     required this.setting,
   });
+
+  /// Carried alongside [pluginContext] purely so this widget's log lines can
+  /// name the plugin. The context knows its own id but does not publish it —
+  /// a plugin has no business asking which plugin it is — and widening that
+  /// for a log line would be the wrong trade.
+  final String pluginId;
 
   final PluginHostContext pluginContext;
 
@@ -602,7 +697,26 @@ class _SecretSettingFieldState extends State<_SecretSettingField> {
   Future<void> _submit() async {
     final settingId = widget.setting['id'] as String?;
     final value = _controller.text.trim();
-    if (settingId == null || value.isEmpty) return;
+    if (settingId == null || value.isEmpty) {
+      // Logged rather than returned silently. An empty field is the one
+      // outcome that looks identical to never having pressed the button at
+      // all, and it is a real way to end up with a plugin reporting itself
+      // unconfigured after somebody is sure they filled the form in — a
+      // paste that did not take, or a field cleared by the previous submit
+      // and typed into no further.
+      Log.info(
+        LogSubsystem.plugin,
+        'Credential not saved, the field was empty',
+        data: {'plugin': widget.pluginId, 'key': settingId ?? 'unknown'},
+      );
+      return;
+    }
+
+    Log.info(
+      LogSubsystem.plugin,
+      'Saving a credential',
+      data: {'plugin': widget.pluginId, 'key': settingId},
+    );
 
     setState(() {
       _submitting = true;
@@ -634,7 +748,16 @@ class _SecretSettingFieldState extends State<_SecretSettingField> {
         _resultIsError = outcome.isError;
         _result = outcome.message;
       });
-    } catch (_) {
+    } catch (error) {
+      // The one path that can lose a credential outright: the store threw,
+      // so nothing was written anywhere, and the field has already been
+      // cleared above. The user sees one sentence; the report gets the rest.
+      Log.warn(
+        LogSubsystem.plugin,
+        'Saving a credential failed',
+        data: {'plugin': widget.pluginId, 'key': settingId},
+        error: error,
+      );
       if (!mounted) return;
       setState(() {
         _resultIsError = true;

@@ -36,14 +36,26 @@ class PluginHostContext
     required String pluginId,
     required Set<SwayvePermission> grantedPermissions,
     required Directory storageDir,
+    Map<String, Object?>? settings,
     Map<String, Object?>? sessionCaptureManifest,
   }) : _grantedPermissions = grantedPermissions,
        _httpClient = _PluginHttpClient(),
        _storage = _JsonFileStorage(
          File(p.join(storageDir.path, 'storage.json')),
        ),
-       _credentials = _SecretStoreCredentialStore(pluginId),
+       _settings = _MutableSettingsView(settings),
        _log = _DeveloperPluginLogger(pluginId) {
+    // The credential store writes through the settings view, and that is the
+    // whole reason it is built here rather than in the initialiser list above.
+    // A `secret` setting is one value with two doors onto it — a plugin reads
+    // it through `settings.value`, and the settings screen writes it through
+    // `credentials.writeSecret` — and before this they were two unconnected
+    // copies: the view was filled once at activation, so pasting a credential
+    // did nothing at all until the app was restarted.
+    _credentials = _SecretStoreCredentialStore(
+      pluginId,
+      onWrite: _settings.set,
+    );
     // Built from the same `_credentials` instance above, never a second
     // store — a capture and a manually pasted secret must always land in the
     // same place. Real only on Android/iOS, matching
@@ -77,9 +89,9 @@ class PluginHostContext
 
   final _PluginHttpClient _httpClient;
   final SwayvePluginStorage _storage;
-  final SwayveCredentialStore _credentials;
   final SwayvePluginLogger _log;
-  final SwayveSettingsView _settings = const _EmptySettingsView();
+  final _MutableSettingsView _settings;
+  late final SwayveCredentialStore _credentials;
   late final SwayveWebViewController _webView;
   late final SwayveSessionCaptureController _sessionCapture;
 
@@ -238,7 +250,10 @@ class PluginHostContext
   /// Releases what this context itself owns — the HTTP client's underlying
   /// connections. Not part of `SwayvePluginContext`; `PluginManager` calls
   /// this after `plugin.dispose()` returns.
-  void dispose() => _httpClient.close();
+  void dispose() {
+    _httpClient.close();
+    _settings.dispose();
+  }
 
   SwayvePlatform _currentPlatform() {
     if (Platform.isAndroid) return SwayvePlatform.android;
@@ -490,36 +505,80 @@ class _JsonFileStorage implements SwayvePluginStorage {
 /// [PluginSecretStore] fell back to the same shape of file when it has to,
 /// but tries the OS keychain first, which this class never did.
 class _SecretStoreCredentialStore implements SwayveCredentialStore {
-  _SecretStoreCredentialStore(this._pluginId);
+  _SecretStoreCredentialStore(this._pluginId, {required this.onWrite});
 
   final String _pluginId;
+
+  /// Told about every write and every deletion, with the value the store now
+  /// holds — see [_MutableSettingsView] for why the two have to stay in step.
+  final void Function(String key, String? value) onWrite;
+
   static const _store = PluginSecretStore();
 
   @override
   Future<String?> readSecret(String key) => _store.read(_pluginId, key);
 
   @override
-  Future<void> writeSecret(String key, String value) =>
-      _store.write(_pluginId, key, value);
+  Future<void> writeSecret(String key, String value) async {
+    await _store.write(_pluginId, key, value);
+    onWrite(key, value);
+  }
 
   @override
-  Future<void> deleteSecret(String key) => _store.delete(_pluginId, key);
+  Future<void> deleteSecret(String key) async {
+    await _store.delete(_pluginId, key);
+    onWrite(key, null);
+  }
 }
 
 // ------------------------------------------------------------------ settings
 
-/// No settings-editing UI exists yet, so every plugin reads defaults: `null`
-/// for every id, and a `changes` stream that never fires. Reading a setting
-/// this way is safe — it is exactly what "the user never set anything"
-/// already means to a plugin — it just never becomes anything else this pass.
-class _EmptySettingsView implements SwayveSettingsView {
-  const _EmptySettingsView();
+/// What the plugin's settings are worth right now.
+///
+/// Seeded at activation by `PluginManager`, which reads every `secret`
+/// setting the manifest declares out of the key store before the plugin is
+/// handed this — `secret` is the only settings kind the host renders a field
+/// for today, so it is the only kind there is anything to seed.
+///
+/// Kept up to date afterwards by the credential store this context also owns,
+/// because the alternative is a snapshot that silently goes stale. The SDK is
+/// explicit that it must not: "the user can change them while the plugin is
+/// running", and the plugins that read a credential do it through a closure
+/// they call on every request, precisely so a value pasted mid-session takes
+/// effect without a restart. A settings view filled once at activation turns
+/// that design into "restart the app after signing in".
+class _MutableSettingsView implements SwayveSettingsView {
+  _MutableSettingsView(Map<String, Object?>? initial)
+    : _values = {...?initial};
+
+  final Map<String, Object?> _values;
+  final StreamController<void> _changes = StreamController<void>.broadcast();
+
+  /// Records [value] for [settingId] — null meaning the setting is now unset
+  /// — and tells anybody listening that something moved.
+  void set(String settingId, Object? value) {
+    if (_values[settingId] == value) return;
+    if (value == null) {
+      _values.remove(settingId);
+    } else {
+      _values[settingId] = value;
+    }
+    if (!_changes.isClosed) _changes.add(null);
+  }
+
+  void dispose() => unawaited(_changes.close());
+
+  /// Tested rather than cast, which the SDK requires in as many words:
+  /// "asking for the wrong type returns `null` rather than throwing, so that
+  /// a manifest change cannot crash a running plugin".
+  @override
+  T? value<T>(String settingId) {
+    final value = _values[settingId];
+    return value is T ? value : null;
+  }
 
   @override
-  T? value<T>(String settingId) => null;
-
-  @override
-  Stream<void> get changes => const Stream.empty();
+  Stream<void> get changes => _changes.stream;
 }
 
 // ------------------------------------------------------------------- webview

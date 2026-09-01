@@ -18,6 +18,7 @@ import '../diagnostics/log.dart';
 import '../diagnostics/log_event.dart';
 import '../models/installed_plugin.dart';
 import '../services/app_paths.dart';
+import '../services/plugin_secret_store.dart';
 import 'compiled_plugins.dart';
 import 'plugin_bundle.dart';
 import 'plugin_host_context.dart';
@@ -359,7 +360,6 @@ class PluginManager extends ChangeNotifier {
     }
   }
 
-
   /// Brings every stored manifest back into line with the code this build
   /// actually runs.
   ///
@@ -397,7 +397,10 @@ class PluginManager extends ChangeNotifier {
   /// * Granted permissions. A manifest that now asks for more than the user
   ///   agreed to is a re-consent problem rather than a staleness one, and
   ///   silently widening a grant here would be the worst possible answer to
-  ///   it. Activation still enforces whatever the plugin declares.
+  ///   it. [_heldToGrant] is what keeps that true — the fresh manifest is
+  ///   stored with its permission list held to what was already agreed, and
+  ///   the difference is parked in [pendingPermissionsFor] until somebody
+  ///   says yes to it.
   void _refreshCompiledManifests() {
     bool changed = false;
     for (final record in _installed) {
@@ -405,16 +408,22 @@ class PluginManager extends ChangeNotifier {
       if (bundled == null) continue;
 
       final Map<String, Object?> fresh = bundled();
-      if (fresh.isEmpty || _deepEquals(fresh, record.manifestJson)) continue;
+      if (fresh.isEmpty) continue;
+      final held = _heldToGrant(
+        fresh,
+        record.permissions.toSet(),
+        id: record.id,
+      );
+      if (_deepEquals(held, record.manifestJson)) continue;
 
       _db.upsertPlugin(
         InstalledPlugin(
           id: record.id,
-          name: fresh['name'] is String ? fresh['name']! as String : record.name,
-          version: fresh['version'] is String
-              ? fresh['version']! as String
+          name: held['name'] is String ? held['name']! as String : record.name,
+          version: held['version'] is String
+              ? held['version']! as String
               : record.version,
-          manifestJson: fresh,
+          manifestJson: held,
           enabled: record.enabled,
           installedAt: record.installedAt,
         ),
@@ -422,6 +431,119 @@ class PluginManager extends ChangeNotifier {
       changed = true;
     }
     if (changed) _installed = _db.plugins();
+  }
+
+  /// [manifest], with its permission list held to what [granted] covers.
+  ///
+  /// The stored manifest is not a description of the plugin — it is also the
+  /// grant. [InstalledPlugin.permissions] reads `manifest_json`, and
+  /// [_permissionsOf] turns exactly that into the permission set the host
+  /// context enforces, so writing a fresher manifest verbatim would hand the
+  /// plugin every permission its new version thought to ask for, with no
+  /// prompt and no record that anything widened. A first-party id is not a
+  /// reason to skip consent: "the code shipped with the app" says nothing
+  /// about whether this person agreed to it reaching the network.
+  ///
+  /// So everything else in the fresh manifest wins — the settings a new
+  /// version declares are exactly what the refresh exists to deliver — and
+  /// the permissions alone stay where they were. Anything newly declared is
+  /// recorded in [_pendingPermissions] for [grantPendingPermissions], which
+  /// is the only way it is ever granted.
+  ///
+  /// A permission the new manifest no longer declares drops out with it: the
+  /// grant is an intersection, never a union, so this can only ever narrow.
+  Map<String, Object?> _heldToGrant(
+    Map<String, Object?> manifest,
+    Set<String> granted, {
+    required String id,
+  }) {
+    final declared =
+        (manifest['permissions'] as List<Object?>?)
+            ?.whereType<String>()
+            .toList(growable: false) ??
+        const <String>[];
+
+    final withheld = [
+      for (final wire in declared)
+        if (!granted.contains(wire)) wire,
+    ];
+    if (withheld.isEmpty) {
+      _pendingPermissions.remove(id);
+      return manifest;
+    }
+
+    _pendingPermissions[id] = withheld;
+    return {
+      ...manifest,
+      'permissions': [
+        for (final wire in declared)
+          if (granted.contains(wire)) wire,
+      ],
+    };
+  }
+
+  /// What each plugin's compiled code now asks for that nobody has agreed to.
+  ///
+  /// Written by [_heldToGrant] on every refresh and import, and cleared by
+  /// [grantPendingPermissions]. Not persisted: it is derived from the stored
+  /// manifest and the compiled one, both of which outlive the process, so it
+  /// is recomputed at construction rather than remembered.
+  final Map<String, List<String>> _pendingPermissions = {};
+
+  /// The permissions [id]'s compiled code declares that its record was never
+  /// granted, in wire spelling. Empty when there is nothing to ask about.
+  List<String> pendingPermissionsFor(String id) =>
+      List.unmodifiable(_pendingPermissions[id] ?? const <String>[]);
+
+  /// Whether any installed plugin is waiting on a permission decision.
+  bool get hasPendingPermissions => _pendingPermissions.isNotEmpty;
+
+  /// Widens [id]'s grant to everything its compiled manifest declares.
+  ///
+  /// The other half of [_heldToGrant], and the only caller that may write a
+  /// permission nobody had before — so it must only ever be reached from a
+  /// place the user has just said yes in. It is deliberately not folded into
+  /// the refresh: a grant that widens because the app restarted is precisely
+  /// what this pair exists to prevent.
+  ///
+  /// A running plugin is restarted against the wider grant, because a host
+  /// context is built once with the permissions it will enforce for its whole
+  /// life — a plugin already up would otherwise keep the narrow set until the
+  /// next launch and the consent would appear not to have worked.
+  Future<void> grantPendingPermissions(String id) async {
+    final record = _findInstalled(id);
+    final compiled = _manifests[id]?.call();
+    if (record == null || compiled == null || compiled.isEmpty) return;
+    if (!_pendingPermissions.containsKey(id)) return;
+
+    _pendingPermissions.remove(id);
+    _db.upsertPlugin(
+      InstalledPlugin(
+        id: record.id,
+        name: compiled['name'] is String
+            ? compiled['name']! as String
+            : record.name,
+        version: compiled['version'] is String
+            ? compiled['version']! as String
+            : record.version,
+        manifestJson: compiled,
+        enabled: record.enabled,
+        installedAt: record.installedAt,
+      ),
+    );
+    _installed = _db.plugins();
+
+    final widened = _findInstalled(id);
+    if (widened != null && widened.enabled && _activePlugins.containsKey(id)) {
+      await _deactivate(id);
+      await _activate(
+        id: widened.id,
+        name: widened.name,
+        grantedPermissions: _permissionsOf(widened),
+        sessionCaptureManifest: widened.sessionCaptureManifest,
+      );
+    }
+    notifyListeners();
   }
 
   /// Starts [manifest]'s plugin and, only if it started, records it.
@@ -455,21 +577,30 @@ class PluginManager extends ChangeNotifier {
     //
     // Only ids this build compiled in are eligible, so nothing here can
     // substitute a manifest for a plugin whose code did not ship with the app.
-    // The permissions activation was granted remain the bundle's, above: this
-    // replaces the record, never the consent it was installed under.
+    //
+    // The permissions stay the bundle's, because the bundle's are what the
+    // import sheet listed and what the person tapping Install agreed to. A
+    // compiled manifest that asks for more than the sheet showed is held to
+    // that agreement by [_heldToGrant] and parked in [pendingPermissionsFor]
+    // — the same treatment the startup refresh gives it, for the same reason:
+    // consent is about what somebody was shown, not about which copy of the
+    // manifest happens to be fresher.
     final compiled = _manifests[manifest.id]?.call();
     final useCompiled = compiled != null && compiled.isNotEmpty;
+    final stored = useCompiled
+        ? _heldToGrant(compiled, manifest.permissions.toSet(), id: manifest.id)
+        : manifest.raw;
 
     _db.upsertPlugin(
       InstalledPlugin(
         id: manifest.id,
-        name: useCompiled && compiled['name'] is String
-            ? compiled['name']! as String
+        name: stored['name'] is String
+            ? stored['name']! as String
             : manifest.name,
-        version: useCompiled && compiled['version'] is String
-            ? compiled['version']! as String
+        version: stored['version'] is String
+            ? stored['version']! as String
             : manifest.version,
-        manifestJson: useCompiled ? compiled : manifest.raw,
+        manifestJson: stored,
         enabled: true,
         installedAt: DateTime.now(),
       ),
@@ -576,6 +707,7 @@ class PluginManager extends ChangeNotifier {
       pluginId: id,
       grantedPermissions: grantedPermissions,
       storageDir: pluginDir,
+      settings: await _storedSettings(id),
       sessionCaptureManifest: sessionCaptureManifest,
     );
     final plugin = factory();
@@ -590,6 +722,74 @@ class PluginManager extends ChangeNotifier {
     _activePlugins[id] = plugin;
     _activeContexts[id] = context;
     return true;
+  }
+
+  /// Every setting [id] has a stored value for, ready for the context to hand
+  /// the plugin through `SwayveSettingsView.value`.
+  ///
+  /// Only `secret` settings, because `secret` is the only kind the host
+  /// renders a field for — see `InstalledPlugin.secretSettings` for why that
+  /// asymmetry exists — so it is the only kind anything could have been
+  /// stored under. A plugin asking for any other declared setting gets the
+  /// same null it always did, which is the honest answer.
+  ///
+  /// Read here, at activation, rather than on demand: `value` is synchronous
+  /// by contract and the key store is not, so somebody has to do the waiting,
+  /// and the one moment a plugin is guaranteed not to be mid-request is
+  /// before it has started. Everything written *after* this point reaches the
+  /// same view through the context's own credential store — see
+  /// `PluginHostContext`'s constructor.
+  ///
+  /// A key with nothing stored under it is left out rather than mapped to
+  /// null, which is the same thing to `value` and keeps "never set" a single
+  /// state. A plugin being installed for the first time has no record here
+  /// yet and so gets nothing, which is exactly right: there has been nowhere
+  /// to type a credential in.
+  Future<Map<String, Object?>> _storedSettings(String id) async {
+    const store = PluginSecretStore();
+    final record = _findInstalled(id);
+    if (record == null) return const {};
+
+    final settings = <String, Object?>{};
+    final declared = <String>[];
+    for (final setting in record.secretSettings) {
+      final key = setting['id'];
+      if (key is! String) continue;
+      declared.add(key);
+      final value = await store.read(id, key);
+      if (value != null) settings[key] = value;
+    }
+
+    // The one line that explains a plugin's own "ready, in order" line.
+    //
+    // A plugin narrates which of its sources stood up, and every source that
+    // needs a credential stands aside silently when it has none — so a
+    // report shows the consequence ("credential-free TIDAL catalog") with
+    // nothing anywhere saying whether a credential was ever stored, or
+    // stored and then not read back. Those are different faults with the
+    // same symptom: the first is somebody who has not filled the field in,
+    // the second is a key store that took a write and returned nothing on
+    // the next launch, and only this line tells them apart.
+    //
+    // Names only. See `PluginSecretStore`'s logging section for why no value
+    // and no length reaches a line at this level.
+    if (declared.isNotEmpty) {
+      final present = settings.keys.toList();
+      final missing = declared
+          .where((key) => !settings.containsKey(key))
+          .toList();
+      Log.info(
+        LogSubsystem.plugin,
+        'Plugin credentials seeded',
+        data: {
+          'plugin': id,
+          'set': present.isEmpty ? 'none' : present.join(','),
+          'unset': missing.isEmpty ? 'none' : missing.join(','),
+          'protected': PluginSecretStore.isProtected(id) ?? false,
+        },
+      );
+    }
+    return settings;
   }
 
   /// Deletes whatever credential [id]'s own auth provider holds, before that

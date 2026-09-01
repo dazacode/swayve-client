@@ -43,10 +43,11 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
+import '../diagnostics/log.dart';
+import '../diagnostics/log_event.dart';
 import 'app_paths.dart';
 
 /// Moves a plugin's credentials between the native key store and, when that
@@ -83,18 +84,30 @@ class PluginSecretStore {
         'key': wireKey,
       });
       _protection[pluginId] = true;
-      if (value != null && value.isNotEmpty) return value;
+      if (value != null && value.isNotEmpty) {
+        _logRead(pluginId, key, 'key store', value);
+        return value;
+      }
 
       // Nothing in the native store. A value could still be sitting in the
       // fallback file from an earlier run where the native store was
       // unavailable, so that is checked before reporting "nothing at all".
-      return await _readFallback(pluginId, key);
+      final fallback = await _readFallback(pluginId, key);
+      _logRead(pluginId, key, 'fallback file', fallback);
+      return fallback;
     } catch (error) {
       // A key store that will not open is not a reason to fail a sign-in
       // that the fallback file can still serve.
-      debugPrint('PluginSecretStore: read failed, falling back ($error)');
+      Log.warn(
+        LogSubsystem.plugin,
+        'Key store read refused, trying the fallback file',
+        data: {'plugin': pluginId, 'key': key},
+        error: error,
+      );
       _protection[pluginId] = false;
-      return _readFallback(pluginId, key);
+      final fallback = await _readFallback(pluginId, key);
+      _logRead(pluginId, key, 'fallback file', fallback);
+      return fallback;
     }
   }
 
@@ -112,10 +125,33 @@ class PluginSecretStore {
       // store accepts a fresh write. Two live copies of the same credential
       // is worse than one.
       await _deleteFallback(pluginId, key);
+      _logWrote(pluginId, key, 'key store', value);
     } catch (error) {
-      debugPrint('PluginSecretStore: write failed, falling back ($error)');
+      Log.warn(
+        LogSubsystem.plugin,
+        'Key store write refused, using the fallback file',
+        data: {'plugin': pluginId, 'key': key},
+        error: error,
+      );
       _protection[pluginId] = false;
-      await _writeFallback(pluginId, key, value);
+      try {
+        await _writeFallback(pluginId, key, value);
+      } catch (fallbackError) {
+        // Both backends refused, so this credential is not stored anywhere.
+        // Rethrown rather than logged and swallowed: the settings screen
+        // shows a failure when `writeSecret` throws, and silently accepting
+        // a value that went nowhere is how somebody ends up certain they
+        // configured a plugin that reports itself unconfigured.
+        Log.error(
+          LogSubsystem.plugin,
+          'Credential could not be stored in either the key store or the '
+          'fallback file',
+          data: {'plugin': pluginId, 'key': key},
+          error: fallbackError,
+        );
+        rethrow;
+      }
+      _logWrote(pluginId, key, 'fallback file', value);
     }
   }
 
@@ -127,14 +163,89 @@ class PluginSecretStore {
       await _channel.invokeMethod<void>('delete', {'key': wireKey});
       _protection[pluginId] = true;
     } catch (error) {
-      debugPrint('PluginSecretStore: delete failed ($error)');
+      Log.warn(
+        LogSubsystem.plugin,
+        'Key store delete refused, clearing the fallback file only',
+        data: {'plugin': pluginId, 'key': key},
+        error: error,
+      );
       _protection[pluginId] = false;
     }
+    Log.info(
+      LogSubsystem.plugin,
+      'Credential cleared',
+      data: {'plugin': pluginId, 'key': key},
+    );
     // Cleared unconditionally, regardless of whether the native call above
     // succeeded: sign-out must remove whichever backend actually holds the
     // credential, and clearing a key that was never in the fallback file is
     // a harmless no-op.
     await _deleteFallback(pluginId, key);
+  }
+
+  // --------------------------------------------------------------- logging
+  //
+  // Every line below names the plugin, the setting and which backend
+  // answered, and none of them carries the value. A credential in a
+  // diagnostic report the user is invited to paste somewhere would be the
+  // one bug worse than the one this logging exists to find, so the length is
+  // the most a line ever says about the value itself — enough to tell a
+  // whole cookie from a truncated paste, and useless to anybody reading it.
+  //
+  // These replaced `debugPrint`, which is stripped from a release build and
+  // never reached `Log`'s ring, so the diagnostic report was silent about
+  // the entire credential path. That silence is exactly what made "canvases
+  // don't work on the phone" unanswerable from a report: the plugin's own
+  // "no sp_dc cookie is set" line said what it saw, and nothing anywhere
+  // said whether a value had ever been written, which backend took it, or
+  // what happened when it was read back.
+
+  /// Narrates a read, including the "nothing stored" answer — the case that
+  /// most needs a line, since it is the one a plugin reports as unconfigured.
+  ///
+  /// Debug rather than info, unlike [_logWrote]: a write is a thing somebody
+  /// did once and always worth a line, while a read is something a plugin may
+  /// do on every request, and a credential path that floods the ring buffer
+  /// would push out the playback lines a report is usually opened for. The
+  /// once-per-launch summary in `PluginManager._storedSettings` is the info
+  /// -level answer to "was it there", and this is the detail behind it for
+  /// somebody who turned verbose logging on.
+  void _logRead(String pluginId, String key, String backend, String? value) {
+    if (value == null || value.isEmpty) {
+      Log.debug(
+        LogSubsystem.plugin,
+        'Credential not set',
+        data: {'plugin': pluginId, 'key': key, 'checked': backend},
+      );
+      return;
+    }
+    Log.debug(
+      LogSubsystem.plugin,
+      'Credential read',
+      data: {
+        'plugin': pluginId,
+        'key': key,
+        'from': backend,
+        'length': value.length,
+      },
+    );
+  }
+
+  /// Narrates a write, and says plainly when it landed somewhere unprotected
+  /// so [isProtected]'s answer is visible in a report rather than only to a
+  /// UI nobody has written yet.
+  void _logWrote(String pluginId, String key, String backend, String value) {
+    Log.info(
+      LogSubsystem.plugin,
+      'Credential stored',
+      data: {
+        'plugin': pluginId,
+        'key': key,
+        'to': backend,
+        'length': value.length,
+        'protected': backend == 'key store',
+      },
+    );
   }
 
   // -------------------------------------------------------------- fallback
@@ -162,18 +273,32 @@ class PluginSecretStore {
     await _writeFallbackAll(pluginId, data);
   }
 
+  /// Everything the fallback file holds for [pluginId], or an empty map.
+  ///
+  /// Never throws, which is what makes [read] never throw. That is a
+  /// contract, not a convenience — this class's whole reason for existing is
+  /// that "the key store on this device would not answer" must not become
+  /// "this plugin cannot be configured at all", and a `read` that throws
+  /// where the key store failed *and* the fallback location is unavailable
+  /// would be exactly that.
+  ///
+  /// [_fallbackFile] is inside the `try` for the same reason the decode is:
+  /// it reaches `AppPaths.instance`, which throws outright when storage has
+  /// not been initialised. On a running app it always has been — but the one
+  /// caller that can hit this is the key store's own failure path, and a
+  /// fallback that only works when nothing has gone wrong is not a fallback.
   Future<Map<String, Object?>> _readFallbackAll(String pluginId) async {
-    final file = _fallbackFile(pluginId);
-    if (!file.existsSync()) return {};
     try {
+      final file = _fallbackFile(pluginId);
+      if (!file.existsSync()) return {};
       final raw = await file.readAsString();
       if (raw.isEmpty) return {};
       final decoded = jsonDecode(raw);
       return decoded is Map<String, Object?> ? decoded : {};
     } catch (_) {
-      // A file this process cannot make sense of reads as empty rather than
-      // throwing — the same "possibly malformed" contract
-      // `_JsonFileCredentialStore` already carries.
+      // A file this process cannot make sense of — or cannot locate at all —
+      // reads as empty rather than throwing, the same "possibly malformed"
+      // contract `_JsonFileCredentialStore` already carries.
       return {};
     }
   }

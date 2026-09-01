@@ -201,6 +201,123 @@ void main() {
       expect(stored('app.swayve.test').enabled, isFalse);
     });
 
+    test('a newly declared permission is not granted by the refresh', () {
+      // The stored manifest is the grant: `InstalledPlugin.permissions` reads
+      // it and `_permissionsOf` hands exactly that to the host context. So a
+      // refresh that wrote the fresh manifest verbatim would widen what the
+      // plugin may reach because the app restarted, which is the one thing a
+      // permission model may never do.
+      store(
+        row(
+          manifest: const <String, Object?>{
+            'id': 'app.swayve.test',
+            'name': 'Test',
+            'version': '1.0.0',
+            'permissions': <Object?>['network'],
+          },
+        ),
+      );
+
+      managerWith(<String, Map<String, Object?> Function()>{
+        'app.swayve.test': () => const <String, Object?>{
+          'id': 'app.swayve.test',
+          'name': 'Test',
+          'version': '1.1.0',
+          'permissions': <Object?>['network', 'storage'],
+          'settings': <Object?>[
+            <String, Object?>{'id': 'new_setting', 'type': 'secret'},
+          ],
+        },
+      });
+
+      final refreshed = stored('app.swayve.test');
+      expect(
+        refreshed.permissions,
+        const <String>['network'],
+        reason: 'storage was never agreed to and must not appear in the grant',
+      );
+      // The rest of the fresh manifest still lands — withholding a permission
+      // must not cost the plugin the setting the refresh exists to deliver.
+      expect(
+        refreshed.secretSettings.map((s) => s['id']),
+        contains('new_setting'),
+      );
+      expect(refreshed.version, '1.1.0');
+    });
+
+    test('the withheld permission is offered for consent, not discarded', () {
+      store(
+        row(
+          manifest: const <String, Object?>{
+            'id': 'app.swayve.test',
+            'permissions': <Object?>['network'],
+          },
+        ),
+      );
+
+      final manager = managerWith(<String, Map<String, Object?> Function()>{
+        'app.swayve.test': () => const <String, Object?>{
+          'id': 'app.swayve.test',
+          'permissions': <Object?>['network', 'storage'],
+        },
+      });
+
+      expect(manager.pendingPermissionsFor('app.swayve.test'), <String>[
+        'storage',
+      ]);
+      expect(manager.hasPendingPermissions, isTrue);
+    });
+
+    test('saying yes is what grants it, and it sticks', () async {
+      store(
+        row(
+          manifest: const <String, Object?>{
+            'id': 'app.swayve.test',
+            'permissions': <Object?>['network'],
+          },
+        ),
+      );
+
+      final manager = managerWith(<String, Map<String, Object?> Function()>{
+        'app.swayve.test': () => const <String, Object?>{
+          'id': 'app.swayve.test',
+          'permissions': <Object?>['network', 'storage'],
+        },
+      });
+
+      await manager.grantPendingPermissions('app.swayve.test');
+
+      expect(
+        stored('app.swayve.test').permissions,
+        containsAll(<String>['network', 'storage']),
+      );
+      expect(manager.pendingPermissionsFor('app.swayve.test'), isEmpty);
+      expect(manager.hasPendingPermissions, isFalse);
+    });
+
+    test('a permission the new manifest drops is not kept alive', () {
+      // The grant is an intersection, so this direction narrows: a plugin that
+      // stopped asking for something does not keep it because it once had it.
+      store(
+        row(
+          manifest: const <String, Object?>{
+            'id': 'app.swayve.test',
+            'permissions': <Object?>['network', 'storage'],
+          },
+        ),
+      );
+
+      final manager = managerWith(<String, Map<String, Object?> Function()>{
+        'app.swayve.test': () => const <String, Object?>{
+          'id': 'app.swayve.test',
+          'permissions': <Object?>['network'],
+        },
+      });
+
+      expect(stored('app.swayve.test').permissions, const <String>['network']);
+      expect(manager.pendingPermissionsFor('app.swayve.test'), isEmpty);
+    });
+
     test('nothing installed means nothing written', () {
       managerWith(<String, Map<String, Object?> Function()>{
         'app.swayve.test': () => const <String, Object?>{'a': 1},

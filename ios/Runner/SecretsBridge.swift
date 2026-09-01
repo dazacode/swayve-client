@@ -62,13 +62,44 @@ final class SecretsBridge: NSObject {
 
     switch call.method {
     case "read":
-      result(read(key))
+      switch read(key) {
+      case .found(let value):
+        result(value)
+      case .absent:
+        result(nil)
+      case .failed(let status):
+        // Reported rather than answered as nil, which is what this used to
+        // do. The Dart side treats a thrown read as "the key store is not
+        // answering" and falls back to the plaintext file either way, so
+        // nothing about the outcome changes -- but a swallowed OSStatus
+        // made a Keychain that took a write and would not give it back
+        // indistinguishable from a credential nobody had ever entered, and
+        // those need different fixes. `errSecItemNotFound` stays `.absent`
+        // above, because that one really does mean nothing is stored.
+        result(
+          FlutterError(
+            code: "keychain_failed",
+            message: "the Keychain refused the read (OSStatus \(status))",
+            details: nil
+          )
+        )
+      }
     case "write":
       let value = (arguments["value"] as? String) ?? ""
-      if write(key, value: value) {
-        result(nil)
+      if let status = write(key, value: value) {
+        // The OSStatus is carried into the message for the same reason the
+        // read's is: `errSecMissingEntitlement` on a sideloaded build is the
+        // one failure this file's own header warns about, and it is not
+        // worth guessing at from a symptom when the number is right here.
+        result(
+          FlutterError(
+            code: "keychain_failed",
+            message: "the Keychain refused the write (OSStatus \(status))",
+            details: nil
+          )
+        )
       } else {
-        result(FlutterError(code: "keychain_failed", message: "the Keychain refused the write", details: nil))
+        result(nil)
       }
     case "delete":
       // Deleting a key that was never written is not a failure -- the
@@ -92,26 +123,40 @@ final class SecretsBridge: NSObject {
     ]
   }
 
-  private func read(_ key: String) -> String? {
+  /// What a read actually found, kept as three cases rather than an
+  /// optional so that "nothing is stored here" and "this Keychain will not
+  /// answer" stay different answers all the way up to the Dart side.
+  private enum ReadOutcome {
+    case found(String)
+    case absent
+    case failed(OSStatus)
+  }
+
+  private func read(_ key: String) -> ReadOutcome {
     var attributes = query(for: key)
     attributes[kSecReturnData as String] = true
     attributes[kSecMatchLimit as String] = kSecMatchLimitOne
 
     var item: CFTypeRef?
     let status = SecItemCopyMatching(attributes as CFDictionary, &item)
-    guard status == errSecSuccess, let data = item as? Data else {
-      // errSecItemNotFound reads as "nothing stored" -- the same "possibly
-      // null" contract every other backend's read already carries. Any
-      // other status is treated the same way rather than surfacing a
-      // platform error code to a sign-in flow: the Dart-side fallback file
-      // is what actually answers a genuinely broken Keychain.
-      return nil
+    if status == errSecItemNotFound {
+      return .absent
     }
-    return String(data: data, encoding: .utf8)
+    guard status == errSecSuccess else {
+      return .failed(status)
+    }
+    guard let data = item as? Data, let value = String(data: data, encoding: .utf8) else {
+      // A successful read of something this bridge did not write, or wrote
+      // in another encoding. Nothing usable is here, and no key store fault
+      // explains it, so it reads as absent.
+      return .absent
+    }
+    return .found(value)
   }
 
-  private func write(_ key: String, value: String) -> Bool {
-    guard let data = value.data(using: .utf8) else { return false }
+  /// The `OSStatus` that stopped the write, or `nil` when it succeeded.
+  private func write(_ key: String, value: String) -> OSStatus? {
+    guard let data = value.data(using: .utf8) else { return errSecParam }
 
     // SecItemUpdate first: SecItemAdd fails outright on a duplicate item,
     // and a re-authenticated session is exactly the case where a value
@@ -121,10 +166,10 @@ final class SecretsBridge: NSObject {
       [kSecValueData as String: data] as CFDictionary
     )
     if updateStatus == errSecSuccess {
-      return true
+      return nil
     }
     guard updateStatus == errSecItemNotFound else {
-      return false
+      return updateStatus
     }
 
     var attributes = query(for: key)
@@ -136,7 +181,7 @@ final class SecretsBridge: NSObject {
     // reading it while the phone is locked in a pocket.
     attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
     let addStatus = SecItemAdd(attributes as CFDictionary, nil)
-    return addStatus == errSecSuccess
+    return addStatus == errSecSuccess ? nil : addStatus
   }
 
   private func deleteItem(_ key: String) -> Bool {
