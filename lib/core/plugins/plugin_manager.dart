@@ -43,12 +43,16 @@ class PluginManager extends ChangeNotifier {
     required AppDatabase database,
     required AppPaths paths,
     Map<String, SwayvePluginFactory>? factories,
+    Map<String, Map<String, Object?> Function()>? manifests,
     PluginRepositorySource? repository,
   }) : _db = database,
        _paths = paths,
        _factories = factories ?? kCompiledPluginFactories,
+       _manifests = manifests ?? kCompiledPluginManifests,
        _repository = repository ?? PluginRepositorySource(),
-       _installed = database.plugins();
+       _installed = database.plugins() {
+    _refreshCompiledManifests();
+  }
 
   final AppDatabase _db;
   final AppPaths _paths;
@@ -57,6 +61,13 @@ class PluginManager extends ChangeNotifier {
   /// reason [_factories] is: a test proving what the screen does with two
   /// plugins in one repository has no business reaching GitHub to get them.
   final PluginRepositorySource _repository;
+
+  /// The manifest each compiled plugin was built from, by plugin id.
+  ///
+  /// Injectable alongside [_factories] and for the same reason: a test
+  /// proving a stored manifest gets refreshed needs to control both halves of
+  /// the comparison.
+  final Map<String, Map<String, Object?> Function()> _manifests;
 
   /// What this build knows how to instantiate, by plugin id.
   ///
@@ -348,6 +359,71 @@ class PluginManager extends ChangeNotifier {
     }
   }
 
+
+  /// Brings every stored manifest back into line with the code this build
+  /// actually runs.
+  ///
+  /// A compiled plugin arrives as two halves that age apart. Its Dart code is
+  /// linked into this binary and is therefore always current. Its manifest
+  /// came out of a `.swayveplugin` bundle somebody imported once and was
+  /// snapshotted into the database, where nothing has touched it since —
+  /// [_install] is the only writer, and it runs on import, not on update.
+  ///
+  /// So an app update ships new plugin code against an old manifest, and the
+  /// two disagree about what the plugin is. The damage is quiet and specific:
+  /// the settings screen renders its fields from the stored manifest, so a
+  /// setting added in the new version has no field, its value reads empty
+  /// forever, and whatever depends on it does nothing. Nothing throws,
+  /// because nothing failed — `visuals` gaining a `spotify_sp_dc` setting is
+  /// exactly this, and would have presented as "canvases don't work" with an
+  /// empty log.
+  ///
+  /// When the two disagree the manifest is the wrong one, by definition: the
+  /// code is what is about to run. So the bundled manifest wins.
+  ///
+  /// Runs in the constructor, before anything can read [installed], because a
+  /// screen built from a stale row would be built once and not rebuilt by a
+  /// later correction.
+  ///
+  /// What it deliberately does not touch:
+  ///
+  /// * A plugin with no compiled manifest. Absence means "nothing fresher to
+  ///   offer", never "declares nothing" — a plugin imported from outside the
+  ///   first-party catalogue keeps the manifest it shipped with.
+  /// * `enabled`. A refresh is not an install and must not switch a plugin
+  ///   somebody turned off back on. [AppDatabase.upsertPlugin] preserves
+  ///   `installed_at` on conflict for the same reason: this plugin was
+  ///   installed when it was installed.
+  /// * Granted permissions. A manifest that now asks for more than the user
+  ///   agreed to is a re-consent problem rather than a staleness one, and
+  ///   silently widening a grant here would be the worst possible answer to
+  ///   it. Activation still enforces whatever the plugin declares.
+  void _refreshCompiledManifests() {
+    bool changed = false;
+    for (final record in _installed) {
+      final bundled = _manifests[record.id];
+      if (bundled == null) continue;
+
+      final Map<String, Object?> fresh = bundled();
+      if (fresh.isEmpty || _deepEquals(fresh, record.manifestJson)) continue;
+
+      _db.upsertPlugin(
+        InstalledPlugin(
+          id: record.id,
+          name: fresh['name'] is String ? fresh['name']! as String : record.name,
+          version: fresh['version'] is String
+              ? fresh['version']! as String
+              : record.version,
+          manifestJson: fresh,
+          enabled: record.enabled,
+          installedAt: record.installedAt,
+        ),
+      );
+      changed = true;
+    }
+    if (changed) _installed = _db.plugins();
+  }
+
   /// Starts [manifest]'s plugin and, only if it started, records it.
   ///
   /// Nothing is written to the database unless activation succeeds: a manifest
@@ -590,4 +666,31 @@ class PluginManager extends ChangeNotifier {
     _repository.dispose();
     super.dispose();
   }
+}
+
+/// Structural equality for two decoded JSON documents.
+///
+/// Hand-written rather than `package:collection`'s `DeepCollectionEquality`
+/// to avoid adding a dependency for one comparison, and used rather than
+/// comparing `jsonEncode` output because two encodings of the same document
+/// can differ on key order alone — which would make every startup rewrite
+/// every manifest to the value it already held.
+bool _deepEquals(Object? a, Object? b) {
+  if (identical(a, b)) return true;
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      if (!b.containsKey(entry.key)) return false;
+      if (!_deepEquals(entry.value, b[entry.key])) return false;
+    }
+    return true;
+  }
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (int i = 0; i < a.length; i++) {
+      if (!_deepEquals(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  return a == b;
 }

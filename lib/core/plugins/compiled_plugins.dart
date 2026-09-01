@@ -28,3 +28,19 @@ import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
 /// an error in the bundle itself.
 const Map<String, SwayvePluginFactory> kCompiledPluginFactories =
     plugin_registry.firstPartyCompiledPlugins;
+
+/// The `plugin.json` each compiled plugin was built from, by plugin id.
+///
+/// The companion to [kCompiledPluginFactories], and needed for the same
+/// reason that map is: a compiled plugin's code arrives linked into this
+/// binary, while its manifest arrived once inside a bundle somebody imported
+/// and has not moved since. Those two halves age apart, and when they
+/// disagree it is the manifest that is wrong — the code is, by definition,
+/// the code this build is about to run.
+///
+/// `PluginManager` uses it to bring a stored manifest back up to date. An id
+/// absent from here means the registry has nothing fresher to offer and the
+/// stored row is left exactly as it is, which is why absence must never be
+/// confused with an empty manifest.
+const Map<String, Map<String, Object?> Function()> kCompiledPluginManifests =
+    plugin_registry.firstPartyCompiledManifests;
