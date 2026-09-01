@@ -440,12 +440,36 @@ class PluginManager extends ChangeNotifier {
     );
     if (!activated) return;
 
+    // A first-party bundle describes the plugin as it was when the bundle was
+    // published; the compiled manifest describes the code that just started.
+    // When they disagree the bundle is the stale one, exactly as in
+    // [_refreshCompiledManifests] — a published `.swayveplugin` can be months
+    // behind the plugin linked into this binary, and importing one would
+    // otherwise write a manifest describing a version of the plugin that is
+    // not the one now running.
+    //
+    // This is what made the startup refresh insufficient on its own: a person
+    // who imported a stale bundle *after* launch got the old manifest written
+    // over a database the refresh had already been through, and had to relaunch
+    // before a newly-declared setting appeared.
+    //
+    // Only ids this build compiled in are eligible, so nothing here can
+    // substitute a manifest for a plugin whose code did not ship with the app.
+    // The permissions activation was granted remain the bundle's, above: this
+    // replaces the record, never the consent it was installed under.
+    final compiled = _manifests[manifest.id]?.call();
+    final useCompiled = compiled != null && compiled.isNotEmpty;
+
     _db.upsertPlugin(
       InstalledPlugin(
         id: manifest.id,
-        name: manifest.name,
-        version: manifest.version,
-        manifestJson: manifest.raw,
+        name: useCompiled && compiled['name'] is String
+            ? compiled['name']! as String
+            : manifest.name,
+        version: useCompiled && compiled['version'] is String
+            ? compiled['version']! as String
+            : manifest.version,
+        manifestJson: useCompiled ? compiled : manifest.raw,
         enabled: true,
         installedAt: DateTime.now(),
       ),
