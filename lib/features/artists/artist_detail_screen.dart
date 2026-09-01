@@ -13,6 +13,8 @@ import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
         SwayvePlaylist;
 
 import '../../app/router.dart';
+import '../../core/diagnostics/log.dart';
+import '../../core/diagnostics/log_event.dart';
 import '../../core/models/artist_profile.dart';
 import '../../core/models/collections.dart';
 import '../../core/models/track.dart';
@@ -85,7 +87,13 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
   List<Album> _albumsOf(Artist artist) {
     final cached = _albums;
     if (cached != null && identical(_albumsFrom, artist.tracks)) return cached;
-    final grouped = groupIntoAlbums(artist.tracks);
+    // A provider can expose music videos as tracks with an album-like title.
+    // They are playable rows, but that title is not a record in the user's
+    // library. Keep videos out of album grouping so the artist page cannot
+    // manufacture a wall of fake releases from them.
+    final grouped = groupIntoAlbums(
+      artist.tracks.where((track) => !track.isVideo).toList(),
+    );
     _albums = grouped;
     _albumsFrom = artist.tracks;
     return grouped;
@@ -320,6 +328,28 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
         : context.watch<PluginCatalog>().artistDetail(_pluginArtistPageId!);
 
     final albums = _albumsOf(artist);
+    Log.debug(
+      LogSubsystem.library,
+      'Artist detail grouped library tracks',
+      data: {
+        'artist': artist.key,
+        'totalTracks': artist.tracks.length,
+        'videoTracks': artist.tracks.where((track) => track.isVideo).length,
+        'groupedAlbums': _albumsOf(artist).length,
+        'shownAlbums': albums.length,
+        'unconfirmedAlbums': _albumsOf(
+          artist,
+        ).where((album) => album.releaseType == null).length,
+      },
+    );
+    final songs = [
+      for (final track in artist.tracks)
+        if (!track.isVideo) track,
+    ];
+    final localVideos = [
+      for (final track in artist.tracks)
+        if (track.isVideo) track,
+    ];
     final gutter = Layout.gutter(Layout.of(context));
     final headingPadding = EdgeInsets.symmetric(horizontal: gutter);
     // The run directly under the hero brackets [PosterHeader]'s fall-off with
@@ -372,37 +402,27 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
       detail,
       SwayveArtistSectionKind.videos,
     );
+    // The service shelf is authoritative when it exists, but a provider may
+    // have returned video tracks without publishing a separate shelf. Merge
+    // both sources and keep each video only once.
+    final videoIds = {for (final track in videos) track.id};
+    final musicVideos = [
+      ...videos,
+      for (final track in localVideos)
+        if (videoIds.add(track.id)) track,
+    ];
     final singles = _shelf(detail, SwayveArtistSectionKind.singles);
     final featuredOn = _shelf(detail, SwayveArtistSectionKind.playlists);
     final similar = _shelf(detail, SwayveArtistSectionKind.relatedArtists);
 
-    // The releases the service lists that this library has not already grouped
-    // for itself, under one heading with them rather than under a second one
-    // of their own.
-    //
-    // Two "Albums" shelves is the obvious implementation and the wrong one:
-    // they would overlap almost entirely, because a plugin release and the
-    // library's own grouping of that release's songs share an album key
-    // ([Track.albumKeyForId]) and therefore open the same page. Showing the
-    // service's list *instead* was the other candidate and loses any record
-    // this artist has on disk. So they are merged: what is already here first,
-    // in the library's order, then the rest of the discography in the
-    // service's.
-    final localReleaseKeys = {for (final album in albums) album.key};
-    final extraReleases = [
-      for (final release
-          in _shelf(detail, SwayveArtistSectionKind.albums)?.albums ??
-              const <SwayveAlbum>[])
-        if (!localReleaseKeys.contains(Track.albumKeyForId(release.id.uri)))
-          release,
-    ];
-    final releaseCount = albums.length + extraReleases.length;
-
+    // Albums are the library's grouped releases. Provider release tiles stay
+    // in their own Singles/EPs shelf so they cannot inflate or duplicate the
+    // real album count shown here.
     // Which run gets the clearance under the hero — see [firstHeadingPadding].
     // It is whichever of these draws first, and the plugin's top songs now
     // come before the library's own shelves when there are any.
     final hasTopSongs = topSongs.isNotEmpty;
-    final hasReleases = releaseCount > 1;
+    final hasReleases = albums.isNotEmpty;
 
     // A [PosterHeader], not a [PosterScaffold]: the portrait introduces the
     // page — see that widget's own doc — and everything under it (Albums,
@@ -447,6 +467,9 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
                     child: _ArtistPoster(
                       artist: artist,
                       detail: detail,
+                      albumCount: albums.length,
+                      songCount: songs.length,
+                      musicVideoCount: localVideos.length,
                       contentRows: _heroRowsFor(artist, albums),
                     ),
                   ),
@@ -489,7 +512,7 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
             SliverPadding(
               padding: hasTopSongs ? headingPadding : firstHeadingPadding,
               sliver: SliverToBoxAdapter(
-                child: _PosterHeading(title: 'Albums', count: releaseCount),
+                child: _PosterHeading(title: 'Albums', count: albums.length),
               ),
             ),
             SliverToBoxAdapter(
@@ -504,43 +527,63 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
                 ),
                 child: _PosterAlbumStrip(
                   albums: albums,
-                  releases: extraReleases,
+                  releases: const [],
                   padding: headingPadding,
                 ),
               ),
             ),
           ],
 
-          SliverPadding(
-            padding: hasTopSongs || hasReleases
-                ? headingPadding
-                : firstHeadingPadding,
-            sliver: SliverToBoxAdapter(
-              child: _PosterHeading(
-                title: 'Songs',
-                count: artist.tracks.length,
+          if (songs.isNotEmpty) ...[
+            SliverPadding(
+              padding: hasTopSongs || hasReleases
+                  ? headingPadding
+                  : firstHeadingPadding,
+              sliver: SliverToBoxAdapter(
+                child: _PosterHeading(title: 'Songs', count: songs.length),
               ),
             ),
-          ),
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              gutter - AppSpace.xs,
-              AppSpace.md,
-              gutter - AppSpace.xs,
-              // Every section on this page now ends on the same step and the
-              // page's own bottom inset is carried by one trailing box at the
-              // end of the list. It used to be pushed onto whichever section
-              // happened to be last, which meant each new shelf added another
-              // term to a growing chain of "is there anything after me"
-              // conditions — and each of those is a wrong gap the first time
-              // somebody adds a section and forgets one.
-              PosterRhythm.betweenSections,
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                gutter - AppSpace.xs,
+                AppSpace.md,
+                gutter - AppSpace.xs,
+                // Every section on this page now ends on the same step and the
+                // page's own bottom inset is carried by one trailing box at the
+                // end of the list. It used to be pushed onto whichever section
+                // happened to be last, which meant each new shelf added another
+                // term to a growing chain of "is there anything after me"
+                // conditions — and each of those is a wrong gap the first time
+                // somebody adds a section and forgets one.
+                PosterRhythm.betweenSections,
+              ),
+              sliver: TrackListSliver(tracks: songs, queueTitle: artist.name),
             ),
-            sliver: TrackListSliver(
-              tracks: artist.tracks,
-              queueTitle: artist.name,
+          ],
+
+          if (musicVideos.isNotEmpty) ...[
+            SliverPadding(
+              padding: headingPadding,
+              sliver: SliverToBoxAdapter(
+                child: _PosterHeading(
+                  title: 'Music videos',
+                  count: musicVideos.length,
+                ),
+              ),
             ),
-          ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                gutter - AppSpace.xs,
+                AppSpace.md,
+                gutter - AppSpace.xs,
+                PosterRhythm.betweenSections,
+              ),
+              sliver: TrackListSliver(
+                tracks: musicVideos,
+                queueTitle: artist.name,
+              ),
+            ),
+          ],
 
           // Singles and EPs, as the service counts them. A distinction this
           // app has no way to make on its own — a single is a release with one
@@ -568,29 +611,6 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
                   padding: headingPadding,
                 ),
               ),
-            ),
-          ],
-
-          // Videos are rows rather than a shelf of tiles, because they are
-          // recordings and this app plays them from a track row like anything
-          // else — `MusicTrackRow` already marks a video as one. A wall of
-          // thumbnails would look like a different product and would still
-          // have to open the same player.
-          if (videos.isNotEmpty) ...[
-            SliverPadding(
-              padding: headingPadding,
-              sliver: SliverToBoxAdapter(
-                child: _PosterHeading(title: 'Videos', count: videos.length),
-              ),
-            ),
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                gutter - AppSpace.xs,
-                AppSpace.md,
-                gutter - AppSpace.xs,
-                PosterRhythm.betweenSections,
-              ),
-              sliver: TrackListSliver(tracks: videos, queueTitle: artist.name),
             ),
           ],
 
@@ -778,6 +798,9 @@ class _ArtistPoster extends StatelessWidget {
   const _ArtistPoster({
     required this.artist,
     required this.detail,
+    required this.albumCount,
+    required this.songCount,
+    required this.musicVideoCount,
     required this.contentRows,
   });
 
@@ -786,6 +809,10 @@ class _ArtistPoster extends StatelessWidget {
   /// What the artist's own service says about them, or null when no plugin
   /// credits their songs. Nothing in this hero requires it.
   final PluginArtist? detail;
+
+  final int albumCount;
+  final int songCount;
+  final int musicVideoCount;
 
   /// How many records and songs follow this hero — see the class doc, and
   /// `_ArtistDetailScreenState._heroRowsFor` for why it is measured once.
@@ -859,7 +886,13 @@ class _ArtistPoster extends StatelessWidget {
           label: artist.name,
         );
 
-        final details = _ArtistDetails(artist: artist, detail: detail);
+        final details = _ArtistDetails(
+          artist: artist,
+          detail: detail,
+          albumCount: albumCount,
+          songCount: songCount,
+          musicVideoCount: musicVideoCount,
+        );
 
         if (wide) {
           return Row(
@@ -894,7 +927,13 @@ class _ArtistPoster extends StatelessWidget {
 }
 
 class _ArtistDetails extends StatelessWidget {
-  const _ArtistDetails({required this.artist, required this.detail});
+  const _ArtistDetails({
+    required this.artist,
+    required this.detail,
+    required this.albumCount,
+    required this.songCount,
+    required this.musicVideoCount,
+  });
 
   final Artist artist;
 
@@ -902,6 +941,10 @@ class _ArtistDetails extends StatelessWidget {
   /// that reads it is additive: the counts, the buttons and the biography are
   /// all drawn without it.
   final PluginArtist? detail;
+
+  final int albumCount;
+  final int songCount;
+  final int musicVideoCount;
 
   /// Plays this artist the way their own service would.
   ///
@@ -1045,16 +1088,14 @@ class _ArtistDetails extends StatelessWidget {
           spacing: AppSpace.lg,
           runSpacing: AppSpace.xs,
           children: [
-            UtilityLabel(
-              'Albums',
-              trailing: '${artist.albumCount}',
-              color: ink,
-            ),
-            UtilityLabel(
-              'Songs',
-              trailing: '${artist.tracks.length}',
-              color: ink,
-            ),
+            UtilityLabel('Albums', trailing: '$albumCount', color: ink),
+            UtilityLabel('Songs', trailing: '$songCount', color: ink),
+            if (musicVideoCount > 0)
+              UtilityLabel(
+                'Music videos',
+                trailing: '$musicVideoCount',
+                color: ink,
+              ),
           ],
         ),
         // On a line of their own rather than in the wrap above, because they

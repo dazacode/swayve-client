@@ -748,6 +748,7 @@ class PluginCatalog extends ChangeNotifier {
     List<({SwayveTrack track, String pluginId})> found, {
     String? albumArtist,
     bool reloadLibrary = true,
+    String? debugContext,
   }) {
     if (found.isEmpty) return const [];
 
@@ -778,9 +779,44 @@ class PluginCatalog extends ChangeNotifier {
           albumArtist: albumArtist,
         ),
       );
+      if (debugContext != null) {
+        final mapped = rows.last;
+        Log.debug(
+          LogSubsystem.plugin,
+          'Plugin track filed',
+          data: {
+            'context': debugContext,
+            'track': id,
+            'kind': entry.track.kind.name,
+            'mappedIsVideo': mapped.isVideo,
+            'existingIsVideo': existing[id]?.isVideo,
+            'albumId': entry.track.album?.id?.uri,
+            'albumTitle': entry.track.album?.title,
+          },
+        );
+      }
     }
 
     _db.upsertTracks(rows);
+    if (debugContext != null) {
+      final persisted = _db.tracksByIds(ids);
+      Log.debug(
+        LogSubsystem.database,
+        'Plugin track persistence checked',
+        data: {
+          'context': debugContext,
+          'tracks': [
+            for (final row in rows)
+              {
+                'track': row.id,
+                'mappedIsVideo': row.isVideo,
+                'dbIsVideo': persisted[row.id]?.isVideo,
+                'albumKey': row.albumKey,
+              },
+          ],
+        },
+      );
+    }
     if (reloadLibrary) _library.reload();
     // Rows were written under a `plugin:<id>` origin, so a plugin library is a
     // different size than it was. Recorded rather than notified: every caller
@@ -1567,7 +1603,31 @@ class PluginCatalog extends ChangeNotifier {
               for (final track in section.tracks)
                 (track: track, pluginId: entry.plugin.id),
           ];
-    if (songs.isNotEmpty) _file(songs);
+    Log.debug(
+      LogSubsystem.plugin,
+      'Artist response classified',
+      data: {
+        'artist': artistMediaId,
+        'plugin': entry.plugin.id,
+        'sections': [
+          for (final section
+              in found?.sections ?? const <SwayveArtistSection>[])
+            {
+              'kind': section.kind.name,
+              'title': section.title,
+              'tracks': section.tracks.length,
+              'albums': section.albums.length,
+            },
+        ],
+        'tracks': songs.length,
+        'videoTracks': songs
+            .where((entry) => entry.track.kind == SwayveTrackKind.video)
+            .length,
+      },
+    );
+    if (songs.isNotEmpty) {
+      _file(songs, debugContext: 'artist_detail');
+    }
 
     state
       ..loading = false
