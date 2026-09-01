@@ -15,6 +15,7 @@ import '../../core/plugins/plugin_catalog.dart';
 import '../../core/plugins/plugin_host_context.dart';
 import '../../core/plugins/plugin_manager.dart';
 import '../../core/plugins/plugin_repository.dart';
+import '../../core/plugins/plugin_role.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_input.dart';
@@ -60,7 +61,7 @@ class PluginsSettingsScreen extends StatelessWidget {
             child: _EmptyPlugins(),
           )
         else
-          SettingsList.sliver(children: const [_InstalledSection()]),
+          SettingsList.sliver(children: const [_InstalledSections()]),
       ],
     );
 
@@ -78,42 +79,80 @@ class _EmptyPlugins extends StatelessWidget {
     return EmptyState(
       headline: 'NO\nPLUGINS.',
       message:
-          'Paste the GitHub repository of a plugin to add a source, or '
-          'import a .swayveplugin bundle from this device.',
+          'Paste the GitHub repository of a plugin to add a source or an '
+          'add-on, or import a .swayveplugin bundle from this device.',
       actionLabel: manager.isBusy ? null : 'Add plugin…',
       onAction: manager.isBusy ? null : () => addPlugin(context),
     );
   }
 }
 
-class _InstalledSection extends StatelessWidget {
-  const _InstalledSection();
+/// The installed list, split into sources and add-ons.
+///
+/// One flat "Installed" heading used to cover both, which read as a single
+/// undifferentiated pile and quietly made a moving-cover provider look like
+/// the same kind of thing as a streaming service. See [PluginRole] for why
+/// the two deserve separate headings; the split is derived from declared
+/// capabilities, so nothing about a bundle had to change for it.
+///
+/// A heading with nothing under it is not drawn. Somebody with only sources
+/// installed sees exactly the one section they had before, which is why this
+/// costs a person with no add-ons nothing at all.
+class _InstalledSections extends StatelessWidget {
+  const _InstalledSections();
 
   @override
   Widget build(BuildContext context) {
     final manager = context.watch<PluginManager>();
 
-    return SettingsSection(
-      title: 'Installed',
-      count: manager.installed.length,
-      rows: [
-        for (final plugin in manager.installed)
-          _PluginRow(plugin: plugin, manager: manager),
+    final groups = <PluginRole, List<InstalledPlugin>>{
+      for (final role in PluginRole.values)
+        role: [
+          for (final plugin in manager.installed)
+            if (plugin.role == role) plugin,
+        ],
+    };
+    final present = [
+      for (final entry in groups.entries)
+        if (entry.value.isNotEmpty) entry,
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (index, entry) in present.indexed)
+          SettingsSection(
+            title: entry.key.sectionTitle,
+            count: entry.value.length,
+            rows: [
+              for (final plugin in entry.value)
+                _PluginRow(plugin: plugin, manager: manager),
+            ],
+            // The two import actions belong to the screen, not to either
+            // heading — there is one "add a plugin", and which section the
+            // result lands in is decided by what it turns out to declare. So
+            // they hang off the last section drawn rather than being repeated
+            // under both.
+            footer: index == present.length - 1
+                ? SettingsActions([
+                    SettingsAction(
+                      label: 'Add from GitHub…',
+                      busy: manager.isBusy,
+                      onPressed: manager.isBusy
+                          ? null
+                          : () => importPluginFromGitHub(context),
+                    ),
+                    SettingsAction(
+                      label: 'Import file…',
+                      busy: manager.isBusy,
+                      onPressed: manager.isBusy
+                          ? null
+                          : () => importPlugin(context),
+                    ),
+                  ])
+                : null,
+          ),
       ],
-      footer: SettingsActions([
-        SettingsAction(
-          label: 'Add from GitHub…',
-          busy: manager.isBusy,
-          onPressed: manager.isBusy
-              ? null
-              : () => importPluginFromGitHub(context),
-        ),
-        SettingsAction(
-          label: 'Import file…',
-          busy: manager.isBusy,
-          onPressed: manager.isBusy ? null : () => importPlugin(context),
-        ),
-      ]),
     );
   }
 }

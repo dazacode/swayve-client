@@ -213,10 +213,15 @@ class _MotionBackdropState extends State<MotionBackdrop> {
         child: ClipRect(
           // Cover, not contain. Scenery fills its frame; the alternative is
           // the letterboxing `VisualStage` still has, which behind a record
-          // would read as a black band across the top of the page. A canvas is
-          // square and the frame it is filling is a phone, so a real crop is
-          // unavoidable either way — the only question is whether the crop
-          // happens in the picture or in the page.
+          // would read as a black band across the top of the page.
+          //
+          // A crop is unavoidable either way, because a moving cover arrives
+          // in whatever shape its source authored it in and the frame it is
+          // filling is a phone: TIDAL's animated covers are square, and a
+          // Spotify canvas is 9:16 portrait. The only question is whether the
+          // crop happens in the picture or in the page. Nothing here reads
+          // `visual.aspectRatio` to decide, which is what lets a source with a
+          // new shape arrive without touching this.
           child: FittedBox(
             fit: BoxFit.cover,
             clipBehavior: Clip.hardEdge,
