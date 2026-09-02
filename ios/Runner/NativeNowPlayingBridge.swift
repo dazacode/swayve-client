@@ -114,6 +114,11 @@ final class NativeNowPlayingBridge: NSObject {
          state.isPlaying != previous.isPlaying || state.isBuffering != previous.isBuffering {
         print("[IOS_ACCESSORY] state = \(state.transportDescription)")
       }
+      // The Lock Screen and the Dynamic Island, from the same snapshot the
+      // accessory is painted from. See `NowPlayingInfoPublisher` for why this
+      // app publishes that dictionary itself rather than leaving it to
+      // just_audio_background.
+      NowPlayingInfoPublisher.shared.apply(state)
       // Content first, then visibility: a listener that adds the accessory on
       // the visibility edge should find the view already painted rather than
       // animating an empty strip in and filling it a frame later.
@@ -131,19 +136,23 @@ final class NativeNowPlayingBridge: NSObject {
     }
   }
 
-  /// Adds or removes Apple's native animated-artwork metadata without taking
-  /// ownership of the rest of the now-playing dictionary populated by
-  /// just_audio_background.
+  /// Hands Apple's native animated-artwork metadata to
+  /// `NowPlayingInfoPublisher`, which owns the dictionary it belongs in.
+  ///
+  /// This used to read `MPNowPlayingInfoCenter.default().nowPlayingInfo`,
+  /// edit the two animated keys and write the whole thing back. That is a
+  /// read-modify-write on a dictionary another party publishes, and it does
+  /// not work: audio_service keeps its own private copy and only assigns to
+  /// the centre when a field it tracks differs from that copy, so anything
+  /// this wrote was invisible to it and anything this dropped was never
+  /// restored. See `NowPlayingInfoPublisher`.
   private func updateAnimatedArtwork(_ raw: [String: Any]?) {
     guard #available(iOS 26.0, *), let raw else { return }
-    var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
-    info.removeValue(forKey: MPNowPlayingInfoProperty1x1AnimatedArtwork)
-    info.removeValue(forKey: MPNowPlayingInfoProperty3x4AnimatedArtwork)
 
     guard let urlString = raw["videoUrl"] as? String,
           let remoteURL = URL(string: urlString),
           let aspect = raw["aspectRatio"] as? NSNumber else {
-      MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+      NowPlayingInfoPublisher.shared.setAnimatedArtwork(key: nil, artwork: nil)
       print("[IOS_NOW_PLAYING_ANIMATED] available=false reason=missingAsset")
       return
     }
@@ -160,38 +169,97 @@ final class NativeNowPlayingBridge: NSObject {
       aspect: aspect.doubleValue,
       supports: { supported.contains($0) }
     ) else {
-      MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+      NowPlayingInfoPublisher.shared.setAnimatedArtwork(key: nil, artwork: nil)
       print("[IOS_NOW_PLAYING_ANIMATED] available=false reason=unsupportedOrInvalidAspect")
       return
     }
     let key = plan.key
 
-    let previewPath = raw["artworkPath"] as? String
+    // A still is required, not optional. `MPMediaItemAnimatedArtwork` has to
+    // be able to answer with a poster frame before its film has been fetched,
+    // and one that can only ever answer nil is an entry iOS may discard —
+    // taking the dictionary it arrived in with it. Better no animation than a
+    // blank Lock Screen.
+    guard let previewPath = raw["artworkPath"] as? String,
+          FileManager.default.fileExists(atPath: previewPath) else {
+      NowPlayingInfoPublisher.shared.setAnimatedArtwork(key: nil, artwork: nil)
+      print("[IOS_NOW_PLAYING_ANIMATED] available=false reason=noPreviewImage")
+      return
+    }
+
     let artworkID = "swayve:animated:\(raw["trackId"] as? String ?? UUID().uuidString):\(key)"
+    let videoCache = AnimatedVideoCache()
     let artwork = MPMediaItemAnimatedArtwork(
       artworkID: artworkID,
       previewImageRequestHandler: { _ in
-        guard let previewPath else { return nil }
-        return UIImage(contentsOfFile: previewPath)
+        UIImage(contentsOfFile: previewPath)
       },
       videoAssetFileURLRequestHandler: { _ in
+        if let cachedURL = videoCache.value() {
+          return cachedURL
+        }
         do {
           let (temporaryURL, _) = try await URLSession.shared.download(from: remoteURL)
-          guard plan.needsReframing else { return temporaryURL }
-          // A reframe that fails answers nil rather than handing back the
-          // original. The key above already promised iOS a shape, and giving
-          // it a film of some other shape is worse than giving it none: it
-          // would be stretched to fit on a surface this app does not draw
-          // and cannot correct.
-          return try? await AnimatedArtworkPlan.reframe(temporaryURL, to: plan.targetAspect)
+          let preparedURL: URL
+          if plan.needsReframing {
+            // A reframe that fails answers nil rather than handing back the
+            // original. The key above already promised iOS a shape, and giving
+            // it a film of some other shape is worse than giving it none.
+            guard let reframedURL = try? await AnimatedArtworkPlan.reframe(
+              temporaryURL,
+              to: plan.targetAspect
+            ) else {
+              try? FileManager.default.removeItem(at: temporaryURL)
+              return nil
+            }
+            try? FileManager.default.removeItem(at: temporaryURL)
+            preparedURL = reframedURL
+          } else {
+            preparedURL = temporaryURL
+          }
+          return videoCache.store(preparedURL)
         } catch {
           return nil
         }
       }
     )
-    info[key] = artwork
-    MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    NowPlayingInfoPublisher.shared.setAnimatedArtwork(key: key, artwork: artwork)
     print("[IOS_NOW_PLAYING_ANIMATED] available=true variant=\(key == MPNowPlayingInfoProperty1x1AnimatedArtwork ? "1x1" : "3x4") reframed=\(plan.needsReframing) sourceAspect=\(String(format: "%.3f", aspect.doubleValue))")
+  }
+}
+
+/// Caches one prepared animated-artwork video for the lifetime of its artwork.
+///
+/// The system can ask an `MPMediaItemAnimatedArtwork` for the same video more
+/// than once (for example, when the Lock Screen and Control Center both need
+/// it). Re-downloading and reframing on every request wastes network, CPU, and
+/// temporary storage. The lock also makes concurrent requests converge on one
+/// file without exposing mutable state to the artwork callbacks.
+@available(iOS 26.0, *)
+private final class AnimatedVideoCache {
+  private let lock = NSLock()
+  private var cachedURL: URL?
+
+  /// Returns the prepared video, if one has already been stored.
+  func value() -> URL? {
+    lock.lock()
+    defer { lock.unlock() }
+    return cachedURL
+  }
+
+  /// Stores `url` and returns the winner if another request stored one first.
+  func store(_ url: URL) -> URL {
+    lock.lock()
+    defer { lock.unlock() }
+    if let cachedURL { return cachedURL }
+    cachedURL = url
+    return url
+  }
+
+  deinit {
+    if let cachedURL {
+      try? FileManager.default.removeItem(at: cachedURL)
+    }
   }
 }
 
@@ -203,6 +271,7 @@ struct NowPlayingState {
   let visible: Bool
   let title: String
   let artist: String
+  let album: String
   let artworkPath: String?
   let isPlaying: Bool
   let isBuffering: Bool
@@ -241,6 +310,7 @@ struct NowPlayingState {
     visible = raw["visible"] as? Bool ?? false
     title = raw["title"] as? String ?? ""
     artist = raw["artist"] as? String ?? ""
+    album = raw["album"] as? String ?? ""
     artworkPath = raw["artworkPath"] as? String
     isPlaying = raw["isPlaying"] as? Bool ?? false
     isBuffering = raw["isBuffering"] as? Bool ?? false
@@ -270,6 +340,189 @@ struct NowPlayingState {
   }
 }
 
+
+/// This app's own publication of `MPNowPlayingInfoCenter` — the Lock Screen,
+/// the Dynamic Island and Control Center.
+///
+/// ## Why this exists rather than leaving it to just_audio_background
+///
+/// `MPNowPlayingInfoCenter.nowPlayingInfo` is a single dictionary with a
+/// single owner, and this app had two writers for it. audio_service (under
+/// just_audio_background) keeps a *private* `NSMutableDictionary`, diffs every
+/// field against that copy, and assigns to the centre **only when its own diff
+/// says something changed**. So anything another party writes is invisible to
+/// it: a field it believes it has already published is a field it will never
+/// publish again. One stray write from anywhere else — this app's animated
+/// artwork, an audio-session category flip that drops the app out of Now
+/// Playing — and the Lock Screen stays blank for the rest of the track while
+/// the music keeps playing, because the party that could repair it has
+/// concluded there is nothing to repair.
+///
+/// So this owns the dictionary instead. It is built from exactly the snapshot
+/// `NativeNowPlayingBridge` already relays for the mini player, so the
+/// accessory and the Lock Screen cannot disagree about what is playing, and it
+/// is re-asserted at least every `repairInterval` seconds while a track is
+/// loaded. audio_service still writes its own dictionary; this one lands on
+/// top of it within two seconds, every time, which is what makes the failure
+/// above self-correcting rather than permanent.
+///
+/// Remote *commands* are deliberately not taken over. audio_service registers
+/// its `MPRemoteCommandCenter` targets off the playback-state path, which does
+/// not depend on any of the metadata plumbing above, and a second set of
+/// targets on the same commands would handle every Lock Screen tap twice.
+final class NowPlayingInfoPublisher {
+  static let shared = NowPlayingInfoPublisher()
+
+  /// How stale this app's own write is allowed to get while something is
+  /// loaded. The relay ticks about once a second, so this is a write every
+  /// other tick — often enough that a clobber is never visible for long,
+  /// rare enough that it is not a per-second call across to the system.
+  private static let repairInterval: TimeInterval = 2
+
+  private var info: [String: Any] = [:]
+
+  /// Everything except the position, so a position tick can be told apart
+  /// from a real change. A string because comparison is all it is ever for.
+  private var signature = ""
+
+  private var artworkPath: String?
+  private var artwork: MPMediaItemArtwork?
+
+  /// `Any?` rather than `MPMediaItemAnimatedArtwork?`: that type is iOS 26 and
+  /// this class is not, and a stored property cannot carry an `@available` of
+  /// its own.
+  private var animatedKey: String?
+  private var animatedArtwork: Any?
+
+  private var lastPublished = Date.distantPast
+  private var hasPublished = false
+
+  private init() {}
+
+  /// The Lock Screen's copy of one relayed snapshot.
+  func apply(_ state: NowPlayingState) {
+    guard state.visible else {
+      clear()
+      return
+    }
+
+    loadArtwork(state.artworkPath)
+
+    var next: [String: Any] = [:]
+    // Absent rather than empty, for the same reason the Dart side builds its
+    // `MediaItem` that way: an empty string still reserves the line it would
+    // have filled.
+    if !state.title.isEmpty { next[MPMediaItemPropertyTitle] = state.title }
+    if !state.artist.isEmpty { next[MPMediaItemPropertyArtist] = state.artist }
+    if !state.album.isEmpty { next[MPMediaItemPropertyAlbumTitle] = state.album }
+    next[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
+    // Zero is "not known yet" — a live stream, or a duration the engine has
+    // not read. Publishing it as a real length pins the scrubber to a
+    // zero-length track, which reads as a broken one.
+    if state.duration > 0 {
+      next[MPMediaItemPropertyPlaybackDuration] = state.duration
+    }
+    next[MPNowPlayingInfoPropertyElapsedPlaybackTime] = max(0, state.position)
+    // iOS extrapolates the scrubber from the elapsed time and this rate, so a
+    // position sampled up to a second ago still tracks correctly between
+    // writes.
+    next[MPNowPlayingInfoPropertyPlaybackRate] = state.isPlaying ? 1.0 : 0.0
+    next[MPNowPlayingInfoPropertyDefaultPlaybackRate] = 1.0
+    if let artwork { next[MPMediaItemPropertyArtwork] = artwork }
+    if let animatedKey, let animatedArtwork { next[animatedKey] = animatedArtwork }
+
+    let nextSignature = [
+      state.title,
+      state.artist,
+      state.album,
+      state.artworkPath ?? "",
+      String(state.duration),
+      state.isPlaying ? "1" : "0",
+      artwork == nil ? "0" : "1",
+      animatedKey ?? "",
+    ].joined(separator: "\u{1}")
+
+    let changed = nextSignature != signature
+    signature = nextSignature
+    info = next
+    publish(force: changed)
+  }
+
+  /// The animated artwork for the current record, or nil to carry none.
+  ///
+  /// Kept here rather than written straight to the centre so that it survives
+  /// the next repair write instead of being dropped by it — and so that a
+  /// record with no moving cover cannot blank the dictionary on its way to
+  /// saying so.
+  func setAnimatedArtwork(key: String?, artwork: Any?) {
+    if let animatedKey, animatedKey != key {
+      info.removeValue(forKey: animatedKey)
+    }
+    animatedKey = key
+    animatedArtwork = artwork
+    if let key, let artwork {
+      info[key] = artwork
+    }
+    // Straight to the centre: a film arriving is a real change, and the
+    // signature deliberately carries only the key, since the artworkID is
+    // what iOS deduplicates a repeat of the same film on.
+    publish(force: true)
+  }
+
+  /// Decodes a cover off the main thread and republishes once it is ready.
+  ///
+  /// `UIImage(contentsOfFile:)` on a 3000×3000 embedded cover is not a cheap
+  /// call to make on the platform thread every time a track changes, and the
+  /// Lock Screen is perfectly happy to receive its picture a beat after its
+  /// title.
+  private func loadArtwork(_ path: String?) {
+    guard path != artworkPath else { return }
+    artworkPath = path
+    artwork = nil
+    guard let path else { return }
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      let image = UIImage(contentsOfFile: path)
+      DispatchQueue.main.async {
+        // A newer track won the race while this one was decoding.
+        guard let self, self.artworkPath == path, let image else { return }
+        let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+        self.artwork = artwork
+        self.info[MPMediaItemPropertyArtwork] = artwork
+        self.publish(force: true)
+      }
+    }
+  }
+
+  private func publish(force: Bool) {
+    let now = Date()
+    guard force || now.timeIntervalSince(lastPublished) >= Self.repairInterval else {
+      return
+    }
+    lastPublished = now
+    MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    if !hasPublished {
+      hasPublished = true
+      print("[IOS_NOW_PLAYING] published fields=\(info.count) artwork=\(artwork != nil)")
+    }
+  }
+
+  private func clear() {
+    signature = ""
+    info = [:]
+    artworkPath = nil
+    artwork = nil
+    animatedKey = nil
+    animatedArtwork = nil
+    // Nothing of this app's was ever published, so there is nothing to take
+    // down — and clearing anyway would take audio_service's entry down on the
+    // way past, which is the exact bug this class exists to stop.
+    guard hasPublished else { return }
+    hasPublished = false
+    lastPublished = .distantPast
+    MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    print("[IOS_NOW_PLAYING] cleared")
+  }
+}
 
 /// Which of Apple's two animated-artwork shapes a source's film should be
 /// offered as, and what has to happen to it first.

@@ -40,6 +40,10 @@ final class VolumeSliderPickerView: NSObject, FlutterPlatformView {
     volumeView = MPVolumeView(frame: frame)
     volumeView.showsRouteButton = false
     volumeView.showsVolumeSlider = true
+    volumeView.accessibilityLabel = NSLocalizedString(
+      "Volume",
+      comment: "Accessibility label for the system volume control"
+    )
 
     if let hex = args as? String, let color = Self.color(fromHex: hex) {
       volumeView.tintColor = color

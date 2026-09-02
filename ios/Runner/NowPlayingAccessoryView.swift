@@ -283,6 +283,7 @@ final class NowPlayingAccessoryView: UIView {
     titleLabel.adjustsFontForContentSizeCategory = true
     titleLabel.textColor = .label
     titleLabel.lineBreakMode = .byTruncatingTail
+    titleLabel.numberOfLines = 1
 
     // `.footnote` rather than the `.caption1` this held. Caption is the size
     // the system uses for text that annotates something else; the artist is
@@ -293,6 +294,7 @@ final class NowPlayingAccessoryView: UIView {
     artistLabel.adjustsFontForContentSizeCategory = true
     artistLabel.textColor = .secondaryLabel
     artistLabel.lineBreakMode = .byTruncatingTail
+    artistLabel.numberOfLines = 1
 
     // Both labels sit inside a fixed-width column that the title can be longer
     // than, so they must be willing to be squeezed rather than pushing the
@@ -304,7 +306,16 @@ final class NowPlayingAccessoryView: UIView {
 
     playPauseButton.tintColor = .label
     playPauseButton.addTarget(self, action: #selector(playPausePressed), for: .touchUpInside)
-    playPauseButton.accessibilityLabel = "Play"
+    playPauseButton.accessibilityLabel = NSLocalizedString(
+      "Play",
+      comment: "Accessibility label for the play control"
+    )
+    playPauseButton.accessibilityIdentifier = "mini-player-play-pause"
+    playPauseButton.showsLargeContentViewer = true
+    playPauseButton.largeContentTitle = NSLocalizedString(
+      "Play",
+      comment: "Large Content Viewer title for the play control"
+    )
 
     spinner.hidesWhenStopped = true
     spinner.color = .secondaryLabel
@@ -349,6 +360,8 @@ final class NowPlayingAccessoryView: UIView {
     // play button so that keeps its own.
     cardButton.translatesAutoresizingMaskIntoConstraints = false
     cardButton.addTarget(self, action: #selector(cardPressed), for: .touchUpInside)
+    cardButton.accessibilityIdentifier = "mini-player-now-playing"
+    cardButton.showsLargeContentViewer = true
     // A `.custom` button with no title, no image and no background has no
     // press appearance of its own, so until this the largest tap target in the
     // app answered a finger with nothing at all — the full player simply
@@ -411,10 +424,14 @@ final class NowPlayingAccessoryView: UIView {
     // items. The artwork and labels are silenced individually below and in
     // `build`; `cardButton`'s own label is rewritten in `apply` as the track
     // changes.
-    cardButton.accessibilityHint = "Opens the full player"
+    cardButton.accessibilityHint = NSLocalizedString(
+      "Opens the full player",
+      comment: "Accessibility hint for the mini-player card"
+    )
     titleLabel.isAccessibilityElement = false
     artistLabel.isAccessibilityElement = false
     progressView.isAccessibilityElement = false
+    accessibilityIdentifier = "mini-player"
   }
 
   /// Paints `state`. Called on every relayed update, which is once per
@@ -441,7 +458,14 @@ final class NowPlayingAccessoryView: UIView {
       ? nil
       : (state.isPlaying ? "pause.fill" : "play.fill")
     setGlyph(glyph)
-    playPauseButton.accessibilityLabel = state.isPlaying ? "Pause" : "Play"
+    playPauseButton.accessibilityLabel = NSLocalizedString(
+      state.isPlaying ? "Pause" : "Play",
+      comment: "Accessibility label for the play or pause control"
+    )
+    playPauseButton.accessibilityValue = state.isBuffering
+      ? NSLocalizedString("Loading", comment: "Accessibility value while playback is buffering")
+      : nil
+    playPauseButton.largeContentTitle = playPauseButton.accessibilityLabel
     if state.isBuffering {
       spinner.startAnimating()
     } else {
@@ -489,14 +513,38 @@ final class NowPlayingAccessoryView: UIView {
       // into those is a line insisting the music is still where it was.
       let step = target - progressView.progress
       let advancing = step > 0 && step < Self.progressGlideLimit
-      progressView.setProgress(target, animated: advancing)
+      progressView.setProgress(
+        target,
+        animated: advancing && !UIAccessibility.isReduceMotionEnabled
+      )
     } else {
       progressView.isHidden = true
     }
 
-    cardButton.accessibilityLabel = state.artist.isEmpty
-      ? state.title
-      : "\(state.title), \(state.artist)"
+    let title = state.title.trimmingCharacters(in: .whitespacesAndNewlines)
+    let artist = state.artist.trimmingCharacters(in: .whitespacesAndNewlines)
+    if title.isEmpty && artist.isEmpty {
+      cardButton.accessibilityLabel = NSLocalizedString(
+        "Now Playing",
+        comment: "Accessibility label when track metadata is unavailable"
+      )
+    } else if artist.isEmpty {
+      cardButton.accessibilityLabel = title
+    } else if title.isEmpty {
+      cardButton.accessibilityLabel = artist
+    } else {
+      cardButton.accessibilityLabel = "\(title), \(artist)"
+    }
+    cardButton.largeContentTitle = cardButton.accessibilityLabel
+    if state.duration > 0 {
+      let percentage = Int(min(100, max(0, state.position / state.duration * 100)).rounded())
+      cardButton.accessibilityValue = String.localizedStringWithFormat(
+        NSLocalizedString("%d percent played", comment: "Mini-player playback progress"),
+        percentage
+      )
+    } else {
+      cardButton.accessibilityValue = nil
+    }
 
     loadArtwork(state.artworkPath)
   }
@@ -614,6 +662,11 @@ final class NowPlayingAccessoryView: UIView {
   /// points apart.
   private func setCardPressed(_ pressed: Bool) {
     let alpha: CGFloat = pressed ? Self.pressedAlpha : 1
+    guard !UIAccessibility.isReduceMotionEnabled else {
+      artworkView.alpha = alpha
+      textColumn.alpha = alpha
+      return
+    }
     UIView.animate(
       withDuration: pressed ? Self.pressDownDuration : Self.pressUpDuration,
       delay: 0,

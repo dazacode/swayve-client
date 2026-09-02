@@ -36,6 +36,14 @@ final class OutputRoutePickerView: NSObject, FlutterPlatformView {
     // Audio-only: this app has no video route to prefer AirPlay video
     // receivers over, and the AVKit default of `false` is already correct.
     routePickerView.prioritizesVideoDevices = false
+    routePickerView.accessibilityLabel = NSLocalizedString(
+      "Audio Output",
+      comment: "Accessibility label for the audio output picker"
+    )
+    routePickerView.accessibilityHint = NSLocalizedString(
+      "Choose where audio plays",
+      comment: "Accessibility hint for the audio output picker"
+    )
 
     if let hex = args as? String, let color = Self.color(fromHex: hex) {
       routePickerView.tintColor = color
