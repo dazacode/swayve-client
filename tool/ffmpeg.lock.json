@@ -21,16 +21,21 @@
     "linux64-lgpl asset URLs here, clear both sha256 fields, then run",
     "tool/fetch_ffmpeg.ps1 -Force and tool/fetch_ffmpeg.sh --force. Each",
     "records its own checksum, and every machine afterwards is checked",
-    "against it."
+    "against it.",
+    "",
+    "Note that BtbN deletes old autobuild tags after a few weeks. A pin",
+    "that was immutable is therefore not permanent: when the URL starts",
+    "404ing, move to a current tag on the same ffmpeg line rather than",
+    "to 'latest', and re-record both checksums."
   ],
   "windows": {
-    "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-12-13-15/ffmpeg-n8.1.2-34-g9b6c8969e0-win64-lgpl-8.1.zip",
-    "sha256": "2c1363eaf5238c2bf6d1c4815b87fc305d161931ced08748fac634b6580e74e0",
+    "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-01-13-13/ffmpeg-n8.1.2-50-g1a748fe2cd-win64-lgpl-8.1.zip",
+    "sha256": "14fea72ee692a5f832b8d7b0c7f1c050af124f72cf43d6a948faf98ff3c0072d",
     "executable": "ffmpeg.exe"
   },
   "linux": {
-    "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-12-13-15/ffmpeg-n8.1.2-34-g9b6c8969e0-linux64-lgpl-8.1.tar.xz",
-    "sha256": "335150643f547f0b50a7878a27f3a55e1be84668bdb7652826fc58e2d8ae5544",
+    "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-01-13-13/ffmpeg-n8.1.2-50-g1a748fe2cd-linux64-lgpl-8.1.tar.xz",
+    "sha256": "6a7d14eb0c8e66b66e1f943c3ef908f99ef5e238c26415d50e4fa9002e75100e",
     "executable": "ffmpeg"
   }
 }
