@@ -236,4 +236,144 @@ void main() {
       expect(PosterPalette.lerp(a, b, 0.5).highContrast, isTrue);
     });
   });
+
+  /// The veil a moving cover is read through.
+  ///
+  /// A canvas is arbitrary video, so nothing on it can be measured directly.
+  /// What can be measured is the worst frame it could possibly contain — pure
+  /// black under dark ink, pure white under light — and that is what every
+  /// claim here is made against. A veil that survives the worst frame
+  /// survives every other one.
+  group('a veil over a moving cover', () {
+    /// The composite the type is worst off against at [veil].
+    Color worstGround(PosterPalette palette, double veil) => Color.lerp(
+      relativeLuminance(palette.ink) > 0.5
+          ? const Color(0xFFFFFFFF)
+          : const Color(0xFF000000),
+      palette.field,
+      veil,
+    )!;
+
+    /// Every hue, so a claim is about the maths and not about one lucky
+    /// colour. Both lightness ends included: they are where the ink flips,
+    /// and where a veil derived from one end would be wrong at the other.
+    final everywhere = <PosterPalette>[
+      for (var hue = 0.0; hue < 360; hue += 15)
+        for (final lightness in const [0.18, 0.42, 0.66, 0.88])
+          PosterPalette.fromTint(
+            HSLColor.fromAHSL(1, hue, 0.72, lightness).toColor(),
+          ),
+    ];
+
+    test('the ink still clears its floor on the worst frame', () {
+      // WCAG's large-text floor, which is the correct one for marks set at
+      // display size — see `_minContrastLargeText`. Slightly under 3 to
+      // absorb the bisection's own resolution.
+      for (final palette in everywhere) {
+        expect(
+          contrastRatio(palette.ink, worstGround(palette, palette.backdropVeil)),
+          greaterThanOrEqualTo(2.99),
+          reason: 'field ${palette.field} left its ink on the video',
+        );
+      }
+    });
+
+    test('it is the least veil that does, not a safe guess', () {
+      // One step thinner has to fail, or the veil is hiding more of the
+      // canvas than the contrast actually requires — which is the whole
+      // defect a fixed constant had.
+      for (final palette in everywhere) {
+        if (palette.backdropVeil >= 0.999) continue;
+        expect(
+          contrastRatio(
+            palette.ink,
+            worstGround(palette, palette.backdropVeil - 0.01),
+          ),
+          lessThan(3.0),
+          reason: 'field ${palette.field} veils more than it needs to',
+        );
+      }
+    });
+
+    test('it adapts: headroom buys a thinner veil', () {
+      // A field whose ink clears the floor comfortably can afford to show
+      // more video than one that scrapes past it. This is the claim a
+      // constant could not make.
+      final ranked = [...everywhere]
+        ..sort(
+          (a, b) => contrastRatio(
+            a.ink,
+            a.field,
+          ).compareTo(contrastRatio(b.ink, b.field)),
+        );
+      final tightest = ranked.first;
+      final roomiest = ranked.last;
+      expect(contrastRatio(roomiest.ink, roomiest.field), greaterThan(
+        contrastRatio(tightest.ink, tightest.field),
+      ));
+      expect(roomiest.backdropVeil, lessThan(tightest.backdropVeil));
+    });
+
+    test('asking for high contrast thickens it', () {
+      for (var hue = 0.0; hue < 360; hue += 45) {
+        final tint = HSLColor.fromAHSL(1, hue, 0.72, 0.5).toColor();
+        final ordinary = PosterPalette.fromTint(tint);
+        final reinforced = PosterPalette.fromTint(tint, highContrast: true);
+        expect(
+          reinforced.backdropVeil,
+          greaterThanOrEqualTo(ordinary.backdropVeil),
+          reason: 'high contrast let more video through at hue $hue',
+        );
+      }
+    });
+
+    test('the quiet ink roles are re-proved against the veil', () {
+      // `inkSoft` and `inkFaint` are derived as the quietest step that still
+      // clears their floor *against the field*, so they have no headroom at
+      // all and are the first marks a veil costs. Over a backdrop they are
+      // measured against what they are actually painted on instead, which
+      // can only ever move them towards full ink — never away from it.
+      for (final palette in everywhere) {
+        final over = palette.overBackdrop();
+        final ground = worstGround(palette, palette.backdropVeil);
+        expect(
+          contrastRatio(over.inkSoft, ground),
+          greaterThanOrEqualTo(contrastRatio(palette.inkSoft, ground)),
+          reason: 'soft ink got quieter over a video on ${palette.field}',
+        );
+        expect(
+          contrastRatio(over.inkFaint, ground),
+          greaterThanOrEqualTo(contrastRatio(palette.inkFaint, ground)),
+          reason: 'faint ink got quieter over a video on ${palette.field}',
+        );
+      }
+    });
+
+    test('a quiet role never outlives the headroom that would justify it', () {
+      // The veil holds the primary ink at exactly its floor on the worst
+      // frame, so nothing quieter than the ink can also clear it. Both roles
+      // therefore land on the ink itself, and the tone hierarchy this
+      // surface normally carries is spent — deliberately, and only while a
+      // canvas is playing. If this ever stops being true the veil has grown
+      // slack that `backdropVeil` should have spent on showing more video.
+      for (final palette in everywhere) {
+        final over = palette.overBackdrop();
+        expect(over.inkSoft, palette.ink);
+        expect(over.inkFaint, palette.ink);
+      }
+    });
+
+    test('it leaves the field and the primary ink where they were', () {
+      // The veil is chosen so the ink survives; moving the ink as well would
+      // be solving the same problem twice and would take the palette's own
+      // proof with it. The scrim is made of the field, so that cannot move
+      // either.
+      for (final palette in everywhere) {
+        final over = palette.overBackdrop();
+        expect(over.field, palette.field);
+        expect(over.ink, palette.ink);
+        expect(over.highContrast, palette.highContrast);
+      }
+    });
+  });
 }

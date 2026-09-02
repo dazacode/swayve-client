@@ -448,6 +448,14 @@ final class NowPlayingAccessoryView: UIView {
       spinner.stopAnimating()
     }
 
+    // The transport stays on the accent, not on the full player's ink, and
+    // that is the one place these two surfaces are right to differ. `AccentPalette`
+    // proves the accent against the app's own canvas; `PosterPalette` proves
+    // ink against the record's field. This accessory has no field — it is
+    // clear over the system's tab-accessory material — so ink would be a
+    // colour proven against a ground that is not underneath it, and a
+    // near-black ink from a pale cover would vanish into that material in
+    // dark mode.
     if let accent = state.accentColor {
       playPauseButton.tintColor = accent
       spinner.color = accent
@@ -457,6 +465,15 @@ final class NowPlayingAccessoryView: UIView {
       spinner.color = .secondaryLabel
       progressView.progressTintColor = .tertiaryLabel
     }
+
+    // What the two surfaces *should* share is the record's ground. The square
+    // here is the same cover the full player opens onto, and the colour
+    // behind it while that cover loads — or forever, for a track that has
+    // none — was a flat system fill that belongs to no record at all. The
+    // field is the colour the full player is about to paint the whole screen
+    // with, so the swipe up from here now starts and ends in the same
+    // atmosphere instead of cutting from grey to the record.
+    artworkView.backgroundColor = state.fieldColor ?? .tertiarySystemFill
 
     if state.duration > 0 {
       progressView.isHidden = false

@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/services.dart';
 
 import '../../app/router.dart';
+import '../../design/theme/poster_palette.dart';
 import '../diagnostics/log.dart';
 import '../diagnostics/log_event.dart';
 import '../services/accent_controller.dart';
@@ -170,6 +171,11 @@ class NativeNowPlayingRelay {
             'durationSeconds': _player.duration.inMilliseconds / 1000.0,
             'positionSeconds': _position.inMilliseconds / 1000.0,
             'accentArgb': _accentArgb(),
+            // The record's own colours, so the accessory and the full player
+            // are reading from one answer rather than two that happen to
+            // agree — see [_posterArgb].
+            'fieldArgb': _posterArgb((p) => p.field),
+            'inkArgb': _posterArgb((p) => p.ink),
           })
           .catchError((Object _) {}),
     );
@@ -214,6 +220,31 @@ class NativeNowPlayingRelay {
   int? _accentArgb() {
     final seed = _accent?.seed;
     return seed?.toARGB32();
+  }
+
+  /// One channel of the poster palette this record paints with, packed the
+  /// same way [_accentArgb] packs the accent.
+  ///
+  /// The same palette, not a second derivation of it. `AccentController`
+  /// publishes the tint it resolved from the cover, and
+  /// [PosterPalette.fromTint] is exactly what `PosterEnvironment` puts that
+  /// tint through — so the field this hands native is the field the full
+  /// player is painted on, to the bit, whenever the accent is coming from
+  /// artwork at all.
+  ///
+  /// **The ink is sent but is not what the accessory tints its controls
+  /// with, and that is deliberate.** [PosterPalette] proves ink against
+  /// *field*; the accessory has no field, it is `backgroundColor = .clear`
+  /// over the system's tab-accessory material, which is light or dark with
+  /// the OS rather than with the record. A near-black ink chosen for a pale
+  /// cover is unreadable on that material in dark mode, and the accent the
+  /// accessory already uses is the one colour `AccentPalette` has proven
+  /// against the app's real canvas. So the ink travels for the surfaces that
+  /// do sit on the field, and the accent keeps the transport.
+  int? _posterArgb(Color Function(PosterPalette) channel) {
+    final seed = _accent?.seed;
+    if (seed == null) return null;
+    return channel(PosterPalette.fromTint(seed)).toARGB32();
   }
 }
 

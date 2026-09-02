@@ -148,19 +148,23 @@ final class NativeNowPlayingBridge: NSObject {
       return
     }
 
+    // Apple takes two shapes and no others, and a source that authored its
+    // film in a third is not a source to refuse — it is a film to reframe.
+    // This used to accept only an exact 1:1 or 3:4 and drop everything else,
+    // which meant a Spotify canvas (9:16, every time) never reached the lock
+    // screen, the Dynamic Island or Control Center at all, while the same
+    // asset played happily inside the app. The two surfaces disagreed about
+    // whether this record had a moving cover.
     let supported = MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys
-    let key: String
-    if abs(aspect.doubleValue - 1.0) < 0.08,
-       supported.contains(MPNowPlayingInfoProperty1x1AnimatedArtwork) {
-      key = MPNowPlayingInfoProperty1x1AnimatedArtwork
-    } else if abs(aspect.doubleValue - 0.75) < 0.08,
-              supported.contains(MPNowPlayingInfoProperty3x4AnimatedArtwork) {
-      key = MPNowPlayingInfoProperty3x4AnimatedArtwork
-    } else {
+    guard let plan = AnimatedArtworkPlan(
+      aspect: aspect.doubleValue,
+      supports: { supported.contains($0) }
+    ) else {
       MPNowPlayingInfoCenter.default().nowPlayingInfo = info
       print("[IOS_NOW_PLAYING_ANIMATED] available=false reason=unsupportedOrInvalidAspect")
       return
     }
+    let key = plan.key
 
     let previewPath = raw["artworkPath"] as? String
     let artworkID = "swayve:animated:\(raw["trackId"] as? String ?? UUID().uuidString):\(key)"
@@ -173,7 +177,13 @@ final class NativeNowPlayingBridge: NSObject {
       videoAssetFileURLRequestHandler: { _ in
         do {
           let (temporaryURL, _) = try await URLSession.shared.download(from: remoteURL)
-          return temporaryURL
+          guard plan.needsReframing else { return temporaryURL }
+          // A reframe that fails answers nil rather than handing back the
+          // original. The key above already promised iOS a shape, and giving
+          // it a film of some other shape is worse than giving it none: it
+          // would be stretched to fit on a surface this app does not draw
+          // and cannot correct.
+          return try? await AnimatedArtworkPlan.reframe(temporaryURL, to: plan.targetAspect)
         } catch {
           return nil
         }
@@ -181,7 +191,7 @@ final class NativeNowPlayingBridge: NSObject {
     )
     info[key] = artwork
     MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-    print("[IOS_NOW_PLAYING_ANIMATED] available=true variant=\(key == MPNowPlayingInfoProperty1x1AnimatedArtwork ? "1x1" : "3x4") supported=true")
+    print("[IOS_NOW_PLAYING_ANIMATED] available=true variant=\(key == MPNowPlayingInfoProperty1x1AnimatedArtwork ? "1x1" : "3x4") reframed=\(plan.needsReframing) sourceAspect=\(String(format: "%.3f", aspect.doubleValue))")
   }
 }
 
@@ -208,6 +218,19 @@ struct NowPlayingState {
   /// legitimately have no answer.
   let accentColor: UIColor?
 
+  /// The ground the full player paints this record on, and the ink it sets
+  /// type in — the same `PosterPalette` the Now Playing screen resolved, not
+  /// a second guess at it.
+  ///
+  /// The field is used here; the ink deliberately is not used to tint the
+  /// transport. See `_posterArgb` in `native_now_playing_bridge.dart` for the
+  /// reasoning: ink is proven against the field, and this accessory has no
+  /// field — it is clear over the system's tab-accessory material, which
+  /// follows the OS's appearance rather than the record's. It is carried
+  /// anyway because it costs one integer and it belongs to the same answer.
+  let fieldColor: UIColor?
+  let inkColor: UIColor?
+
   /// What the transport is doing, for the log line above.
   var transportDescription: String {
     if isBuffering { return "buffering" }
@@ -227,15 +250,168 @@ struct NowPlayingState {
     // happens to land on a whole second would silently read as "unknown".
     duration = (raw["durationSeconds"] as? NSNumber)?.doubleValue ?? 0
     position = (raw["positionSeconds"] as? NSNumber)?.doubleValue ?? 0
-    if let argb = (raw["accentArgb"] as? NSNumber)?.intValue {
-      accentColor = UIColor(
-        red: CGFloat((argb >> 16) & 0xFF) / 255,
-        green: CGFloat((argb >> 8) & 0xFF) / 255,
-        blue: CGFloat(argb & 0xFF) / 255,
-        alpha: CGFloat((argb >> 24) & 0xFF) / 255
-      )
-    } else {
-      accentColor = nil
+    accentColor = Self.unpack(raw["accentArgb"])
+    fieldColor = Self.unpack(raw["fieldArgb"])
+    inkColor = Self.unpack(raw["inkArgb"])
+  }
+
+  /// One packed ARGB integer from the channel, or nil when the key is absent
+  /// — which is a real answer rather than a failure, since every colour here
+  /// is resolved from artwork asynchronously and a track can legitimately
+  /// have none yet.
+  private static func unpack(_ raw: Any?) -> UIColor? {
+    guard let argb = (raw as? NSNumber)?.intValue else { return nil }
+    return UIColor(
+      red: CGFloat((argb >> 16) & 0xFF) / 255,
+      green: CGFloat((argb >> 8) & 0xFF) / 255,
+      blue: CGFloat(argb & 0xFF) / 255,
+      alpha: CGFloat((argb >> 24) & 0xFF) / 255
+    )
+  }
+}
+
+
+/// Which of Apple's two animated-artwork shapes a source's film should be
+/// offered as, and what has to happen to it first.
+///
+/// `MPNowPlayingInfoCenter` accepts 1:1 and 3:4 and nothing else. Sources do
+/// not care: TIDAL authors square covers, which fit, and Spotify authors 9:16
+/// canvases, which do not fit either shape and are the common case. Refusing
+/// those was the whole reason the lock screen, the Dynamic Island and Control
+/// Center stayed still for a record whose cover was moving inside the app.
+///
+/// The rule is "nearest supported shape, trimmed about the centre, never
+/// scaled". A 9:16 canvas becomes 3:4 by losing an eighth of its height from
+/// the top and the same from the bottom, which is where a canvas is least
+/// likely to be carrying its subject — they are authored for a phone's
+/// full-bleed player with the action in the middle band.
+@available(iOS 26.0, *)
+struct AnimatedArtworkPlan {
+  /// How far from an exact shape still counts as that shape. Wide enough to
+  /// absorb a source rounding 3:4 to three decimal places, narrow enough that
+  /// nothing genuinely differently shaped slips through unreframed.
+  private static let tolerance = 0.08
+
+  let key: String
+  let targetAspect: Double
+
+  /// Whether the film has to be trimmed before iOS is given it. False for a
+  /// source that already authored one of the two shapes, which is the case
+  /// worth keeping free of an export.
+  let needsReframing: Bool
+
+  /// `supports` rather than the key collection itself, so this type never has
+  /// to name the type `supportedAnimatedArtworkKeys` happens to be.
+  init?(aspect: Double, supports: (String) -> Bool) {
+    guard aspect.isFinite, aspect > 0 else { return nil }
+    let square = MPNowPlayingInfoProperty1x1AnimatedArtwork
+    let portrait = MPNowPlayingInfoProperty3x4AnimatedArtwork
+
+    var chosen: String?
+    var target = 0.0
+    var reframe = false
+
+    if abs(aspect - 1.0) < Self.tolerance, supports(square) {
+      chosen = square
+      target = 1.0
+    } else if abs(aspect - 0.75) < Self.tolerance, supports(portrait) {
+      chosen = portrait
+      target = 0.75
+    } else if aspect < 0.75, supports(portrait) {
+      // Taller than 3:4 — every Spotify canvas lands here.
+      chosen = portrait
+      target = 0.75
+      reframe = true
+    } else if aspect < 1.0, supports(square) {
+      // Between the two shapes: square is the nearer of them.
+      chosen = square
+      target = 1.0
+      reframe = true
     }
+    // Landscape is deliberately refused rather than cropped. Trimming a wide
+    // shot to a square is a decision about what the picture is of, not a
+    // reframe, and no source this app talks to produces one.
+
+    guard let chosen else { return nil }
+    key = chosen
+    targetAspect = target
+    needsReframing = reframe
+  }
+
+  /// [source] trimmed about its centre to [targetAspect], written to a new
+  /// temporary file. Nil if anything about the asset makes that impossible.
+  ///
+  /// Trimmed, never scaled: the render size is a crop of the size the film
+  /// arrived in, so a canvas keeps its own resolution and nothing is
+  /// resampled. The export is a one-off per track, in the handler iOS calls
+  /// when it actually wants the asset, so it costs nothing for a record
+  /// nobody looks at on the lock screen.
+  static func reframe(_ source: URL, to targetAspect: Double) async throws -> URL? {
+    let asset = AVURLAsset(url: source)
+    guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+      return nil
+    }
+    let naturalSize = try await track.load(.naturalSize)
+    let preferred = try await track.load(.preferredTransform)
+
+    // The film as it is meant to be seen: the natural size with the track's
+    // own orientation applied, which for a rotated asset is not the same
+    // rectangle and can sit at a negative origin.
+    let displayed = CGRect(origin: .zero, size: naturalSize).applying(preferred)
+    let displayWidth = abs(displayed.width)
+    let displayHeight = abs(displayed.height)
+    guard displayWidth > 1, displayHeight > 1 else { return nil }
+
+    // Keep whichever edge is already correct and trim the other.
+    var targetWidth = displayWidth
+    var targetHeight = displayWidth / targetAspect
+    if targetHeight > displayHeight {
+      targetHeight = displayHeight
+      targetWidth = displayHeight * targetAspect
+    }
+    // Even, because an odd render dimension is a dependable way to get a
+    // stray half-pixel column out of a video encoder.
+    targetWidth = (targetWidth / 2).rounded(.down) * 2
+    targetHeight = (targetHeight / 2).rounded(.down) * 2
+    guard targetWidth > 1, targetHeight > 1 else { return nil }
+
+    let composition = AVMutableVideoComposition()
+    composition.renderSize = CGSize(width: targetWidth, height: targetHeight)
+    composition.frameDuration = CMTime(value: 1, timescale: 30)
+
+    let instruction = AVMutableVideoCompositionInstruction()
+    instruction.timeRange = CMTimeRange(
+      start: .zero,
+      duration: try await asset.load(.duration)
+    )
+    let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
+    // Three moves, in order: the track's own orientation, then back to the
+    // origin in case that orientation put it at negative coordinates, then
+    // the centring offset that is the crop itself.
+    layer.setTransform(
+      preferred
+        .concatenating(CGAffineTransform(
+          translationX: -displayed.minX,
+          y: -displayed.minY
+        ))
+        .concatenating(CGAffineTransform(
+          translationX: -(displayWidth - targetWidth) / 2,
+          y: -(displayHeight - targetHeight) / 2
+        )),
+      at: .zero
+    )
+    instruction.layerInstructions = [layer]
+    composition.instructions = [instruction]
+
+    guard let export = AVAssetExportSession(
+      asset: asset,
+      presetName: AVAssetExportPresetHighestQuality
+    ) else { return nil }
+    export.videoComposition = composition
+
+    let output = FileManager.default.temporaryDirectory
+      .appendingPathComponent("swayve-animated-\(UUID().uuidString).mp4")
+    try await export.export(to: output, as: .mp4)
+    return output
   }
 }

@@ -220,6 +220,129 @@ class PosterPalette {
     return chosen;
   }
 
+  // ------------------------------------------------------- moving backdrops
+  //
+  // Everything above resolves ink against a field that is a known, flat
+  // colour. A moving cover breaks that assumption: what is actually behind
+  // the type is a video nobody has seen, changing 30 times a second, and no
+  // colour can be proven against it. The two members below are how this
+  // class answers that without giving up the proof — they reason about the
+  // *worst frame* rather than the frame on screen, which is a fact available
+  // at build time.
+
+  /// The least [field] a scrim must still lay over a moving cover for [ink]
+  /// to keep the contrast this palette resolved it with.
+  ///
+  /// The worst thing a video can put behind the type is the extreme the ink
+  /// already sits at — pure black under dark ink, pure white under light —
+  /// because that is the end of the range the composite can be dragged
+  /// towards. Ink is always at one extreme or the other ([_inkDark] and
+  /// [_inkLight] are the only two values [_inkFor] returns), so the minimum
+  /// contrast over every possible frame is reached at one known colour, and
+  /// the whole question collapses to a single search for the veil that
+  /// survives it.
+  ///
+  /// The floor is [_minContrastLargeText], not the body floor the rest of
+  /// this class works to — see that constant for why the marks that land on
+  /// a moving cover are large text by WCAG's own definition, and what
+  /// measuring them against body copy cost.
+  ///
+  /// This is what makes the number adapt. A record whose field gives its ink
+  /// 12:1 has headroom to spend and lets a lot of the video through; one
+  /// scraping past its floor has none and keeps nearly all of its field.
+  /// Asking the system for high contrast raises the floor and thickens every
+  /// veil with it, which is the correct response to that setting on a
+  /// surface whose whole problem is unpredictable ground.
+  ///
+  /// Returns 1 — solid field, no video visible — when even that would not
+  /// clear the floor. That cannot happen for a palette this class built, and
+  /// it is the right answer for one it did not.
+  double get backdropVeil => _veilFor(
+    ink,
+    highContrast
+        ? _minContrastLargeTextHighContrast
+        : _minContrastLargeText,
+  );
+
+  /// This palette as it must be painted when [backdropVeil]'s scrim is all
+  /// that separates the type from a video.
+  ///
+  /// [ink] and [field] are unchanged: the veil is chosen precisely so the
+  /// primary ink survives, and the field is what the veil is made of. What
+  /// has to move is the two quieter roles. [inkSoft] and [inkFaint] are
+  /// derived by [_steppedInk] as the quietest step that still clears their
+  /// floor **against the field** — which leaves them with, by construction,
+  /// no headroom at all. Painted over a veil rather than over the field they
+  /// were measured against, they are the first things to disappear, and on a
+  /// bright frame they go first and worst: a timestamp and a transport glyph
+  /// fading out while the title beside them holds.
+  ///
+  /// So they are re-derived here against the worst-case ground instead, which
+  /// walks them back towards full [ink] by exactly as much as the veil costs
+  /// them. On a dim frame they are stronger than they strictly need to be.
+  /// That is the right direction to be wrong in for a mark that has to be
+  /// legible on a picture nobody has seen.
+  ///
+  /// In practice this usually collapses both roles onto [ink] itself, and
+  /// that is not a bug to be tuned away. [backdropVeil] holds the primary ink
+  /// at exactly its floor over the worst frame, so by construction there is
+  /// no quieter colour that also clears it — a tone hierarchy needs headroom
+  /// and over a video there is none to spend. The hierarchy on this surface
+  /// survives in the other dimension instead: the title is set at display
+  /// size against a timestamp a third of its height, which is a distinction
+  /// no frame can wash out. Colour carries it back the moment the canvas
+  /// ends and the ground is a flat field again.
+  PosterPalette overBackdrop() {
+    final floor = highContrast
+        ? _minContrastLargeTextHighContrast
+        : _minContrastLargeText;
+    final ground = _groundAt(ink, backdropVeil);
+    return PosterPalette(
+      field: field,
+      ink: ink,
+      highContrast: highContrast,
+      inkSoft: _steppedInk(ink, ground, floor),
+      inkFaint: _steppedInk(ink, ground, _minContrastNonText),
+    );
+  }
+
+  /// The least veil that keeps [mark] at [floor] over its worst frame.
+  ///
+  /// Binary search rather than a closed form because relative luminance is
+  /// gamma-encoded — there is no linear solution to invert. Monotonic in the
+  /// veil (at 1 the ground *is* the field, which the palette already proves),
+  /// so bisection converges on the smallest sufficient value; twelve steps
+  /// resolve it to well under a thousandth, far finer than the eye or the
+  /// compositor.
+  double _veilFor(Color mark, double floor) {
+    if (contrastRatio(mark, field) < floor) return 1;
+    var low = 0.0;
+    var high = 1.0;
+    for (var i = 0; i < 12; i++) {
+      final middle = (low + high) / 2;
+      if (contrastRatio(mark, _groundAt(mark, middle)) >= floor) {
+        high = middle;
+      } else {
+        low = middle;
+      }
+    }
+    return high;
+  }
+
+  /// The composite [mark] is worst off against: [field] at [veil] laid over
+  /// the extreme the mark itself sits at.
+  Color _groundAt(Color mark, double veil) => Color.lerp(
+    relativeLuminance(mark) > 0.5 ? _worstLight : _worstDark,
+    field,
+    veil,
+  )!;
+
+  /// The two extremes a frame can be. Pure, unlike [_inkDark], because a
+  /// video really can contain both — this is a bound on the content, not a
+  /// colour this app paints.
+  static const _worstDark = Color(0xFF000000);
+  static const _worstLight = Color(0xFFFFFFFF);
+
   /// The palette halfway between two records.
   ///
   /// The interesting part is that [ink] is **not** interpolated. Black to white
@@ -296,6 +419,27 @@ class PosterPalette {
   /// move with the reinforced setting for the same reason a hairline does not
   /// become a border — it is a boundary, not a message.
   static const _minContrastNonText = 3.0;
+
+  /// WCAG's large-text floor, and the one [backdropVeil] holds to.
+  ///
+  /// Not a relaxation of [_minContrast] but a different, correctly applied
+  /// threshold: WCAG sets 3:1 for text at 24px, or 18.66px bold, and every
+  /// mark that lands on a moving cover is past that line — the title is set
+  /// at display size, and the transport glyphs and timestamps around it are
+  /// large bold forms rather than body copy. Holding those to the body floor
+  /// measured the wrong standard against them, and the veil it produced hid
+  /// almost the whole canvas: a mean of 0.88 across the palette space, with
+  /// some fields going fully opaque and showing no video at all.
+  ///
+  /// The body floor still governs everything painted on a flat field, which
+  /// is every other surface in the app and every part of this one that is
+  /// not over a backdrop. This is narrower than that on purpose.
+  static const _minContrastLargeText = 3.0;
+
+  /// The same, reinforced. WCAG's AAA threshold for large text, which is the
+  /// step up from AA large in the same way [_minContrastHighContrast] is the
+  /// step up from [_minContrast] for body copy.
+  static const _minContrastLargeTextHighContrast = 4.5;
 
   /// A field of this hue that its own ink can actually be read on.
   ///

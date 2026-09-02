@@ -154,7 +154,14 @@ class _PosterEnvironmentState extends State<PosterEnvironment>
       duration: AppMotion.of(context, AppMotion.expressive),
       curve: AppMotion.curve,
       builder: (context, t, child) {
-        final resolved = PosterPalette.lerp(paletteFrom, palette, t);
+        // Re-derived for the veiled ground when something is moving behind
+        // the type, and the plain interpolation otherwise. See
+        // [PosterPalette.overBackdrop] for what actually changes: the field
+        // and the primary ink do not, only the two quieter roles that were
+        // measured against a flat field they no longer sit on.
+        final resolved = widget.backdrop == null
+            ? PosterPalette.lerp(paletteFrom, palette, t)
+            : PosterPalette.lerp(paletteFrom, palette, t).overBackdrop();
         return _Environment(
           palette: resolved,
           artworkPath: widget.artworkPath,
@@ -199,27 +206,30 @@ class _Environment extends StatelessWidget {
   /// between here and full opacity moved.
   static const _scrimTop = 0.28;
 
-  /// How much field the scrim still lays down over a [backdrop] at its
-  /// strongest, instead of the solid [PosterPalette.field] it closes to when
-  /// there is no moving cover.
+  /// The palette to paint with, and how much field to hold over a [backdrop].
   ///
-  /// Without this the scrim reached alpha 1 by [opaqueFrom] and a canvas was
-  /// only ever visible in the top half of the page — the record sat in
-  /// motion and everything below it was a flat colour. A moving cover the
-  /// page hides most of is not worth the round trip that fetched it.
+  /// Both come from [PosterPalette] rather than from a constant here, and
+  /// that is the whole point. A fixed veil is wrong on nearly every record:
+  /// too thin on a pale field, where the ink runs out of contrast long
+  /// before the video stops showing through, and too thick on a dark one,
+  /// where it hides a canvas the palette had the headroom to show. It also
+  /// cannot hear somebody asking their system for high contrast.
   ///
-  /// It is a veil rather than nothing at all because the type has to survive
-  /// it. [PosterPalette] derives ink and field together from the cover, and
-  /// that contrast is computed against the field — so the ink is legible on
-  /// *this* colour, and on arbitrary video it is legible on nothing in
-  /// particular. Holding most of the field in place keeps the ground the
-  /// palette was resolved for and lets the motion read through it.
+  /// [PosterPalette.backdropVeil] answers the first question against the
+  /// worst frame a video could produce, and [PosterPalette.overBackdrop]
+  /// answers the second — the quieter ink roles are re-derived for the veiled
+  /// ground rather than for the flat field they were measured against, which
+  /// is what stops a timestamp fading out while the title beside it holds.
   ///
-  /// One number, deliberately, rather than a per-caller knob: this is the
-  /// point where "you can see the canvas" and "you can read the title" are
-  /// traded off against each other, and it should be answered the same way
-  /// everywhere the environment is used.
-  static const _backdropVeil = 0.58;
+  /// With no backdrop this is solid field and the palette untouched, exactly
+  /// as before. The palette half is applied one layer up, in
+  /// [_PosterEnvironmentState.build], because that is where the surface and
+  /// the default text style are built — [PosterPalette.overBackdrop] leaves
+  /// [PosterPalette.field] and [PosterPalette.ink] alone, so both layers
+  /// agree on the veil whichever of the two they were handed.
+  Color get _scrimEnd => backdrop == null
+      ? palette.field
+      : palette.field.withValues(alpha: palette.backdropVeil);
 
   @override
   Widget build(BuildContext context) {
@@ -282,11 +292,9 @@ class _Environment extends StatelessWidget {
             decoration: BoxDecoration(
               gradient: PosterFalloff.vertical(
                 palette.field.withValues(alpha: _scrimTop),
-                // Solid field when the still is all there is, a veil when
-                // something is moving under it — see [_backdropVeil].
-                backdrop == null
-                    ? palette.field
-                    : palette.field.withValues(alpha: _backdropVeil),
+                // Solid field when the still is all there is, a
+                // contrast-derived veil when something is moving under it.
+                _scrimEnd,
                 endsAt: opaqueFrom,
               ),
             ),
