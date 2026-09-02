@@ -6,6 +6,7 @@
 
 #include <cctype>
 #include <cstdlib>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -84,6 +85,9 @@ std::wstring FilePathForKey(const std::string& key) {
 
 bool ProtectBytes(const std::vector<BYTE>& plaintext,
                    std::vector<BYTE>* ciphertext) {
+  if (plaintext.size() > (std::numeric_limits<DWORD>::max)()) {
+    return false;
+  }
   DATA_BLOB in{};
   in.pbData = const_cast<BYTE*>(plaintext.data());
   in.cbData = static_cast<DWORD>(plaintext.size());
@@ -105,6 +109,9 @@ bool ProtectBytes(const std::vector<BYTE>& plaintext,
 
 bool UnprotectBytes(const std::vector<BYTE>& ciphertext,
                      std::vector<BYTE>* plaintext) {
+  if (ciphertext.size() > (std::numeric_limits<DWORD>::max)()) {
+    return false;
+  }
   DATA_BLOB in{};
   in.pbData = const_cast<BYTE*>(ciphertext.data());
   in.cbData = static_cast<DWORD>(ciphertext.size());
@@ -131,32 +138,53 @@ bool ReadFileBytes(const std::wstring& path, std::vector<BYTE>* data) {
     ::CloseHandle(handle);
     return false;
   }
+  if (size.QuadPart < 0 ||
+      static_cast<unsigned long long>(size.QuadPart) >
+          (std::numeric_limits<DWORD>::max)()) {
+    ::CloseHandle(handle);
+    return false;
+  }
   data->resize(static_cast<size_t>(size.QuadPart));
 
-  DWORD read = 0;
-  const BOOL ok = data->empty()
-                      ? TRUE
-                      : ::ReadFile(handle, data->data(),
-                                   static_cast<DWORD>(data->size()), &read,
-                                   nullptr);
+  size_t offset = 0;
+  BOOL ok = TRUE;
+  while (offset < data->size()) {
+    DWORD transferred = 0;
+    ok = ::ReadFile(handle, data->data() + offset,
+                    static_cast<DWORD>(data->size() - offset), &transferred,
+                    nullptr);
+    if (!ok || transferred == 0) {
+      break;
+    }
+    offset += transferred;
+  }
   ::CloseHandle(handle);
-  return ok && (data->empty() || read == data->size());
+  return ok && offset == data->size();
 }
 
 bool WriteFileBytes(const std::wstring& path, const std::vector<BYTE>& data) {
+  if (data.size() > (std::numeric_limits<DWORD>::max)()) {
+    return false;
+  }
   HANDLE handle =
       ::CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                     FILE_ATTRIBUTE_NORMAL, nullptr);
   if (handle == INVALID_HANDLE_VALUE) return false;
 
-  DWORD written = 0;
-  const BOOL ok = data.empty()
-                      ? TRUE
-                      : ::WriteFile(handle, data.data(),
-                                    static_cast<DWORD>(data.size()), &written,
-                                    nullptr);
+  size_t offset = 0;
+  BOOL ok = TRUE;
+  while (offset < data.size()) {
+    DWORD transferred = 0;
+    ok = ::WriteFile(handle, data.data() + offset,
+                     static_cast<DWORD>(data.size() - offset), &transferred,
+                     nullptr);
+    if (!ok || transferred == 0) {
+      break;
+    }
+    offset += transferred;
+  }
   ::CloseHandle(handle);
-  return ok && (data.empty() || written == data.size());
+  return ok && offset == data.size();
 }
 
 // Deleting a key that was never written is not a failure -- SecretsBridge.kt
@@ -223,6 +251,10 @@ void HandleMethodCall(
 
   if (call.method_name() == "write") {
     std::string value;
+    if (args == nullptr) {
+      result->Error("bad_arguments", "write wants a map");
+      return;
+    }
     const auto it = args->find(flutter::EncodableValue("value"));
     if (it != args->end()) {
       if (const auto* value_str = std::get_if<std::string>(&it->second)) {

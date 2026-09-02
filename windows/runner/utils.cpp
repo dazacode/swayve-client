@@ -10,10 +10,10 @@
 void CreateAndAttachConsole() {
   if (::AllocConsole()) {
     FILE *unused;
-    if (freopen_s(&unused, "CONOUT$", "w", stdout)) {
+    if (_wfreopen_s(&unused, L"CONOUT$", L"w", stdout)) {
       _dup2(_fileno(stdout), 1);
     }
-    if (freopen_s(&unused, "CONOUT$", "w", stderr)) {
+    if (_wfreopen_s(&unused, L"CONOUT$", L"w", stderr)) {
       _dup2(_fileno(stdout), 2);
     }
     std::ios::sync_with_stdio();
@@ -72,9 +72,9 @@ bool EnableSoftwareRenderingIfNeeded() {
   // nominally succeed and still produce solid-colour fills with no text,
   // icons or images, rather than an error ANGLE's own hardware/WARP
   // fallback would catch.
-  ::SetEnvironmentVariableA("FLUTTER_ENGINE_SWITCHES", "1");
-  ::SetEnvironmentVariableA("FLUTTER_ENGINE_SWITCH_1",
-                            "enable-software-rendering=true");
+  ::SetEnvironmentVariableW(L"FLUTTER_ENGINE_SWITCHES", L"1");
+  ::SetEnvironmentVariableW(L"FLUTTER_ENGINE_SWITCH_1",
+                             L"enable-software-rendering=true");
   ::OutputDebugStringW(
       L"Swayve: forcing software rendering (remote session or override)\n");
   return true;
