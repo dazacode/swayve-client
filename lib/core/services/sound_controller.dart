@@ -31,9 +31,9 @@ class SoundController extends ChangeNotifier {
     required AppDatabase database,
     PlayerController? player,
     SoundBridge bridge = const SoundBridge(),
-  })  : _db = database,
-        _player = player,
-        _bridge = bridge {
+  }) : _db = database,
+       _player = player,
+       _bridge = bridge {
     _restore();
     _player?.addListener(_onPlayerChanged);
   }
@@ -186,10 +186,10 @@ class SoundController extends ChangeNotifier {
 
   /// The full journey from file to ear, for the quality card.
   SignalPath get signalPath => SignalPath(
-        spec: _nowPlayingSpec ?? AudioSpec.unknown,
-        output: _route.kind,
-        sourceSpec: _nowPlayingSource,
-      );
+    spec: _nowPlayingSpec ?? AudioSpec.unknown,
+    output: _route.kind,
+    sourceSpec: _nowPlayingSource,
+  );
 
   /// True when the output is running at the rate the file was recorded at, so
   /// nothing is being resampled on the way out.
@@ -226,10 +226,10 @@ class SoundController extends ChangeNotifier {
   /// fallback for platforms this app has no native implementation for yet.
   Future<void> _listenForRouteChanges() async {
     _routeSubscription = _bridge.routeChanges().listen(
-          (route) => _onRoute(route),
-          onError: (Object error) =>
-              debugPrint('Sound: native route stream failed ($error)'),
-        );
+      (route) => _onRoute(route),
+      onError: (Object error) =>
+          debugPrint('Sound: native route stream failed ($error)'),
+    );
 
     if (await _bridge.currentRoute() != null) return;
 
@@ -257,7 +257,10 @@ class SoundController extends ChangeNotifier {
     if (Platform.isIOS || Platform.isAndroid) {
       try {
         final session = await AudioSession.instance;
-        _onDevices(await session.getDevices(includeInputs: false), apply: false);
+        _onDevices(
+          await session.getDevices(includeInputs: false),
+          apply: false,
+        );
       } catch (_) {
         // Leave the route unknown; the chain then stays flat by default.
       }
@@ -271,10 +274,8 @@ class SoundController extends ChangeNotifier {
     // Several outputs can be listed at once — the built-in speaker is always
     // there. Anything the listener deliberately connected wins over it.
     final chosen = outputs.firstWhere(
-      (device) => classifyOutput(
-            typeHint: device.type.name,
-            name: device.name,
-          ) !=
+      (device) =>
+          classifyOutput(typeHint: device.type.name, name: device.name) !=
           OutputKind.speaker,
       orElse: () => outputs.first,
     );
@@ -374,10 +375,10 @@ class SoundController extends ChangeNotifier {
 
   /// Moves one band, and re-derives the headroom the new shape needs.
   Future<void> setBandGain(int index, double gainDb) => _store(
-        storedChain.copyWith(
-          curve: storedChain.curve.withGain(index, gainDb).withAutoPreamp(),
-        ),
-      );
+    storedChain.copyWith(
+      curve: storedChain.curve.withGain(index, gainDb).withAutoPreamp(),
+    ),
+  );
 
   Future<void> selectPreset(String id) async {
     _db.setSetting(SettingKeys.soundPreset, id);
@@ -527,10 +528,14 @@ class SoundController extends ChangeNotifier {
   void _restore() {
     _enabled = _db.getBoolSetting(SettingKeys.soundEnabled);
     _adaptive = _db.getBoolSetting(SettingKeys.soundAdaptive, fallback: true);
-    _matchSampleRate =
-        _db.getBoolSetting(SettingKeys.soundMatchSampleRate, fallback: true);
-    _pauseOnUnplug =
-        _db.getBoolSetting(SettingKeys.soundPauseOnUnplug, fallback: true);
+    _matchSampleRate = _db.getBoolSetting(
+      SettingKeys.soundMatchSampleRate,
+      fallback: true,
+    );
+    _pauseOnUnplug = _db.getBoolSetting(
+      SettingKeys.soundPauseOnUnplug,
+      fallback: true,
+    );
     _tuned = _db.getBoolSetting(SettingKeys.soundTuned);
     _launchSound = _db.getBoolSetting(SettingKeys.launchSound, fallback: true);
     _visualizerStyleIndex = _db.getIntSetting(SettingKeys.soundVisualizerStyle);
@@ -541,8 +546,12 @@ class SoundController extends ChangeNotifier {
       // rather than quietly reverting to flat — and `SoundChain.decode` already
       // knows how to read a bare curve, so the fallback is one lookup.
       final stored =
-          SoundChain.decode(_db.getSetting(SettingKeys.soundChainFor(kind.name))) ??
-              SoundChain.decode(_db.getSetting(SettingKeys.soundCurveFor(kind.name)));
+          SoundChain.decode(
+            _db.getSetting(SettingKeys.soundChainFor(kind.name)),
+          ) ??
+          SoundChain.decode(
+            _db.getSetting(SettingKeys.soundCurveFor(kind.name)),
+          );
       if (stored != null) _chains[kind] = stored;
     }
   }

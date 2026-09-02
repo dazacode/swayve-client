@@ -185,7 +185,10 @@ class _WatchStageState extends State<WatchStage> {
                 // away somewhere else — and this app has no business pretending
                 // otherwise once it has been told exactly that.
                 onOpen: () => unawaited(
-                  openExternalUrl(widget.controller.embed.uri, context: context),
+                  openExternalUrl(
+                    widget.controller.embed.uri,
+                    context: context,
+                  ),
                 ),
                 onBack: widget.onBackToRecord,
               ),
@@ -313,20 +316,20 @@ class _Scrim extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => IgnorePointer(
-        child: Container(
-          height: 180,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: _fromTop ? Alignment.topCenter : Alignment.bottomCenter,
-              end: _fromTop ? Alignment.bottomCenter : Alignment.topCenter,
-              colors: <Color>[
-                Colors.black.withValues(alpha: 0.72),
-                Colors.black.withValues(alpha: 0),
-              ],
-            ),
-          ),
+    child: Container(
+      height: 180,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: _fromTop ? Alignment.topCenter : Alignment.bottomCenter,
+          end: _fromTop ? Alignment.bottomCenter : Alignment.topCenter,
+          colors: <Color>[
+            Colors.black.withValues(alpha: 0.72),
+            Colors.black.withValues(alpha: 0),
+          ],
         ),
-      );
+      ),
+    ),
+  );
 }
 
 class _TopBar extends StatelessWidget {
@@ -560,15 +563,18 @@ class _Scrubber extends StatelessWidget {
         final width = constraints.maxWidth;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onHorizontalDragStart:
-              enabled ? (d) => onDragStart(_at(d.localPosition.dx, width)) : null,
-          onHorizontalDragUpdate:
-              enabled ? (d) => onDragUpdate(_at(d.localPosition.dx, width)) : null,
+          onHorizontalDragStart: enabled
+              ? (d) => onDragStart(_at(d.localPosition.dx, width))
+              : null,
+          onHorizontalDragUpdate: enabled
+              ? (d) => onDragUpdate(_at(d.localPosition.dx, width))
+              : null,
           onHorizontalDragEnd: enabled
               ? (_) => onDragEnd(_at(progress * width, width))
               : null,
-          onTapDown:
-              enabled ? (d) => onDragEnd(_at(d.localPosition.dx, width)) : null,
+          onTapDown: enabled
+              ? (d) => onDragEnd(_at(d.localPosition.dx, width))
+              : null,
           child: SizedBox(
             height: _reach,
             child: Center(
@@ -603,14 +609,14 @@ class _Time extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text(
-        '$leading${formatDuration(value)}',
-        style: AppType.caption.copyWith(
-          color: Colors.white.withValues(alpha: 0.72),
-          // Figures that do not shuffle as the seconds tick. The one place in
-          // the app where a proportional digit would be visible as movement.
-          fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
-        ),
-      );
+    '$leading${formatDuration(value)}',
+    style: AppType.caption.copyWith(
+      color: Colors.white.withValues(alpha: 0.72),
+      // Figures that do not shuffle as the seconds tick. The one place in
+      // the app where a proportional digit would be visible as movement.
+      fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+    ),
+  );
 }
 
 /// The one filled circle on the screen, as everywhere else in the app.

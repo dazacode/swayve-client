@@ -130,39 +130,41 @@ void main() {
     expect(loaded.dateAdded.millisecondsSinceEpoch, 1000);
   });
 
-  test('sourceUrl round-trips, and a later upsert with none does not erase it',
-      () {
-    db.upsertTrack(
-      Track(
-        id: 't1',
-        hash: 'hash-1',
-        title: 'Song',
-        artist: 'Artist',
-        albumArtist: 'Artist',
-        album: 'Album',
-        duration: const Duration(minutes: 3),
-        format: 'mp3',
-        fileSize: 4096,
-        dateAdded: DateTime.fromMillisecondsSinceEpoch(1000),
-        lastModified: DateTime.fromMillisecondsSinceEpoch(2000),
-        sourceUrl: 'https://soundcloud.com/artist/song',
-      ),
-    );
-    expect(
-      db.trackById('t1')!.sourceUrl,
-      'https://soundcloud.com/artist/song',
-    );
+  test(
+    'sourceUrl round-trips, and a later upsert with none does not erase it',
+    () {
+      db.upsertTrack(
+        Track(
+          id: 't1',
+          hash: 'hash-1',
+          title: 'Song',
+          artist: 'Artist',
+          albumArtist: 'Artist',
+          album: 'Album',
+          duration: const Duration(minutes: 3),
+          format: 'mp3',
+          fileSize: 4096,
+          dateAdded: DateTime.fromMillisecondsSinceEpoch(1000),
+          lastModified: DateTime.fromMillisecondsSinceEpoch(2000),
+          sourceUrl: 'https://soundcloud.com/artist/song',
+        ),
+      );
+      expect(
+        db.trackById('t1')!.sourceUrl,
+        'https://soundcloud.com/artist/song',
+      );
 
-    // A play being registered, or any other caller that rebuilds this row
-    // without asking the plugin again, must not scrub a link that was
-    // already learned — the same COALESCE contract `media_id`/`album_id`
-    // already carry.
-    db.upsertTrack(_track(title: 'Song'));
-    expect(
-      db.trackById('t1')!.sourceUrl,
-      'https://soundcloud.com/artist/song',
-    );
-  });
+      // A play being registered, or any other caller that rebuilds this row
+      // without asking the plugin again, must not scrub a link that was
+      // already learned — the same COALESCE contract `media_id`/`album_id`
+      // already carry.
+      db.upsertTrack(_track(title: 'Song'));
+      expect(
+        db.trackById('t1')!.sourceUrl,
+        'https://soundcloud.com/artist/song',
+      );
+    },
+  );
 
   test('an upsert that credits nobody keeps the credit already stored', () {
     db.upsertTrack(_track(artist: 'Aster Vale', album: 'Longshore'));
@@ -397,6 +399,26 @@ void main() {
       );
       expect(reopened.trackById('old-1')!.spec.bitDepth, 16);
     });
+
+    test('repairs a current-version database missing a column it declares', () {
+      AppDatabase.open(path).dispose();
+
+      // A database stamped by a build that reached the current version by a
+      // different route: it claims the version, and is missing a column that
+      // version's schema declares. Two feature branches that both landed on
+      // one version number is how this happens in practice.
+      final damaged = sqlite3.open(path);
+      damaged
+        ..execute('ALTER TABLE tracks DROP COLUMN can_seed_radio')
+        ..execute('PRAGMA user_version = 23')
+        ..close();
+
+      final repaired = AppDatabase.open(path);
+      addTearDown(repaired.dispose);
+
+      repaired.upsertTrack(_track());
+      expect(repaired.trackById('t1')!.canSeedRadio, isFalse);
+    });
   });
 
   /// What merging folders that grew up apart actually produces.
@@ -404,8 +426,7 @@ void main() {
     test('files sharing bytes are grouped, and singletons are left out', () {
       db
         ..upsertTrack(_track(id: 'a', hash: 'same', sourcePath: r'D:\1.mp3'))
-        ..upsertTrack(
-            _track(id: 'b', hash: 'same', sourcePath: r'C:\dl\1.mp3'))
+        ..upsertTrack(_track(id: 'b', hash: 'same', sourcePath: r'C:\dl\1.mp3'))
         ..upsertTrack(_track(id: 'c', hash: 'lonely', sourcePath: r'D:\2.mp3'));
 
       final groups = db.tracksByDuplicateHash();
@@ -416,9 +437,7 @@ void main() {
 
     test('three copies of one song come back as one group of three', () {
       for (final id in ['a', 'b', 'c']) {
-        db.upsertTrack(
-          _track(id: id, hash: 'same', sourcePath: 'D:\\$id.mp3'),
-        );
+        db.upsertTrack(_track(id: id, hash: 'same', sourcePath: 'D:\\$id.mp3'));
       }
 
       expect(db.tracksByDuplicateHash()['same'], hasLength(3));
@@ -434,7 +453,9 @@ void main() {
 
     test('removing a quarantined copy leaves the surviving one alone', () {
       db
-        ..upsertTrack(_track(id: 'a', hash: 'same', sourcePath: r'D:\keep.flac'))
+        ..upsertTrack(
+          _track(id: 'a', hash: 'same', sourcePath: r'D:\keep.flac'),
+        )
         ..upsertTrack(_track(id: 'b', hash: 'same', sourcePath: r'C:\bin.mp3'))
         // The correction and the heart are keyed by content hash, and the
         // whole reason the copy went is that these exact bytes are still in

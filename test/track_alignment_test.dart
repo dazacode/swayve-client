@@ -21,36 +21,34 @@ void main() {
     required Duration duration,
     int? trackNumber,
     int? discNumber,
-  }) =>
-      Track(
-        id: id,
-        hash: 'h$id',
-        title: title,
-        artist: 'The Band',
-        albumArtist: 'The Band',
-        album: 'The Record',
-        trackNumber: trackNumber,
-        discNumber: discNumber,
-        duration: duration,
-        format: 'flac',
-        fileSize: 4096,
-        dateAdded: DateTime(2026),
-        lastModified: DateTime(2026),
-      );
+  }) => Track(
+    id: id,
+    hash: 'h$id',
+    title: title,
+    artist: 'The Band',
+    albumArtist: 'The Band',
+    album: 'The Record',
+    trackNumber: trackNumber,
+    discNumber: discNumber,
+    duration: duration,
+    format: 'flac',
+    fileSize: 4096,
+    dateAdded: DateTime(2026),
+    lastModified: DateTime(2026),
+  );
 
   ReleaseTrack song(
     int position,
     String title, {
     Duration? length,
     int? discNumber,
-  }) =>
-      ReleaseTrack(
-        position: position,
-        title: title,
-        artist: 'The Band',
-        discNumber: discNumber,
-        lengthMs: length?.inMilliseconds,
-      );
+  }) => ReleaseTrack(
+    position: position,
+    title: title,
+    artist: 'The Band',
+    discNumber: discNumber,
+    lengthMs: length?.inMilliseconds,
+  );
 
   group('the file decides, not its position', () {
     test('files in the wrong order are matched by length', () {
@@ -99,8 +97,11 @@ void main() {
       expect(titleFor(result, 'd'), 'Four');
       expect(titleFor(result, 'e'), 'Five');
       expect(result.unmatchedReleaseTracks.single.title, 'Three');
-      expect(result.confidence, AlignmentConfidence.unsure,
-          reason: 'a song on the release with no file here is worth saying');
+      expect(
+        result.confidence,
+        AlignmentConfidence.unsure,
+        reason: 'a song on the release with no file here is worth saying',
+      );
       expect(result.summary, contains('no file'));
     });
 
@@ -124,8 +125,11 @@ void main() {
     test('a file belonging to no song on this release keeps its title', () {
       final ours = [
         file('a', title: 'x', duration: const Duration(seconds: 100)),
-        file('stray', title: 'Something Else',
-            duration: const Duration(seconds: 999)),
+        file(
+          'stray',
+          title: 'Something Else',
+          duration: const Duration(seconds: 999),
+        ),
       ];
       final theirs = [song(1, 'One', length: const Duration(seconds: 100))];
 
@@ -170,7 +174,11 @@ void main() {
       // MusicBrainz does not always know how long a song is. When our own
       // titles are real, they are worth something.
       final ours = [
-        file('a', title: 'The Long One', duration: const Duration(seconds: 331)),
+        file(
+          'a',
+          title: 'The Long One',
+          duration: const Duration(seconds: 331),
+        ),
         file('b', title: 'Opener', duration: const Duration(seconds: 125)),
       ];
       final theirs = [song(1, 'Opener'), song(2, 'The Long One')];
@@ -178,8 +186,11 @@ void main() {
       final result = alignTracks(ours, theirs);
       expect(titleFor(result, 'a'), 'The Long One');
       expect(titleFor(result, 'b'), 'Opener');
-      expect(result.confidence, AlignmentConfidence.likely,
-          reason: 'matched, but on titles rather than on the audio');
+      expect(
+        result.confidence,
+        AlignmentConfidence.likely,
+        reason: 'matched, but on titles rather than on the audio',
+      );
     });
 
     test('filenames are not titles and contribute nothing', () {
@@ -204,12 +215,24 @@ void main() {
       // positions the release lists, with no gaps and no repeats. That is a
       // claim about the record rather than a guess about a file.
       final ours = [
-        file('a', title: '01_track01',
-            duration: const Duration(minutes: 4), trackNumber: 1),
-        file('b', title: '02_track02',
-            duration: const Duration(minutes: 4), trackNumber: 2),
-        file('c', title: '03_track03',
-            duration: const Duration(minutes: 4), trackNumber: 3),
+        file(
+          'a',
+          title: '01_track01',
+          duration: const Duration(minutes: 4),
+          trackNumber: 1,
+        ),
+        file(
+          'b',
+          title: '02_track02',
+          duration: const Duration(minutes: 4),
+          trackNumber: 2,
+        ),
+        file(
+          'c',
+          title: '03_track03',
+          duration: const Duration(minutes: 4),
+          trackNumber: 3,
+        ),
       ];
       final theirs = [song(1, 'One'), song(2, 'Two'), song(3, 'Three')];
 
@@ -223,12 +246,24 @@ void main() {
       // 1, 2, 4 against a five-track release. The old code sorted these and
       // paired by index, which put song three's name on file four.
       final ours = [
-        file('a', title: 'x',
-            duration: const Duration(minutes: 4), trackNumber: 1),
-        file('b', title: 'x',
-            duration: const Duration(minutes: 4), trackNumber: 2),
-        file('c', title: 'x',
-            duration: const Duration(minutes: 4), trackNumber: 4),
+        file(
+          'a',
+          title: 'x',
+          duration: const Duration(minutes: 4),
+          trackNumber: 1,
+        ),
+        file(
+          'b',
+          title: 'x',
+          duration: const Duration(minutes: 4),
+          trackNumber: 2,
+        ),
+        file(
+          'c',
+          title: 'x',
+          duration: const Duration(minutes: 4),
+          trackNumber: 4,
+        ),
       ];
       final theirs = [
         song(1, 'One'),
@@ -239,8 +274,11 @@ void main() {
       ];
 
       final result = alignTracks(ours, theirs);
-      expect(result.matchedCount, 0,
-          reason: 'an incomplete numbering proves nothing about the record');
+      expect(
+        result.matchedCount,
+        0,
+        reason: 'an incomplete numbering proves nothing about the record',
+      );
       expect(result.confidence, AlignmentConfidence.unsure);
     });
 
@@ -274,9 +312,13 @@ void main() {
 
       expect(result.usedFallbackOrder, isTrue);
       expect(result.confidence, AlignmentConfidence.unsure);
-      expect(result.isTrustworthy, isFalse,
-          reason: 'this is the old behaviour, and it is now the thing that '
-              'has to be asked about rather than the default');
+      expect(
+        result.isTrustworthy,
+        isFalse,
+        reason:
+            'this is the old behaviour, and it is now the thing that '
+            'has to be asked about rather than the default',
+      );
       expect(result.summary, contains('guess'));
     });
 

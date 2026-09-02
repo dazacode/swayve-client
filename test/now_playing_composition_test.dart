@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:music_sync/core/audio/level_envelope.dart';
 import 'package:music_sync/core/database/app_database.dart';
 import 'package:music_sync/core/models/track.dart';
+import 'package:music_sync/core/plugins/plugin_catalog.dart';
+import 'package:music_sync/core/plugins/plugin_manager.dart';
 import 'package:music_sync/core/services/app_paths.dart';
 import 'package:music_sync/core/services/app_role.dart';
 import 'package:music_sync/core/services/device_identity.dart';
@@ -51,6 +53,8 @@ void main() {
   late PlayerController player;
   late MobileController mobile;
   late SoundController sound;
+  late PluginManager plugins;
+  late PluginCatalog catalog;
 
   Track song(String id, {required String title, bool offline = true}) => Track(
     id: id,
@@ -96,9 +100,22 @@ void main() {
     // Not `init()`-ed: nothing here touches a platform channel, so this stays
     // at `SoundEngineInfo.none`.
     sound = SoundController(database: db);
+    // Nothing here installs a plugin, so this catalogue answers "no visuals
+    // source" to everything. It is provided all the same because the screen
+    // asks it whether a moving cover is worth fetching — see
+    // `wantsMotionVisuals` — on every platform that has a player for one,
+    // which now includes the Windows these tests run on.
+    plugins = PluginManager(database: db, paths: paths);
+    catalog = PluginCatalog(
+      plugins: plugins,
+      database: db,
+      library: library,
+      paths: paths,
+    );
   });
 
   tearDown(() {
+    catalog.dispose();
     player.dispose();
     sound.dispose();
     db.dispose();
@@ -117,6 +134,7 @@ void main() {
       ChangeNotifierProvider<PlayerController>.value(value: player),
       ChangeNotifierProvider<MobileController>.value(value: mobile),
       ChangeNotifierProvider<SoundController>.value(value: sound),
+      ChangeNotifierProvider<PluginCatalog>.value(value: catalog),
       ChangeNotifierProvider<LevelEnvelope>(
         create: (_) => LevelEnvelope(sound: sound),
       ),
@@ -151,7 +169,8 @@ void main() {
       expect(
         control('Shuffle off'),
         findsNothing,
-        reason: 'Shuffle is a statement about the queue, not about this song. '
+        reason:
+            'Shuffle is a statement about the queue, not about this song. '
             'It lives in the queue sheet, which is the list it reorders.',
       );
       expect(control('Repeat off'), findsNothing);
@@ -161,13 +180,16 @@ void main() {
       await open(tester, [onDevice]);
 
       double glyph(String label) => tester
-          .widget<Icon>(find.descendant(of: control(label), matching: find.byType(Icon)))
+          .widget<Icon>(
+            find.descendant(of: control(label), matching: find.byType(Icon)),
+          )
           .size!;
 
       expect(
         glyph('Play'),
         greaterThan(glyph('Previous')),
-        reason: 'There is no filled circle on a poster — an accent on a '
+        reason:
+            'There is no filled circle on a poster — an accent on a '
             'saturated field is either invisible or a second competing hue — '
             'so scale is the only thing carrying which of the three is the '
             'one you reach for.',
@@ -181,7 +203,8 @@ void main() {
       expect(
         control('Close'),
         findsOneWidget,
-        reason: 'The grabber closes on a tap. The route is only a real sheet '
+        reason:
+            'The grabber closes on a tap. The route is only a real sheet '
             'on Apple platforms, and a drag is not a gesture a screen reader '
             'can perform on somebody\'s behalf — so without this there is no '
             'way out of the player at all on Android and the desktops.',
@@ -189,13 +212,15 @@ void main() {
       expect(
         find.textContaining('PLAYING FROM'),
         findsNothing,
-        reason: 'The running head is gone. Its five controls are all still '
+        reason:
+            'The running head is gone. Its five controls are all still '
             'reachable; the band they sat in is not.',
       );
     });
 
-    testWidgets('the foot of the page is the three other places to go',
-        (tester) async {
+    testWidgets('the foot of the page is the three other places to go', (
+      tester,
+    ) async {
       await open(tester, [onDevice]);
 
       expect(control('Show lyrics'), findsOneWidget);
@@ -206,15 +231,17 @@ void main() {
       expect(
         control('Sleep timer'),
         findsNothing,
-        reason: 'The sleep timer moved into the overflow, where the row states '
+        reason:
+            'The sleep timer moved into the overflow, where the row states '
             'how long is left on it.',
       );
     });
   });
 
   group('the spread is the same composition', () {
-    testWidgets('a phone turned sideways still carries every band',
-        (tester) async {
+    testWidgets('a phone turned sideways still carries every band', (
+      tester,
+    ) async {
       await player.playAll([onDevice, streamed]);
       // A large phone in landscape, which is the tightest window the wide
       // composition is ever asked to fit — and the one it compresses its whole
@@ -238,14 +265,16 @@ void main() {
       expect(
         find.text('Nightdrive'),
         findsOneWidget,
-        reason: 'Two compositions, one cast. The spread rearranges the bands; '
+        reason:
+            'Two compositions, one cast. The spread rearranges the bands; '
             'it does not choose a smaller set of them.',
       );
 
       expect(
         tester.takeException(),
         isNull,
-        reason: 'A phone in landscape is the shortest window this ever gets, '
+        reason:
+            'A phone in landscape is the shortest window this ever gets, '
             'and an overflow here is the failure the compact squeeze exists '
             'to prevent.',
       );
@@ -263,13 +292,15 @@ void main() {
       expect(
         library.isLikedHash(onDevice.hash),
         isTrue,
-        reason: 'A like belongs to the recording. Moving the heart out of the '
+        reason:
+            'A like belongs to the recording. Moving the heart out of the '
             'footer changed where it is drawn and nothing about what it does.',
       );
     });
 
-    testWidgets('the overflow carries the visualiser and the sleep timer',
-        (tester) async {
+    testWidgets('the overflow carries the visualiser and the sleep timer', (
+      tester,
+    ) async {
       await open(tester, [onDevice]);
 
       await tester.tap(control('More actions'));
@@ -278,7 +309,8 @@ void main() {
       expect(
         find.text('Sleep timer'),
         findsOneWidget,
-        reason: 'It had a permanent glyph in the footer. Subtracting the glyph '
+        reason:
+            'It had a permanent glyph in the footer. Subtracting the glyph '
             'is only allowed because this row exists.',
       );
       expect(
@@ -294,8 +326,9 @@ void main() {
       expect(find.text('Watch the music video'), findsNothing);
     });
 
-    testWidgets('the queue sheet is where shuffle and repeat went',
-        (tester) async {
+    testWidgets('the queue sheet is where shuffle and repeat went', (
+      tester,
+    ) async {
       await open(tester, [onDevice, streamed]);
 
       await tester.tap(control('Up next'));
@@ -309,7 +342,8 @@ void main() {
       expect(
         player.shuffle,
         isTrue,
-        reason: 'Two glyphs stopped being drawn twice. Neither stopped '
+        reason:
+            'Two glyphs stopped being drawn twice. Neither stopped '
             'working.',
       );
     });
@@ -337,13 +371,15 @@ void main() {
       expect(
         find.byType(CircularProgressIndicator),
         findsOneWidget,
-        reason: 'Otherwise this test passes by never having drawn the thing '
+        reason:
+            'Otherwise this test passes by never having drawn the thing '
             'it is about.',
       );
       expect(
         transportRect(tester),
         resting,
-        reason: 'The ring is drawn inside the box the glyph occupies rather '
+        reason:
+            'The ring is drawn inside the box the glyph occupies rather '
             'than beside it. A player that shifts a line down while the '
             'network catches up is the fastest way for a calm page to stop '
             'reading as one.',
@@ -365,7 +401,8 @@ void main() {
       expect(
         transportRect(tester),
         paused,
-        reason: 'The cover settles inward while nothing is playing, and it '
+        reason:
+            'The cover settles inward while nothing is playing, and it '
             'does it with a transform rather than a smaller box — so the '
             'layout is identical and only the paint moves. It also means '
             'MusicArtwork is not asked to decode at a new size on every tap '
@@ -373,8 +410,9 @@ void main() {
       );
     });
 
-    testWidgets('exactly one cover is at rest size while something plays',
-        (tester) async {
+    testWidgets('exactly one cover is at rest size while something plays', (
+      tester,
+    ) async {
       engine.setPlaying(true);
       await open(tester, [onDevice, streamed]);
 
@@ -388,12 +426,15 @@ void main() {
       expect(
         covers.where((AnimatedScale s) => s.scale == 1.0),
         hasLength(1),
-        reason: 'The page view builds the covers either side of the one on '
+        reason:
+            'The page view builds the covers either side of the one on '
             'screen, and they are stand-ins for songs that are not playing.',
       );
     });
 
-    testWidgets('a short phone and a large text scale still fit', (tester) async {
+    testWidgets('a short phone and a large text scale still fit', (
+      tester,
+    ) async {
       await player.playAll([onDevice, streamed]);
       // An iPhone SE with the accessibility text scale the design system's own
       // shelf tests use. The composition does not shrink to meet this — the
@@ -415,14 +456,16 @@ void main() {
       expect(
         find.byType(SingleChildScrollView),
         findsOneWidget,
-        reason: 'The page is a scroll view precisely so that the two things '
+        reason:
+            'The page is a scroll view precisely so that the two things '
             'which can grow — type at a large scale, the failure line — grow '
             'downward instead of squeezing a band.',
       );
     });
 
-    testWidgets('an absent source line does not collapse the figures',
-        (tester) async {
+    testWidgets('an absent source line does not collapse the figures', (
+      tester,
+    ) async {
       await open(tester, [onDevice, streamed]);
       final withoutLabel = tester.getRect(find.text('0:00'));
 
@@ -434,14 +477,16 @@ void main() {
       expect(
         find.text('STREAMING'),
         findsOneWidget,
-        reason: 'The one thing a streaming app never has to say. It used to be '
+        reason:
+            'The one thing a streaming app never has to say. It used to be '
             'a third line under the title; it is a fact about the audio, so it '
             'sits with the figures that describe the audio.',
       );
       expect(
         tester.getRect(find.text('0:00')),
         withoutLabel,
-        reason: 'The two figures set the height of the row and the slot '
+        reason:
+            'The two figures set the height of the row and the slot '
             'between them takes what is left. A downloaded song says nothing '
             'there, and saying nothing has to cost nothing — otherwise every '
             'song in the library is a different page.',

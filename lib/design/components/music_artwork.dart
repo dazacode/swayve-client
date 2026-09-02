@@ -62,11 +62,7 @@ class MusicArtwork extends StatelessWidget {
     final radius = shape.radius(size);
     final image = ClipRRect(
       borderRadius: radius,
-      child: SizedBox(
-        width: size,
-        height: size,
-        child: _content(context),
-      ),
+      child: SizedBox(width: size, height: size, child: _content(context)),
     );
 
     if (heroTag == null) return image;
@@ -80,8 +76,25 @@ class MusicArtwork extends StatelessWidget {
 
   Widget _content(BuildContext context) {
     final source = path;
-    if (source == null || source.isEmpty) return _Placeholder(size: size, label: label);
+    final child = source == null || source.isEmpty
+        ? _Placeholder(size: size, label: label)
+        : _image(context, source);
 
+    // Track rows are refreshed when a canonical enhancement lands. Keying the
+    // child by its display candidate lets the already-visible plugin image
+    // crossfade into the better image without a blank intermediate frame.
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 200),
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeIn,
+      child: KeyedSubtree(
+        key: ValueKey<String>(source ?? 'placeholder:${label ?? ''}'),
+        child: child,
+      ),
+    );
+  }
+
+  Widget _image(BuildContext context, String source) {
     // Decode inside a box the size actually drawn, keeping the proportions.
     //
     // The memory half of this is unchanged and was always right: a 3000×3000
@@ -217,11 +230,7 @@ class _Placeholder extends StatelessWidget {
       color: fill,
       alignment: Alignment.center,
       child: initials == null
-          ? Icon(
-              _noteGlyph,
-              size: (size * 0.3).clamp(12.0, 40.0),
-              color: mark,
-            )
+          ? Icon(_noteGlyph, size: (size * 0.3).clamp(12.0, 40.0), color: mark)
           : FittedBox(
               fit: BoxFit.scaleDown,
               child: Padding(
@@ -316,7 +325,8 @@ class MediaTileLabel extends StatelessWidget {
   /// the fix; adding a fudge constant would only move the problem to the next
   /// font size.
   static double heightFor(BuildContext context) {
-    final scaler = MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling;
+    final scaler =
+        MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling;
     final titleLine =
         (scaler.scale(AppType.title.fontSize!) * AppType.title.height!)
             .ceilToDouble();
@@ -329,8 +339,9 @@ class MediaTileLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lines = Column(
-      crossAxisAlignment:
-          centered ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+      crossAxisAlignment: centered
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         ScrollingText(
@@ -348,8 +359,9 @@ class MediaTileLabel extends StatelessWidget {
             // `inkSoftOf` is the one call that answers correctly in both
             // places — reading `context.music.textSecondary` directly would
             // put grey type on a record's field.
-            style: AppType.metadata
-                .copyWith(color: PosterSurface.inkSoftOf(context)),
+            style: AppType.metadata.copyWith(
+              color: PosterSurface.inkSoftOf(context),
+            ),
             // The second line moves on the same terms as the first. Holding the
             // artist still under a title that walks would read as one of the
             // two lines being broken rather than as restraint, and on a tile the
@@ -361,10 +373,14 @@ class MediaTileLabel extends StatelessWidget {
     );
 
     return Column(
-      crossAxisAlignment:
-          centered ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+      crossAxisAlignment: centered
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
-      children: [const SizedBox(height: AppSpace.xs), lines],
+      children: [
+        const SizedBox(height: AppSpace.xs),
+        lines,
+      ],
     );
   }
 }

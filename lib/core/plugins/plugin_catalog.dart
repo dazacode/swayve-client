@@ -29,6 +29,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
 
@@ -37,11 +38,13 @@ import '../diagnostics/log.dart';
 import '../diagnostics/log_event.dart';
 import '../lyrics/lyrics_quality.dart';
 import '../models/installed_plugin.dart';
+import '../models/collections.dart';
 import '../models/music_library.dart';
 import '../models/track.dart';
 import '../search/plugin_search_gateway.dart';
 import '../search/search_model.dart';
 import '../services/app_paths.dart';
+import '../services/canonical_artwork_resolver.dart';
 import '../services/library_store.dart';
 import 'plugin_host_context.dart';
 import 'plugin_manager.dart';
@@ -124,11 +127,13 @@ class PluginCatalog extends ChangeNotifier {
     required LibraryStore library,
     required AppPaths paths,
     http.Client? httpClient,
+    CanonicalArtworkResolver? canonicalArtwork,
   }) : _plugins = plugins,
        _db = database,
        _library = library,
        _paths = paths,
-       _http = httpClient ?? http.Client() {
+       _http = httpClient ?? http.Client(),
+       _canonicalArtwork = canonicalArtwork {
     // Rows belonging to a plugin that is no longer running are rows nothing
     // can play, so they go when it does. Claimed here rather than called from
     // the settings screen: switching a plugin off has to have the same
@@ -160,6 +165,7 @@ class PluginCatalog extends ChangeNotifier {
   final LibraryStore _library;
   final AppPaths _paths;
   final http.Client _http;
+  final CanonicalArtworkResolver? _canonicalArtwork;
 
   /// How many results to ask each plugin for.
   ///
@@ -176,12 +182,27 @@ class PluginCatalog extends ChangeNotifier {
   /// somebody asks for it — see [browseMore].
   static const _browseLimit = 50;
 
-  /// How many covers to fetch at once.
-  ///
-  /// Six is about what one radio keeps busy without the requests starving each
-  /// other. See [_fillArtwork] for why the whole page at once is slower than it
-  /// looks.
-  static const _artworkAtATime = 6;
+  /// Canonical artwork is enrichment. Keep it from competing with the first
+  /// paint of a large result page or with the artwork for the current track.
+  static const _canonicalEnhancementsAtATime = 2;
+  static const _artworkDownloadsAtATime = 4;
+  static const _artistLookupsAtATime = 2;
+
+  final Map<String, Future<String?>> _pluginArtworkInFlight = {};
+  final Map<String, ({SwayveTrack track, String pluginId})>
+  _pluginArtworkByTrack = {};
+  final Map<String, String> _pluginArtistArtwork = {};
+  final Map<String, String> _displayArtworkByTrack = {};
+  int _activeArtworkDownloads = 0;
+  final List<_ArtworkDownloadJob> _artworkDownloadQueue = [];
+  int _activeArtistLookups = 0;
+  final List<Future<void> Function()> _artistLookupQueue = [];
+  final Map<String, Future<void>> _artistLookupInFlight = {};
+  final Set<String> _idleArtworkBackfillScheduled = {};
+  bool _artworkPaused = false;
+  final Map<String, Future<void>> _canonicalEnhancementInFlight = {};
+  int _activeCanonicalEnhancements = 0;
+  final List<Future<void> Function()> _canonicalEnhancementQueue = [];
 
   /// The last playable source resolved for a media id, and when it goes stale.
   ///
@@ -655,7 +676,7 @@ class PluginCatalog extends ChangeNotifier {
     // Artwork is fetched after the rows are visible rather than before, so a
     // result list appears at the speed of the search rather than at the speed
     // of twenty images. The covers fill in behind it.
-    unawaited(_fillArtwork(found, generation: generation));
+    unawaited(_fillArtwork(found));
 
     return PluginSearchOutcome(
       trackIds: ids,
@@ -748,7 +769,6 @@ class PluginCatalog extends ChangeNotifier {
     List<({SwayveTrack track, String pluginId})> found, {
     String? albumArtist,
     bool reloadLibrary = true,
-    String? debugContext,
   }) {
     if (found.isEmpty) return const [];
 
@@ -779,44 +799,9 @@ class PluginCatalog extends ChangeNotifier {
           albumArtist: albumArtist,
         ),
       );
-      if (debugContext != null) {
-        final mapped = rows.last;
-        Log.debug(
-          LogSubsystem.plugin,
-          'Plugin track filed',
-          data: {
-            'context': debugContext,
-            'track': id,
-            'kind': entry.track.kind.name,
-            'mappedIsVideo': mapped.isVideo,
-            'existingIsVideo': existing[id]?.isVideo,
-            'albumId': entry.track.album?.id?.uri,
-            'albumTitle': entry.track.album?.title,
-          },
-        );
-      }
     }
 
     _db.upsertTracks(rows);
-    if (debugContext != null) {
-      final persisted = _db.tracksByIds(ids);
-      Log.debug(
-        LogSubsystem.database,
-        'Plugin track persistence checked',
-        data: {
-          'context': debugContext,
-          'tracks': [
-            for (final row in rows)
-              {
-                'track': row.id,
-                'mappedIsVideo': row.isVideo,
-                'dbIsVideo': persisted[row.id]?.isVideo,
-                'albumKey': row.albumKey,
-              },
-          ],
-        },
-      );
-    }
     if (reloadLibrary) _library.reload();
     // Rows were written under a `plugin:<id>` origin, so a plugin library is a
     // different size than it was. Recorded rather than notified: every caller
@@ -826,7 +811,7 @@ class PluginCatalog extends ChangeNotifier {
     return ids;
   }
 
-  /// Downloads the covers for a batch of results into the artwork cache.
+  /// Registers plugin artwork for lazy, per-row loading.
   ///
   /// The whole point of putting them on disk is that [Track.artworkPath] stays
   /// a file path: `MusicArtwork`, `VinylDisc` and the poster's own palette all
@@ -842,54 +827,287 @@ class PluginCatalog extends ChangeNotifier {
   /// decoration on a list nobody is looking at any more — while a browse has no
   /// newer answer to be superseded by, so its covers always land.
   Future<void> _fillArtwork(
-    List<({SwayveTrack track, String pluginId})> found, {
-    int? generation,
-  }) async {
+    List<({SwayveTrack track, String pluginId})> found,
+  ) async {
     final wanted = <String, Uri>{};
     for (final entry in found) {
       final uri = pluginArtworkUri(entry.track);
       if (uri == null) continue;
+      _pluginArtworkByTrack[entry.track.id.uri] = entry;
       wanted[entry.track.id.uri] = uri;
     }
     if (wanted.isEmpty) return;
 
-    // Downloaded a few at a time rather than all at once.
-    //
-    // `Future.wait` over the whole page opened fifty sockets from a phone,
-    // which is slower than it sounds: they contend for the same radio, the
-    // first image finishes no sooner than the last, and on a weak connection
-    // enough of them time out that the page ends up with holes in it. A small
-    // window keeps the link saturated and lets the covers land in roughly the
-    // order somebody is scrolling past them.
-    final paths = <String, String>{};
-    final queue = wanted.entries.toList();
-    for (var start = 0; start < queue.length; start += _artworkAtATime) {
-      final slice = queue.skip(start).take(_artworkAtATime);
-      await Future.wait([
-        for (final MapEntry(key: id, value: uri) in slice)
-          _cacheOne(id, uri).then((path) {
-            if (path != null) paths[id] = path;
-          }),
-      ]);
-      // Abandoned as soon as the answer stops being wanted, rather than after
-      // every image has been paid for. A search whose query has moved on is
-      // fetching decoration for a list nobody is looking at.
-      if (generation != null && generation != _searchGeneration) return;
+    // Registration is intentionally the only work done here. The shared lazy
+    // list asks for each item as Flutter builds it, so a 50-track result does
+    // not download covers for rows the user never sees.
+    // After the first viewport has had time to settle, the same bounded queue
+    // gently warms the remaining results. A scroll that reaches one first
+    // coalesces with this work; otherwise the user gets a complete page
+    // without making the initial frame pay for it.
+    unawaited(_idleArtworkBackfill(found));
+    return;
+  }
+
+  Future<void> _idleArtworkBackfill(
+    List<({SwayveTrack track, String pluginId})> found,
+  ) async {
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    for (final entry in found) {
+      if (!_idleArtworkBackfillScheduled.add(entry.track.id.uri)) continue;
+      final row = _db.trackById(entry.track.id.uri);
+      if (row == null || row.artworkPath != null) continue;
+      // This is intentionally low priority: the download queue is shared with
+      // viewport work, so newly visible rows continue to win by arriving first.
+      await ensureArtwork(row, background: true);
     }
-    if (paths.isEmpty) return;
+  }
 
-    // One statement for the rows, for the same reason as in [_file].
-    final rows = _db.tracksByIds(paths.keys);
-    final updated = <Track>[
-      for (final MapEntry(key: id, value: path) in paths.entries)
-        if (rows[id] case final row? when row.artworkPath != path)
-          row.copyWith(artworkPath: path),
-    ];
-
-    if (updated.isEmpty) return;
-    if (generation != null && generation != _searchGeneration) return;
-    _db.upsertTracks(updated);
+  /// Starts the display-artwork request for one row that has entered the
+  /// viewport (or Flutter's small list cache extent). The plugin thumbnail is
+  /// published first; canonical enhancement is scheduled afterward.
+  Future<void> ensureArtwork(Track track, {bool background = false}) async {
+    final entry = _pluginArtworkByTrack[track.id];
+    if (track.artworkPath != null) return;
+    if (entry == null) {
+      // Plugin rows survive process restarts, but their provider image URL is
+      // intentionally not persisted in the ordinary Track schema. Recover it
+      // lazily from the owning plugin only when this row is actually built.
+      await refreshMissingArtwork(track);
+      return;
+    }
+    final path = await _cacheOneCoalesced(
+      track.id,
+      pluginArtworkUri(entry.track)!,
+      background: background,
+    );
+    if (path == null) return;
+    final row = _db.trackById(track.id);
+    if (row == null || row.artworkPath == path) return;
+    _db.updateArtworkPath(track.id, path);
+    _displayArtworkByTrack[track.id] = path;
     _library.reload();
+    _scheduleCanonicalEnhancement(entry, existingPath: path);
+  }
+
+  /// Returns the plugin portrait already downloaded for an artist.
+  String? artistArtworkPath(Artist artist) {
+    for (final track in artist.tracks) {
+      final id = track.artistMediaId;
+      final path = id == null ? null : _pluginArtistArtwork[id];
+      if (path != null) return path;
+    }
+    return null;
+  }
+
+  String? artworkPathFor(Track track) =>
+      _displayArtworkByTrack[track.id] ?? track.artworkPath;
+
+  String? albumArtworkPath(Album album) {
+    for (final track in album.tracks) {
+      final path = artworkPathFor(track);
+      if (path != null) return path;
+    }
+    return null;
+  }
+
+  Future<void> ensureAlbumArtwork(Album album) async {
+    if (albumArtworkPath(album) != null || album.tracks.isEmpty) return;
+    await ensureArtwork(album.tracks.first);
+  }
+
+  /// Lazily asks the owning plugin for an artist portrait. The complete artist
+  /// page is cached/coalesced by [openArtist], while the portrait itself is
+  /// fetched separately and never blocks the artist list.
+  Future<void> ensureArtistArtwork(Artist artist) async {
+    String? id;
+    for (final track in artist.tracks) {
+      if (track.artistMediaId != null) {
+        id = track.artistMediaId;
+        break;
+      }
+    }
+    if (id == null || artistArtworkPath(artist) != null) return;
+    await _queueArtistLookup(id);
+  }
+
+  Future<void> _queueArtistLookup(String id) {
+    final running = _artistLookupInFlight[id];
+    if (running != null) return running;
+    final state = _artists[id];
+    if (state?.artist?.imagePath != null || state?.loading == true) {
+      return Future<void>.value();
+    }
+    final completion = Completer<void>();
+    _artistLookupQueue.add(() async {
+      try {
+        await openArtist(id);
+        completion.complete();
+      } catch (error, stack) {
+        completion.completeError(error, stack);
+      }
+    });
+    _artistLookupInFlight[id] = completion.future;
+    completion.future.then(
+      (_) => _artistLookupInFlight.remove(id),
+      onError: (Object error, StackTrace stack) {
+        _artistLookupInFlight.remove(id);
+      },
+    );
+    _drainArtistLookups();
+    return completion.future;
+  }
+
+  void _drainArtistLookups() {
+    if (_artworkPaused) return;
+    while (_activeArtistLookups < _artistLookupsAtATime &&
+        _artistLookupQueue.isNotEmpty) {
+      final lookup = _artistLookupQueue.removeAt(0);
+      _activeArtistLookups++;
+      unawaited(
+        lookup().whenComplete(() {
+          _activeArtistLookups--;
+          _drainArtistLookups();
+        }),
+      );
+    }
+  }
+
+  Future<String?> _cacheOneCoalesced(
+    String mediaIdUri,
+    Uri image, {
+    bool background = false,
+  }) {
+    final key = '$mediaIdUri\u001f$image';
+    final running = _pluginArtworkInFlight[key];
+    if (running != null) return running;
+    final job = _ArtworkDownloadJob(
+      () => _cacheOne(mediaIdUri, image),
+      background: background,
+    );
+    final future = job.future;
+    _pluginArtworkInFlight[key] = future;
+    future.then(
+      (_) => _pluginArtworkInFlight.remove(key),
+      onError: (Object error, StackTrace stack) {
+        _pluginArtworkInFlight.remove(key);
+      },
+    );
+    final firstBackground = _artworkDownloadQueue.indexWhere(
+      (queued) => queued.background,
+    );
+    final insertAt = background || firstBackground < 0
+        ? _artworkDownloadQueue.length
+        : firstBackground;
+    _artworkDownloadQueue.insert(insertAt, job);
+    _drainArtworkDownloads();
+    return future;
+  }
+
+  void _drainArtworkDownloads() {
+    if (_artworkPaused) return;
+    while (_activeArtworkDownloads < _artworkDownloadsAtATime &&
+        _artworkDownloadQueue.isNotEmpty) {
+      final download = _artworkDownloadQueue.removeAt(0);
+      _activeArtworkDownloads++;
+      unawaited(
+        download.run().whenComplete(() {
+          _activeArtworkDownloads--;
+          _drainArtworkDownloads();
+        }),
+      );
+    }
+  }
+
+  void _scheduleCanonicalEnhancement(
+    ({SwayveTrack track, String pluginId}) entry, {
+    required String existingPath,
+  }) {
+    final id = entry.track.id.uri;
+    if (_canonicalEnhancementInFlight.containsKey(id)) return;
+    final completer = _CanonicalEnhancementJob(() async {
+      try {
+        final resolver = _canonicalArtwork;
+        if (resolver == null) return;
+        final row = _db.trackById(id);
+        final resolved = await resolver.resolve(
+          row ??
+              pluginTrackToTrack(
+                entry.track,
+                pluginId: entry.pluginId,
+                seenAt: DateTime.now(),
+              ),
+          // Do not pass the plugin URL here. It was already displayed and
+          // cached; passing it would download it again before metadata lookup.
+          existingPath: row?.artworkPath ?? existingPath,
+        );
+        if (resolved == null) return;
+        final current = _db.trackById(id);
+        if (current == null || current.artworkPath == resolved.path) return;
+        _db.updateArtworkPath(id, resolved.path);
+        _library.reload();
+        Log.info(
+          LogSubsystem.artwork,
+          'Progressively upgraded plugin artwork',
+          data: {
+            'trackId': id,
+            'source': resolved.source.name,
+            'confidence': resolved.confidence,
+          },
+        );
+      } catch (error) {
+        Log.debug(
+          LogSubsystem.artwork,
+          'Canonical artwork enhancement failed',
+          data: {'trackId': id, 'error': error.runtimeType.toString()},
+        );
+      }
+    });
+    _canonicalEnhancementInFlight[id] = completer.future;
+    _canonicalEnhancementQueue.add(completer.run);
+    _drainCanonicalEnhancements();
+  }
+
+  void _drainCanonicalEnhancements() {
+    if (_artworkPaused) return;
+    while (_activeCanonicalEnhancements < _canonicalEnhancementsAtATime &&
+        _canonicalEnhancementQueue.isNotEmpty) {
+      final job = _canonicalEnhancementQueue.removeAt(0);
+      _activeCanonicalEnhancements++;
+      unawaited(
+        job().whenComplete(() {
+          _activeCanonicalEnhancements--;
+          _drainCanonicalEnhancements();
+        }),
+      );
+    }
+  }
+
+  /// Rechecks an already-filed plugin track's square artwork. This is needed
+  /// for rows cached before canonical artwork resolution existed: playback
+  /// must not keep showing an old YouTube thumbnail forever just because no
+  /// new search result was opened.
+  Future<void> ensureCanonicalArtwork(Track track) async {
+    final resolver = _canonicalArtwork;
+    if (resolver == null || !track.isPluginTrack) return;
+    final resolved = await resolver.resolve(
+      track,
+      existingPath: track.artworkPath,
+    );
+    if (resolved == null) {
+      // A failed enrichment is not a failed display candidate. Keep whatever
+      // plugin artwork is already visible; MusicBrainz/TIDAL outage must not
+      // turn a populated tile back into a blank one.
+      return;
+    }
+    if (resolved.path == track.artworkPath) return;
+    _db.updateArtworkPath(track.id, resolved.path);
+    _library.reload();
+    Log.info(
+      LogSubsystem.artwork,
+      'Updated cached track artwork',
+      data: {'source': resolved.source.name, 'confidence': resolved.confidence},
+    );
   }
 
   /// One cover on disk, or null when it could not be had.
@@ -1475,6 +1693,8 @@ class PluginCatalog extends ChangeNotifier {
           if (candidate.id.uri != track.id) continue;
           if (pluginArtworkUri(candidate) == null) return;
           await _fillArtwork([(track: candidate, pluginId: entry.plugin.id)]);
+          final current = _db.trackById(track.id);
+          await ensureArtwork(current ?? track);
           notifyListeners();
           return;
         }
@@ -1603,31 +1823,7 @@ class PluginCatalog extends ChangeNotifier {
               for (final track in section.tracks)
                 (track: track, pluginId: entry.plugin.id),
           ];
-    Log.debug(
-      LogSubsystem.plugin,
-      'Artist response classified',
-      data: {
-        'artist': artistMediaId,
-        'plugin': entry.plugin.id,
-        'sections': [
-          for (final section
-              in found?.sections ?? const <SwayveArtistSection>[])
-            {
-              'kind': section.kind.name,
-              'title': section.title,
-              'tracks': section.tracks.length,
-              'albums': section.albums.length,
-            },
-        ],
-        'tracks': songs.length,
-        'videoTracks': songs
-            .where((entry) => entry.track.kind == SwayveTrackKind.video)
-            .length,
-      },
-    );
-    if (songs.isNotEmpty) {
-      _file(songs, debugContext: 'artist_detail');
-    }
+    if (songs.isNotEmpty) _file(songs);
 
     state
       ..loading = false
@@ -1685,10 +1881,12 @@ class PluginCatalog extends ChangeNotifier {
     if (image == null && banner == null) return;
 
     final paths = await Future.wait([
-      image == null ? Future<String?>.value() : _cacheOne(artistMediaId, image),
+      image == null
+          ? Future<String?>.value()
+          : _cacheOneCoalesced(artistMediaId, image),
       banner == null
           ? Future<String?>.value()
-          : _cacheOne(artistMediaId, banner),
+          : _cacheOneCoalesced(artistMediaId, banner),
     ]);
     if (paths.every((path) => path == null)) return;
 
@@ -1697,7 +1895,9 @@ class PluginCatalog extends ChangeNotifier {
     // The lookup can have been forgotten under us — the plugin was switched
     // off, or `invalidate` cleared it — while two images were downloading.
     if (state == null || current == null) return;
-    state.artist = current.copyWith(imagePath: paths[0], bannerPath: paths[1]);
+    final portrait = paths[0];
+    if (portrait != null) _pluginArtistArtwork[artistMediaId] = portrait;
+    state.artist = current.copyWith(imagePath: portrait, bannerPath: paths[1]);
     notifyListeners();
   }
 
@@ -2774,6 +2974,7 @@ class PluginCatalog extends ChangeNotifier {
     for (final answer in answers) {
       final visual = answer.visual;
       if (visual == null) continue;
+      _logVisual(track, visual: visual, answers: answers);
       _visuals[key] = _CachedVisual(visual);
       return visual;
     }
@@ -2790,8 +2991,37 @@ class PluginCatalog extends ChangeNotifier {
     if (answers.every((answer) => !answer.failed)) {
       _visuals[key] = _CachedVisual(null);
     }
+    _logVisual(track, visual: null, answers: answers);
     return null;
   }
+
+  /// One line per song per session, recording what the visuals plugins
+  /// actually answered.
+  ///
+  /// Written from the two exits of [visualFor] and never from the cache hit
+  /// above them, so this is a record of resolutions rather than of asks — the
+  /// now-playing screen and the desktop panel both ask about the same track,
+  /// and a log that counted asks would say the work happened twice.
+  ///
+  /// The failure count is the whole reason a negative answer is worth logging
+  /// at all: "nobody has a canvas for this song" and "the one plugin that
+  /// might have is misconfigured" look identical on screen, and this is the
+  /// only place they are told apart. The address is never logged — a canvas
+  /// URL is signed, and `_describe` already carries anything that went wrong.
+  void _logVisual(
+    Track track, {
+    required SwayveVisual? visual,
+    required List<({SwayveVisual? visual, bool failed})> answers,
+  }) => Log.debug(
+    LogSubsystem.plugin,
+    visual == null ? 'No visual for this track' : 'Visual resolved',
+    data: {
+      'title': track.title,
+      if (visual != null) 'kind': visual.kind.name,
+      if (visual != null) 'source': visual.source,
+      'failed': answers.where((answer) => answer.failed).length,
+    },
+  );
 
   /// One plugin's answer, and whether it managed to give one at all.
   ///
@@ -3071,6 +3301,17 @@ class PluginCatalog extends ChangeNotifier {
     _authWatches.clear();
     _http.close();
     super.dispose();
+  }
+
+  /// Called by the app lifecycle owner so backgrounded apps stop starting
+  /// low-priority artwork work and resume it when foregrounded.
+  void setArtworkPaused(bool paused) {
+    _artworkPaused = paused;
+    if (!paused) {
+      _drainArtworkDownloads();
+      _drainArtistLookups();
+      _drainCanonicalEnhancements();
+    }
   }
 }
 
@@ -3533,5 +3774,43 @@ class _Deadline implements SwayveCancellationToken {
 
   void cancel() {
     if (!_completer.isCompleted) _completer.complete();
+  }
+}
+
+/// A queued enhancement has a future from the moment it is scheduled, but
+/// does not start network work until the small enhancement window admits it.
+class _CanonicalEnhancementJob {
+  _CanonicalEnhancementJob(this._work);
+
+  final Future<void> Function() _work;
+  final Completer<void> _completion = Completer<void>();
+
+  Future<void> get future => _completion.future;
+
+  Future<void> run() async {
+    try {
+      await _work();
+      _completion.complete();
+    } catch (error, stack) {
+      _completion.completeError(error, stack);
+    }
+  }
+}
+
+class _ArtworkDownloadJob {
+  _ArtworkDownloadJob(this._work, {required this.background});
+
+  final Future<String?> Function() _work;
+  final bool background;
+  final Completer<String?> _completion = Completer<String?>();
+
+  Future<String?> get future => _completion.future;
+
+  Future<void> run() async {
+    try {
+      _completion.complete(await _work());
+    } catch (error, stack) {
+      _completion.completeError(error, stack);
+    }
   }
 }

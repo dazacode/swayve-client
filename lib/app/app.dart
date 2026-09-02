@@ -706,6 +706,14 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
       unawaited(Log.flush());
     }
 
+    if (mounted) {
+      context.read<PluginCatalog>().setArtworkPaused(
+        state == AppLifecycleState.paused ||
+            state == AppLifecycleState.hidden ||
+            state == AppLifecycleState.detached,
+      );
+    }
+
     if (!widget.role.isMobile || !mounted) return;
     final mobile = context.read<MobileController>();
     // TEMPORARY DIAGNOSTIC — see PlayerController.logLifecycleSnapshot.

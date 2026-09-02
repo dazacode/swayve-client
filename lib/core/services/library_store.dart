@@ -362,14 +362,14 @@ class LibraryStore extends ChangeNotifier {
     _awayCount = away;
     _excludedCount = tidiedAway;
     _syncableTracks = _allTracks.where((t) => !t.isPluginTrack).toList();
-    _downloadedCount =
-        _allTracks.where((t) => t.syncState == SyncState.downloaded).length;
+    _downloadedCount = _allTracks
+        .where((t) => t.syncState == SyncState.downloaded)
+        .length;
     _albums = groupIntoAlbums(_tracks);
     _artists = groupIntoArtists(_tracks, profiles: _artistProfiles);
-    _recentlyAddedAlbums = ([..._albums]
-          ..sort((a, b) => b.dateAdded.compareTo(a.dateAdded)))
-        .take(20)
-        .toList();
+    _recentlyAddedAlbums = ([
+      ..._albums,
+    ]..sort((a, b) => b.dateAdded.compareTo(a.dateAdded))).take(20).toList();
     _rebuildLiked();
   }
 
@@ -497,8 +497,9 @@ class LibraryStore extends ChangeNotifier {
 
     bool matches(String raw) => matchesAll(normalizeForMatching(raw));
 
-    final matched =
-        _tracks.where((t) => matchesAll(searchableNamesFor(t).join(' ')));
+    final matched = _tracks.where(
+      (t) => matchesAll(searchableNamesFor(t).join(' ')),
+    );
 
     // Uncapped, and the caps that were here are worth saying goodbye to
     // properly. Songs stopped at sixty, uploads at forty and each of the other
@@ -574,12 +575,12 @@ class LibraryStore extends ChangeNotifier {
     // became a copy. A hidden song can be hearted from the player, and a
     // library that only updated what was on screen would forget it the moment
     // the filter was lifted.
-    Track relike(Track track) => track.copyWith(
-          likedAt: liked ? at : null,
-          clearLiked: !liked,
-        );
+    Track relike(Track track) =>
+        track.copyWith(likedAt: liked ? at : null, clearLiked: !liked);
     for (var i = 0; i < _allTracks.length; i++) {
-      if (_allTracks[i].hash == current.hash) _allTracks[i] = relike(_allTracks[i]);
+      if (_allTracks[i].hash == current.hash) {
+        _allTracks[i] = relike(_allTracks[i]);
+      }
     }
     for (var i = 0; i < _tracks.length; i++) {
       if (_tracks[i].hash == current.hash) _tracks[i] = relike(_tracks[i]);
@@ -736,8 +737,7 @@ class LibraryStore extends ChangeNotifier {
 
     final patched = _editInPlace(
       trackId,
-      (track) =>
-          track.copyWith(lastPlayed: at, playCount: track.playCount + 1),
+      (track) => track.copyWith(lastPlayed: at, playCount: track.playCount + 1),
     );
     if (patched == null) return;
     _publish(patched);
@@ -809,10 +809,10 @@ class SearchResults {
   });
 
   const SearchResults.empty()
-      : tracks = const [],
-        videos = const [],
-        albums = const [],
-        artists = const [];
+    : tracks = const [],
+      videos = const [],
+      albums = const [],
+      artists = const [];
 
   final List<Track> tracks;
 

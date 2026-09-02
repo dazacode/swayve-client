@@ -14,6 +14,8 @@ import 'metadata_candidate.dart';
 import 'metadata_query.dart';
 import 'metadata_resolver_source.dart';
 import 'resolved_metadata.dart';
+import '../../diagnostics/log.dart';
+import '../../diagnostics/log_event.dart';
 
 class MetadataResolver {
   const MetadataResolver(this.sources);
@@ -38,17 +40,19 @@ class MetadataResolver {
     final outcomes = <String, SourceOutcome>{};
     final allCandidates = <MetadataCandidate>[];
 
-    await Future.wait(sources.map((source) async {
-      try {
-        final found = await source.search(query);
-        outcomes[source.sourceId] = found.isEmpty
-            ? const SourceOutcome.noMatch()
-            : SourceOutcome.answered(found.length);
-        allCandidates.addAll(found);
-      } catch (error) {
-        outcomes[source.sourceId] = SourceOutcome.failed(error.toString());
-      }
-    }));
+    await Future.wait(
+      sources.map((source) async {
+        try {
+          final found = await source.search(query);
+          outcomes[source.sourceId] = found.isEmpty
+              ? const SourceOutcome.noMatch()
+              : SourceOutcome.answered(found.length);
+          allCandidates.addAll(found);
+        } catch (error) {
+          outcomes[source.sourceId] = SourceOutcome.failed(error.toString());
+        }
+      }),
+    );
 
     final merged = mergeCandidates(allCandidates);
 
@@ -61,10 +65,22 @@ class MetadataResolver {
         ),
     ]..sort((a, b) => b.confidence.compareTo(a.confidence));
 
-    return ResolvedMetadata(
+    final result = ResolvedMetadata(
       query: query,
       candidates: scored,
       sourceOutcomes: outcomes,
     );
+    Log.debug(
+      LogSubsystem.metadata,
+      'Metadata artwork resolution completed',
+      data: {
+        'sources': sources.map((source) => source.sourceId).toList(),
+        'rawCandidates': allCandidates.length,
+        'mergedCandidates': result.candidates.length,
+        'topSource': result.best?.candidate.sourceId ?? '',
+        'topConfidence': result.best?.confidence ?? 0,
+      },
+    );
+    return result;
   }
 }

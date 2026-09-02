@@ -30,6 +30,11 @@ import '../setup/setup_screen.dart';
 import 'dig_module.dart';
 import 'discovery.dart';
 
+void _ensureLazyArtwork(BuildContext context, Track track) {
+  if (!track.isPluginTrack) return;
+  unawaited(context.read<PluginCatalog>().ensureArtwork(track));
+}
+
 /// The landing screen on both platforms.
 ///
 /// It answers "what was I part-way through, and what's new?" — and on the
@@ -748,6 +753,8 @@ class _CoverTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    _ensureLazyArtwork(context, track);
+    _ensureLazyArtwork(context, track);
     final music = context.music;
 
     void play() =>
@@ -946,6 +953,7 @@ class _TableRowState extends State<_TableRow> {
   @override
   Widget build(BuildContext context) {
     final track = widget.track;
+    _ensureLazyArtwork(context, track);
     final music = context.music;
     final titleColor = widget.isCurrent ? music.nowPlaying : music.textPrimary;
 
@@ -2245,6 +2253,8 @@ class _RecentSongRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    _ensureLazyArtwork(context, track);
+    _ensureLazyArtwork(context, track);
     // By hash rather than by id, because that is what a like is keyed by: the
     // same recording filed twice under two names is one like, and both copies
     // of it wear a filled heart.

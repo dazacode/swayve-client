@@ -85,41 +85,40 @@ void main() {
       expect(manager.isActive(id), isTrue);
     });
 
-    test('deleting deactivates, removes the record and wipes storage',
-        () async {
-      if (!File(ytmBundlePath).existsSync()) {
-        markTestSkipped('$ytmBundlePath not built.');
-        return;
-      }
-      await manager.importFromFile(ytmBundlePath);
-      final id = manager.installed.single.id;
-      final storageDir = paths.pluginDir(id);
-      expect(storageDir.existsSync(), isTrue);
+    test(
+      'deleting deactivates, removes the record and wipes storage',
+      () async {
+        if (!File(ytmBundlePath).existsSync()) {
+          markTestSkipped('$ytmBundlePath not built.');
+          return;
+        }
+        await manager.importFromFile(ytmBundlePath);
+        final id = manager.installed.single.id;
+        final storageDir = paths.pluginDir(id);
+        expect(storageDir.existsSync(), isTrue);
 
-      await manager.delete(id);
+        await manager.delete(id);
 
-      expect(manager.installed, isEmpty);
-      expect(manager.isActive(id), isFalse);
-      expect(storageDir.existsSync(), isFalse);
-    });
+        expect(manager.installed, isEmpty);
+        expect(manager.isActive(id), isFalse);
+        expect(storageDir.existsSync(), isFalse);
+      },
+    );
   });
 
-  test(
-    'a bundle whose id has no compiled implementation is rejected without '
-    'being persisted',
-    () async {
-      final bytes = buildTestPluginBundle(
-        manifest: testManifest(id: 'dev.nobody.swayve.unknown'),
-      );
-      final path = '${tempRoot.path}/unknown.swayveplugin';
-      await File(path).writeAsBytes(bytes);
+  test('a bundle whose id has no compiled implementation is rejected without '
+      'being persisted', () async {
+    final bytes = buildTestPluginBundle(
+      manifest: testManifest(id: 'dev.nobody.swayve.unknown'),
+    );
+    final path = '${tempRoot.path}/unknown.swayveplugin';
+    await File(path).writeAsBytes(bytes);
 
-      await manager.importFromFile(path);
+    await manager.importFromFile(path);
 
-      expect(manager.error, contains('does not include a compiled'));
-      expect(manager.installed, isEmpty);
-    },
-  );
+    expect(manager.error, contains('does not include a compiled'));
+    expect(manager.installed, isEmpty);
+  });
 
   test('a bundle that fails verification is rejected with the reader\'s '
       'own reason', () async {
@@ -132,23 +131,25 @@ void main() {
     expect(manager.installed, isEmpty);
   });
 
-  test('inspect() reports a bundle\'s manifest without installing it',
-      () async {
-    final bytes = buildTestPluginBundle(
-      manifest: testManifest(
-        id: 'dev.nobody.swayve.unknown',
-        permissions: ['network'],
-      ),
-    );
-    final path = '${tempRoot.path}/inspect-only.swayveplugin';
-    await File(path).writeAsBytes(bytes);
+  test(
+    'inspect() reports a bundle\'s manifest without installing it',
+    () async {
+      final bytes = buildTestPluginBundle(
+        manifest: testManifest(
+          id: 'dev.nobody.swayve.unknown',
+          permissions: ['network'],
+        ),
+      );
+      final path = '${tempRoot.path}/inspect-only.swayveplugin';
+      await File(path).writeAsBytes(bytes);
 
-    final manifest = await manager.inspect(path);
+      final manifest = await manager.inspect(path);
 
-    expect(manifest.id, 'dev.nobody.swayve.unknown');
-    expect(manifest.permissions, ['network']);
-    expect(manager.installed, isEmpty);
-  });
+      expect(manifest.id, 'dev.nobody.swayve.unknown');
+      expect(manifest.permissions, ['network']);
+      expect(manager.installed, isEmpty);
+    },
+  );
 
   group('adding from a repository', () {
     /// A repository holding one plugin's `plugin.json`, answered without a
@@ -203,26 +204,23 @@ void main() {
       expect(manager.isActive('dev.nobody.swayve.repo'), isTrue);
     });
 
-    test(
-      'a repository whose plugin this build has no code for is refused, not '
-      'half-installed',
-      () async {
-        manager.dispose();
-        manager = PluginManager(
-          database: db,
-          paths: paths,
-          repository: sourceHolding(
-            testManifest(id: 'dev.nobody.swayve.uncompiled'),
-          ),
-        );
+    test('a repository whose plugin this build has no code for is refused, not '
+        'half-installed', () async {
+      manager.dispose();
+      manager = PluginManager(
+        database: db,
+        paths: paths,
+        repository: sourceHolding(
+          testManifest(id: 'dev.nobody.swayve.uncompiled'),
+        ),
+      );
 
-        final found = await manager.discoverInRepository('o/r');
-        await manager.importManifest(found.single.manifest);
+      final found = await manager.discoverInRepository('o/r');
+      await manager.importManifest(found.single.manifest);
 
-        expect(manager.error, contains('does not include a compiled'));
-        expect(manager.installed, isEmpty);
-      },
-    );
+      expect(manager.error, contains('does not include a compiled'));
+      expect(manager.installed, isEmpty);
+    });
 
     test('a repository with no plugin in it reports why', () async {
       manager.dispose();
@@ -231,7 +229,8 @@ void main() {
         paths: paths,
         repository: PluginRepositorySource(
           httpClient: MockClient(
-            (request) async => http.Response(jsonEncode({'tree': []}), 200),
+            (request) async =>
+                http.Response(jsonEncode({'tree': <Object?>[]}), 200),
           ),
         ),
       );
@@ -260,8 +259,7 @@ void main() {
       );
     });
 
-    test('false for a capability the installed manifest does not declare',
-        () {
+    test('false for a capability the installed manifest does not declare', () {
       // The SoundCloud case this exists for: audio-only, so no `webview`.
       installFakePlugin(
         db,
@@ -282,8 +280,10 @@ void main() {
 
     test('false for an id nothing has installed', () {
       expect(
-        manager.declaresCapability('dev.nobody.swayve.ghost',
-            SwayveCapability.webview),
+        manager.declaresCapability(
+          'dev.nobody.swayve.ghost',
+          SwayveCapability.webview,
+        ),
         isFalse,
       );
     });
@@ -313,15 +313,14 @@ void main() {
       );
       manager = PluginManager(database: db, paths: paths);
 
-      expect(
-        manager.nameFor('dev.nobody.swayve.disabled'),
-        'Disabled Source',
-      );
+      expect(manager.nameFor('dev.nobody.swayve.disabled'), 'Disabled Source');
     });
 
     test('falls back to the raw id for one nothing has installed', () {
-      expect(manager.nameFor('dev.nobody.swayve.ghost'),
-          'dev.nobody.swayve.ghost');
+      expect(
+        manager.nameFor('dev.nobody.swayve.ghost'),
+        'dev.nobody.swayve.ghost',
+      );
     });
   });
 }

@@ -11,8 +11,6 @@ import '../mobile/mobile_controller.dart';
 import '../core/models/collections.dart';
 import '../core/models/music_library.dart';
 import '../core/models/track.dart';
-import '../core/diagnostics/log.dart';
-import '../core/diagnostics/log_event.dart';
 import '../core/native/chrome_bridge.dart';
 import '../core/utils/touch.dart';
 import 'shell/chrome_policy.dart';
@@ -92,11 +90,6 @@ abstract final class AppNavigator {
   /// that, and it keeps such a push on the same chrome and the same transition
   /// as every other album.
   static Future<void> openAlbumKey(BuildContext context, String albumKey) {
-    Log.debug(
-      LogSubsystem.ui,
-      'Opening album route',
-      data: {'albumKey': albumKey},
-    );
     return _push(
       context,
       _slideRoute(

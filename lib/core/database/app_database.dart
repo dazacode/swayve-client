@@ -60,7 +60,11 @@ class AppDatabase {
   void _migrate() {
     final current =
         _db.select('PRAGMA user_version').first['user_version'] as int;
-    if (current >= _schemaVersion) return;
+    if (current > _schemaVersion) return;
+    if (current == _schemaVersion) {
+      _reconcileCurrentSchema();
+      return;
+    }
 
     // A fresh database is created at the current schema; an existing one is
     // stepped forward. Splitting the two keeps the create statements a
@@ -164,6 +168,65 @@ class AppDatabase {
       ..execute(_createLyricsCacheTable)
       ..execute(_createArtistLogosTable)
       ..execute('PRAGMA user_version = $_schemaVersion');
+  }
+
+  /// Puts back anything the newest version's steps add, on a database that
+  /// already claims to be at that version.
+  ///
+  /// The version number is a claim about which steps have run, and a claim is
+  /// all it is. Two feature branches that both stopped at version 23 is how
+  /// that claim comes apart in practice: a library carried between them
+  /// arrives stamped 23, having run one branch's step and never the other's,
+  /// and [_migrate]'s fast path — correctly, on its own terms — reads that as
+  /// nothing left to do. The next statement naming the missing column throws,
+  /// and every read of the table it is on goes with it.
+  ///
+  /// Only the newest version's additions, and only the additive ones. Nothing
+  /// here may delete, rewrite or backfill a row: this runs on every open of
+  /// an up-to-date database, so anything that is not a no-op the second time
+  /// belongs in [_upgrade], where it runs once. Every statement below is
+  /// already guarded — the tables by `IF NOT EXISTS`, the columns by
+  /// [_addColumns] — which is what makes it safe to run on the overwhelmingly
+  /// common case of a database with nothing at all wrong with it.
+  ///
+  /// Has to be re-pointed when [_schemaVersion] moves: it mirrors the last
+  /// version's steps, not a general repair.
+  void _reconcileCurrentSchema() {
+    // Ahead of the column checks below, and not only for the tables' own
+    // sake: `_addColumns` inspects these, and `PRAGMA table_info` on a table
+    // that does not exist answers with an empty result rather than an error,
+    // which would read as "the column is missing" on a table that cannot have
+    // one.
+    _db
+      ..execute(_createLyricsCacheTable)
+      ..execute(_createArtistLogosTable);
+
+    // Version 22.
+    _addColumns('tracks', const ['can_seed_radio INTEGER NOT NULL DEFAULT 0']);
+    _addColumns('lyrics_cache', const ['word_lyrics TEXT']);
+    // Version 23.
+    _addColumns('artist_logos', const [
+      'logo_bg_color TEXT',
+      'logo_source TEXT',
+    ]);
+  }
+
+  /// Adds each of [columns] to [table], skipping any that is already there.
+  ///
+  /// Each entry is a column definition as `ALTER TABLE ... ADD COLUMN` wants
+  /// it — `'name TYPE ...'` — with the name read back off the front, so the
+  /// check and the statement can never describe two different columns.
+  ///
+  /// One at a time rather than in a batch, for the reason spelled out at
+  /// version 8: SQLite's `ADD COLUMN` has no `IF NOT EXISTS` and throws
+  /// rather than shrugging, and a migration must be able to run against a
+  /// database that already has some of what it is adding.
+  void _addColumns(String table, List<String> columns) {
+    for (final column in columns) {
+      final name = column.split(' ').first;
+      if (_hasColumn(table, name)) continue;
+      _db.execute('ALTER TABLE $table ADD COLUMN $column');
+    }
   }
 
   /// Whether [table] already carries [column].
@@ -536,20 +599,10 @@ class AppDatabase {
       // and Genius, and neither carries it.
       //
       // Guarded one at a time, for the reason spelled out at version 8.
-      for (final column in const [
+      _addColumns('tracks', const [
         'can_seed_radio INTEGER NOT NULL DEFAULT 0',
-      ]) {
-        final name = column.split(' ').first;
-        if (!_hasColumn('tracks', name)) {
-          _db.execute('ALTER TABLE tracks ADD COLUMN $column');
-        }
-      }
-      for (final column in const ['word_lyrics TEXT']) {
-        final name = column.split(' ').first;
-        if (!_hasColumn('lyrics_cache', name)) {
-          _db.execute('ALTER TABLE lyrics_cache ADD COLUMN $column');
-        }
-      }
+      ]);
+      _addColumns('lyrics_cache', const ['word_lyrics TEXT']);
     }
 
     if (from < 23) {
@@ -563,12 +616,10 @@ class AppDatabase {
       // everything again.
       //
       // Guarded one at a time, for the reason spelled out at version 8.
-      for (final column in const ['logo_bg_color TEXT', 'logo_source TEXT']) {
-        final name = column.split(' ').first;
-        if (!_hasColumn('artist_logos', name)) {
-          _db.execute('ALTER TABLE artist_logos ADD COLUMN $column');
-        }
-      }
+      _addColumns('artist_logos', const [
+        'logo_bg_color TEXT',
+        'logo_source TEXT',
+      ]);
 
       // The negative rows have to go, exactly once.
       //

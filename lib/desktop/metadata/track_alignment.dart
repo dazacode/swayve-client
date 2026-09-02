@@ -225,7 +225,8 @@ AlignmentResult alignTracks(List<Track> ours, List<ReleaseTrack> theirs) {
   // an absence of evidence but a pile of it: this is not that record. Falling
   // back to the running order there would take a release the audio has just
   // ruled out and write it over the library anyway.
-  final canCompareLengths = ours.any((t) => t.duration > Duration.zero) &&
+  final canCompareLengths =
+      ours.any((t) => t.duration > Duration.zero) &&
       theirs.any((t) => t.length != null);
   final canCompareTitles = ours.any((t) => !titleNeedsWork(t));
   final hadSomethingToGoOn = canCompareLengths || canCompareTitles;
@@ -271,21 +272,25 @@ AlignmentResult alignTracks(List<Track> ours, List<ReleaseTrack> theirs) {
   for (var i = 0; i < ours.length; i++) {
     final candidate = matchFor[i];
     if (candidate == null || candidate.score < _minScore) {
-      pairings.add(TrackPairing(
-        track: ours[i],
-        match: null,
-        score: 0,
-        evidence: 'Nothing on this release matches this file.',
-      ));
+      pairings.add(
+        TrackPairing(
+          track: ours[i],
+          match: null,
+          score: 0,
+          evidence: 'Nothing on this release matches this file.',
+        ),
+      );
       continue;
     }
     weakest = math.min(weakest, candidate.score);
-    pairings.add(TrackPairing(
-      track: ours[i],
-      match: theirs[candidate.theirs],
-      score: candidate.score,
-      evidence: candidate.evidence,
-    ));
+    pairings.add(
+      TrackPairing(
+        track: ours[i],
+        match: theirs[candidate.theirs],
+        score: candidate.score,
+        evidence: candidate.evidence,
+      ),
+    );
   }
 
   final matched = pairings.where((p) => p.isMatched).length;
@@ -355,12 +360,16 @@ String _summarise({
   final parts = <String>[];
   if (matched < total) {
     final missed = total - matched;
-    parts.add('$missed of $total ${missed == 1 ? 'file' : 'files'} could not '
-        'be matched to anything on this release');
+    parts.add(
+      '$missed of $total ${missed == 1 ? 'file' : 'files'} could not '
+      'be matched to anything on this release',
+    );
   }
   if (leftOver > 0) {
-    parts.add('$leftOver ${leftOver == 1 ? 'song' : 'songs'} on the release '
-        '${leftOver == 1 ? 'has' : 'have'} no file here');
+    parts.add(
+      '$leftOver ${leftOver == 1 ? 'song' : 'songs'} on the release '
+      '${leftOver == 1 ? 'has' : 'have'} no file here',
+    );
   }
   if (ambiguous) {
     parts.add('two songs are too close in length to tell apart');
@@ -390,7 +399,8 @@ AlignmentResult _fallbackToOrder(List<Track> ours, List<ReleaseTrack> theirs) {
       for (var j = pairs; j < theirs.length; j++) theirs[j],
     ],
     confidence: AlignmentConfidence.unsure,
-    summary: 'This release lists no track lengths and these files have no '
+    summary:
+        'This release lists no track lengths and these files have no '
         'titles worth checking, so nothing could be verified. The running '
         'order is a guess.',
     usedFallbackOrder: true,
@@ -430,13 +440,15 @@ _Scored _score(
     final durationScore = delta <= _exactWithin
         ? 1.0
         : 1 -
-            (delta - _exactWithin).inMilliseconds /
-                (_differentBeyond - _exactWithin).inMilliseconds;
+              (delta - _exactWithin).inMilliseconds /
+                  (_differentBeyond - _exactWithin).inMilliseconds;
     score += durationScore;
-    reasons.add(delta <= _exactWithin
-        ? '${_mmss(ours.duration)} against ${_mmss(theirLength)}'
-        : '${_mmss(ours.duration)} against ${_mmss(theirLength)}, '
-            '${delta.inSeconds}s apart');
+    reasons.add(
+      delta <= _exactWithin
+          ? '${_mmss(ours.duration)} against ${_mmss(theirLength)}'
+          : '${_mmss(ours.duration)} against ${_mmss(theirLength)}, '
+                '${delta.inSeconds}s apart',
+    );
   }
 
   // 2. The title, but only when ours is worth reading. A library of

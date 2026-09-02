@@ -13,8 +13,6 @@ import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
         SwayvePlaylist;
 
 import '../../app/router.dart';
-import '../../core/diagnostics/log.dart';
-import '../../core/diagnostics/log_event.dart';
 import '../../core/models/artist_profile.dart';
 import '../../core/models/collections.dart';
 import '../../core/models/track.dart';
@@ -328,20 +326,6 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
         : context.watch<PluginCatalog>().artistDetail(_pluginArtistPageId!);
 
     final albums = _albumsOf(artist);
-    Log.debug(
-      LogSubsystem.library,
-      'Artist detail grouped library tracks',
-      data: {
-        'artist': artist.key,
-        'totalTracks': artist.tracks.length,
-        'videoTracks': artist.tracks.where((track) => track.isVideo).length,
-        'groupedAlbums': _albumsOf(artist).length,
-        'shownAlbums': albums.length,
-        'unconfirmedAlbums': _albumsOf(
-          artist,
-        ).where((album) => album.releaseType == null).length,
-      },
-    );
     final songs = [
       for (final track in artist.tracks)
         if (!track.isVideo) track,
@@ -415,14 +399,44 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
     final featuredOn = _shelf(detail, SwayveArtistSectionKind.playlists);
     final similar = _shelf(detail, SwayveArtistSectionKind.relatedArtists);
 
-    // Albums are the library's grouped releases. Provider release tiles stay
-    // in their own Singles/EPs shelf so they cannot inflate or duplicate the
-    // real album count shown here.
+    // The releases the service lists that this library has not already grouped
+    // for itself, under one heading with them rather than under a second one
+    // of their own.
+    //
+    // Two "Albums" shelves is the obvious implementation and the wrong one:
+    // they would overlap almost entirely, because a plugin release and the
+    // library's own grouping of that release's songs share an album key
+    // ([Track.albumKeyForId]) and therefore open the same page. Showing the
+    // service's list *instead* was the other candidate and loses any record
+    // this artist has on disk. So they are merged: what is already here first,
+    // in the library's order, then the rest of the discography in the
+    // service's.
+    //
+    // What videos did to this shelf is fixed in [_albumsOf], not here. A music
+    // video carrying an album-like title used to be grouped into a release of
+    // its own and inflate both the strip and the count; filtering them out of
+    // the grouping is what stops that. Dropping the service's discography as
+    // well was collateral — it is the only place a record this library has
+    // never held can appear at all.
+    final localReleaseKeys = {for (final album in albums) album.key};
+    final extraReleases = [
+      for (final release
+          in _shelf(detail, SwayveArtistSectionKind.albums)?.albums ??
+              const <SwayveAlbum>[])
+        if (!localReleaseKeys.contains(Track.albumKeyForId(release.id.uri)))
+          release,
+    ];
+    // One number for the shelf, its heading and the hero's stat. They are all
+    // describing the same strip of tiles, so a count that is not the number of
+    // tiles drawn is simply wrong — see [_ArtistDetails] for the same rule
+    // applied to songs and music videos.
+    final releaseCount = albums.length + extraReleases.length;
+
     // Which run gets the clearance under the hero — see [firstHeadingPadding].
     // It is whichever of these draws first, and the plugin's top songs now
     // come before the library's own shelves when there are any.
     final hasTopSongs = topSongs.isNotEmpty;
-    final hasReleases = albums.isNotEmpty;
+    final hasReleases = releaseCount > 0;
 
     // A [PosterHeader], not a [PosterScaffold]: the portrait introduces the
     // page — see that widget's own doc — and everything under it (Albums,
@@ -467,9 +481,9 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
                     child: _ArtistPoster(
                       artist: artist,
                       detail: detail,
-                      albumCount: albums.length,
+                      albumCount: releaseCount,
                       songCount: songs.length,
-                      musicVideoCount: localVideos.length,
+                      musicVideoCount: musicVideos.length,
                       contentRows: _heroRowsFor(artist, albums),
                     ),
                   ),
@@ -512,7 +526,7 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
             SliverPadding(
               padding: hasTopSongs ? headingPadding : firstHeadingPadding,
               sliver: SliverToBoxAdapter(
-                child: _PosterHeading(title: 'Albums', count: albums.length),
+                child: _PosterHeading(title: 'Albums', count: releaseCount),
               ),
             ),
             SliverToBoxAdapter(
@@ -527,7 +541,7 @@ class _ArtistDetailScreenState extends State<ArtistDetailScreen> {
                 ),
                 child: _PosterAlbumStrip(
                   albums: albums,
-                  releases: const [],
+                  releases: extraReleases,
                   padding: headingPadding,
                 ),
               ),

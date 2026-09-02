@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:music_sync/core/database/app_database.dart';
 import 'package:music_sync/core/models/device.dart';
 import 'package:music_sync/core/models/track.dart';
+import 'package:music_sync/core/plugins/plugin_catalog.dart';
+import 'package:music_sync/core/plugins/plugin_manager.dart';
 import 'package:music_sync/core/services/app_paths.dart';
 import 'package:music_sync/core/services/app_role.dart';
 import 'package:music_sync/core/services/device_identity.dart';
@@ -32,6 +34,9 @@ void main() {
   late PlayerController player;
   late MobileController mobile;
   late SoundController sound;
+  late PluginManager plugins;
+  late PluginCatalog catalog;
+  late AppPaths appPaths;
 
   Track song(String id, {required String title, String? localPath}) {
     return Track(
@@ -55,6 +60,7 @@ void main() {
   setUp(() async {
     sandbox = Directory.systemTemp.createTempSync('musicsync_unavailable_');
     final paths = await AppPaths.forRoot(Directory(p.join(sandbox.path, 'ph')));
+    appPaths = paths;
     db = AppDatabase.open(paths.databaseFile);
     db.upsertTracks([
       song('here', title: 'Held Here', localPath: '/phone/here.flac'),
@@ -62,14 +68,28 @@ void main() {
     ]);
     // Registered, so the row can name it, and never connected, so its music is
     // out of reach — which is the phone's ordinary state away from home.
-    db.upsertDevice(PairedDevice(
-      id: 'studio-pc',
-      name: 'Studio PC',
-      token: 'token',
-      pairedAt: DateTime(2026),
-    ));
+    db.upsertDevice(
+      PairedDevice(
+        id: 'studio-pc',
+        name: 'Studio PC',
+        token: 'token',
+        pairedAt: DateTime(2026),
+      ),
+    );
 
     library = LibraryStore(db);
+    // Never restored: no plugin is installed in this sandbox, and nothing
+    // here is about plugin rows. Now Playing reads the catalogue for a
+    // record's artwork and motion backdrop, so it has to be reachable from
+    // the tree — an empty one answers every question with nothing, which is
+    // the correct answer for a library of local files.
+    plugins = PluginManager(database: db, paths: appPaths);
+    catalog = PluginCatalog(
+      plugins: plugins,
+      database: db,
+      library: library,
+      paths: appPaths,
+    );
     player = PlayerController(library: library, database: db);
     mobile = MobileController(
       database: db,
@@ -86,6 +106,8 @@ void main() {
   });
 
   tearDown(() {
+    catalog.dispose();
+    plugins.dispose();
     player.dispose();
     sound.dispose();
     db.dispose();
@@ -105,11 +127,18 @@ void main() {
         ChangeNotifierProvider<PlayerController>.value(value: player),
         ChangeNotifierProvider<MobileController>.value(value: mobile),
         ChangeNotifierProvider<SoundController>.value(value: sound),
-        ChangeNotifierProvider<LevelEnvelope>(create: (_) => LevelEnvelope(sound: sound)),
+        ChangeNotifierProvider<PluginManager>.value(value: plugins),
+        ChangeNotifierProvider<PluginCatalog>.value(value: catalog),
+        ChangeNotifierProvider<LevelEnvelope>(
+          create: (_) => LevelEnvelope(sound: sound),
+        ),
       ],
       child: MediaQuery(
         data: const MediaQueryData(size: Size(420, 800)),
-        child: MaterialApp(theme: AppTheme.dark(), home: Scaffold(body: child)),
+        child: MaterialApp(
+          theme: AppTheme.dark(),
+          home: Scaffold(body: child),
+        ),
       ),
     );
   }
@@ -119,8 +148,9 @@ void main() {
       tester.widget<Text>(find.text(title)).style!.color!;
 
   group('a song whose device is out of reach', () {
-    testWidgets('is kept out of the library until it is asked for',
-        (tester) async {
+    testWidgets('is kept out of the library until it is asked for', (
+      tester,
+    ) async {
       await tester.pumpWidget(host(TrackListView(tracks: library.tracks)));
 
       expect(find.text('Held Here'), findsOneWidget);
@@ -132,8 +162,9 @@ void main() {
       expect(find.text('On The Studio PC'), findsOneWidget);
     });
 
-    testWidgets('is drawn a step quieter than the songs that play',
-        (tester) async {
+    testWidgets('is drawn a step quieter than the songs that play', (
+      tester,
+    ) async {
       mobile.setShowHiddenTracks(true);
       await tester.pumpWidget(host(TrackListView(tracks: library.tracks)));
 
@@ -150,8 +181,9 @@ void main() {
       );
     });
 
-    testWidgets('says which device it is on, where a reader can hear it',
-        (tester) async {
+    testWidgets('says which device it is on, where a reader can hear it', (
+      tester,
+    ) async {
       mobile.setShowHiddenTracks(true);
       final handle = tester.ensureSemantics();
       await tester.pumpWidget(host(TrackListView(tracks: library.tracks)));
@@ -175,8 +207,9 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('answers a tap by explaining itself instead of doing nothing',
-        (tester) async {
+    testWidgets('answers a tap by explaining itself instead of doing nothing', (
+      tester,
+    ) async {
       mobile.setShowHiddenTracks(true);
       await tester.pumpWidget(host(TrackListView(tracks: library.tracks)));
 

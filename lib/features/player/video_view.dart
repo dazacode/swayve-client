@@ -85,15 +85,14 @@ class EmbedPlayback {
     bool? ended,
     String? error,
     bool clearError = false,
-  }) =>
-      EmbedPlayback(
-        ready: ready ?? this.ready,
-        playing: playing ?? this.playing,
-        position: position ?? this.position,
-        duration: duration ?? this.duration,
-        ended: ended ?? this.ended,
-        error: clearError ? null : (error ?? this.error),
-      );
+  }) => EmbedPlayback(
+    ready: ready ?? this.ready,
+    playing: playing ?? this.playing,
+    position: position ?? this.position,
+    duration: duration ?? this.duration,
+    ended: ended ?? this.ended,
+    error: clearError ? null : (error ?? this.error),
+  );
 }
 
 /// Drives one plugin embed, and reports what it is doing.
@@ -271,36 +270,34 @@ class PluginVideoController extends ChangeNotifier {
     if (event.type == SwayveEmbedEventType.error && _fallBackToPlainPage()) {
       return;
     }
-    _emit(
-      switch (event.type) {
-        SwayveEmbedEventType.ready => _playback.copyWith(
-            ready: true,
-            clearError: true,
-          ),
-        // Handled before the switch runs — see the guard above — so by the
-        // time this is reached the adapter page has already had its second
-        // chance and this is the answer that stands.
-        SwayveEmbedEventType.error => _playback.copyWith(
-            playing: false,
-            error: event.message ?? 'The video could not be played.',
-          ),
-        SwayveEmbedEventType.ended => _playback.copyWith(
-            playing: false,
-            ended: true,
-            // Held at the end rather than reset to zero. "It finished" and "it
-            // is back at the start" are different things, and only one of them
-            // happened.
-            position: event.duration ?? _playback.position,
-            duration: event.duration ?? _playback.duration,
-          ),
-        SwayveEmbedEventType.state => _playback.copyWith(
-            playing: event.playing,
-            position: event.position,
-            duration: event.duration ?? _playback.duration,
-            ended: false,
-          ),
-      },
-    );
+    _emit(switch (event.type) {
+      SwayveEmbedEventType.ready => _playback.copyWith(
+        ready: true,
+        clearError: true,
+      ),
+      // Handled before the switch runs — see the guard above — so by the
+      // time this is reached the adapter page has already had its second
+      // chance and this is the answer that stands.
+      SwayveEmbedEventType.error => _playback.copyWith(
+        playing: false,
+        error: event.message ?? 'The video could not be played.',
+      ),
+      SwayveEmbedEventType.ended => _playback.copyWith(
+        playing: false,
+        ended: true,
+        // Held at the end rather than reset to zero. "It finished" and "it
+        // is back at the start" are different things, and only one of them
+        // happened.
+        position: event.duration ?? _playback.position,
+        duration: event.duration ?? _playback.duration,
+      ),
+      SwayveEmbedEventType.state => _playback.copyWith(
+        playing: event.playing,
+        position: event.position,
+        duration: event.duration ?? _playback.duration,
+        ended: false,
+      ),
+    });
   }
 
   void _fail(String message) {
@@ -335,10 +332,7 @@ class _PluginVideoViewState extends State<PluginVideoView> {
     widget.controller
       .._attach(_web)
       ..addListener(_onControllerChanged);
-    _load(
-      widget.controller.embed,
-      plain: widget.controller.showingPlainPage,
-    );
+    _load(widget.controller.embed, plain: widget.controller.showingPlainPage);
   }
 
   @override
@@ -393,9 +387,9 @@ class _PluginVideoViewState extends State<PluginVideoView> {
     // twice for one decision.
     final params = switch (WebViewPlatform.instance) {
       WebKitWebViewPlatform() => WebKitWebViewControllerCreationParams(
-          allowsInlineMediaPlayback: true,
-          mediaTypesRequiringUserAction: const <PlaybackMediaTypes>{},
-        ),
+        allowsInlineMediaPlayback: true,
+        mediaTypesRequiringUserAction: const <PlaybackMediaTypes>{},
+      ),
       AndroidWebViewPlatform() => AndroidWebViewControllerCreationParams(),
       _ => const PlatformWebViewControllerCreationParams(),
     };

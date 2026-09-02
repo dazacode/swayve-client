@@ -49,8 +49,9 @@ void main() {
         Directory(p.join(sandbox.path, 'pc')),
         makeCurrent: false,
       );
-      phonePaths =
-          await AppPaths.forRoot(Directory(p.join(sandbox.path, 'phone')));
+      phonePaths = await AppPaths.forRoot(
+        Directory(p.join(sandbox.path, 'phone')),
+      );
 
       desktopDb = AppDatabase.open(desktopPaths.databaseFile);
       phoneDb = AppDatabase.open(phonePaths.databaseFile);
@@ -97,11 +98,13 @@ void main() {
       final localCopy = File(phonePaths.audioFile(track.id, 'flac'))
         ..createSync(recursive: true)
         ..writeAsBytesSync(file.readAsBytesSync());
-      phoneDb.upsertTrack(track.copyWith(
-        sourcePath: '',
-        localPath: localCopy.path,
-        syncState: SyncState.downloaded,
-      ));
+      phoneDb.upsertTrack(
+        track.copyWith(
+          sourcePath: '',
+          localPath: localCopy.path,
+          syncState: SyncState.downloaded,
+        ),
+      );
       phoneLibrary.reload();
 
       final pairing = PairingManager(desktopDb);
@@ -111,8 +114,7 @@ void main() {
         statusProvider: () => ServerStatus(
           deviceId: 'pc-under-test',
           deviceName: 'Test PC',
-          libraryVersion:
-              desktopDb.getIntSetting(SettingKeys.libraryVersion),
+          libraryVersion: desktopDb.getIntSetting(SettingKeys.libraryVersion),
           trackCount: 1,
           protocolVersion: kProtocolVersion,
           minClientProtocol: kMinCompatibleProtocol,
@@ -128,8 +130,7 @@ void main() {
         deviceName: 'Test Phone',
       )!;
       client = LibraryClient(
-        baseUri:
-            Uri(scheme: 'http', host: '127.0.0.1', port: started.port!),
+        baseUri: Uri(scheme: 'http', host: '127.0.0.1', port: started.port!),
         token: device.token,
       );
     });
@@ -176,8 +177,11 @@ void main() {
       expect(onPhone.genre, 'Post-Punk');
 
       // The point of the whole design.
-      expect(plan.missing, isEmpty,
-          reason: 'a spelling fix must not queue a download');
+      expect(
+        plan.missing,
+        isEmpty,
+        reason: 'a spelling fix must not queue a download',
+      );
       expect(onPhone.syncState, SyncState.downloaded);
       expect(File(onPhone.localPath!).existsSync(), isTrue);
     });
@@ -206,8 +210,10 @@ void main() {
       expect(phoneLibrary.trackById('track-1')!.album, 'First Album');
 
       metadata.revert(desktopLibrary.tracks);
-      final plan =
-          await engine.refreshMetadata(client, profile: SyncProfile.original);
+      final plan = await engine.refreshMetadata(
+        client,
+        profile: SyncProfile.original,
+      );
       phoneLibrary.reload();
 
       expect(phoneLibrary.trackById('track-1')!.album, 'Frist Album');
@@ -244,8 +250,10 @@ void main() {
     });
 
     test('a search becomes a list of pressings', () async {
-      final matches =
-          await client.searchReleases(album: 'Kind of Blue', artist: 'Miles Davis');
+      final matches = await client.searchReleases(
+        album: 'Kind of Blue',
+        artist: 'Miles Davis',
+      );
 
       expect(matches, hasLength(2));
       expect(matches.first.title, 'Kind of Blue');

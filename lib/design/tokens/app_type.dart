@@ -227,9 +227,13 @@ abstract final class AppType {
 
   /// The display size for a given content width, on the same principle.
   static TextStyle displayFor(double width) {
-    if (width >= 1200) return display.copyWith(fontSize: 52, letterSpacing: -2.0);
+    if (width >= 1200) {
+      return display.copyWith(fontSize: 52, letterSpacing: -2.0);
+    }
     if (width >= 600) return display;
-    if (width >= 380) return display.copyWith(fontSize: 32, letterSpacing: -1.2);
+    if (width >= 380) {
+      return display.copyWith(fontSize: 32, letterSpacing: -1.2);
+    }
     return display.copyWith(fontSize: 27, letterSpacing: -1.0);
   }
 

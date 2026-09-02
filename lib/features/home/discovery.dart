@@ -234,7 +234,8 @@ List<DiscoveryPick> digCandidates({
 
   final byId = {for (final library in libraries) library.id: library};
   final pool = [
-    for (final entry in ranked) _RankedPick(_buildPick(entry, byId), entry.score),
+    for (final entry in ranked)
+      _RankedPick(_buildPick(entry, byId), entry.score),
   ];
   return _diversify(pool, shelfSize);
 }
@@ -267,7 +268,8 @@ List<DiscoveryPick> digCandidatesForArtist({
 
   final byId = {for (final library in libraries) library.id: library};
   final pool = [
-    for (final entry in ranked) _RankedPick(_buildPick(entry, byId), entry.score),
+    for (final entry in ranked)
+      _RankedPick(_buildPick(entry, byId), entry.score),
   ];
   return _diversify(pool, limit);
 }
@@ -344,7 +346,11 @@ DiscoveryPick _buildPick(_ScoredAlbum entry, Map<String, MusicLibrary> byId) {
   if (_shouldSurfaceTrack(entry)) {
     final track = _firstUnplayedTrack(entry.album);
     if (track != null) {
-      return TrackPick(track: track, album: entry.album, provenance: provenance);
+      return TrackPick(
+        track: track,
+        album: entry.album,
+        provenance: provenance,
+      );
     }
   }
   return AlbumPick(album: entry.album, provenance: provenance);
@@ -507,24 +513,27 @@ _ScoredAlbum _score(
   // misses for every artist whose tags differ in case or whitespace.
   final artistKey = album.tracks.first.artistKey;
 
-  final artistAffinity =
-      _saturate(artistPlays[artistKey] ?? 0, _artistPlaysForFullMark);
+  final artistAffinity = _saturate(
+    artistPlays[artistKey] ?? 0,
+    _artistPlaysForFullMark,
+  );
   final albumAffinity = _saturate(albumPlays, _albumPlaysForFullMark);
   final liked = _saturate(likes, _likesForFullMark);
   final completed = _saturate(completions, _completionsForFullMark);
 
-  final arrival = math.pow(
-    0.5,
-    _daysBetween(album.dateAdded, now) / _arrivalHalfLifeDays,
-  ).toDouble();
+  final arrival = math
+      .pow(0.5, _daysBetween(album.dateAdded, now) / _arrivalHalfLifeDays)
+      .toDouble();
 
   // Full penalty for something played this minute, fading to nothing at the
   // edge of the window. A flat "played in the last fortnight" flag was the
   // first version and it behaved worse than no term at all: an album crossed
   // the fourteen-day line and jumped the length of the shelf overnight.
-  final sinceLastPlay =
-      lastPlayed == null ? null : _daysBetween(lastPlayed, now);
-  final repetition = sinceLastPlay == null || sinceLastPlay >= _repetitionWindowDays
+  final sinceLastPlay = lastPlayed == null
+      ? null
+      : _daysBetween(lastPlayed, now);
+  final repetition =
+      sinceLastPlay == null || sinceLastPlay >= _repetitionWindowDays
       ? 0.0
       : 1 - (sinceLastPlay / _repetitionWindowDays);
 
@@ -555,10 +564,9 @@ _ScoredAlbum _score(
       genreGap = 1.0;
     } else {
       final daysSince = _daysBetween(bucketPlayed, now);
-      final bucketFreshness = math.pow(
-        0.5,
-        daysSince / _genreGapHalfLifeDays,
-      ).toDouble();
+      final bucketFreshness = math
+          .pow(0.5, daysSince / _genreGapHalfLifeDays)
+          .toDouble();
       // Inverted from arrival's shape rather than copied outright: arrival
       // rewards a small gap (freshly added), this rewards a large one
       // (nothing in the bucket played for a while), so the freshness curve is
@@ -580,7 +588,8 @@ _ScoredAlbum _score(
   // for free, since a never-played album is trivially 100% unplayed.
   final unplayedDensity = playedTrackCount > 0 ? unplayedFraction : 0.0;
 
-  final total = _artistAffinityWeight * artistAffinity +
+  final total =
+      _artistAffinityWeight * artistAffinity +
       _albumAffinityWeight * albumAffinity +
       _likedWeight * liked +
       _arrivalWeight * arrival +
@@ -695,7 +704,9 @@ String? _genreBucketFor(Track track) {
 ///   the thing doing the work does naming the specific unplayed song, instead
 ///   of the record it sits on, tell the truer story.
 bool _shouldSurfaceTrack(_ScoredAlbum entry) {
-  if (entry.unplayedFraction < _trackPickUnplayedFractionThreshold) return false;
+  if (entry.unplayedFraction < _trackPickUnplayedFractionThreshold) {
+    return false;
+  }
   if (entry.playedTrackCount < _trackPickMinimumPlayedTracks) return false;
   final withoutDensityTerm =
       entry.score - _unplayedDensityWeight * entry.unplayedFraction;

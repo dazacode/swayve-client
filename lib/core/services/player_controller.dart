@@ -144,12 +144,13 @@ typedef PlayabilityCheck = bool Function(Track track);
 /// `SoundEnginePlatform` — an id-capturing wrapper on the first two, a player
 /// already in hand on the third. This object only needs the one call, so
 /// that is the entire contract.
-typedef NativeCrossfadeCall = Future<void> Function({
-  required int queueIndex,
-  required Duration fadeDuration,
-  Duration position,
-  Duration fadeElapsed,
-});
+typedef NativeCrossfadeCall =
+    Future<void> Function({
+      required int queueIndex,
+      required Duration fadeDuration,
+      Duration position,
+      Duration fadeElapsed,
+    });
 
 /// What happens when the queue runs out.
 enum PlayerRepeat {
@@ -163,10 +164,10 @@ enum PlayerRepeat {
   one;
 
   PlayerRepeat get next => switch (this) {
-        PlayerRepeat.off => PlayerRepeat.all,
-        PlayerRepeat.all => PlayerRepeat.one,
-        PlayerRepeat.one => PlayerRepeat.off,
-      };
+    PlayerRepeat.off => PlayerRepeat.all,
+    PlayerRepeat.all => PlayerRepeat.one,
+    PlayerRepeat.one => PlayerRepeat.off,
+  };
 }
 
 /// Which of the two bad answers the player is currently holding.
@@ -230,9 +231,7 @@ class PlayerController extends ChangeNotifier {
       automaticallyWaitsToMinimizeStalling: false,
       preferredForwardBufferDuration: Duration(seconds: 40),
     ),
-    androidLoadControl: AndroidLoadControl(
-      targetBufferBytes: 8 * 1024 * 1024,
-    ),
+    androidLoadControl: AndroidLoadControl(targetBufferBytes: 8 * 1024 * 1024),
   );
 
   PlayerController({
@@ -240,34 +239,35 @@ class PlayerController extends ChangeNotifier {
     AudioPlayer? player,
     AppDatabase? database,
     NativeCrossfadeCall? nativeCrossfade,
-  })  : _library = library,
-        _db = database,
-        _nativeCrossfade = nativeCrossfade,
-        _player = player ??
-            AudioPlayer(
-              audioLoadConfiguration: _buffering,
-              // just_audio's own built-in interruption handling is switched
-              // off, in favour of [_onInterruption] and [SoundController]'s
-              // route-based pause-on-unplug, which is what left on would
-              // fight below.
-              //
-              // On the interruption side, just_audio's default treats
-              // [AudioInterruptionType.unknown] as a pause exactly the way
-              // [_onInterruption] used to and no longer does — see that
-              // method's doc comment for why that reads a plain background
-              // swipe as a reason to stop. Left on, the engine would still
-              // pause itself on every one, underneath [_onInterruption],
-              // regardless of anything decided there.
-              //
-              // On the route side, it pauses on every `becomingNoisyEvent`
-              // (headphones pulled out) unconditionally — which is the
-              // built-in version of what [SoundController.pauseOnUnplug]
-              // already does, deliberately, as a setting somebody can turn
-              // off. Left on, turning that setting off would stop nothing:
-              // the engine would keep pausing on unplug regardless of what
-              // the switch said.
-              handleInterruptions: false,
-            ) {
+  }) : _library = library,
+       _db = database,
+       _nativeCrossfade = nativeCrossfade,
+       _player =
+           player ??
+           AudioPlayer(
+             audioLoadConfiguration: _buffering,
+             // just_audio's own built-in interruption handling is switched
+             // off, in favour of [_onInterruption] and [SoundController]'s
+             // route-based pause-on-unplug, which is what left on would
+             // fight below.
+             //
+             // On the interruption side, just_audio's default treats
+             // [AudioInterruptionType.unknown] as a pause exactly the way
+             // [_onInterruption] used to and no longer does — see that
+             // method's doc comment for why that reads a plain background
+             // swipe as a reason to stop. Left on, the engine would still
+             // pause itself on every one, underneath [_onInterruption],
+             // regardless of anything decided there.
+             //
+             // On the route side, it pauses on every `becomingNoisyEvent`
+             // (headphones pulled out) unconditionally — which is the
+             // built-in version of what [SoundController.pauseOnUnplug]
+             // already does, deliberately, as a setting somebody can turn
+             // off. Left on, turning that setting off would stop nothing:
+             // the engine would keep pausing on unplug regardless of what
+             // the switch said.
+             handleInterruptions: false,
+           ) {
     _restorePreferences();
 
     _indexSubscription = _player.currentIndexStream.listen((index) {
@@ -341,7 +341,6 @@ class PlayerController extends ChangeNotifier {
     // above, for the same reason that one gives: one subscription, one
     // decision. This one watches for the moment a crossfade should start.
     _crossfadeSubscription = _player.positionStream.listen(_maybeArmCrossfade);
-
   }
 
   /// just_audio's front end, which is not the same thing as just_audio's
@@ -740,8 +739,8 @@ class PlayerController extends ChangeNotifier {
     final target = _seekTarget;
     if (target == null) return;
     final arrived = (raw - target).abs() <= _seekSettled;
-    final waited = _seekAt != null &&
-        DateTime.now().difference(_seekAt!) > _seekGivesUp;
+    final waited =
+        _seekAt != null && DateTime.now().difference(_seekAt!) > _seekGivesUp;
     if (!arrived && !waited) return;
     _seekTarget = null;
     _seekAt = null;
@@ -964,8 +963,8 @@ class PlayerController extends ChangeNotifier {
           // background operation that keeps a whole library in step, and what
           // is being suggested here is keeping these particular songs.
           'None of this is on this device, and the libraries holding it are '
-              'not connected. Reconnect to one of them, or download these '
-              'songs while you are in range.',
+          'not connected. Reconnect to one of them, or download these '
+          'songs while you are in range.',
           PlaybackFailure.unreachable,
         );
         Log.warn(
@@ -985,15 +984,15 @@ class PlayerController extends ChangeNotifier {
 
     // Keep the requested song selected even when unplayable tracks were
     // filtered out of the queue.
-    final anchor = (startIndex != null &&
-            startIndex >= 0 &&
-            startIndex < tracks.length)
+    final anchor =
+        (startIndex != null && startIndex >= 0 && startIndex < tracks.length)
         ? tracks[startIndex]
         : null;
 
     final running = _shuffle ? _rolled(playable, anchor) : playable;
-    var resolvedIndex =
-        anchor == null ? 0 : running.indexWhere((t) => t.id == anchor.id);
+    var resolvedIndex = anchor == null
+        ? 0
+        : running.indexWhere((t) => t.id == anchor.id);
     if (resolvedIndex < 0) resolvedIndex = 0;
 
     final generation = ++_loadGeneration;
@@ -1061,7 +1060,11 @@ class PlayerController extends ChangeNotifier {
       final loading = _player.setAudioSources(
         [for (final track in running) _sourceFor(track)],
         initialIndex: resolvedIndex,
-        initialPosition: _openingPosition(startAt, running[resolvedIndex], anchor),
+        initialPosition: _openingPosition(
+          startAt,
+          running[resolvedIndex],
+          anchor,
+        ),
       );
 
       // `play()` doesn't complete until playback *finishes*, so it must never
@@ -1091,7 +1094,7 @@ class PlayerController extends ChangeNotifier {
         _reportEngineFailure(error, stack: stack, stage: 'opening the queue');
       }
     }
-    if (generation == _loadGeneration) notifyListeners();
+    if (!_disposed && generation == _loadGeneration) notifyListeners();
   }
 
   Future<void> playTrack(Track track, {String? queueTitle}) =>
@@ -1113,12 +1116,13 @@ class PlayerController extends ChangeNotifier {
   /// ends or is paused, so anything that awaits it stalls until then.
   void _requestPlay() {
     unawaited(
-      _reassertPlaybackSession().then((_) => _player.play()).catchError(
-        (Object error, StackTrace stack) {
-          _reportEngineFailure(error, stack: stack, stage: 'starting');
-          notifyListeners();
-        },
-      ),
+      _reassertPlaybackSession().then((_) => _player.play()).catchError((
+        Object error,
+        StackTrace stack,
+      ) {
+        _reportEngineFailure(error, stack: stack, stage: 'starting');
+        notifyListeners();
+      }),
     );
   }
 
@@ -1165,7 +1169,11 @@ class PlayerController extends ChangeNotifier {
     // TEMPORARY DIAGNOSTIC — every caller of pause() now says why, so a
     // background-pause report can show which one actually fired. Remove
     // once the swipe-up-pauses-audio bug is found.
-    Log.debug(LogSubsystem.playback, 'pause() called', data: {'reason': reason});
+    Log.debug(
+      LogSubsystem.playback,
+      'pause() called',
+      data: {'reason': reason},
+    );
     await _player.pause();
     notifyListeners();
   }
@@ -1245,7 +1253,9 @@ class PlayerController extends ChangeNotifier {
   Future<void> configureAudioSession() async {
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());
-    _interruptionSubscription = session.interruptionEventStream.listen(_onInterruption);
+    _interruptionSubscription = session.interruptionEventStream.listen(
+      _onInterruption,
+    );
   }
 
   /// Reacts to another app taking audio focus, or giving it back.
@@ -1510,7 +1520,9 @@ class PlayerController extends ChangeNotifier {
   /// Drops a song from the queue without interrupting what's playing.
   Future<void> removeFromQueue(int index) async {
     if (index < 0 || index >= _queue.length) return;
-    if (index == _index) return; // Removing the current song is a skip, not an edit.
+    if (index == _index) {
+      return; // Removing the current song is a skip, not an edit.
+    }
 
     final dropped = _queue[index];
     final updated = [..._queue]..removeAt(index);
@@ -1727,11 +1739,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// Adds [more] to the running queue and hands the engine the longer list.
-  Future<void> _extendQueue(
-    List<Track> more, {
-    required bool fromRadio,
-  }) async {
-
+  Future<void> _extendQueue(List<Track> more, {required bool fromRadio}) async {
     final startIndex = _queue.length;
     final extended = [..._queue, ...more];
     final generation = ++_loadGeneration;
@@ -1744,10 +1752,9 @@ class PlayerController extends ChangeNotifier {
       await _resolveNear(extended, startIndex);
       if (generation != _loadGeneration) return;
 
-      await _player.setAudioSources(
-        [for (final track in extended) _sourceFor(track)],
-        initialIndex: startIndex,
-      );
+      await _player.setAudioSources([
+        for (final track in extended) _sourceFor(track),
+      ], initialIndex: startIndex);
       if (generation != _loadGeneration) return;
 
       await _applyModes();
@@ -1769,7 +1776,7 @@ class PlayerController extends ChangeNotifier {
         _reportEngineFailure(error, stack: stack, stage: 'continuing nonstop');
       }
     }
-    if (generation == _loadGeneration) notifyListeners();
+    if (!_disposed && generation == _loadGeneration) notifyListeners();
   }
 
   /// How close to the end of the queue the station tops itself up.
@@ -2171,7 +2178,7 @@ class PlayerController extends ChangeNotifier {
         // saying so.
         _noteFailure(
           'This song could not be reached. It may have moved, or the service '
-              'holding it may be unavailable right now.',
+          'holding it may be unavailable right now.',
           PlaybackFailure.unreachable,
         );
         Log.error(
@@ -2404,18 +2411,50 @@ class PlayerController extends ChangeNotifier {
     // ago is the expiry case wearing a different hat, and a person reading
     // "could not be reached" about it is being told the truth.
     const reachWords = [
-      'network', 'connection', 'connect', 'timeout', 'timed out', 'unreachable',
-      'host', 'dns', 'socket', 'ssl', 'certificate', 'http', '403', '404',
-      '410', '429', '500', '503', 'unauthorized', 'forbidden', 'not found',
-      'offline', 'no address',
+      'network',
+      'connection',
+      'connect',
+      'timeout',
+      'timed out',
+      'unreachable',
+      'host',
+      'dns',
+      'socket',
+      'ssl',
+      'certificate',
+      'http',
+      '403',
+      '404',
+      '410',
+      '429',
+      '500',
+      '503',
+      'unauthorized',
+      'forbidden',
+      'not found',
+      'offline',
+      'no address',
     ];
     if (reachWords.any(words.contains)) return unreachable;
 
     return unplayable;
   }
 
+  /// Set the moment this controller is torn down, and checked beside
+  /// [_loadGeneration] everywhere a load reports back.
+  ///
+  /// A load is a chain of awaits against the audio engine, and the widget that
+  /// owns this controller can be disposed part-way through one — in the app by
+  /// leaving the screen mid-open, in a test by finishing before the engine
+  /// answers. The generation guard already stops a superseded load from
+  /// reporting; this stops a load whose listener list is gone from reporting
+  /// to it, which `ChangeNotifier` treats as a use-after-dispose and throws
+  /// for. Same pairing `AccentController` uses for the same reason.
+  bool _disposed = false;
+
   @override
   void dispose() {
+    _disposed = true;
     _sleepTimer?.cancel();
     unawaited(_indexSubscription?.cancel());
     unawaited(_stateSubscription?.cancel());

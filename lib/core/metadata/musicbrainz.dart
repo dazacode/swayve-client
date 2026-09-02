@@ -85,16 +85,16 @@ class ReleaseMatch {
   }
 
   ReleaseMatch withTracks(List<ReleaseTrack> tracks) => ReleaseMatch(
-        id: id,
-        title: title,
-        artist: artist,
-        score: score,
-        year: year,
-        trackCount: trackCount,
-        country: country,
-        format: format,
-        tracks: tracks,
-      );
+    id: id,
+    title: title,
+    artist: artist,
+    score: score,
+    year: year,
+    trackCount: trackCount,
+    country: country,
+    format: format,
+    tracks: tracks,
+  );
 }
 
 /// One recording as MusicBrainz describes it.
@@ -112,6 +112,7 @@ class RecordingMatch {
     this.album,
     this.year,
     this.lengthMs,
+    this.releaseId,
   });
 
   /// MusicBrainz recording id.
@@ -128,6 +129,11 @@ class RecordingMatch {
 
   final int? year;
   final int? lengthMs;
+
+  /// The release selected by the recording search, when one was returned.
+  /// This is the id Cover Art Archive needs; the recording id is not a
+  /// release id and must never be sent to the cover endpoint.
+  final String? releaseId;
 
   Duration? get length =>
       lengthMs == null ? null : Duration(milliseconds: lengthMs!);
@@ -206,9 +212,9 @@ class MusicBrainzException implements Exception {
 /// Talks to MusicBrainz and the Cover Art Archive.
 class MusicBrainzClient {
   MusicBrainzClient({HttpClient? client, Uri? base, Uri? coverArtBase})
-      : _client = client ?? (HttpClient()..connectionTimeout = _timeout),
-        _base = base ?? Uri.parse('https://musicbrainz.org/ws/2/'),
-        _coverArtBase = coverArtBase ?? Uri.parse('https://coverartarchive.org/');
+    : _client = client ?? (HttpClient()..connectionTimeout = _timeout),
+      _base = base ?? Uri.parse('https://musicbrainz.org/ws/2/'),
+      _coverArtBase = coverArtBase ?? Uri.parse('https://coverartarchive.org/');
 
   final HttpClient _client;
   final Uri _base;
@@ -269,11 +275,15 @@ class MusicBrainzClient {
     }
 
     final json = await _getJson(
-      _base.resolve('release').replace(queryParameters: {
-        'query': query.toString(),
-        'fmt': 'json',
-        'limit': '$limit',
-      }),
+      _base
+          .resolve('release')
+          .replace(
+            queryParameters: {
+              'query': query.toString(),
+              'fmt': 'json',
+              'limit': '$limit',
+            },
+          ),
     );
 
     final releases = json['releases'];
@@ -306,11 +316,15 @@ class MusicBrainzClient {
     }
 
     final json = await _getJson(
-      _base.resolve('recording').replace(queryParameters: {
-        'query': query.toString(),
-        'fmt': 'json',
-        'limit': '$limit',
-      }),
+      _base
+          .resolve('recording')
+          .replace(
+            queryParameters: {
+              'query': query.toString(),
+              'fmt': 'json',
+              'limit': '$limit',
+            },
+          ),
     );
 
     final recordings = json['recordings'];
@@ -355,11 +369,15 @@ class MusicBrainzClient {
     if (name.trim().isEmpty || _isUnknown(name)) return const [];
 
     final json = await _getJson(
-      _base.resolve('artist').replace(queryParameters: {
-        'query': 'artist:"${_escape(name)}"',
-        'fmt': 'json',
-        'limit': '$limit',
-      }),
+      _base
+          .resolve('artist')
+          .replace(
+            queryParameters: {
+              'query': 'artist:"${_escape(name)}"',
+              'fmt': 'json',
+              'limit': '$limit',
+            },
+          ),
     );
 
     final artists = json['artists'];
@@ -379,10 +397,14 @@ class MusicBrainzClient {
   /// Full track listing for one release.
   Future<ReleaseMatch> release(String id) async {
     final json = await _getJson(
-      _base.resolve('release/$id').replace(queryParameters: {
-        'fmt': 'json',
-        'inc': 'recordings+artist-credits',
-      }),
+      _base
+          .resolve('release/$id')
+          .replace(
+            queryParameters: {
+              'fmt': 'json',
+              'inc': 'recordings+artist-credits',
+            },
+          ),
     );
 
     final tracks = <ReleaseTrack>[];
@@ -400,25 +422,31 @@ class MusicBrainzClient {
           // A track's title is omitted when it matches the recording's, which
           // is how they keep the payload small — so fall through rather than
           // showing an empty row.
-          final title = _string(entry['title']) ??
+          final title =
+              _string(entry['title']) ??
               (recording is Map<String, Object?>
                   ? _string(recording['title'])
                   : null);
           if (title == null) continue;
 
-          tracks.add(ReleaseTrack(
-            position: (entry['position'] as num?)?.toInt() ?? tracks.length + 1,
-            title: title,
-            artist: _credit(entry['artist-credit']) ??
-                (recording is Map<String, Object?>
-                    ? _credit(recording['artist-credit']) ?? ''
-                    : ''),
-            discNumber: media.length > 1 ? discIndex + 1 : null,
-            lengthMs: (entry['length'] as num?)?.toInt() ??
-                (recording is Map<String, Object?>
-                    ? (recording['length'] as num?)?.toInt()
-                    : null),
-          ));
+          tracks.add(
+            ReleaseTrack(
+              position:
+                  (entry['position'] as num?)?.toInt() ?? tracks.length + 1,
+              title: title,
+              artist:
+                  _credit(entry['artist-credit']) ??
+                  (recording is Map<String, Object?>
+                      ? _credit(recording['artist-credit']) ?? ''
+                      : ''),
+              discNumber: media.length > 1 ? discIndex + 1 : null,
+              lengthMs:
+                  (entry['length'] as num?)?.toInt() ??
+                  (recording is Map<String, Object?>
+                      ? (recording['length'] as num?)?.toInt()
+                      : null),
+            ),
+          );
         }
       }
     }
@@ -581,6 +609,7 @@ class MusicBrainzClient {
       title: _string(json['title']) ?? 'Untitled',
       artist: _credit(json['artist-credit']) ?? 'Unknown artist',
       album: release == null ? null : _string(release['title']),
+      releaseId: release == null ? null : _string(release['id']),
       year: release == null ? null : _year(_string(release['date'])),
       lengthMs: (json['length'] as num?)?.toInt(),
     );
@@ -594,7 +623,8 @@ class MusicBrainzClient {
     final buffer = StringBuffer();
     for (final entry in value) {
       if (entry is! Map<String, Object?>) continue;
-      final name = _string(entry['name']) ??
+      final name =
+          _string(entry['name']) ??
           (entry['artist'] is Map<String, Object?>
               ? _string((entry['artist']! as Map<String, Object?>)['name'])
               : null);

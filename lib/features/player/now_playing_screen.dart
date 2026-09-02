@@ -15,7 +15,8 @@ import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
 
 import '../../app/router.dart';
 import '../../core/audio/level_envelope.dart';
-import '../../core/database/app_database.dart';
+import '../../core/diagnostics/log.dart';
+import '../../core/diagnostics/log_event.dart';
 import '../../core/localization/translatable_text.dart';
 import '../../core/lyrics/genius_match.dart';
 import '../../core/lyrics/lyrics_service.dart';
@@ -431,41 +432,6 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
       PluginHostContext.supportedEmbedsHere().isNotEmpty &&
       context.read<PluginCatalog>().canFetchVisuals;
 
-  /// Whether a moving cover should be fetched for whatever is playing, without
-  /// anybody having asked for this one in particular.
-  ///
-  /// Four questions, cheapest first, and each of them is a fact about the
-  /// device or the install rather than about the song:
-  ///
-  /// * **Can this platform play one.** `video_player` covers Android and iOS,
-  ///   which is the same answer `PluginHostContext.supportedEmbedsHere()`
-  ///   already gives for plugin embeds — see [MotionBackdrop.supportedHere].
-  ///   The desktops keep the blurred still.
-  /// * **Has this person asked for less motion.** A moving cover is exactly
-  ///   the kind of unrequested movement `disableAnimations` is about, and it
-  ///   is the one thing on this screen that moves continuously for three
-  ///   minutes. It is checked here, on the automatic path, and deliberately
-  ///   *not* inside [MotionBackdrop] — somebody who reaches into the overflow
-  ///   menu and asks for the visual by name has asked for it, and a system
-  ///   preference about incidental animation should not overrule a direct
-  ///   request.
-  /// * **Is there anything that could answer.** No visuals plugin installed
-  ///   means no round trip and no question — the same reasoning [_couldWatch]
-  ///   sets out at length for the video row.
-  /// * **Is the switch on.** Last because it is the only one of the four that
-  ///   touches the settings table. Absent means on; see
-  ///   [SettingKeys.movingVisuals] for why this is the rare default-on setting
-  ///   in a file full of default-off ones.
-  bool _wantsAmbient() {
-    if (!MotionBackdrop.supportedHere) return false;
-    if (MediaQuery.disableAnimationsOf(context)) return false;
-    if (!context.read<PluginCatalog>().canFetchVisuals) return false;
-    return context.read<AppDatabase>().getBoolSetting(
-      SettingKeys.movingVisuals,
-      fallback: true,
-    );
-  }
-
   /// Asks for [track]'s moving cover and, if what comes back is one, hangs it
   /// behind the record.
   ///
@@ -498,6 +464,16 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     // is on screen now owns the layer.
     if (!mounted || _ambientFor != track.id) return;
     if (visual == null || visual.kind != SwayveVisualKind.motionArtwork) return;
+    // The one visuals log the host writes, as opposed to the one
+    // `PluginCatalog.visualFor` writes about the lookup itself: what reaches
+    // the screen is a different fact from what a plugin answered, and the gap
+    // between them — a video dropped, or a track that moved on mid-flight —
+    // is exactly what somebody asking "where is my canvas" needs to see.
+    Log.info(
+      LogSubsystem.playback,
+      'Moving cover mounted',
+      data: {'title': track.title, 'source': visual.source},
+    );
     setState(() => _ambient = visual);
   }
 
@@ -803,7 +779,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     // Written as the same shape as the three guards above — a condition that
     // is true for at most one build per song, because the call claims the
     // song id before its first `await`.
-    final wantsAmbient = _wantsAmbient() || _ambientAskedFor == track.id;
+    final wantsAmbient =
+        wantsMotionVisuals(context) || _ambientAskedFor == track.id;
     if (!wantsAmbient) {
       _dropAmbient();
     } else if (_ambientFor != track.id) {

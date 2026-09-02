@@ -76,9 +76,12 @@ class TrackListSliver extends StatelessWidget {
     // Two fields rather than the whole controller: the position ticks several
     // times a second while a song plays, and rebuilding a library list at that
     // rate is a list that stutters for no visible reason.
-    final currentId =
-        context.select<PlayerController, String?>((p) => p.current?.id);
-    final isPlaying = context.select<PlayerController, bool>((p) => p.isPlaying);
+    final currentId = context.select<PlayerController, String?>(
+      (p) => p.current?.id,
+    );
+    final isPlaying = context.select<PlayerController, bool>(
+      (p) => p.isPlaying,
+    );
 
     // Whether there is a phone's worth of state to ask about at all. A read
     // rather than a watch: the role a build is running under does not change.
@@ -115,6 +118,14 @@ class TrackListSliver extends StatelessWidget {
       itemBuilder: (context, index) {
         final track = tracks[index];
         final isCurrent = currentId == track.id;
+
+        // SliverChildBuilderDelegate builds the viewport plus Flutter's small
+        // cache extent, which is exactly the right lazy-artwork boundary. Do
+        // not ask the catalogue for local tracks; plugin rows only have a
+        // registered thumbnail URL after their plugin result was filed.
+        if (track.isPluginTrack) {
+          unawaited(context.read<PluginCatalog>().ensureArtwork(track));
+        }
 
         return _Row(
           key: ValueKey(track.id),
@@ -191,8 +202,9 @@ class _Row extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final liked =
-        context.select<LibraryStore, bool>((s) => s.isLikedHash(track.hash));
+    final liked = context.select<LibraryStore, bool>(
+      (s) => s.isLikedHash(track.hash),
+    );
 
     // Where the audio is, and whether this device can reach it. Everything on
     // the computer is here by definition, so it asks nothing.
@@ -244,11 +256,11 @@ class _Row extends StatelessWidget {
       onTap: standing.isUnavailable
           ? () => showUnavailableTrack(context, track, standing)
           : () => playAndShow(
-                context,
-                tracks,
-                startIndex: index,
-                queueTitle: queueTitle,
-              ),
+              context,
+              tracks,
+              startIndex: index,
+              queueTitle: queueTitle,
+            ),
       onMore: () {
         // The press is answered in the hand before the sheet arrives.
         Haptics.press();
@@ -322,8 +334,8 @@ class _Row extends StatelessWidget {
     final where = !showSource
         ? null
         : track.isPlayableOffline
-            ? 'On $thisDevice'
-            : standing.deviceName;
+        ? 'On $thisDevice'
+        : standing.deviceName;
 
     if (where == null && !standing.isUnavailable) return null;
 
@@ -535,47 +547,52 @@ class _SyncAffordance extends StatelessWidget {
     return switch (track.syncState) {
       // On device is the normal case, so it is the quietest mark in the row.
       SyncState.downloaded => _mark(
-          Icon(
-            Icons.check_rounded,
-            size: 14,
-            color: poster?.ink.withValues(alpha: 0.45) ?? music.textDisabled,
-          ),
-          Availability.onDevice,
+        Icon(
+          Icons.check_rounded,
+          size: 14,
+          color: poster?.ink.withValues(alpha: 0.45) ?? music.textDisabled,
         ),
-      SyncState.downloading =>
-        _mark(const AdaptiveSpinner(size: 14), Availability.syncing),
+        Availability.onDevice,
+      ),
+      SyncState.downloading => _mark(
+        const AdaptiveSpinner(size: 14),
+        Availability.syncing,
+      ),
       // Recoverable, so `caution` rather than `negative` — and only offered as
       // a retry while the library will still take the request.
-      SyncState.failed => mayDownload
-          ? _button(
-              context,
-              icon: Icons.error_outline_rounded,
-              color: poster?.ink ?? music.caution,
-              label: 'Download did not finish. Try again',
-            )
-          : _mark(
-              Icon(
-                Icons.error_outline_rounded,
-                size: 14,
-                color: poster?.ink.withValues(alpha: 0.4) ?? music.caution,
+      SyncState.failed =>
+        mayDownload
+            ? _button(
+                context,
+                icon: Icons.error_outline_rounded,
+                color: poster?.ink ?? music.caution,
+                label: 'Download did not finish. Try again',
+              )
+            : _mark(
+                Icon(
+                  Icons.error_outline_rounded,
+                  size: 14,
+                  color: poster?.ink.withValues(alpha: 0.4) ?? music.caution,
+                ),
+                'Download did not finish',
               ),
-              'Download did not finish',
-            ),
-      SyncState.remote => mayDownload
-          ? _button(
-              context,
-              icon: Icons.arrow_circle_down_rounded,
-              color: poster?.ink ?? music.accent,
-              label: 'Download to this device',
-            )
-          : _mark(
-              Icon(
-                Icons.cloud_outlined,
-                size: 14,
-                color: poster?.ink.withValues(alpha: 0.4) ?? music.textDisabled,
+      SyncState.remote =>
+        mayDownload
+            ? _button(
+                context,
+                icon: Icons.arrow_circle_down_rounded,
+                color: poster?.ink ?? music.accent,
+                label: 'Download to this device',
+              )
+            : _mark(
+                Icon(
+                  Icons.cloud_outlined,
+                  size: 14,
+                  color:
+                      poster?.ink.withValues(alpha: 0.4) ?? music.textDisabled,
+                ),
+                _listenOnlyLabel,
               ),
-              _listenOnlyLabel,
-            ),
     };
   }
 
@@ -626,17 +643,17 @@ class _SyncAffordance extends StatelessWidget {
   String get _listenOnlyLabel => standing.deviceName == null
       ? 'Streaming. This library allows listening but not downloading'
       : 'Streaming from ${standing.deviceName}. This library allows listening '
-          'but not downloading';
+            'but not downloading';
 
   Widget _mark(Widget child, String label) => Semantics(
-        label: label,
-        excludeSemantics: true,
-        child: SizedBox(
-          width: _target,
-          height: _target,
-          child: Center(child: child),
-        ),
-      );
+    label: label,
+    excludeSemantics: true,
+    child: SizedBox(
+      width: _target,
+      height: _target,
+      child: Center(child: child),
+    ),
+  );
 
   Widget _button(
     BuildContext context, {
@@ -791,11 +808,7 @@ Future<void> showUnavailableTrack(
 /// not connected" tells them to go looking. A song whose pairing this phone has
 /// forgotten has no name to give, so it falls into the general phrasing rather
 /// than inventing one.
-String _strandingNote(
-  MobileController mobile,
-  List<Track> held,
-  int stranded,
-) {
+String _strandingNote(MobileController mobile, List<Track> held, int stranded) {
   final library = _loneStrandedLibrary(mobile, held);
 
   // "All 12 are", "12 of them are", "It is" — which of the three depends on
@@ -815,7 +828,7 @@ String _strandingNote(
   final source = library == null
       ? 'from libraries that cannot send them again right now'
       : 'from $library, which cannot send ${stranded == 1 ? 'it' : 'them'} '
-          'again right now';
+            'again right now';
 
   final them = stranded == 1 ? 'it' : 'them';
   final back = library == null
@@ -877,9 +890,9 @@ String _removalMessage(
   if (stranded == 0) {
     return held.length == 1
         ? '$freed $stays in your library, and the library it came from can '
-            'send it again — downloading it back takes seconds.'
+              'send it again — downloading it back takes seconds.'
         : '$freed $stays in your library, and every library they came from can '
-            'send them again — downloading them back takes seconds.';
+              'send them again — downloading them back takes seconds.';
   }
 
   return '$freed $stays in your library.\n\n'
@@ -916,8 +929,9 @@ Future<void> confirmRemoveDownloads(
   // size and the stranded figure all have to describe the same set of songs
   // that is about to be deleted — an album half of which is downloaded would
   // otherwise offer to free the space of the half that is not here.
-  final held =
-      tracks.where((t) => t.syncState == SyncState.downloaded).toList();
+  final held = tracks
+      .where((t) => t.syncState == SyncState.downloaded)
+      .toList();
   if (held.isEmpty) return;
 
   final stranded = mobile.strandedBy(held);
@@ -973,7 +987,8 @@ void showTrackActions(
   // The one case worth explaining rather than silently omitting: the song
   // plays, right now, and there is still no download button on it. Said once,
   // in the sheet's own message, instead of as a dead menu row.
-  final listenOnly = mobile != null &&
+  final listenOnly =
+      mobile != null &&
       where.isStreamable &&
       !mayDownload &&
       track.syncState != SyncState.downloaded;
@@ -983,7 +998,7 @@ void showTrackActions(
     title: track.title,
     message: listenOnly
         ? '${track.artist}\n${where.deviceName ?? 'This library'} allows '
-            'listening but not downloading.'
+              'listening but not downloading.'
         : track.artist,
     actions: [
       // The two playback actions are replaced rather than removed when the
@@ -1109,8 +1124,8 @@ AdaptiveAction _removeDownloadAction(
     // network that is working.
     subtitle: stranded
         ? 'Frees $freed. It stays in your library, and '
-            '${library ?? 'its library'} cannot send it again right now — '
-            'getting it back means waiting until it can.'
+              '${library ?? 'its library'} cannot send it again right now — '
+              'getting it back means waiting until it can.'
         : 'Frees $freed. It stays in your library and can be downloaded again.',
     icon: Icons.delete_outline_rounded,
     isDestructive: true,

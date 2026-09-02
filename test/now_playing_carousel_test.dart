@@ -10,6 +10,8 @@ import 'package:music_sync/core/services/app_role.dart';
 import 'package:music_sync/core/services/device_identity.dart';
 import 'package:music_sync/core/audio/level_envelope.dart';
 import 'package:music_sync/core/services/library_store.dart';
+import 'package:music_sync/core/plugins/plugin_catalog.dart';
+import 'package:music_sync/core/plugins/plugin_manager.dart';
 import 'package:music_sync/core/services/player_controller.dart';
 import 'package:music_sync/core/services/sound_controller.dart';
 import 'package:music_sync/design/design.dart';
@@ -47,6 +49,8 @@ void main() {
   late PlayerController player;
   late MobileController mobile;
   late SoundController sound;
+  late PluginManager plugins;
+  late PluginCatalog catalog;
 
   Track song(String id, {required String title}) => Track(
     id: id,
@@ -92,9 +96,22 @@ void main() {
     // stays at `SoundEngineInfo.none` — the same honest "no engine on this
     // platform" state a build with no native port lands on for real.
     sound = SoundController(database: db);
+    // Nothing here installs a plugin, so this catalogue answers "no visuals
+    // source" to everything. It is provided all the same because the screen
+    // asks it whether a moving cover is worth fetching — see
+    // `wantsMotionVisuals` — on every platform that has a player for one,
+    // which now includes the Windows these tests run on.
+    plugins = PluginManager(database: db, paths: paths);
+    catalog = PluginCatalog(
+      plugins: plugins,
+      database: db,
+      library: library,
+      paths: paths,
+    );
   });
 
   tearDown(() {
+    catalog.dispose();
     player.dispose();
     sound.dispose();
     db.dispose();
@@ -113,7 +130,10 @@ void main() {
       ChangeNotifierProvider<PlayerController>.value(value: player),
       ChangeNotifierProvider<MobileController>.value(value: mobile),
       ChangeNotifierProvider<SoundController>.value(value: sound),
-      ChangeNotifierProvider<LevelEnvelope>(create: (_) => LevelEnvelope(sound: sound)),
+      ChangeNotifierProvider<PluginCatalog>.value(value: catalog),
+      ChangeNotifierProvider<LevelEnvelope>(
+        create: (_) => LevelEnvelope(sound: sound),
+      ),
     ],
     child: MediaQuery(
       data: const MediaQueryData(size: Size(420, 900)),
@@ -135,15 +155,17 @@ void main() {
     expect(
       covers.where((MusicArtwork a) => a.heroTag != null),
       hasLength(1),
-      reason: 'A page view builds the covers either side of the one on '
+      reason:
+          'A page view builds the covers either side of the one on '
           'screen. Two widgets sharing one hero tag is an error the framework '
           'throws on, and it would throw on the flight into this screen — '
           'which is the one moment the tag exists for.',
     );
   });
 
-  testWidgets('only the cover of the song playing is at rest size',
-      (tester) async {
+  testWidgets('only the cover of the song playing is at rest size', (
+    tester,
+  ) async {
     await player.playAll(tracks);
     await tester.pumpWidget(host());
     await tester.pumpAndSettle();
@@ -166,15 +188,17 @@ void main() {
     expect(
       covers.where((AnimatedScale s) => s.scale == 1.0),
       isEmpty,
-      reason: 'The covers either side are built by the page view before they '
+      reason:
+          'The covers either side are built by the page view before they '
           'are reached, and they are stand-ins for songs that are not '
           'playing. Drawing one of them at the size the playing cover takes '
           'would say it was the one making sound.',
     );
   });
 
-  testWidgets('dragging the cover to the left moves the queue on',
-      (tester) async {
+  testWidgets('dragging the cover to the left moves the queue on', (
+    tester,
+  ) async {
     await player.playAll(tracks);
     await tester.pumpWidget(host());
     await tester.pumpAndSettle();
@@ -189,14 +213,14 @@ void main() {
     expect(
       player.current!.id,
       'b',
-      reason: 'You get the cover you dragged towards, which is what makes the '
+      reason:
+          'You get the cover you dragged towards, which is what makes the '
           'direction something you can see rather than something you have to '
           'be told.',
     );
   });
 
-  testWidgets('a small pull settles back rather than skipping',
-      (tester) async {
+  testWidgets('a small pull settles back rather than skipping', (tester) async {
     await player.playAll(tracks);
     await tester.pumpWidget(host());
     await tester.pumpAndSettle();
@@ -207,7 +231,8 @@ void main() {
     expect(
       player.current!.id,
       'a',
-      reason: 'Changing your mind halfway has to be possible, which is the '
+      reason:
+          'Changing your mind halfway has to be possible, which is the '
           'whole difference between this and the fling it replaced.',
     );
   });
@@ -228,7 +253,8 @@ void main() {
     expect(
       pages.controller!.page!,
       lessThan(1.0),
-      reason: 'Still on its way rather than already arrived. Asserting the '
+      reason:
+          'Still on its way rather than already arrived. Asserting the '
           'half-way point of an animation by frame is flaky; asserting that it '
           'has not finished on the frame it began is not, and it is the same '
           'claim — a cut would be there instantly.',

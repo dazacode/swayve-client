@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/models/collections.dart';
+import '../../core/plugins/plugin_catalog.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/utils/touch.dart';
 import '../theme/music_theme.dart';
@@ -45,6 +49,11 @@ class AlbumTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final catalog = context.read<PluginCatalog?>();
+    final pluginPath = context.select<PluginCatalog?, String?>(
+      (catalog) => catalog?.albumArtworkPath(album),
+    );
+    if (catalog != null) unawaited(catalog.ensureAlbumArtwork(album));
     // A cover, a caption, and one press state shared by both — see [Pressable].
     //
     // The tile is drawn inside the builder rather than beside it because the
@@ -60,11 +69,11 @@ class AlbumTile extends StatelessWidget {
       // had — see [Pressable.cardScale].
       overlay: false,
       pressedScale: Pressable.cardScale,
-      builder: (context, state) => _build(context, state),
+      builder: (context, state) => _build(context, state, pluginPath),
     );
   }
 
-  Widget _build(BuildContext context, PressState state) {
+  Widget _build(BuildContext context, PressState state, String? pluginPath) {
     final album = this.album;
 
     // Two semantic nodes rather than one, and only because of the heart.
@@ -95,17 +104,14 @@ class AlbumTile extends StatelessWidget {
               MusicArtwork(
                 size: size,
                 shape: ArtworkShape.album,
-                path: album.artworkPath,
+                path: pluginPath ?? album.artworkPath,
                 label: album.displayName,
               ),
               if (onPlay != null)
                 Positioned(
                   right: AppSpace.xs,
                   bottom: AppSpace.xs,
-                  child: _HoverPlay(
-                    visible: state.hovered,
-                    onPressed: onPlay!,
-                  ),
+                  child: _HoverPlay(visible: state.hovered, onPressed: onPlay!),
                 ),
             ],
           );
@@ -187,6 +193,11 @@ class ArtistTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final catalog = context.read<PluginCatalog?>();
+    final pluginPath = context.select<PluginCatalog?, String?>(
+      (catalog) => catalog?.artistArtworkPath(artist),
+    );
+    if (catalog != null) unawaited(catalog.ensureArtistArtwork(artist));
     return Semantics(
       button: true,
       label: artist.name,
@@ -209,7 +220,7 @@ class ArtistTile extends StatelessWidget {
                 builder: (context, constraints) => MusicArtwork(
                   size: constraints.maxWidth,
                   shape: ArtworkShape.artist,
-                  path: artist.artworkPath,
+                  path: pluginPath ?? artist.artworkPath,
                   label: artist.name,
                 ),
               ),
@@ -311,7 +322,7 @@ class MediaShelf extends StatelessWidget {
 
   final int itemCount;
   final Widget Function(BuildContext context, int index, double width)
-      itemBuilder;
+  itemBuilder;
   final double maxItemWidth;
   final EdgeInsets padding;
 
@@ -343,8 +354,10 @@ class MediaShelf extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final available = constraints.maxWidth - padding.horizontal;
-        final itemWidth =
-            (available / _visibleTiles).clamp(112.0, maxItemWidth);
+        final itemWidth = (available / _visibleTiles).clamp(
+          112.0,
+          maxItemWidth,
+        );
 
         // The shelf has to declare a height before its children are laid out,
         // so the label block is computed rather than measured. Scaling it by
@@ -372,8 +385,9 @@ class MediaShelf extends StatelessWidget {
               // becomes visible does that decode during the fling. Stated as
               // the tile and the gap after it, so the reserve stays exactly one
               // record whatever width the clamp above settles on.
-              scrollCacheExtent:
-                  ScrollCacheExtent.pixels(itemWidth + AppSpace.sm),
+              scrollCacheExtent: ScrollCacheExtent.pixels(
+                itemWidth + AppSpace.sm,
+              ),
               separatorBuilder: (_, _) => const SizedBox(width: AppSpace.sm),
               itemBuilder: (context, index) => SizedBox(
                 width: itemWidth,

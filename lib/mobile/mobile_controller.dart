@@ -45,17 +45,17 @@ class MobileController extends ChangeNotifier {
     required DeviceIdentity identity,
     PluginCatalog? plugins,
     PluginDownloader? pluginDownloader,
-  })  : _db = database,
-        _library = library,
-        _identity = identity,
-        _plugins = plugins,
-        _pluginDownloader = pluginDownloader,
-        _engine = SyncEngine(database: database, library: library, paths: paths),
-        storage = StorageManager(
-          database: database,
-          library: library,
-          paths: paths,
-        ) {
+  }) : _db = database,
+       _library = library,
+       _identity = identity,
+       _plugins = plugins,
+       _pluginDownloader = pluginDownloader,
+       _engine = SyncEngine(database: database, library: library, paths: paths),
+       storage = StorageManager(
+         database: database,
+         library: library,
+         paths: paths,
+       ) {
     // Wired here rather than where the app is assembled, so the outbox is
     // attached by the same object that owns the connection to the computer.
     // The desktop's controller claims the same hook for its own purpose; a
@@ -120,8 +120,9 @@ class MobileController extends ChangeNotifier {
 
   /// Holds the app awake for the few seconds after it is backgrounded, and
   /// tells us when iOS wants them back.
-  late final BackgroundTime _backgroundTime =
-      BackgroundTime(onExpiring: _pauseForBackground);
+  late final BackgroundTime _backgroundTime = BackgroundTime(
+    onExpiring: _pauseForBackground,
+  );
 
   /// Every computer this phone is registered with, newest pairing first.
   ///
@@ -186,17 +187,14 @@ class MobileController extends ChangeNotifier {
   List<PairedDevice> get devices => _devices;
 
   /// How this phone stands with one registered computer.
-  LinkState linkFor(String deviceId) =>
-      _links[deviceId] ?? LinkState.offline;
+  LinkState linkFor(String deviceId) => _links[deviceId] ?? LinkState.offline;
 
   /// True when [deviceId] answered the last time we asked, and can therefore
   /// serve audio right now.
-  bool isReachable(String deviceId) =>
-      _links[deviceId] == LinkState.connected;
+  bool isReachable(String deviceId) => _links[deviceId] == LinkState.connected;
 
   /// How many registered computers are answering.
-  int get connectedCount =>
-      _devices.where((d) => isReachable(d.id)).length;
+  int get connectedCount => _devices.where((d) => isReachable(d.id)).length;
 
   PairedDevice? registeredDevice(String? id) {
     if (id == null) return null;
@@ -228,16 +226,16 @@ class MobileController extends ChangeNotifier {
   /// the internet somewhere. Nothing else about them differs — they are
   /// [MusicLibrary]s like the others and every screen treats them as such.
   List<MusicLibrary> get libraries => [
-        thisDeviceLibrary,
-        for (final device in _devices) libraryForDevice(device),
-        ...?_plugins?.libraries,
-      ];
+    thisDeviceLibrary,
+    for (final device in _devices) libraryForDevice(device),
+    ...?_plugins?.libraries,
+  ];
 
   /// The phone's own downloaded music, as a library.
   MusicLibrary get thisDeviceLibrary => MusicLibrary.onThisDevice(
-        name: _identity.name,
-        trackCount: _library.downloadedCount,
-      );
+    name: _identity.name,
+    trackCount: _library.downloadedCount,
+  );
 
   /// One registered computer, seen as a library.
   ///
@@ -497,8 +495,7 @@ class MobileController extends ChangeNotifier {
   /// worth having on screen and they are worth marking, but a list where four
   /// songs in five do nothing when tapped is a list you stop trusting, so it is
   /// asked for rather than assumed.
-  bool get showHiddenTracks =>
-      _db.getBoolSetting(SettingKeys.showHiddenTracks);
+  bool get showHiddenTracks => _db.getBoolSetting(SettingKeys.showHiddenTracks);
 
   void setShowHiddenTracks(bool value) {
     if (value == showHiddenTracks) return;
@@ -563,10 +560,10 @@ class MobileController extends ChangeNotifier {
   bool get autoSync => _db.getBoolSetting(SettingKeys.autoSync, fallback: true);
 
   /// Whether this phone has been asked how it wants to sync.
-  bool get hasChosenSyncSetup =>
-      _db.getBoolSetting(SettingKeys.syncSetupDone);
+  bool get hasChosenSyncSetup => _db.getBoolSetting(SettingKeys.syncSetupDone);
 
-  void markSyncSetupDone() => _db.setBoolSetting(SettingKeys.syncSetupDone, true);
+  void markSyncSetupDone() =>
+      _db.setBoolSetting(SettingKeys.syncSetupDone, true);
 
   /// How much of each song this phone asks for.
   SyncProfile get downloadProfile =>
@@ -588,8 +585,10 @@ class MobileController extends ChangeNotifier {
         missing: plan.missing,
         orphaned: plan.orphaned,
         libraryVersion: plan.libraryVersion,
-        otherQuality:
-            SyncEngine.tracksAtOtherQuality(_library.allTracks, profile),
+        otherQuality: SyncEngine.tracksAtOtherQuality(
+          _library.allTracks,
+          profile,
+        ),
       );
     }
     notifyListeners();
@@ -655,7 +654,8 @@ class MobileController extends ChangeNotifier {
         completed: interrupted.completed,
         total: interrupted.total,
         failures: interrupted.failures,
-        message: '${interrupted.remaining} '
+        message:
+            '${interrupted.remaining} '
             '${interrupted.remaining == 1 ? 'song' : 'songs'} left from the '
             'last sync.',
       );
@@ -718,12 +718,14 @@ class MobileController extends ChangeNotifier {
   void handleBackgrounded({required bool keepRunning}) {
     if (!_sync.isRunning || keepRunning) return;
 
-    unawaited(_backgroundTime.hold().then((held) {
-      if (held) return;
-      // Nothing was lent — an older iPhone, or a platform with no such idea.
-      // Then this is the old behaviour, which was always the safe one.
-      _pauseForBackground();
-    }));
+    unawaited(
+      _backgroundTime.hold().then((held) {
+        if (held) return;
+        // Nothing was lent — an older iPhone, or a platform with no such idea.
+        // Then this is the old behaviour, which was always the safe one.
+        _pauseForBackground();
+      }),
+    );
 
     notifyListeners();
   }
@@ -834,7 +836,8 @@ class MobileController extends ChangeNotifier {
     // The active computer is the one last chosen, falling back to the most
     // recent pairing — which is what the setting held when there could only
     // ever be one, so an upgrading phone finds exactly the computer it had.
-    _server = registeredDevice(_db.getSetting(SettingKeys.pairedServerId)) ??
+    _server =
+        registeredDevice(_db.getSetting(SettingKeys.pairedServerId)) ??
         _devices.firstOrNull;
     if (_server != null) {
       _db.setSetting(SettingKeys.pairedServerId, _server!.id);
@@ -1054,9 +1057,7 @@ class MobileController extends ChangeNotifier {
     // there is no "your computer" to send them to — but there is almost always
     // a name, because a status reply carries one.
     final named = status.appVersion.isEmpty
-        ? (status.deviceName.isEmpty
-            ? 'that library'
-            : status.deviceName)
+        ? (status.deviceName.isEmpty ? 'that library' : status.deviceName)
         : '${status.deviceName} (version ${status.appVersion})';
 
     return switch (verdict) {
@@ -1073,19 +1074,18 @@ class MobileController extends ChangeNotifier {
   // ---------------------------------------------------------------- pairing
 
   Future<bool> pairWith(PairingPayload payload) => _pair(
-        host: payload.host,
-        port: payload.port,
-        code: payload.code,
-        expectedId: payload.deviceId,
-        name: payload.deviceName,
-      );
+    host: payload.host,
+    port: payload.port,
+    code: payload.code,
+    expectedId: payload.deviceId,
+    name: payload.deviceName,
+  );
 
   Future<bool> pairManually({
     required String host,
     required int port,
     required String code,
-  }) =>
-      _pair(host: host, port: port, code: code);
+  }) => _pair(host: host, port: port, code: code);
 
   Future<bool> _pair({
     required String host,
@@ -1151,7 +1151,8 @@ class MobileController extends ChangeNotifier {
         error: error,
         stack: stack,
       );
-      _error = "That computer couldn't be paired with. Check the code and "
+      _error =
+          "That computer couldn't be paired with. Check the code and "
           'try again.';
       _busy = false;
       notifyListeners();
@@ -1256,7 +1257,7 @@ class MobileController extends ChangeNotifier {
   }
 
   Future<({String token, ServerStatus server, LibraryGrant grant})>
-      _redeemInviteOnce(InvitePayload payload, {required bool useRelay}) {
+  _redeemInviteOnce(InvitePayload payload, {required bool useRelay}) {
     final base = useRelay
         ? Uri.parse(payload.relayUrl!)
         : Uri(scheme: 'http', host: payload.host, port: payload.port);
@@ -1329,7 +1330,9 @@ class MobileController extends ChangeNotifier {
   /// Finds computers on this network, broadcasting first and sweeping the
   /// subnet only if that turns up nothing.
   Future<List<DiscoveredServer>> discoverComputers() async {
-    final broadcast = await _discovery.find(timeout: const Duration(seconds: 2));
+    final broadcast = await _discovery.find(
+      timeout: const Duration(seconds: 2),
+    );
     if (broadcast.isNotEmpty) return broadcast;
     return _scanner.scan();
   }
@@ -1418,12 +1421,14 @@ class MobileController extends ChangeNotifier {
   /// tap and the screen.
   void _publishLike(Track track, bool liked) {
     LikeOutbox.load(_db)
-      ..record(PendingLike(
-        trackId: track.id,
-        hash: track.hash,
-        liked: liked,
-        at: track.likedAt ?? DateTime.now(),
-      ))
+      ..record(
+        PendingLike(
+          trackId: track.id,
+          hash: track.hash,
+          liked: liked,
+          at: track.likedAt ?? DateTime.now(),
+        ),
+      )
       ..save(_db);
     unawaited(_flushLikes());
   }
@@ -1485,8 +1490,8 @@ class MobileController extends ChangeNotifier {
           final device = _likeDestination(like);
           if (device == null) continue;
 
-          final client =
-              clients[device.id] ??= _clientFor(device) ?? _nullClient;
+          final client = clients[device.id] ??=
+              _clientFor(device) ?? _nullClient;
           if (identical(client, _nullClient)) continue;
 
           try {
@@ -1561,8 +1566,9 @@ class MobileController extends ChangeNotifier {
     if (_devices.isEmpty) return;
 
     await connectAll();
-    final reachable =
-        _devices.where((device) => isReachable(device.id)).toList();
+    final reachable = _devices
+        .where((device) => isReachable(device.id))
+        .toList();
     if (reachable.isEmpty) return;
 
     // Armed here rather than when the transfers begin, and armed even for a
@@ -1614,7 +1620,9 @@ class MobileController extends ChangeNotifier {
       // describes every computer — and concatenating them would list the songs
       // of the first computer once per computer.
       missing.addAll(
-        _library.syncableTracks.where((t) => t.syncState != SyncState.downloaded),
+        _library.syncableTracks.where(
+          (t) => t.syncState != SyncState.downloaded,
+        ),
       );
       // Album order, the same order the engine's own plan came back in, so a
       // sync fetches a record at a time rather than jumping about the library.
@@ -1628,8 +1636,10 @@ class MobileController extends ChangeNotifier {
         missing: missing,
         orphaned: orphaned,
         libraryVersion: activeVersion,
-        otherQuality:
-            SyncEngine.tracksAtOtherQuality(_library.allTracks, downloadProfile),
+        otherQuality: SyncEngine.tracksAtOtherQuality(
+          _library.allTracks,
+          downloadProfile,
+        ),
       );
       _lastCheckedAt = DateTime.now();
       _sync = SyncStatus(phase: SyncPhase.idle, total: missing.length);
@@ -1660,7 +1670,8 @@ class MobileController extends ChangeNotifier {
         error: error,
         stack: stack,
       );
-      _error = "That library's music list couldn't be read. Try again in a "
+      _error =
+          "That library's music list couldn't be read. Try again in a "
           'moment.';
       _sync = SyncStatus(phase: SyncPhase.failed, message: _error);
     } finally {
@@ -1780,9 +1791,9 @@ class MobileController extends ChangeNotifier {
       _error = _link == LinkState.incompatible
           ? _error
           : unreachable.length == tracks.length && tracks.length > 1
-              ? 'None of these songs can be downloaded right now — the '
-                  'libraries holding them are not connected.'
-              : "Can't reach the library holding this music right now.";
+          ? 'None of these songs can be downloaded right now — the '
+                'libraries holding them are not connected.'
+          : "Can't reach the library holding this music right now.";
       notifyListeners();
       return;
     }
@@ -1975,7 +1986,8 @@ class MobileController extends ChangeNotifier {
     if (!storage.autoFree) {
       _sync = SyncStatus(
         phase: SyncPhase.failed,
-        message: 'This would go over your ${formatBytes(budget)} storage '
+        message:
+            'This would go over your ${formatBytes(budget)} storage '
             'limit. Raise the limit, or turn on making room automatically, or '
             'remove some downloads first.',
       );
@@ -2037,8 +2049,9 @@ class MobileController extends ChangeNotifier {
 
   /// Retries songs whose last transfer failed.
   Future<void> retryFailed() async {
-    final failed =
-        _library.allTracks.where((t) => t.syncState == SyncState.failed).toList();
+    final failed = _library.allTracks
+        .where((t) => t.syncState == SyncState.failed)
+        .toList();
     if (failed.isEmpty) return;
     await downloadTracks(failed);
   }
@@ -2078,8 +2091,10 @@ class MobileController extends ChangeNotifier {
           .toList(),
       orphaned: _plan?.orphaned ?? const [],
       libraryVersion: _plan?.libraryVersion ?? 0,
-      otherQuality:
-          SyncEngine.tracksAtOtherQuality(_library.allTracks, downloadProfile),
+      otherQuality: SyncEngine.tracksAtOtherQuality(
+        _library.allTracks,
+        downloadProfile,
+      ),
     );
   }
 
@@ -2091,7 +2106,9 @@ class MobileController extends ChangeNotifier {
   /// so plainly if it is not. Getting it back is a download, and the sync
   /// screen's own plan is refreshed here so it knows that immediately.
   Future<int> removeDownloads(List<Track> tracks) async {
-    final held = tracks.where((t) => t.syncState == SyncState.downloaded).toList();
+    final held = tracks
+        .where((t) => t.syncState == SyncState.downloaded)
+        .toList();
     if (held.isEmpty) return 0;
     final freed = await _engine.removeDownloads(held);
     await _refreshPlan();
@@ -2101,7 +2118,9 @@ class MobileController extends ChangeNotifier {
 
   /// Everything downloaded from one library.
   List<Track> downloadsFrom(String libraryId) {
-    if (libraryId == MusicLibrary.thisDeviceId) return _library.downloadedTracks;
+    if (libraryId == MusicLibrary.thisDeviceId) {
+      return _library.downloadedTracks;
+    }
     return _library.downloadedTracks
         .where((t) => t.originDeviceId == libraryId)
         .toList();

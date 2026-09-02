@@ -8,6 +8,7 @@ import '../../design/theme/poster_palette.dart';
 import '../diagnostics/log.dart';
 import '../diagnostics/log_event.dart';
 import '../services/accent_controller.dart';
+import '../services/animated_background_resolver.dart';
 import '../services/player_controller.dart';
 import '../plugins/plugin_catalog.dart';
 import '../models/track.dart';
@@ -24,10 +25,15 @@ import '../models/track.dart';
 /// exist for exactly that purpose is gone. See `NowPlayingAccessoryView.swift`
 /// for why.
 ///
-/// The base lock-screen and Control Center metadata still comes from
-/// `just_audio_background`. This relay only augments that dictionary with a
-/// real source-provided visual when one exists; it never treats the ordinary
-/// playback video as album art in Dart or manufactures animation.
+/// The same snapshot is also what the Lock Screen, the Dynamic Island and
+/// Control Center are drawn from: `NowPlayingInfoPublisher` on the native side
+/// builds `MPNowPlayingInfoCenter`'s dictionary out of it rather than leaving
+/// that to `just_audio_background`, so the mini player and the Lock Screen
+/// cannot disagree about what is playing. See that class for why two writers
+/// to one dictionary is a Lock Screen that goes blank mid-track. This relay
+/// never treats the ordinary playback video as album art in Dart or
+/// manufactures animation; a moving cover reaches iOS only when a source
+/// actually published one.
 ///
 /// On iOS below 26, and on every non-Apple platform, there is no accessory
 /// and no channel registered for it. Nothing here checks the OS version or
@@ -58,7 +64,10 @@ class NativeNowPlayingRelay {
     PluginCatalog? catalog,
   }) : _player = player,
        _accent = accent,
-       _catalog = catalog {
+       _catalog = catalog,
+       _animatedBackground = catalog == null
+           ? null
+           : AnimatedBackgroundResolver(catalog) {
     try {
       _player.addListener(_playerChanged);
       _accent?.addListener(_playerChanged);
@@ -94,6 +103,7 @@ class NativeNowPlayingRelay {
   /// the native accessory tints itself with — see [_accentArgb].
   final AccentController? _accent;
   final PluginCatalog? _catalog;
+  final AnimatedBackgroundResolver? _animatedBackground;
   String? _visualTrackId;
 
   /// The last `visible` actually relayed, so the log below records the two
@@ -142,6 +152,19 @@ class NativeNowPlayingRelay {
       _push();
       if (track?.id != _visualTrackId) {
         _visualTrackId = track?.id;
+        if (track != null) {
+          // P0: make the plugin thumbnail available to Now Playing first.
+          // Only then start canonical enrichment, so MusicBrainz can never
+          // race the first usable image into becoming a rendering dependency.
+          final catalog = _catalog;
+          if (catalog != null) {
+            unawaited(
+              catalog
+                  .ensureArtwork(track)
+                  .then((_) => catalog.ensureCanonicalArtwork(track)),
+            );
+          }
+        }
         unawaited(_refreshAnimatedArtwork(track));
       }
     } catch (error, stack) {
@@ -162,6 +185,9 @@ class NativeNowPlayingRelay {
             'visible': track != null,
             'title': track?.title ?? '',
             'artist': track?.artist ?? '',
+            // For the Lock Screen's third line. The accessory has no room for
+            // an album and ignores it; see NowPlayingInfoPublisher.
+            'album': track?.album ?? '',
             'artworkPath': track?.artworkPath,
             'isPlaying': _player.isPlaying,
             'isBuffering': _player.isBuffering,
@@ -190,7 +216,9 @@ class NativeNowPlayingRelay {
     // once per track change, on Android and Windows, for a dictionary only
     // `MPNowPlayingInfoCenter` on iOS 26 can ever read.
     if (!Platform.isIOS) return;
-    final visual = track == null ? null : await _catalog?.visualFor(track);
+    final visual = track == null
+        ? null
+        : await _animatedBackground?.resolve(track);
     if (track == null || visual == null) {
       await _channel
           .invokeMethod<void>('updateAnimatedArtwork', <String, Object?>{

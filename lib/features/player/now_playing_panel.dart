@@ -1,19 +1,23 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart' show SwayveLyrics;
+import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
+    show SwayveLyrics, SwayveVisual, SwayveVisualKind;
 
 import '../../app/router.dart';
 import '../../core/lyrics/lyrics_service.dart';
 import '../../core/models/collections.dart';
 import '../../core/models/track.dart';
+import '../../core/plugins/plugin_catalog.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/adaptive.dart' show AdaptiveSpinner;
 import '../../design/design.dart';
 import '../library/like_actions.dart';
+import 'motion_backdrop.dart';
 import 'play_actions.dart';
 import 'queue_sheet.dart';
 
@@ -221,17 +225,132 @@ class _Cover extends StatelessWidget {
         onTap: () => AppNavigator.openNowPlaying(context),
         overlay: false,
         pressedScale: Pressable.cardScale,
-        child: LayoutBuilder(
-          builder: (context, constraints) => MusicArtwork(
-            size: constraints.maxWidth,
-            shape: ArtworkShape.album,
-            path: track.artworkPath,
-            label: track.album,
-          ),
-        ),
+        child: _PanelMovingCover(track: track),
       ),
     );
   }
+}
+
+/// The panel's cover, with the record's moving cover over it when there is
+/// one.
+///
+/// The same visual Now Playing hangs behind the record, resolved through the
+/// same catalogue and gated on the same four answers ([wantsMotionVisuals]).
+/// It is here because on desktop the panel is very often the only player
+/// surface on screen: a canvas that only appears inside the full-screen route
+/// reads as a feature that does not work, even when every lookup behind it
+/// succeeded.
+///
+/// Sized rather than expanded, which is not a detail: this sits in a
+/// scrolling column, so the box handed down has an unbounded height, and a
+/// [Stack] told to expand into one is the "BoxConstraints forces an infinite
+/// height" crash. [MusicArtwork] answers that question by being square at the
+/// width it is given, and this says the same thing out loud so the layer over
+/// it has somewhere to be.
+class _PanelMovingCover extends StatefulWidget {
+  const _PanelMovingCover({required this.track});
+
+  final Track track;
+
+  @override
+  State<_PanelMovingCover> createState() => _PanelMovingCoverState();
+}
+
+class _PanelMovingCoverState extends State<_PanelMovingCover> {
+  SwayveVisual? _visual;
+  bool _dependenciesReady = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // [wantsMotionVisuals] reads [MediaQuery], so the first lookup must wait
+    // until Flutter has finished establishing this element's inherited-widget
+    // dependencies. Calling it from [initState] makes Flutter reject the
+    // MediaQuery lookup before the first build has completed.
+    if (_dependenciesReady) return;
+    _dependenciesReady = true;
+    unawaited(_resolve(widget.track));
+  }
+
+  @override
+  void didUpdateWidget(_PanelMovingCover oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.track.id == widget.track.id) return;
+    // Cleared in the same breath the next lookup starts, for the reason
+    // `NowPlayingScreen._resolveAmbient` clears its own: the previous record's
+    // scenery has to leave with the previous record rather than sit over a new
+    // cover for the length of a round trip.
+    setState(() => _visual = null);
+    unawaited(_resolve(widget.track));
+  }
+
+  /// Asks for [track]'s moving cover and keeps it if what comes back is one.
+  ///
+  /// A [SwayveVisualKind.video] is dropped rather than drawn, exactly as Now
+  /// Playing drops it: a music video is content somebody chooses to watch, not
+  /// something to start silently under an album cover.
+  ///
+  /// `PluginCatalog.visualFor` caches per session, so the panel asking for the
+  /// same track the full screen already asked about is a map lookup rather
+  /// than a second round trip.
+  Future<void> _resolve(Track track) async {
+    if (!wantsMotionVisuals(context)) return;
+    final visual = await context.read<PluginCatalog>().visualFor(track);
+    // The queue moved while this was in flight, or the panel went away.
+    if (!mounted || track.id != widget.track.id) return;
+    if (visual == null || visual.kind != SwayveVisualKind.motionArtwork) return;
+    setState(() => _visual = visual);
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final size = constraints.maxWidth;
+      final visual = _visual;
+      final artwork = MusicArtwork(
+        size: size,
+        shape: ArtworkShape.album,
+        path: widget.track.artworkPath,
+        label: widget.track.album,
+      );
+      if (visual == null) return artwork;
+
+      return SizedBox.square(
+        dimension: size,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Left underneath rather than replaced. It is what shows through
+            // while the media loads, what comes back if the stream fails
+            // mid-song, and — because the cover is what the panel's palette is
+            // derived from — the thing that must not stop being on this page.
+            artwork,
+            // Clipped to the artwork's own corners: the layer over a record
+            // has to end where the record does, and [MusicArtwork] rounds its
+            // by a proportion of its edge rather than a fixed radius.
+            ClipRRect(
+              borderRadius: ArtworkShape.album.radius(size),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Softened and dimmed on the way past. At panel size a
+                  // canvas is a few centimetres of moving picture directly
+                  // beside body text, and left sharp it competes with the
+                  // title it is supposed to be sitting behind. Full Now
+                  // Playing does neither, because there it is the page.
+                  ImageFiltered(
+                    imageFilter: ui.ImageFilter.blur(sigmaX: 2, sigmaY: 2),
+                    child: MotionBackdrop(visual: visual),
+                  ),
+                  const ColoredBox(color: Color(0x26000000)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
 }
 
 /// Title over artist, with the artist as a way to their page.
@@ -273,15 +392,15 @@ class _ArtistLink extends StatelessWidget {
     final music = context.music;
 
     Widget label({required bool lifted}) => Text(
-          track.artist,
-          style: AppType.body.copyWith(
-            color: lifted ? music.textPrimary : music.textSecondary,
-            decoration: lifted ? TextDecoration.underline : null,
-            decorationColor: music.textPrimary,
-          ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        );
+      track.artist,
+      style: AppType.body.copyWith(
+        color: lifted ? music.textPrimary : music.textSecondary,
+        decoration: lifted ? TextDecoration.underline : null,
+        decorationColor: music.textPrimary,
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
 
     // Nothing to go to — a track whose artist has no other songs in the
     // library shouldn't offer a link that lands nowhere.
@@ -356,8 +475,9 @@ class _AboutTheArtist extends StatelessWidget {
                     ),
                     Text(
                       _holdings(artist),
-                      style: AppType.metadata
-                          .copyWith(color: context.music.textSecondary),
+                      style: AppType.metadata.copyWith(
+                        color: context.music.textSecondary,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -673,8 +793,7 @@ class _CardState extends State<_Card> {
                   Text(
                     widget.action!.toUpperCase(),
                     style: AppType.utility.copyWith(
-                      color:
-                          _hovered ? music.textPrimary : music.textSecondary,
+                      color: _hovered ? music.textPrimary : music.textSecondary,
                     ),
                   ),
               ],

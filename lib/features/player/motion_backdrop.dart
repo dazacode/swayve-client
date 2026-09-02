@@ -30,26 +30,49 @@
 /// the framing — the document's `object-fit: contain` is why the stage
 /// letterboxes, and scenery has to fill its frame or it is a picture with
 /// black bars behind an album cover.
+///
+/// ## Except on Windows
+///
+/// `video_player` has no Windows implementation, so the choice there is not
+/// between two players — it is between a web view and nothing. The argument
+/// above still holds on its own terms (a document parse per skip is real
+/// cost), it is just no longer an argument against anything: the alternative
+/// is a desktop that never shows a canvas at all. So Windows draws the same
+/// media through `flutter_inappwebview`, which this app already ships for
+/// plugin sign-in pages — see `plugin_webview_controller_desktop.dart` — with
+/// `object-fit: cover` written into the document, so the framing matches the
+/// mobile path rather than `VisualStage`'s letterbox.
+///
+/// The two implementations are chosen between in [MotionBackdrop.build] and
+/// share nothing below that, deliberately: a player and a browser have
+/// nothing to factor out, and the mobile path must not grow a desktop branch
+/// inside it. `_VideoBackdrop` opens a network stream from `initState`, so
+/// one widget deciding per-platform in `build` would still have paid for a
+/// video controller Windows can never use.
 library;
 
 import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:provider/provider.dart';
 import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
     show SwayveVisual, SwayveVisualKind;
 import 'package:video_player/video_player.dart';
 
+import '../../core/database/app_database.dart';
+import '../../core/plugins/plugin_catalog.dart';
 import '../../design/design.dart';
 
 /// One motion cover, playing muted and looping, sized to fill whatever box it
 /// is given.
 ///
-/// Draws nothing at all until the first frame has decoded — see [build] — so a
-/// caller can hand this to a layout unconditionally and get the composition it
-/// already had while the media is on its way, or forever if the media never
-/// arrives.
-class MotionBackdrop extends StatefulWidget {
+/// Draws nothing at all until the media is ready — see `_VideoBackdrop.build`
+/// — so a caller can hand this to a layout unconditionally and get the
+/// composition it already had while the media is on its way, or forever if the
+/// media never arrives.
+class MotionBackdrop extends StatelessWidget {
   const MotionBackdrop({required this.visual, super.key});
 
   /// The media to play. Only [SwayveVisualKind.motionArtwork] belongs here;
@@ -58,23 +81,71 @@ class MotionBackdrop extends StatefulWidget {
 
   /// Whether this platform can play one at all.
   ///
-  /// Android and iOS, which is `video_player`'s coverage on the platforms this
-  /// app builds for and — not by coincidence — exactly what
-  /// `PluginHostContext.supportedEmbedsHere()` already answers for plugin
-  /// embeds. Visuals have been a mobile feature since they existed, and the
-  /// desktop composition keeps the blurred still it has always had rather than
-  /// gaining a second video stack (`media_kit`) for one decorative layer.
+  /// Android and iOS through `video_player`, Windows through the web view the
+  /// desktop plugin surface already stands up — see the library doc comment
+  /// for why those are two implementations rather than one. macOS and Linux
+  /// have neither, and keep the blurred still the composition has always had.
   ///
   /// A function of the platform rather than a `const`, for the reason
   /// `supportedEmbedsHere` gives for the same shape: one constant would have
   /// to be one answer for all of them.
-  static bool get supportedHere => Platform.isAndroid || Platform.isIOS;
+  static bool get supportedHere =>
+      Platform.isAndroid || Platform.isIOS || Platform.isWindows;
 
   @override
-  State<MotionBackdrop> createState() => _MotionBackdropState();
+  Widget build(BuildContext context) => Platform.isWindows
+      ? _WebViewBackdrop(visual: visual)
+      : _VideoBackdrop(visual: visual);
 }
 
-class _MotionBackdropState extends State<MotionBackdrop> {
+/// Whether a moving cover should be fetched for whatever is playing, without
+/// anybody having asked for this one in particular.
+///
+/// Four questions, cheapest first, and each of them is a fact about the
+/// device or the install rather than about the song:
+///
+/// * **Can this platform play one.** See [MotionBackdrop.supportedHere];
+///   macOS and Linux keep the blurred still.
+/// * **Has this person asked for less motion.** A moving cover is exactly
+///   the kind of unrequested movement `disableAnimations` is about, and it
+///   is the one thing on these surfaces that moves continuously for three
+///   minutes. It is checked here, on the automatic path, and deliberately
+///   *not* inside [MotionBackdrop] — somebody who reaches into the overflow
+///   menu and asks for the visual by name has asked for it, and a system
+///   preference about incidental animation should not overrule a direct
+///   request.
+/// * **Is there anything that could answer.** No visuals plugin installed
+///   means no round trip and no question.
+/// * **Is the switch on.** Last because it is the only one of the four that
+///   touches the settings table. Absent means on; see
+///   [SettingKeys.movingVisuals] for why this is the rare default-on setting
+///   in a file full of default-off ones.
+///
+/// One function rather than a check each surface makes for itself, because
+/// every surface owes all four: Now Playing and the desktop panel both hang
+/// one of these behind the same record, and a gate honoured on one screen and
+/// forgotten on the other is a setting that only half works.
+bool wantsMotionVisuals(BuildContext context) {
+  if (!MotionBackdrop.supportedHere) return false;
+  if (MediaQuery.disableAnimationsOf(context)) return false;
+  if (!context.read<PluginCatalog>().canFetchVisuals) return false;
+  return context.read<AppDatabase>().getBoolSetting(
+    SettingKeys.movingVisuals,
+    fallback: true,
+  );
+}
+
+/// The mobile implementation: one muted, looping `video_player` surface.
+class _VideoBackdrop extends StatefulWidget {
+  const _VideoBackdrop({required this.visual});
+
+  final SwayveVisual visual;
+
+  @override
+  State<_VideoBackdrop> createState() => _VideoBackdropState();
+}
+
+class _VideoBackdropState extends State<_VideoBackdrop> {
   VideoPlayerController? _player;
 
   /// Set once the first frame has decoded and the surface is worth showing.
@@ -92,7 +163,7 @@ class _MotionBackdropState extends State<MotionBackdrop> {
   }
 
   @override
-  void didUpdateWidget(MotionBackdrop oldWidget) {
+  void didUpdateWidget(_VideoBackdrop oldWidget) {
     super.didUpdateWidget(oldWidget);
     // Compared on the address rather than on the whole visual: a provider that
     // answered the same URL with a duration filled in on the second ask has
@@ -241,4 +312,68 @@ class _MotionBackdropState extends State<MotionBackdrop> {
       ),
     );
   }
+}
+
+/// The Windows implementation: the same media, in as small a document as a
+/// video can be described in.
+///
+/// Scripting is off. Nothing here needs it, and a page built around an
+/// address a plugin supplied should not be able to run anything, which leaves
+/// the element's own attributes to do all of the work: `autoplay` and `muted`
+/// together are what a browser requires before a video may start without a
+/// click, and `muted` is separately the promise the SDK makes about scenery —
+/// "the host keeps playing the track it resolved and renders this behind it
+/// muted".
+///
+/// The framing lives in the stylesheet rather than in Flutter, and has to:
+/// `object-fit: cover` inside the document is the exact counterpart of the
+/// [FittedBox] the mobile path wraps its surface in, and without it a 9:16
+/// canvas would letterbox behind a square cover. Nothing is blurred or dimmed
+/// here — a caller wanting either composes it, the same way it would over the
+/// mobile surface.
+class _WebViewBackdrop extends StatelessWidget {
+  const _WebViewBackdrop({required this.visual});
+
+  final SwayveVisual visual;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: InAppWebView(
+      initialData: InAppWebViewInitialData(data: _document()),
+      initialSettings: InAppWebViewSettings(
+        javaScriptEnabled: false,
+        // The desktop counterpart of the mobile path's `mixWithOthers`: this
+        // has to be allowed to start on its own, because there is nobody to
+        // click it, and it must never become the thing being listened to.
+        mediaPlaybackRequiresUserGesture: false,
+        allowsInlineMediaPlayback: true,
+        transparentBackground: true,
+      ),
+    ),
+  );
+
+  String _document() =>
+      '<!doctype html>'
+      '<meta name="viewport" content="width=device-width,initial-scale=1">'
+      '<style>'
+      'html,body{margin:0;width:100%;height:100%;overflow:hidden;'
+      'background:transparent}'
+      'video{position:absolute;inset:0;display:block;width:100%;height:100%;'
+      'object-fit:cover;background:transparent}'
+      '</style>'
+      '<video autoplay muted playsinline${visual.loops ? ' loop' : ''} '
+      'src="${_escapeAttribute(visual.uri.toString())}"></video>';
+
+  /// Escapes [value] for use inside a double-quoted HTML attribute.
+  ///
+  /// The address came from a plugin, and a plugin is not the host: an `&` in a
+  /// signed media URL is ordinary and has to survive intact, and a `"` in one —
+  /// however it got there — must not be able to close the attribute and start
+  /// writing markup of its own. `&` is replaced first, because replacing it
+  /// after the others would go back and mangle the escapes they just wrote.
+  static String _escapeAttribute(String value) => value
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;');
 }

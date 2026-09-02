@@ -24,6 +24,11 @@ import 'core/services/theme_controller.dart';
 import 'core/services/app_paths.dart';
 import 'core/services/app_role.dart';
 import 'core/services/artwork_recovery.dart';
+import 'core/services/canonical_artwork_resolver.dart';
+import 'core/metadata/musicbrainz.dart';
+import 'core/metadata/resolver/metadata_resolver.dart';
+import 'core/metadata/resolver/sources/musicbrainz_source.dart';
+import 'core/metadata/resolver/sources/plugin_metadata_source.dart';
 import 'core/services/device_identity.dart';
 import 'core/services/library_store.dart';
 import 'core/services/player_controller.dart';
@@ -243,7 +248,10 @@ Future<void> _run() async {
     // time, and a launch sound that could hold up a launch would be absurd.
     unawaited(
       LaunchSting.prepare(
-        enabled: database.getBoolSetting(SettingKeys.launchSound, fallback: true),
+        enabled: database.getBoolSetting(
+          SettingKeys.launchSound,
+          fallback: true,
+        ),
       ),
     );
 
@@ -253,7 +261,8 @@ Future<void> _run() async {
     final player = PlayerController(
       library: library,
       database: database,
-      nativeCrossfade: channelCrossfade?.crossfadeTo ?? soundEngine?.crossfadeTo,
+      nativeCrossfade:
+          channelCrossfade?.crossfadeTo ?? soundEngine?.crossfadeTo,
     );
     // Not awaited: nothing below depends on the session being configured yet.
     unawaited(player.configureAudioSession());
@@ -267,11 +276,19 @@ Future<void> _run() async {
     // Both roles get them. Importing and running a plugin is not a phone-only
     // idea, and the desktop's Settings offers the same screen.
     final plugins = PluginManager(database: database, paths: paths);
+    final canonicalArtwork = CanonicalArtworkResolver(
+      metadata: MetadataResolver([
+        MusicBrainzSource(MusicBrainzClient()),
+        ...pluginMetadataSources(plugins),
+      ]),
+      paths: paths,
+    );
     final catalog = PluginCatalog(
       plugins: plugins,
       database: database,
       library: library,
       paths: paths,
+      canonicalArtwork: canonicalArtwork,
     );
     // What to do when a cover a row points at is not on disk any more. Wired
     // here because it is the one place all three halves exist at once — the
@@ -480,8 +497,9 @@ void applySystemBarsForGround(Brightness ground) {
 
   // Dark ground, light icons. The inverse, spelled out once and used for both
   // Android properties below.
-  final iconBrightness =
-      ground == Brightness.dark ? Brightness.light : Brightness.dark;
+  final iconBrightness = ground == Brightness.dark
+      ? Brightness.light
+      : Brightness.dark;
 
   // [SystemUiMode] is an Android concept — there is no edge-to-edge flag to set
   // on iOS, where a full-screen app already draws under the bars — so asking
@@ -581,8 +599,8 @@ void _repairRelocatedStorage(AppDatabase database, AppPaths paths) {
 }
 
 Brightness _initialGroundBrightness(ThemeMode mode) => switch (mode) {
-      ThemeMode.light => Brightness.light,
-      ThemeMode.dark => Brightness.dark,
-      ThemeMode.system =>
-        WidgetsBinding.instance.platformDispatcher.platformBrightness,
-    };
+  ThemeMode.light => Brightness.light,
+  ThemeMode.dark => Brightness.dark,
+  ThemeMode.system =>
+    WidgetsBinding.instance.platformDispatcher.platformBrightness,
+};

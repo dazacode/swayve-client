@@ -115,9 +115,7 @@ class _SongsScreenState extends State<SongsScreen> {
 
     final filtered = genre == null
         ? tracks
-        : tracks.where(
-            (t) => (t.genre?.trim().toLowerCase() ?? '') == genre,
-          );
+        : tracks.where((t) => (t.genre?.trim().toLowerCase() ?? '') == genre);
 
     final list = [...filtered];
     switch (_sort) {
@@ -125,8 +123,9 @@ class _SongsScreenState extends State<SongsScreen> {
         list.sort(compareTracksByTitle);
       case _SongSort.artist:
         list.sort((a, b) {
-          final byArtist =
-              a.artist.toLowerCase().compareTo(b.artist.toLowerCase());
+          final byArtist = a.artist.toLowerCase().compareTo(
+            b.artist.toLowerCase(),
+          );
           return byArtist != 0 ? byArtist : compareTracksByTitle(a, b);
         });
       case _SongSort.album:
@@ -160,7 +159,8 @@ class _SongsScreenState extends State<SongsScreen> {
     final hidden = onPhone
         ? context.select<LibraryStore, int>((s) => s.hiddenCount)
         : 0;
-    final showingHidden = onPhone &&
+    final showingHidden =
+        onPhone &&
         context.select<MobileController, bool>((m) => m.showHiddenTracks);
 
     void toggleHidden() =>
@@ -189,7 +189,8 @@ class _SongsScreenState extends State<SongsScreen> {
               // which is a sentence about geography rather than about a fault
               // (§11).
               headline: 'YOUR MUSIC\nIS ELSEWHERE.',
-              message: '${pluralize(hidden, 'song')} '
+              message:
+                  '${pluralize(hidden, 'song')} '
                   '${hidden == 1 ? 'lives' : 'live'} in libraries that are not '
                   'connected right now. Connect one to listen, or list them '
                   'here to see what is where.',
@@ -198,7 +199,8 @@ class _SongsScreenState extends State<SongsScreen> {
             )
           : const EmptyState(
               headline: 'NO SONGS\nYET.',
-              message: 'Songs appear here once your library has been scanned '
+              message:
+                  'Songs appear here once your library has been scanned '
                   'or synced.',
             );
       return widget.embedded ? empty : SafeArea(child: empty);
@@ -284,9 +286,7 @@ class _SongsScreenState extends State<SongsScreen> {
       ],
     );
 
-    return widget.embedded
-        ? content
-        : SafeArea(bottom: false, child: content);
+    return widget.embedded ? content : SafeArea(bottom: false, child: content);
   }
 
   void _playAll(
@@ -294,12 +294,7 @@ class _SongsScreenState extends State<SongsScreen> {
     List<Track> tracks, {
     bool shuffle = false,
   }) {
-    playAndShow(
-      context,
-      tracks,
-      queueTitle: 'All songs',
-      shuffle: shuffle,
-    );
+    playAndShow(context, tracks, queueTitle: 'All songs', shuffle: shuffle);
   }
 }
 
@@ -473,7 +468,7 @@ class _Toolbar extends StatelessWidget {
               semanticLabel: showingHidden
                   ? 'Listing every library. Show only what plays right now'
                   : 'Listing what plays right now. Show music from libraries '
-                      'that are away',
+                        'that are away',
               onPressed: onToggleHidden,
             ),
           ),
@@ -486,11 +481,7 @@ class _Toolbar extends StatelessWidget {
         const SizedBox(width: AppSpace.xs),
         // The one filled circle on the screen. Nothing else in the product is
         // one, which is what makes it findable without being read.
-        PlayButton(
-          isPlaying: false,
-          size: PlayButton.small,
-          onPressed: onPlay,
-        ),
+        PlayButton(isPlaying: false, size: PlayButton.small, onPressed: onPlay),
       ],
     );
   }
@@ -527,7 +518,8 @@ class _ElsewhereNote extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: '${pluralize(count, 'song')} in libraries that are not connected '
+      label:
+          '${pluralize(count, 'song')} in libraries that are not connected '
           'right now, so they are not listed. Show them',
       excludeSemantics: true,
       // The whole line is the control, and it was about twenty-one points tall
@@ -621,10 +613,7 @@ class _SortMenu extends StatelessWidget {
       message: 'Sorted by ${sort.label.toLowerCase()}.',
       actions: [
         for (final value in _SongSort.values)
-          AdaptiveAction(
-            label: value.label,
-            onPressed: () => _choose(value),
-          ),
+          AdaptiveAction(label: value.label, onPressed: () => _choose(value)),
       ],
     );
   }
@@ -653,8 +642,7 @@ class _SortMenu extends StatelessWidget {
   /// opening and being dismissed.
   Future<void> _open(BuildContext context) async {
     final button = context.findRenderObject();
-    final overlay =
-        Navigator.of(context).overlay?.context.findRenderObject();
+    final overlay = Navigator.of(context).overlay?.context.findRenderObject();
     if (button is! RenderBox || overlay is! RenderBox) return;
 
     final position = RelativeRect.fromRect(
@@ -690,7 +678,8 @@ class _SortMenu extends StatelessWidget {
         // The state as well as the action, because the glyph says neither. A
         // reader who is told only "sort" has to open the sheet to find out what
         // order the four hundred rows underneath are already in.
-        semanticLabel: 'Sorted by ${sort.label.toLowerCase()}. Change the order',
+        semanticLabel:
+            'Sorted by ${sort.label.toLowerCase()}. Change the order',
         onPressed: () => unawaited(_openSheet(context)),
       );
     }
