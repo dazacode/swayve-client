@@ -83,7 +83,9 @@ class _LyricsLineListState extends State<LyricsLineList> {
   Map<int, List<MappedAnnotation>> _byLine() {
     final map = <int, List<MappedAnnotation>>{};
     for (final annotation in widget.annotations) {
-      map.putIfAbsent(annotation.lineIndex, () => <MappedAnnotation>[]).add(annotation);
+      map
+          .putIfAbsent(annotation.lineIndex, () => <MappedAnnotation>[])
+          .add(annotation);
     }
     return map;
   }
@@ -107,8 +109,10 @@ class _LyricsLineListState extends State<LyricsLineList> {
     _lastAnimatedIndex = index;
 
     final position = _scrollController.position;
-    final target = (index * _rowHeight - position.viewportDimension / 3)
-        .clamp(0.0, position.maxScrollExtent);
+    final target = (index * _rowHeight - position.viewportDimension / 3).clamp(
+      0.0,
+      position.maxScrollExtent,
+    );
 
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) == true;
     if (reduceMotion) {
@@ -165,7 +169,9 @@ class _LyricsLineListState extends State<LyricsLineList> {
     // next time the position stream ticks, which for an on-screen karaoke
     // view is effectively every frame it matters.
     final db = context.read<AppDatabase>();
-    final showPronunciation = db.getBoolSetting(SettingKeys.lyricsPronunciation);
+    final showPronunciation = db.getBoolSetting(
+      SettingKeys.lyricsPronunciation,
+    );
     final showTranslation = db.getBoolSetting(SettingKeys.translateLyrics);
 
     return StreamBuilder<Duration>(
@@ -260,7 +266,8 @@ class _LyricsLine extends StatefulWidget {
   State<_LyricsLine> createState() => _LyricsLineState();
 }
 
-class _LyricsLineState extends State<_LyricsLine> with SingleTickerProviderStateMixin {
+class _LyricsLineState extends State<_LyricsLine>
+    with SingleTickerProviderStateMixin {
   /// Whether the pointer is over this line right now — drives how bright
   /// [_AnnotationMark] sits, the same way [Pressable] brightens a control
   /// under a cursor. Touch never sets this; a phone finds the mark by its
@@ -285,11 +292,17 @@ class _LyricsLineState extends State<_LyricsLine> with SingleTickerProviderState
 
   static final _flashTween = TweenSequence<double>([
     TweenSequenceItem(
-      tween: Tween(begin: 0.0, end: 1.0).chain(CurveTween(curve: Curves.easeOut)),
+      tween: Tween(
+        begin: 0.0,
+        end: 1.0,
+      ).chain(CurveTween(curve: Curves.easeOut)),
       weight: 30,
     ),
     TweenSequenceItem(
-      tween: Tween(begin: 1.0, end: 0.0).chain(CurveTween(curve: Curves.easeIn)),
+      tween: Tween(
+        begin: 1.0,
+        end: 0.0,
+      ).chain(CurveTween(curve: Curves.easeIn)),
       weight: 70,
     ),
   ]);
@@ -350,8 +363,8 @@ class _LyricsLineState extends State<_LyricsLine> with SingleTickerProviderState
     final color = widget.active
         ? PosterSurface.inkOf(context)
         : widget.distance <= 1
-            ? PosterSurface.inkSoftOf(context)
-            : PosterSurface.inkFaintOf(context);
+        ? PosterSurface.inkSoftOf(context)
+        : PosterSurface.inkFaintOf(context);
 
     // The record's own colour, not a fixed accent — so that two different
     // songs' active lines shine in two different colours, the way the poster
@@ -363,8 +376,8 @@ class _LyricsLineState extends State<_LyricsLine> with SingleTickerProviderState
     // given a colour the record does not have — see `PosterPalette.neutral`'s
     // own doc comment for the same argument made about the poster field
     // itself.
-    final glowColor = PosterSurface.maybeOf(context)?.field ??
-        PosterSurface.inkOf(context);
+    final glowColor =
+        PosterSurface.maybeOf(context)?.field ?? PosterSurface.inkOf(context);
 
     final style = (widget.active ? AppType.heading : AppType.body).copyWith(
       color: color,
@@ -419,7 +432,9 @@ class _LyricsLineState extends State<_LyricsLine> with SingleTickerProviderState
                             // than the resting glow at its peak, easing down
                             // into it.
                             Shadow(
-                              color: glowColor.withValues(alpha: 0.7 * flashValue),
+                              color: glowColor.withValues(
+                                alpha: 0.7 * flashValue,
+                              ),
                               blurRadius: 24 * flashValue,
                             ),
                           ],
@@ -428,7 +443,10 @@ class _LyricsLineState extends State<_LyricsLine> with SingleTickerProviderState
                       ),
                     );
                   },
-                  child: Text(widget.text.isEmpty ? ' ' : widget.text, style: style),
+                  child: Text(
+                    widget.text.isEmpty ? ' ' : widget.text,
+                    style: style,
+                  ),
                 ),
               ),
               if (widget.hasAnnotation) ...[

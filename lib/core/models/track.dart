@@ -18,11 +18,11 @@ enum SyncState {
   failed;
 
   static SyncState fromName(String? value) => switch (value) {
-        'downloading' => SyncState.downloading,
-        'downloaded' => SyncState.downloaded,
-        'failed' => SyncState.failed,
-        _ => SyncState.remote,
-      };
+    'downloading' => SyncState.downloading,
+    'downloaded' => SyncState.downloaded,
+    'failed' => SyncState.failed,
+    _ => SyncState.remote,
+  };
 }
 
 /// A single audio file.
@@ -446,7 +446,8 @@ class Track {
   /// Unique to [trackId] rather than shared with anything, so a track with
   /// nothing to group by never merges with another track that also has
   /// nothing to group by. See [albumKey].
-  static String albumKeyForTrack(String trackId) => '$soloAlbumKeyPrefix$trackId';
+  static String albumKeyForTrack(String trackId) =>
+      '$soloAlbumKeyPrefix$trackId';
 
   /// What an [albumKey] built from [albumKeyForTrack] starts with.
   static const soloAlbumKeyPrefix = 'single:';
@@ -548,8 +549,9 @@ class Track {
       // Finishing a song has to be expressible as "there is nowhere left to
       // resume", and a null argument here already means "leave it alone" — the
       // same problem [clearLiked] solves the same way, one field down.
-      lastPosition:
-          clearLastPosition ? null : (lastPosition ?? this.lastPosition),
+      lastPosition: clearLastPosition
+          ? null
+          : (lastPosition ?? this.lastPosition),
       spec: spec ?? this.spec,
       localSpec: clearLocalSpec ? null : (localSpec ?? this.localSpec),
       localProfile: clearLocalSpec ? null : (localProfile ?? this.localProfile),
@@ -581,50 +583,50 @@ class Track {
   /// completion and resume figures beside them) are deliberately omitted: they
   /// mean different things on each device.
   Map<String, Object?> toWireJson({required bool hasArtwork}) => {
-        'id': id,
-        'hash': hash,
-        'title': title,
-        'artist': artist,
-        'albumArtist': albumArtist,
-        'album': album,
-        'trackNumber': trackNumber,
-        'discNumber': discNumber,
-        'year': year,
-        'genre': genre,
-        'durationMs': duration.inMilliseconds,
-        'format': format,
-        'fileSize': fileSize,
-        'hasArtwork': hasArtwork,
-        'dateAdded': dateAdded.millisecondsSinceEpoch,
-        'lastModified': lastModified.millisecondsSinceEpoch,
-        // Added after the first release. Older phones ignore the key, and a
-        // newer phone talking to an older computer simply sees it missing and
-        // shows nothing rather than guessing — so neither side needs a
-        // protocol bump.
-        'spec': spec.toJson(),
-        // The one piece of user-authored state that is *not* device-local, so
-        // the one that belongs here. The computer owns the library and
-        // therefore owns the answer; a phone that hearts a song sends it back
-        // over `ApiRoutes.trackLike` and hears it again on the next refresh.
-        //
-        // Sent as the moment rather than as a flag so that the phone's liked
-        // list comes out in the same order as the computer's. Null for the
-        // vast majority of a library, which costs four characters a track.
-        'likedAt': likedAt?.millisecondsSinceEpoch,
-        // Here for the same reason [likedAt] is, and it is the same reason
-        // stated one field over: this is a fact about the *song*, not about
-        // this device. おやすみがこわい is called *I'm Afraid to Sleep* in
-        // English on the computer and on the phone alike, so a translation
-        // fetched once on the machine that has the network belongs to both —
-        // where a play count or a resume position describes one pair of ears
-        // and is left out.
-        //
-        // Sent as the sparse map rather than the encoded string so that a
-        // reader can see what it is holding, and null for the empty set so
-        // that a library of English-titled files — most of them — pays
-        // nothing per track for a feature it never uses.
-        'alternates': alternates.isEmpty ? null : alternates.toJson(),
-      };
+    'id': id,
+    'hash': hash,
+    'title': title,
+    'artist': artist,
+    'albumArtist': albumArtist,
+    'album': album,
+    'trackNumber': trackNumber,
+    'discNumber': discNumber,
+    'year': year,
+    'genre': genre,
+    'durationMs': duration.inMilliseconds,
+    'format': format,
+    'fileSize': fileSize,
+    'hasArtwork': hasArtwork,
+    'dateAdded': dateAdded.millisecondsSinceEpoch,
+    'lastModified': lastModified.millisecondsSinceEpoch,
+    // Added after the first release. Older phones ignore the key, and a
+    // newer phone talking to an older computer simply sees it missing and
+    // shows nothing rather than guessing — so neither side needs a
+    // protocol bump.
+    'spec': spec.toJson(),
+    // The one piece of user-authored state that is *not* device-local, so
+    // the one that belongs here. The computer owns the library and
+    // therefore owns the answer; a phone that hearts a song sends it back
+    // over `ApiRoutes.trackLike` and hears it again on the next refresh.
+    //
+    // Sent as the moment rather than as a flag so that the phone's liked
+    // list comes out in the same order as the computer's. Null for the
+    // vast majority of a library, which costs four characters a track.
+    'likedAt': likedAt?.millisecondsSinceEpoch,
+    // Here for the same reason [likedAt] is, and it is the same reason
+    // stated one field over: this is a fact about the *song*, not about
+    // this device. おやすみがこわい is called *I'm Afraid to Sleep* in
+    // English on the computer and on the phone alike, so a translation
+    // fetched once on the machine that has the network belongs to both —
+    // where a play count or a resume position describes one pair of ears
+    // and is left out.
+    //
+    // Sent as the sparse map rather than the encoded string so that a
+    // reader can see what it is holding, and null for the empty set so
+    // that a library of English-titled files — most of them — pays
+    // nothing per track for a feature it never uses.
+    'alternates': alternates.isEmpty ? null : alternates.toJson(),
+  };
 
   /// Builds a track from the desktop's wire format. The result is [SyncState.remote]
   /// until the phone downloads the audio.
@@ -696,10 +698,8 @@ class Track {
         // inferred from the container, which is honest about everything except
         // whether an `.m4a` is ALAC.
         _ => AudioSpec(
-            codec: AudioCodec.fromExtension(
-              (json['format'] as String?) ?? '',
-            ),
-          ),
+          codec: AudioCodec.fromExtension((json['format'] as String?) ?? ''),
+        ),
       },
     );
   }

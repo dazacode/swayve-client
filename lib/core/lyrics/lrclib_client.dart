@@ -88,8 +88,8 @@ class LrclibSearchResult {
 
 class LrclibClient {
   LrclibClient({HttpClient? client, Uri? base})
-      : _client = client ?? (HttpClient()..connectionTimeout = _timeout),
-        _base = base ?? Uri.parse('https://lrclib.net/api/');
+    : _client = client ?? (HttpClient()..connectionTimeout = _timeout),
+      _base = base ?? Uri.parse('https://lrclib.net/api/');
 
   final HttpClient _client;
   final Uri _base;
@@ -140,15 +140,18 @@ class LrclibClient {
 
     return _throttle(() async {
       try {
-        final request =
-            await _client.getUrl(_base.resolve('get').replace(queryParameters: params));
+        final request = await _client.getUrl(
+          _base.resolve('get').replace(queryParameters: params),
+        );
         request.headers
           ..set(HttpHeaders.userAgentHeader, userAgent)
           ..set(HttpHeaders.acceptHeader, 'application/json');
 
         final response = await request.close().timeout(_timeout);
-        final body =
-            await response.transform(utf8.decoder).join().timeout(_timeout);
+        final body = await response
+            .transform(utf8.decoder)
+            .join()
+            .timeout(_timeout);
 
         if (response.statusCode == 404) return null;
         if (response.statusCode != 200) {
@@ -178,7 +181,11 @@ class LrclibClient {
           'Could not reach LRCLIB. Check this device is online.',
         );
       } on HttpException catch (error) {
-        Log.warn(LogSubsystem.metadata, 'LRCLIB connection failed', error: error);
+        Log.warn(
+          LogSubsystem.metadata,
+          'LRCLIB connection failed',
+          error: error,
+        );
         throw LrclibException(
           'Could not reach LRCLIB. Check this device is online.',
         );
@@ -206,10 +213,7 @@ class LrclibClient {
     required String artist,
     required String title,
   }) async {
-    final params = <String, String>{
-      'track_name': title,
-      'artist_name': artist,
-    };
+    final params = <String, String>{'track_name': title, 'artist_name': artist};
 
     return _throttle(() async {
       try {
@@ -221,8 +225,10 @@ class LrclibClient {
           ..set(HttpHeaders.acceptHeader, 'application/json');
 
         final response = await request.close().timeout(_timeout);
-        final body =
-            await response.transform(utf8.decoder).join().timeout(_timeout);
+        final body = await response
+            .transform(utf8.decoder)
+            .join()
+            .timeout(_timeout);
 
         if (response.statusCode != 200) {
           Log.warn(
@@ -256,7 +262,11 @@ class LrclibClient {
           'Could not reach LRCLIB. Check this device is online.',
         );
       } on HttpException catch (error) {
-        Log.warn(LogSubsystem.metadata, 'LRCLIB connection failed', error: error);
+        Log.warn(
+          LogSubsystem.metadata,
+          'LRCLIB connection failed',
+          error: error,
+        );
         throw LrclibException(
           'Could not reach LRCLIB. Check this device is online.',
         );

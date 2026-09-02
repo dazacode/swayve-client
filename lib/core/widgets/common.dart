@@ -36,14 +36,20 @@ class SectionHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(title,
-                    style: AppType.section
-                        .copyWith(color: context.music.textPrimary)),
+                Text(
+                  title,
+                  style: AppType.section.copyWith(
+                    color: context.music.textPrimary,
+                  ),
+                ),
                 if (subtitle != null) ...[
                   const SizedBox(height: AppSpace.xxs),
-                  Text(subtitle!,
-                      style: AppType.metadata
-                          .copyWith(color: context.music.textSecondary)),
+                  Text(
+                    subtitle!,
+                    style: AppType.metadata.copyWith(
+                      color: context.music.textSecondary,
+                    ),
+                  ),
                 ],
               ],
             ),
@@ -74,10 +80,7 @@ class SheetGrabber extends StatelessWidget {
       child: Container(
         width: 36,
         height: 4,
-        margin: const EdgeInsets.only(
-          top: AppSpace.sm,
-          bottom: AppSpace.xxs,
-        ),
+        margin: const EdgeInsets.only(top: AppSpace.sm, bottom: AppSpace.xxs),
         decoration: BoxDecoration(
           color: context.music.dividerStrong,
           borderRadius: BorderRadius.circular(2),
@@ -148,7 +151,10 @@ class StatusPill extends StatelessWidget {
           ],
           Text(
             label,
-            style: AppType.caption.copyWith(color: color, fontWeight: FontWeight.w600),
+            style: AppType.caption.copyWith(
+              color: color,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ],
       ),
@@ -222,15 +228,18 @@ class InfoRow extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-              child: Text(label,
-                  style: AppType.metadata
-                      .copyWith(color: context.music.textSecondary))),
+            child: Text(
+              label,
+              style: AppType.metadata.copyWith(
+                color: context.music.textSecondary,
+              ),
+            ),
+          ),
           const SizedBox(width: AppSpace.md),
           Flexible(
             child: Text(
               value,
-              style:
-                  AppType.control.copyWith(color: context.music.textPrimary),
+              style: AppType.control.copyWith(color: context.music.textPrimary),
               textAlign: TextAlign.right,
               overflow: TextOverflow.ellipsis,
             ),
@@ -246,7 +255,11 @@ class InfoRow extends StatelessWidget {
 }
 
 /// Shows a transient message using the app's snack bar styling.
-void showAppMessage(BuildContext context, String message, {bool isError = false}) {
+void showAppMessage(
+  BuildContext context,
+  String message, {
+  bool isError = false,
+}) {
   // Windows has no snackbar. WinUI says this out loud with an InfoBar, which
   // arrives at the top, states its severity and can be dismissed — a toast
   // sliding up from the bottom of a desktop window is a phone habit.
@@ -276,11 +289,11 @@ void showAppMessage(BuildContext context, String message, {bool isError = false}
         content: Row(
           children: [
             Icon(
-              isError ? Icons.error_outline_rounded : Icons.check_circle_outline_rounded,
+              isError
+                  ? Icons.error_outline_rounded
+                  : Icons.check_circle_outline_rounded,
               size: 18,
-              color: isError
-                  ? context.music.negative
-                  : context.music.positive,
+              color: isError ? context.music.negative : context.music.positive,
             ),
             const SizedBox(width: AppSpace.sm),
             Expanded(child: Text(message)),

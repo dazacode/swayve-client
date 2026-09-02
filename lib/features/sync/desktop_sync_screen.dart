@@ -119,7 +119,7 @@ class _ThisComputer extends StatelessWidget {
             desktop.serverError == null
                 ? 'Your phone cannot reach this library at the moment.'
                 : 'Your phone cannot reach this library at the moment. The '
-                    'reason is under Advanced, below.',
+                      'reason is under Advanced, below.',
             style: AppType.metadata.copyWith(
               color: context.music.textSecondary,
             ),
@@ -164,8 +164,11 @@ class _PairedPhones extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
               child: Row(
                 children: [
-                  Icon(Icons.smartphone_rounded,
-                      size: 20, color: context.music.textSecondary),
+                  Icon(
+                    Icons.smartphone_rounded,
+                    size: 20,
+                    color: context.music.textSecondary,
+                  ),
                   const SizedBox(width: AppSpace.sm),
                   Expanded(
                     child: Column(
@@ -178,7 +181,7 @@ class _PairedPhones extends StatelessWidget {
                           device.lastSeen == null
                               ? 'Paired ${formatRelativeTime(device.pairedAt)}'
                               : 'Last seen '
-                                  '${formatRelativeTime(device.lastSeen!)}',
+                                    '${formatRelativeTime(device.lastSeen!)}',
                           style: AppType.caption.copyWith(
                             color: context.music.textDisabled,
                           ),
@@ -218,13 +221,17 @@ class _OffLanSharingSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final status = desktop.relayStatus;
-    final on = status.state == RelayState.running ||
+    final on =
+        status.state == RelayState.running ||
         status.state == RelayState.starting;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionHeader(title: 'Share outside this Wi‑Fi', expressive: false),
+        const SectionHeader(
+          title: 'Share outside this Wi‑Fi',
+          expressive: false,
+        ),
         const SizedBox(height: AppSpace.sm),
         Row(
           children: [
@@ -258,7 +265,9 @@ class _OffLanSharingSection extends StatelessWidget {
           const SizedBox(height: AppSpace.sm),
           SelectableText(
             status.publicUrl!,
-            style: AppType.monoSmall.copyWith(color: context.music.textSecondary),
+            style: AppType.monoSmall.copyWith(
+              color: context.music.textSecondary,
+            ),
           ),
         ],
         if (status.state == RelayState.failed) ...[
@@ -271,7 +280,8 @@ class _OffLanSharingSection extends StatelessWidget {
             // practice. It says what was lost rather than "something went
             // wrong", because a person who has just seen a switch fail knows
             // that much already and needs to be told what it cost.
-            message: status.error ??
+            message:
+                status.error ??
                 'Off‑Wi‑Fi sharing is not running. Everything on this Wi‑Fi '
                     'network still works as it did.',
           ),
@@ -286,13 +296,13 @@ class _OffLanSharingSection extends StatelessWidget {
   }
 
   static String _description(RelayStatus status) => switch (status.state) {
-        RelayState.off =>
-          'Invites only work while both devices are on this Wi‑Fi network.',
-        RelayState.starting => 'Starting…',
-        RelayState.running =>
-          'A friend can redeem an invite from anywhere while this stays on.',
-        RelayState.failed => 'Off-Wi‑Fi sharing is not running.',
-      };
+    RelayState.off =>
+      'Invites only work while both devices are on this Wi‑Fi network.',
+    RelayState.starting => 'Starting…',
+    RelayState.running =>
+      'A friend can redeem an invite from anywhere while this stays on.',
+    RelayState.failed => 'Off-Wi‑Fi sharing is not running.',
+  };
 }
 
 class _LibrarySection extends StatelessWidget {
@@ -334,9 +344,9 @@ class _LibrarySection extends StatelessWidget {
         Text(
           desktop.isWatching
               ? 'New music added to this folder appears on your phone on its '
-                  'own.'
+                    'own.'
               : 'This folder is not being watched, so new music arrives on the '
-                  'next rescan.',
+                    'next rescan.',
           style: AppType.metadata.copyWith(color: context.music.textSecondary),
         ),
         if (desktop.lastScanAt != null && !desktop.isScanning) ...[
@@ -362,7 +372,8 @@ class _LibrarySection extends StatelessWidget {
           _Notice(
             headline: 'Some files were skipped',
             tone: StatusTone.caution,
-            message: '${pluralize(desktop.issues.length, 'file')} could not be '
+            message:
+                '${pluralize(desktop.issues.length, 'file')} could not be '
                 'imported. ${desktop.issues.first.reason}',
           ),
         ],
@@ -392,7 +403,10 @@ class _AdvancedSection extends StatelessWidget {
         ),
         if (others.isNotEmpty)
           _DetailRow(label: 'Other addresses', value: others.join(', ')),
-        _DetailRow(label: 'Library version', value: '${desktop.libraryVersion}'),
+        _DetailRow(
+          label: 'Library version',
+          value: '${desktop.libraryVersion}',
+        ),
         _DetailRow(
           label: 'Music folder',
           value: desktop.musicFolder ?? 'Not selected',
@@ -493,8 +507,9 @@ class _AdvancedState extends State<_Advanced> {
               children: widget.children,
             ),
           ),
-          crossFadeState:
-              _open ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+          crossFadeState: _open
+              ? CrossFadeState.showSecond
+              : CrossFadeState.showFirst,
           duration: AppMotion.of(context, AppMotion.fast),
           sizeCurve: AppMotion.curve,
         ),

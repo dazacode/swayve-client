@@ -26,19 +26,19 @@ import 'package:provider/provider.dart';
 ///   to avoid.
 void main() {
   Track song(String id, {required String album, String? title}) => Track(
-        id: id,
-        hash: 'hash-$id',
-        title: title ?? 'Song $id',
-        artist: 'Kendrick Lamar',
-        albumArtist: 'Kendrick Lamar',
-        album: album,
-        duration: const Duration(minutes: 3),
-        format: 'flac',
-        fileSize: 4096,
-        sourcePath: '/music/$id.flac',
-        dateAdded: DateTime(2026),
-        lastModified: DateTime(2026),
-      );
+    id: id,
+    hash: 'hash-$id',
+    title: title ?? 'Song $id',
+    artist: 'Kendrick Lamar',
+    albumArtist: 'Kendrick Lamar',
+    album: album,
+    duration: const Duration(minutes: 3),
+    format: 'flac',
+    fileSize: 4096,
+    sourcePath: '/music/$id.flac',
+    dateAdded: DateTime(2026),
+    lastModified: DateTime(2026),
+  );
 
   late AppDatabase db;
   late LibraryStore library;
@@ -80,8 +80,11 @@ void main() {
       final before = gnx();
       library.setAlbumLiked('kendrick lamar gnx', true);
 
-      expect(before.tracks.every((t) => t.liked), isFalse,
-          reason: 'the fixture is only meaningful while the objects are stale');
+      expect(
+        before.tracks.every((t) => t.liked),
+        isFalse,
+        reason: 'the fixture is only meaningful while the objects are stale',
+      );
       expect(library.albumLike(before), LikeState.all);
     });
 
@@ -94,7 +97,10 @@ void main() {
     test('likes every song on it, and only it', () {
       library.setAlbumLiked('kendrick lamar gnx', true);
 
-      expect(library.likedTracks.map((t) => t.id), containsAll(['a1', 'a2', 'a3']));
+      expect(
+        library.likedTracks.map((t) => t.id),
+        containsAll(['a1', 'a2', 'a3']),
+      );
       expect(library.likedCount, 3);
       expect(library.isLiked('b1'), isFalse);
     });
@@ -105,8 +111,10 @@ void main() {
       // Through the database, not the in-memory list: a like written only to
       // the objects on screen is a like that vanishes on the next launch.
       final reopened = LibraryStore(db)..reload();
-      expect(reopened.albumLike(reopened.albums.firstWhere((a) => a.name == 'GNX')),
-          LikeState.all);
+      expect(
+        reopened.albumLike(reopened.albums.firstWhere((a) => a.name == 'GNX')),
+        LikeState.all,
+      );
     });
 
     test('fills in a part-liked record rather than clearing it', () {
@@ -131,21 +139,31 @@ void main() {
       library.addListener(() => notifications++);
 
       library.setAlbumLiked('kendrick lamar gnx', false);
-      expect(notifications, 0,
-          reason: 'unliking an unliked record must not touch the database, '
-              'rebuild the lists, or send anything to a computer');
+      expect(
+        notifications,
+        0,
+        reason:
+            'unliking an unliked record must not touch the database, '
+            'rebuild the lists, or send anything to a computer',
+      );
     });
 
     test('tells the sync about each song once, not once per row', () {
       final published = <String, bool>{};
       library.likeSink = (track, liked) {
-        expect(published.containsKey(track.hash), isFalse,
-            reason: 'a hash published twice is a queue entry written twice');
+        expect(
+          published.containsKey(track.hash),
+          isFalse,
+          reason: 'a hash published twice is a queue entry written twice',
+        );
         published[track.hash] = liked;
       };
 
       library.setAlbumLiked('kendrick lamar gnx', true);
-      expect(published.keys, unorderedEquals(['hash-a1', 'hash-a2', 'hash-a3']));
+      expect(
+        published.keys,
+        unorderedEquals(['hash-a1', 'hash-a2', 'hash-a3']),
+      );
       expect(published.values, everyElement(isTrue));
     });
 
@@ -154,9 +172,13 @@ void main() {
       library.addListener(() => notifications++);
 
       library.setAlbumLiked('kendrick lamar gnx', true);
-      expect(notifications, 1,
-          reason: 'one per song would rebuild every list in the app three '
-              'times for one tap');
+      expect(
+        notifications,
+        1,
+        reason:
+            'one per song would rebuild every list in the app three '
+            'times for one tap',
+      );
     });
 
     test('a second copy of the same recording is liked with it', () {
@@ -186,21 +208,21 @@ void main() {
 
   group('the heart on an album tile', () {
     Widget host(Widget child) => MultiProvider(
-          providers: [
-            Provider<AppRole>.value(value: AppRole.desktop),
-            ChangeNotifierProvider<LibraryStore>.value(value: library),
-            ChangeNotifierProvider<PlayerController>.value(
-              value: PlayerController(library: library, database: db),
-            ),
-          ],
-          child: MediaQuery(
-            data: const MediaQueryData(size: Size(1100, 800)),
-            child: MaterialApp(
-              theme: AppTheme.dark(),
-              home: Scaffold(body: child),
-            ),
-          ),
-        );
+      providers: [
+        Provider<AppRole>.value(value: AppRole.desktop),
+        ChangeNotifierProvider<LibraryStore>.value(value: library),
+        ChangeNotifierProvider<PlayerController>.value(
+          value: PlayerController(library: library, database: db),
+        ),
+      ],
+      child: MediaQuery(
+        data: const MediaQueryData(size: Size(1100, 800)),
+        child: MaterialApp(
+          theme: AppTheme.dark(),
+          home: Scaffold(body: child),
+        ),
+      ),
+    );
 
     testWidgets('likes the whole record without opening it', (tester) async {
       await tester.pumpWidget(host(const AlbumsScreen(embedded: true)));
@@ -237,8 +259,12 @@ void main() {
 
       final heart = tester
           .widgetList<Semantics>(find.byType(Semantics))
-          .where((node) => node.properties.label == 'Like the album GNX, '
-              'some songs liked')
+          .where(
+            (node) =>
+                node.properties.label ==
+                'Like the album GNX, '
+                    'some songs liked',
+          )
           .single;
       expect(heart.properties.onTap, isNotNull);
       expect(heart.properties.toggled, isFalse);

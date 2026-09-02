@@ -56,11 +56,11 @@ class PendingLike {
   final DateTime at;
 
   Map<String, Object?> toJson() => {
-        'trackId': trackId,
-        'hash': hash,
-        'liked': liked,
-        'at': at.millisecondsSinceEpoch,
-      };
+    'trackId': trackId,
+    'hash': hash,
+    'liked': liked,
+    'at': at.millisecondsSinceEpoch,
+  };
 
   static PendingLike? fromJson(Map<String, Object?> json) {
     final hash = (json['hash'] as String?)?.trim();
@@ -79,8 +79,7 @@ class PendingLike {
 
 /// The undelivered likes, as they survive an app launch.
 class LikeOutbox {
-  LikeOutbox([Map<String, PendingLike>? entries])
-      : _entries = {...?entries};
+  LikeOutbox([Map<String, PendingLike>? entries]) : _entries = {...?entries};
 
   final Map<String, PendingLike> _entries;
 
@@ -133,8 +132,8 @@ class LikeOutbox {
   void forget(String hash) => _entries.remove(hash);
 
   Map<String, Object?> toJson() => {
-        'likes': [for (final like in entries) like.toJson()],
-      };
+    'likes': [for (final like in entries) like.toJson()],
+  };
 
   // ------------------------------------------------------------- persistence
 

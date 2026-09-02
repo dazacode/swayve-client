@@ -111,10 +111,12 @@ class PairingManager {
   /// has been renamed since pairing.
   void touch(PairedDevice device, {String? name}) {
     final renamed = name?.trim();
-    _db.upsertDevice(device.copyWith(
-      lastSeen: DateTime.now(),
-      name: renamed == null || renamed.isEmpty ? null : renamed,
-    ));
+    _db.upsertDevice(
+      device.copyWith(
+        lastSeen: DateTime.now(),
+        name: renamed == null || renamed.isEmpty ? null : renamed,
+      ),
+    );
   }
 
   /// Six characters from an alphabet without look-alikes (no O/0, I/1).

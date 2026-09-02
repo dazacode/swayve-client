@@ -12,59 +12,63 @@ import 'package:music_sync/core/services/app_paths.dart';
 void main() {
   _importPrefersCompiledManifest();
 
-  test('the real pre-canvas manifest gains the Spotify cookie setting', () async {
-    final db = AppDatabase.openInMemory();
-    final tempRoot = Directory.systemTemp.createTempSync('swayve_real_');
-    final paths = await AppPaths.forRoot(tempRoot, makeCurrent: false);
-    addTearDown(() {
-      db.dispose();
-      if (tempRoot.existsSync()) tempRoot.deleteSync(recursive: true);
-    });
+  test(
+    'the real pre-canvas manifest gains the Spotify cookie setting',
+    () async {
+      final db = AppDatabase.openInMemory();
+      final tempRoot = Directory.systemTemp.createTempSync('swayve_real_');
+      final paths = await AppPaths.forRoot(tempRoot, makeCurrent: false);
+      addTearDown(() {
+        db.dispose();
+        if (tempRoot.existsSync()) tempRoot.deleteSync(recursive: true);
+      });
 
-    final old =
-        jsonDecode(
-              File('test/fixtures/visuals_manifest_pre_canvas.json')
-                  .readAsStringSync(),
-            )
-            as Map<String, Object?>;
+      final old =
+          jsonDecode(
+                File(
+                  'test/fixtures/visuals_manifest_pre_canvas.json',
+                ).readAsStringSync(),
+              )
+              as Map<String, Object?>;
 
-    db.upsertPlugin(
-      InstalledPlugin(
-        id: old['id']! as String,
-        name: old['name']! as String,
-        version: old['version']! as String,
-        manifestJson: old,
-        enabled: true,
-        installedAt: DateTime(2026, 8, 30),
-      ),
-    );
+      db.upsertPlugin(
+        InstalledPlugin(
+          id: old['id']! as String,
+          name: old['name']! as String,
+          version: old['version']! as String,
+          manifestJson: old,
+          enabled: true,
+          installedAt: DateTime(2026, 8, 30),
+        ),
+      );
 
-    // Sanity: this is genuinely the stale state the screenshot shows.
-    expect(
-      db.plugins().single.secretSettings.map((s) => s['id']),
-      <String>['tidal_client_id', 'tidal_client_secret'],
-    );
+      // Sanity: this is genuinely the stale state the screenshot shows.
+      expect(db.plugins().single.secretSettings.map((s) => s['id']), <String>[
+        'tidal_client_id',
+        'tidal_client_secret',
+      ]);
 
-    final manager = PluginManager(database: db, paths: paths);
-    addTearDown(manager.dispose);
+      final manager = PluginManager(database: db, paths: paths);
+      addTearDown(manager.dispose);
 
-    final refreshed = db.plugins().single;
-    expect(
-      refreshed.secretSettings.map((s) => s['id']),
-      contains('spotify_sp_dc'),
-      reason: 'the compiled manifest declares it; the refresh must apply it',
-    );
-    // By id rather than by count: the manifest grows settings over time, and
-    // a count would fail every time it does while proving nothing.
-    expect(
-      manager.installed.single.secretSettings.map((s) => s['id']),
-      containsAll(<String>[
-        'spotify_sp_dc',
-        'spotify_client_id',
-        'spotify_client_secret',
-      ]),
-    );
-  });
+      final refreshed = db.plugins().single;
+      expect(
+        refreshed.secretSettings.map((s) => s['id']),
+        contains('spotify_sp_dc'),
+        reason: 'the compiled manifest declares it; the refresh must apply it',
+      );
+      // By id rather than by count: the manifest grows settings over time, and
+      // a count would fail every time it does while proving nothing.
+      expect(
+        manager.installed.single.secretSettings.map((s) => s['id']),
+        containsAll(<String>[
+          'spotify_sp_dc',
+          'spotify_client_id',
+          'spotify_client_secret',
+        ]),
+      );
+    },
+  );
 }
 
 /// Importing a stale bundle must not write a stale manifest.
@@ -114,7 +118,9 @@ void _importPrefersCompiledManifest() {
       final manager = PluginManager(
         database: db,
         paths: paths,
-        manifests: <String, Map<String, Object?> Function()>{ytmId: () => fresh},
+        manifests: <String, Map<String, Object?> Function()>{
+          ytmId: () => fresh,
+        },
       );
       addTearDown(manager.dispose);
 

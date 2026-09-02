@@ -89,32 +89,34 @@ void main() {
       expect(PlayerController.crossfadeLength, const Duration(seconds: 2));
     });
 
-    test('a library that was never asked gets it, one that said no keeps no',
-        () async {
-      // The row is written only by the switch, so an install that predates the
-      // default has nothing stored and is owed the crossfade — while somebody
-      // who turned it off is owed their answer back, not the new default.
-      await player.setCrossfadeEnabled(false);
+    test(
+      'a library that was never asked gets it, one that said no keeps no',
+      () async {
+        // The row is written only by the switch, so an install that predates the
+        // default has nothing stored and is owed the crossfade — while somebody
+        // who turned it off is owed their answer back, not the new default.
+        await player.setCrossfadeEnabled(false);
 
-      final restarted = PlayerController(
-        library: library,
-        player: _SilentPlayer(),
-        database: db,
-        nativeCrossfade: _RecordingCrossfade().crossfadeTo,
-      );
-      expect(restarted.crossfadeEnabled, isFalse);
-      restarted.dispose();
+        final restarted = PlayerController(
+          library: library,
+          player: _SilentPlayer(),
+          database: db,
+          nativeCrossfade: _RecordingCrossfade().crossfadeTo,
+        );
+        expect(restarted.crossfadeEnabled, isFalse);
+        restarted.dispose();
 
-      await player.setCrossfadeEnabled(true);
-      final again = PlayerController(
-        library: library,
-        player: _SilentPlayer(),
-        database: db,
-        nativeCrossfade: _RecordingCrossfade().crossfadeTo,
-      );
-      expect(again.crossfadeEnabled, isTrue);
-      again.dispose();
-    });
+        await player.setCrossfadeEnabled(true);
+        final again = PlayerController(
+          library: library,
+          player: _SilentPlayer(),
+          database: db,
+          nativeCrossfade: _RecordingCrossfade().crossfadeTo,
+        );
+        expect(again.crossfadeEnabled, isTrue);
+        again.dispose();
+      },
+    );
 
     test('a length left over from the slider is not read back', () async {
       // What an install that used the old setting still holds. Seven seconds
@@ -171,8 +173,7 @@ void main() {
       );
     });
 
-    test(
-        'arms as early as the prepare lead, with a negative fadeElapsed so '
+    test('arms as early as the prepare lead, with a negative fadeElapsed so '
         'the native side knows to wait before it ramps', () async {
       await player.playAll(<Track>[song('a'), song('b')]);
 
@@ -189,7 +190,8 @@ void main() {
       expect(
         crossfade.calls,
         hasLength(1),
-        reason: 'five seconds left reaches the prepare lead, well ahead of '
+        reason:
+            'five seconds left reaches the prepare lead, well ahead of '
             'the audible fade itself',
       );
       expect(
@@ -200,7 +202,8 @@ void main() {
       expect(
         crossfade.calls.single.fadeElapsed,
         -const Duration(seconds: 3),
-        reason: 'armed 3 seconds before the 2-second fade should itself '
+        reason:
+            'armed 3 seconds before the 2-second fade should itself '
             'begin — the native side should hold, not ramp, until then',
       );
     });
@@ -218,7 +221,8 @@ void main() {
       expect(
         crossfade.calls,
         hasLength(1),
-        reason: 'the stream ticks several times a second; only the first '
+        reason:
+            'the stream ticks several times a second; only the first '
             'crossing of the threshold is owed a call',
       );
     });
@@ -238,7 +242,8 @@ void main() {
       expect(
         crossfade.calls,
         hasLength(2),
-        reason: 'a fresh boundary, on a different pair of songs, is owed its '
+        reason:
+            'a fresh boundary, on a different pair of songs, is owed its '
             'own call',
       );
       expect(crossfade.calls.last.queueIndex, 2);
@@ -307,7 +312,8 @@ void main() {
       expect(
         crossfade.calls,
         isEmpty,
-        reason: 'repeat-one is for hearing the same recording again, not a '
+        reason:
+            'repeat-one is for hearing the same recording again, not a '
             'self-overlapping remix of it',
       );
     });
@@ -327,7 +333,8 @@ void main() {
       expect(
         crossfade.calls,
         isEmpty,
-        reason: 'handing the native side an address it cannot reach yet is '
+        reason:
+            'handing the native side an address it cannot reach yet is '
             'worse than falling back to the ordinary gapless advance',
       );
     });

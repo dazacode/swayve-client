@@ -76,9 +76,9 @@ class AppPage extends StatelessWidget {
     this.leading,
     this.padBody = true,
     super.key,
-  })  : fill = body,
-        slivers = const [],
-        searchField = null;
+  }) : fill = body,
+       slivers = const [],
+       searchField = null;
 
   final String title;
   final String? subtitle;
@@ -181,11 +181,11 @@ class AppPage extends StatelessWidget {
   /// phone against the system's 34, and heavier; a page that opened with San
   /// Francisco Bold would be a different product wearing this one's colours.
   Widget _largeTitle(double width) => Text(
-        title,
-        style: AppType.displayFor(width),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      );
+    title,
+    style: AppType.displayFor(width),
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+  );
 
   Widget? _trailing() {
     if (actions.isEmpty) return null;
@@ -253,8 +253,9 @@ class AppPage extends StatelessWidget {
                           // — and a subtitle set at the same value as the
                           // title above it is a page header with no
                           // hierarchy in it, on every screen that has one.
-                          style: AppType.metadata
-                              .copyWith(color: context.music.textSecondary),
+                          style: AppType.metadata.copyWith(
+                            color: context.music.textSecondary,
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),

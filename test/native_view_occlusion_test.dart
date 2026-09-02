@@ -56,7 +56,9 @@ void main() {
     return navigator;
   }
 
-  testWidgets('a route with nothing over it reads as uncovered', (tester) async {
+  testWidgets('a route with nothing over it reads as uncovered', (
+    tester,
+  ) async {
     final answers = <bool>[];
     await pumpUnderARoute(tester, answers);
 
@@ -111,8 +113,9 @@ void main() {
     expect(answers.last, isFalse);
   });
 
-  testWidgets('a widget with no route above it at all reads as uncovered',
-      (tester) async {
+  testWidgets('a widget with no route above it at all reads as uncovered', (
+    tester,
+  ) async {
     // A screen pumped bare, which is how most of this suite builds one. Null
     // there means "not in a navigator", and nothing can be presented over
     // something that was never presented.

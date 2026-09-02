@@ -90,7 +90,8 @@ void main() {
     expect(
       library.allTracks.where((Track t) => t.isPluginTrack),
       hasLength(1),
-      reason: 'A computer is not in a position to have an opinion about a '
+      reason:
+          'A computer is not in a position to have an opinion about a '
           'plugin\'s catalogue.',
     );
   });
@@ -121,7 +122,8 @@ void main() {
     expect(
       plan.missing.map((Track t) => t.id),
       <String>['local-1'],
-      reason: 'A plan that counted it would say the library was two songs '
+      reason:
+          'A plan that counted it would say the library was two songs '
           'behind and then fetch one.',
     );
   });
@@ -145,7 +147,8 @@ void main() {
     expect(
       SyncEngine.tracksAtOtherQuality(library.allTracks, SyncProfile.high),
       isEmpty,
-      reason: 'A quality profile describes a conversion a computer performs '
+      reason:
+          'A quality profile describes a conversion a computer performs '
           'on a file it owns. A service that hands over one rendition has no '
           'other for this app to prefer, so counting it would put a plugin\'s '
           'whole downloaded catalogue behind an offer to re-fetch it at a '
@@ -153,25 +156,31 @@ void main() {
     );
   });
 
-  test('a computer emptying its library orphans none of the plugin\'s',
-      () async {
-    db.upsertTracks(<Track>[
-      fromComputer('local-1'),
-      fromPlugin('a'),
-      fromPlugin('b'),
-    ]);
-    library.reload();
+  test(
+    'a computer emptying its library orphans none of the plugin\'s',
+    () async {
+      db.upsertTracks(<Track>[
+        fromComputer('local-1'),
+        fromPlugin('a'),
+        fromPlugin('b'),
+      ]);
+      library.reload();
 
-    final plan = await engine.mergeLibrary(remote(const <Track>[]));
+      final plan = await engine.mergeLibrary(remote(const <Track>[]));
 
-    expect(
-      plan.orphaned.map((Track t) => t.id),
-      <String>['local-1'],
-      reason: 'Everything the computer stopped advertising, and nothing else. '
-          'A sync does not delete rows — it reports them, and the sync screen '
-          'offers to free their space — so the damage this guard prevents is '
-          'an offer to throw away music the computer never held.',
-    );
-    expect(library.allTracks.where((Track t) => t.isPluginTrack), hasLength(2));
-  });
+      expect(
+        plan.orphaned.map((Track t) => t.id),
+        <String>['local-1'],
+        reason:
+            'Everything the computer stopped advertising, and nothing else. '
+            'A sync does not delete rows — it reports them, and the sync screen '
+            'offers to free their space — so the damage this guard prevents is '
+            'an offer to throw away music the computer never held.',
+      );
+      expect(
+        library.allTracks.where((Track t) => t.isPluginTrack),
+        hasLength(2),
+      );
+    },
+  );
 }

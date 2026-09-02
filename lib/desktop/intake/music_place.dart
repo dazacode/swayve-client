@@ -60,13 +60,13 @@ class MusicPlace {
   }
 
   MusicPlace copyWith({bool? alreadyInLibrary}) => MusicPlace(
-        path: path,
-        fileCount: fileCount,
-        totalBytes: totalBytes,
-        kind: kind,
-        sampleNames: sampleNames,
-        alreadyInLibrary: alreadyInLibrary ?? this.alreadyInLibrary,
-      );
+    path: path,
+    fileCount: fileCount,
+    totalBytes: totalBytes,
+    kind: kind,
+    sampleNames: sampleNames,
+    alreadyInLibrary: alreadyInLibrary ?? this.alreadyInLibrary,
+  );
 }
 
 /// How a place came to be on the list.

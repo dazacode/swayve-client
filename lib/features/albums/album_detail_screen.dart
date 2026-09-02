@@ -259,10 +259,7 @@ class _AlbumPoster extends StatelessWidget {
                     available * _coverShareOfWidth,
                     MediaQuery.sizeOf(context).height * _coverShareOfHeight,
                   )
-                  .clamp(
-                    HeroArtwork.cover.floor,
-                    HeroArtwork.cover.ceiling,
-                  );
+                  .clamp(HeroArtwork.cover.floor, HeroArtwork.cover.ceiling);
 
         final art = MusicArtwork(
           size: cover,

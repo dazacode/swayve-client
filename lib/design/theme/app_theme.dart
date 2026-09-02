@@ -1,4 +1,5 @@
-import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageTransitionsBuilder;
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show CupertinoPageTransitionsBuilder;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
 
@@ -35,9 +36,9 @@ abstract final class AppTheme {
   /// cannot be a `const` default argument. The brand colour fails its own
   /// contrast rule on white, which is the reason it has to be derived at all.
   static ThemeData light({AccentPalette? accent}) => _build(
-        ground: GroundPalette.light,
-        accent: accent ?? AccentPalette.signalFor(GroundPalette.light),
-      );
+    ground: GroundPalette.light,
+    accent: accent ?? AccentPalette.signalFor(GroundPalette.light),
+  );
 
   /// Any ground wearing any accent, for the one caller that has a
   /// [GroundPalette] in hand rather than a preference about brightness.
@@ -55,10 +56,7 @@ abstract final class AppTheme {
   /// right answer for a startup screen and for a test; anything that knows
   /// which record is playing passes the real one.
   static ThemeData forGround(GroundPalette ground, {AccentPalette? accent}) =>
-      _build(
-        ground: ground,
-        accent: accent ?? AccentPalette.signalFor(ground),
-      );
+      _build(ground: ground, accent: accent ?? AccentPalette.signalFor(ground));
 
   /// One ground wearing one accent.
   ///
@@ -144,10 +142,12 @@ abstract final class AppTheme {
       // reaches for on Android under Material 3; choosing the older ripple here
       // would leave the app's own controls splashing differently from the
       // platform's.
-      splashFactory:
-          AppTouch.usesInk ? InkSparkle.splashFactory : NoSplash.splashFactory,
-      highlightColor:
-          AppTouch.usesInk ? ground.hoverOverlay : Colors.transparent,
+      splashFactory: AppTouch.usesInk
+          ? InkSparkle.splashFactory
+          : NoSplash.splashFactory,
+      highlightColor: AppTouch.usesInk
+          ? ground.hoverOverlay
+          : Colors.transparent,
       splashColor: AppTouch.usesInk ? ground.pressOverlay : Colors.transparent,
       hoverColor: ground.hoverOverlay,
       focusColor: accent.wash,
@@ -225,13 +225,17 @@ abstract final class AppTheme {
             // place.
             return accent.field;
           }),
-          foregroundColor: WidgetStateProperty.resolveWith((states) =>
-              states.contains(WidgetState.disabled)
-                  ? ground.textDisabled
-                  : accent.onField),
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.disabled)
+                ? ground.textDisabled
+                : accent.onField,
+          ),
           textStyle: WidgetStatePropertyAll(AppType.title),
           padding: const WidgetStatePropertyAll(
-            EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.sm),
+            EdgeInsets.symmetric(
+              horizontal: AppSpace.lg,
+              vertical: AppSpace.sm,
+            ),
           ),
           shape: const WidgetStatePropertyAll(
             RoundedRectangleBorder(borderRadius: AppRadii.allSmall),
@@ -243,10 +247,11 @@ abstract final class AppTheme {
 
       textButtonTheme: TextButtonThemeData(
         style: ButtonStyle(
-          foregroundColor: WidgetStateProperty.resolveWith((states) =>
-              states.contains(WidgetState.disabled)
-                  ? ground.textDisabled
-                  : ground.textPrimary),
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.disabled)
+                ? ground.textDisabled
+                : ground.textPrimary,
+          ),
           textStyle: WidgetStatePropertyAll(AppType.title),
           shape: const WidgetStatePropertyAll(
             RoundedRectangleBorder(borderRadius: AppRadii.allSmall),
@@ -259,9 +264,7 @@ abstract final class AppTheme {
         style: ButtonStyle(
           foregroundColor: WidgetStatePropertyAll(ground.textPrimary),
           textStyle: WidgetStatePropertyAll(AppType.title),
-          side: WidgetStatePropertyAll(
-            BorderSide(color: ground.divider),
-          ),
+          side: WidgetStatePropertyAll(BorderSide(color: ground.divider)),
           shape: const WidgetStatePropertyAll(
             RoundedRectangleBorder(borderRadius: AppRadii.allSmall),
           ),
@@ -271,10 +274,11 @@ abstract final class AppTheme {
 
       iconButtonTheme: IconButtonThemeData(
         style: ButtonStyle(
-          foregroundColor: WidgetStateProperty.resolveWith((states) =>
-              states.contains(WidgetState.disabled)
-                  ? ground.textDisabled
-                  : ground.textPrimary),
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.disabled)
+                ? ground.textDisabled
+                : ground.textPrimary,
+          ),
           overlayColor: WidgetStatePropertyAll(ground.hoverOverlay),
         ),
       ),
@@ -287,7 +291,9 @@ abstract final class AppTheme {
           backgroundColor: WidgetStatePropertyAll(ground.surfaceRaised),
           surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
           elevation: const WidgetStatePropertyAll(0),
-          padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: AppSpace.xxs)),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(vertical: AppSpace.xxs),
+          ),
           shape: WidgetStatePropertyAll(
             RoundedRectangleBorder(
               borderRadius: AppRadii.allSmall,
@@ -358,10 +364,11 @@ abstract final class AppTheme {
       scrollbarTheme: ScrollbarThemeData(
         thickness: const WidgetStatePropertyAll(8),
         radius: const Radius.circular(AppRadii.pill),
-        thumbColor: WidgetStateProperty.resolveWith((states) =>
-            states.contains(WidgetState.hovered)
-                ? ground.textDisabled
-                : ground.divider),
+        thumbColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.hovered)
+              ? ground.textDisabled
+              : ground.divider,
+        ),
         crossAxisMargin: 2,
       ),
 
@@ -385,19 +392,20 @@ abstract final class AppTheme {
       ),
 
       switchTheme: SwitchThemeData(
-        thumbColor: WidgetStateProperty.resolveWith((states) =>
-            states.contains(WidgetState.selected)
-                ? accent.onField
-                : ground.textSecondary),
-        trackColor: WidgetStateProperty.resolveWith((states) =>
-            states.contains(WidgetState.selected)
-                // A switch track is a filled pill with a thumb riding on it,
-                // so it takes the field for the same reason a filled button
-                // does.
-                ? accent.field
-                : ground.surfaceRaised),
-        trackOutlineColor:
-            WidgetStatePropertyAll(ground.divider),
+        thumbColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? accent.onField
+              : ground.textSecondary,
+        ),
+        trackColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              // A switch track is a filled pill with a thumb riding on it,
+              // so it takes the field for the same reason a filled button
+              // does.
+              ? accent.field
+              : ground.surfaceRaised,
+        ),
+        trackOutlineColor: WidgetStatePropertyAll(ground.divider),
       ),
 
       pageTransitionsTheme: const PageTransitionsTheme(
@@ -503,9 +511,9 @@ class AppScrollBehavior extends MaterialScrollBehavior {
   @override
   ScrollPhysics getScrollPhysics(BuildContext context) {
     return switch (Theme.of(context).platform) {
-      TargetPlatform.iOS ||
-      TargetPlatform.macOS =>
-        const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+      TargetPlatform.iOS || TargetPlatform.macOS => const BouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      ),
       _ => const ClampingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
     };
   }
@@ -514,11 +522,11 @@ class AppScrollBehavior extends MaterialScrollBehavior {
   /// matters for the horizontal artwork shelves.
   @override
   Set<PointerDeviceKind> get dragDevices => <PointerDeviceKind>{
-        PointerDeviceKind.touch,
-        PointerDeviceKind.mouse,
-        PointerDeviceKind.trackpad,
-        PointerDeviceKind.stylus,
-      };
+    PointerDeviceKind.touch,
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.trackpad,
+    PointerDeviceKind.stylus,
+  };
 }
 
 /// Re-exported so screens can reach motion without a second import.

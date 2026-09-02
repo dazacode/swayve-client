@@ -12,19 +12,18 @@ void main() {
     String id = 'dev.test.swayve.fixture',
     String version = '0.1.0',
     bool enabled = true,
-  }) =>
-      InstalledPlugin(
-        id: id,
-        name: 'Fixture Plugin',
-        version: version,
-        manifestJson: {
-          'id': id,
-          'capabilities': ['search'],
-          'permissions': ['network'],
-        },
-        enabled: enabled,
-        installedAt: DateTime(2026, 1, 1),
-      );
+  }) => InstalledPlugin(
+    id: id,
+    name: 'Fixture Plugin',
+    version: version,
+    manifestJson: {
+      'id': id,
+      'capabilities': ['search'],
+      'permissions': ['network'],
+    },
+    enabled: enabled,
+    installedAt: DateTime(2026, 1, 1),
+  );
 
   setUp(() => db = AppDatabase.openInMemory());
   tearDown(() => db.dispose());
@@ -77,22 +76,26 @@ void main() {
   });
 
   test('plugins() orders newest install first', () {
-    db.upsertPlugin(InstalledPlugin(
-      id: 'a',
-      name: 'A',
-      version: '1.0.0',
-      manifestJson: const {},
-      enabled: true,
-      installedAt: DateTime(2026, 1, 1),
-    ));
-    db.upsertPlugin(InstalledPlugin(
-      id: 'b',
-      name: 'B',
-      version: '1.0.0',
-      manifestJson: const {},
-      enabled: true,
-      installedAt: DateTime(2026, 3, 1),
-    ));
+    db.upsertPlugin(
+      InstalledPlugin(
+        id: 'a',
+        name: 'A',
+        version: '1.0.0',
+        manifestJson: const {},
+        enabled: true,
+        installedAt: DateTime(2026, 1, 1),
+      ),
+    );
+    db.upsertPlugin(
+      InstalledPlugin(
+        id: 'b',
+        name: 'B',
+        version: '1.0.0',
+        manifestJson: const {},
+        enabled: true,
+        installedAt: DateTime(2026, 3, 1),
+      ),
+    );
 
     expect(db.plugins().map((p) => p.id), ['b', 'a']);
   });

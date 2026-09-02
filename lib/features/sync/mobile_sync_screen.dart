@@ -108,7 +108,8 @@ class _MobileSyncScreenState extends State<MobileSyncScreen> {
                 // Not "your computer": the machine holding the music may be a
                 // friend's, and this sentence is read by somebody standing in
                 // front of whichever one it is (§9).
-                message: 'Open Swayve on the computer holding the music and '
+                message:
+                    'Open Swayve on the computer holding the music and '
                     'choose "Pair phone". Scan the code it shows with this '
                     'phone. Both need to be on the same Wi‑Fi.',
                 // Named for the destination rather than for the
@@ -180,9 +181,9 @@ Future<void> _openExplore(BuildContext context) async {
   // and someone who changes theme while it is open would be left looking at
   // the other ground's canvas until they navigated away.
   Widget buildExplore(BuildContext routeContext) => Scaffold(
-        backgroundColor: routeContext.music.canvas,
-        body: const ExploreScreen(),
-      );
+    backgroundColor: routeContext.music.canvas,
+    body: const ExploreScreen(),
+  );
 
   await Navigator.of(context).pushReplacement<void, void>(
     AppPlatform.isCupertino
@@ -192,8 +193,10 @@ Future<void> _openExplore(BuildContext context) async {
             reverseTransitionDuration: AppMotion.of(context, AppMotion.fast),
             pageBuilder: (routeContext, _, _) => buildExplore(routeContext),
             transitionsBuilder: (context, animation, _, child) {
-              final curved =
-                  CurvedAnimation(parent: animation, curve: AppMotion.curve);
+              final curved = CurvedAnimation(
+                parent: animation,
+                curve: AppMotion.curve,
+              );
               return FadeTransition(
                 opacity: curved,
                 child: SlideTransition(
@@ -405,8 +408,8 @@ class _Running extends StatelessWidget {
                 mobile.isStopping
                     ? 'Stopping'
                     : checking
-                        ? 'Checking'
-                        : Availability.syncing,
+                    ? 'Checking'
+                    : Availability.syncing,
                 tone: StatusTone.active,
               ),
             ),
@@ -423,10 +426,10 @@ class _Running extends StatelessWidget {
         Text(
           mobile.isStopping
               ? 'Finishing the current song. What has arrived stays on this '
-                  'phone.'
+                    'phone.'
               : checking
-                  ? 'Looking for new music…'
-                  : '${status.completed} of ${pluralize(status.total, 'song')}',
+              ? 'Looking for new music…'
+              : '${status.completed} of ${pluralize(status.total, 'song')}',
           style: AppType.title,
         ),
         const SizedBox(height: AppSpace.md),
@@ -540,15 +543,13 @@ class _WhatIsLeft extends StatelessWidget {
                 onPressed: mobile.isBusy
                     ? null
                     : () => paused != null || pending.isNotEmpty
-                        ? mobile.syncAll()
-                        : mobile.refresh(),
-                child: Text(
-                  switch (paused) {
-                    final run? =>
-                      'Continue — ${pluralize(run.remaining, 'song')} left',
-                    _ => pending.isEmpty ? 'Check for new music' : 'Sync all',
-                  },
-                ),
+                          ? mobile.syncAll()
+                          : mobile.refresh(),
+                child: Text(switch (paused) {
+                  final run? =>
+                    'Continue — ${pluralize(run.remaining, 'song')} left',
+                  _ => pending.isEmpty ? 'Check for new music' : 'Sync all',
+                }),
               ),
             ),
             if (paused != null) ...[
@@ -586,10 +587,7 @@ class _PausedRun extends StatelessWidget {
       children: [
         const StatusLabel('Paused', tone: StatusTone.caution),
         const SizedBox(height: AppSpace.xs),
-        Text(
-          '$done of ${pluralize(total, 'song')}',
-          style: AppType.section,
-        ),
+        Text('$done of ${pluralize(total, 'song')}', style: AppType.section),
         const SizedBox(height: AppSpace.xxs),
         Text(
           'What arrived stayed. The rest picks up from where it stopped — '
@@ -893,7 +891,8 @@ class _DeviceRow extends StatelessWidget {
     return Semantics(
       button: true,
       selected: isActive,
-      label: '${device.name}, $label'
+      label:
+          '${device.name}, $label'
           '${library.hidden ? ', hidden from browsing' : ''}'
           '${grantNote == null ? '' : ', $grantNote'}'
           '${lastConnected == null ? '' : ', $lastConnected'}'
@@ -1047,7 +1046,8 @@ class _DeviceRow extends StatelessWidget {
         if (!isActive)
           AdaptiveAction(
             label: 'Sync with this one',
-            subtitle: 'Changes which library the sync controls act on. '
+            subtitle:
+                'Changes which library the sync controls act on. '
                 'Nothing already downloaded is affected.',
             icon: Icons.sync_rounded,
             onPressed: () => mobile.setActiveDevice(device.id),
@@ -1059,14 +1059,12 @@ class _DeviceRow extends StatelessWidget {
         // confirmation because it can be undone in a second; the one under it
         // ends a pairing and asks first.
         AdaptiveAction(
-          label: library.hidden
-              ? 'Show ${device.name}'
-              : 'Hide ${device.name}',
+          label: library.hidden ? 'Show ${device.name}' : 'Hide ${device.name}',
           subtitle: library.hidden
               ? 'Puts its songs back into the lists you browse.'
               : 'Takes its songs out of the lists you browse. It stays '
-                  'connected and keeps syncing, and anything you downloaded '
-                  'or liked from it stays on this phone.',
+                    'connected and keeps syncing, and anything you downloaded '
+                    'or liked from it stays on this phone.',
           icon: library.hidden
               ? Icons.visibility_rounded
               : Icons.visibility_off_rounded,
@@ -1089,7 +1087,8 @@ class _DeviceRow extends StatelessWidget {
     final confirmed = await showAdaptiveConfirm(
       context,
       title: 'Disconnect ${device.name}?',
-      message: 'Songs downloaded from it stay on this phone and keep playing. '
+      message:
+          'Songs downloaded from it stay on this phone and keep playing. '
           'Anything kept only there stops being playable until you connect it '
           'again.',
       confirmLabel: 'Disconnect',
@@ -1159,7 +1158,8 @@ class _SyncSettings extends StatelessWidget {
       children: [
         AdaptiveSwitchRow(
           title: 'Sync automatically',
-          subtitle: 'Download new music whenever the app opens near one of '
+          subtitle:
+              'Download new music whenever the app opens near one of '
               'your libraries.',
           value: mobile.autoSync,
           onChanged: mobile.setAutoSync,
@@ -1195,7 +1195,9 @@ class _AdvancedSection extends StatelessWidget {
         const _DetailRow(label: 'This phone', value: kAppVersion),
         _DetailRow(
           label: server?.name ?? 'Your library',
-          value: mobile.serverVersion.isEmpty ? 'Unknown' : mobile.serverVersion,
+          value: mobile.serverVersion.isEmpty
+              ? 'Unknown'
+              : mobile.serverVersion,
         ),
         if (server?.host != null)
           _DetailRow(
@@ -1280,8 +1282,9 @@ class _AdvancedState extends State<_Advanced> {
               children: widget.children,
             ),
           ),
-          crossFadeState:
-              _open ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+          crossFadeState: _open
+              ? CrossFadeState.showSecond
+              : CrossFadeState.showFirst,
           duration: AppMotion.of(context, AppMotion.fast),
           sizeCurve: AppMotion.curve,
         ),

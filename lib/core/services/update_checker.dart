@@ -92,8 +92,10 @@ class UpdateChecker {
         return (outcome: UpdateOutcome.unreachable, release: null);
       }
 
-      final body =
-          await response.transform(utf8.decoder).join().timeout(_timeout);
+      final body = await response
+          .transform(utf8.decoder)
+          .join()
+          .timeout(_timeout);
       final json = jsonDecode(body);
       if (json is! Map<String, Object?>) {
         return (outcome: UpdateOutcome.unreachable, release: null);
@@ -108,8 +110,8 @@ class UpdateChecker {
       final release = ReleaseInfo(
         version: tag,
         name: name == null || name.isEmpty ? tag : name,
-        page: Uri.tryParse((json['html_url'] as String?) ?? '') ??
-            releasesPage(),
+        page:
+            Uri.tryParse((json['html_url'] as String?) ?? '') ?? releasesPage(),
         notes: (json['body'] as String?) ?? '',
         publishedAt: DateTime.tryParse((json['published_at'] as String?) ?? ''),
       );

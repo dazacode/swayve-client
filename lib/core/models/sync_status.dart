@@ -77,9 +77,12 @@ class SyncStatus {
       completed: completed ?? this.completed,
       total: total ?? this.total,
       currentTitle: clearCurrent ? null : (currentTitle ?? this.currentTitle),
-      currentArtist: clearCurrent ? null : (currentArtist ?? this.currentArtist),
-      currentFileProgress:
-          clearCurrent ? null : (currentFileProgress ?? this.currentFileProgress),
+      currentArtist: clearCurrent
+          ? null
+          : (currentArtist ?? this.currentArtist),
+      currentFileProgress: clearCurrent
+          ? null
+          : (currentFileProgress ?? this.currentFileProgress),
       message: clearMessage ? null : (message ?? this.message),
       failures: failures ?? this.failures,
     );

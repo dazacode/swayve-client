@@ -44,7 +44,8 @@ void main() {
   // The fixtures are generated, not committed (they're binary audio), so a
   // fresh clone — or CI — simply skips this suite rather than failing.
   if (!musicFolder.existsSync()) {
-    const reason = 'Generated audio fixtures are absent. Run '
+    const reason =
+        'Generated audio fixtures are absent. Run '
         'tool/make_test_music.ps1 to enable this suite.';
     test('end-to-end sync', () {}, skip: reason);
     return;
@@ -150,7 +151,11 @@ void main() {
   test('scanner imports real audio with tags, artwork and hashes', () async {
     final result = await scanDesktop();
 
-    expect(result.issues, isEmpty, reason: '${result.issues.map((i) => i.reason)}');
+    expect(
+      result.issues,
+      isEmpty,
+      reason: '${result.issues.map((i) => i.reason)}',
+    );
     expect(desktopDb.trackCount(), 5);
 
     final tracks = desktopDb.allTracks();
@@ -200,25 +205,34 @@ void main() {
     expect(desktopDb.trackCount(), 5);
   });
 
-  test('renaming a file keeps its identity instead of duplicating it', () async {
-    await scanDesktop();
-    final before = desktopDb.allTracks().firstWhere((t) => t.title == 'Dust');
+  test(
+    'renaming a file keeps its identity instead of duplicating it',
+    () async {
+      await scanDesktop();
+      final before = desktopDb.allTracks().firstWhere((t) => t.title == 'Dust');
 
-    final original = File(before.sourcePath!);
-    final renamed = File(p.join(original.parent.path, '01 - Dust (remaster).m4a'));
-    original.renameSync(renamed.path);
-    addTearDown(() {
-      if (renamed.existsSync()) renamed.renameSync(original.path);
-    });
+      final original = File(before.sourcePath!);
+      final renamed = File(
+        p.join(original.parent.path, '01 - Dust (remaster).m4a'),
+      );
+      original.renameSync(renamed.path);
+      addTearDown(() {
+        if (renamed.existsSync()) renamed.renameSync(original.path);
+      });
 
-    await scanDesktop();
+      await scanDesktop();
 
-    expect(desktopDb.trackCount(), 5, reason: 'a rename must not add a track');
-    final after = desktopDb.trackByHash(before.hash);
-    expect(after, isNotNull);
-    expect(after!.id, before.id, reason: 'identity follows the bytes');
-    expect(after.sourcePath, renamed.path);
-  });
+      expect(
+        desktopDb.trackCount(),
+        5,
+        reason: 'a rename must not add a track',
+      );
+      final after = desktopDb.trackByHash(before.hash);
+      expect(after, isNotNull);
+      expect(after!.id, before.id, reason: 'identity follows the bytes');
+      expect(after.sourcePath, renamed.path);
+    },
+  );
 
   test('a phone pairs, syncs, verifies bytes and plays offline', () async {
     await scanDesktop();
@@ -272,8 +286,9 @@ void main() {
     }
 
     // Metadata survived the trip.
-    final phoneFirstLight =
-        phoneTracks.firstWhere((t) => t.title == 'First Light');
+    final phoneFirstLight = phoneTracks.firstWhere(
+      (t) => t.title == 'First Light',
+    );
     expect(phoneFirstLight.artist, 'Neon Fields');
     expect(phoneFirstLight.album, 'Aurora');
     expect(phoneFirstLight.trackNumber, 1);
@@ -298,7 +313,11 @@ void main() {
     // real local file that the player can open.
     for (final track in restartedLibrary.tracks) {
       expect(track.isPlayableOffline, isTrue, reason: track.title);
-      expect(File(track.playablePath!).existsSync(), isTrue, reason: track.title);
+      expect(
+        File(track.playablePath!).existsSync(),
+        isTrue,
+        reason: track.title,
+      );
     }
 
     // And searching still works with nothing but local data.
@@ -306,59 +325,69 @@ void main() {
     expect(restartedLibrary.search('ghost').tracks, hasLength(1));
   });
 
-  test('a second sync after new music arrives only transfers the new song',
-      () async {
-    await scanDesktop();
-    final client = await pairPhone();
-    addTearDown(client.close);
+  test(
+    'a second sync after new music arrives only transfers the new song',
+    () async {
+      await scanDesktop();
+      final client = await pairPhone();
+      addTearDown(client.close);
 
-    final engine = SyncEngine(
-      database: phoneDb,
-      library: phoneLibrary,
-      paths: phonePaths,
-    );
-    final first = await engine.refreshMetadata(client);
-    await engine.download(
-      client: client,
-      tracks: first.missing,
-      onStatus: (_) {},
-    );
+      final engine = SyncEngine(
+        database: phoneDb,
+        library: phoneLibrary,
+        paths: phonePaths,
+      );
+      final first = await engine.refreshMetadata(client);
+      await engine.download(
+        client: client,
+        tracks: first.missing,
+        onStatus: (_) {},
+      );
 
-    // Drop a new file into the watched folder, as if it had just been added.
-    final newAlbum = Directory(p.join(musicFolder.path, 'Late Addition'));
-    newAlbum.createSync(recursive: true);
-    final source = File(
-      p.join(musicFolder.path, 'Neon Fields', 'Aurora', '01 - First Light.mp3'),
-    );
-    final added = File(p.join(newAlbum.path, '01 - Brand New.mp3'));
-    source.copySync(added.path);
-    // Change the bytes so it is genuinely a different track, not a duplicate.
-    added.writeAsBytesSync(
-      [...added.readAsBytesSync(), ...List.filled(64, 0x20)],
-      flush: true,
-    );
-    addTearDown(() => newAlbum.deleteSync(recursive: true));
+      // Drop a new file into the watched folder, as if it had just been added.
+      final newAlbum = Directory(p.join(musicFolder.path, 'Late Addition'));
+      newAlbum.createSync(recursive: true);
+      final source = File(
+        p.join(
+          musicFolder.path,
+          'Neon Fields',
+          'Aurora',
+          '01 - First Light.mp3',
+        ),
+      );
+      final added = File(p.join(newAlbum.path, '01 - Brand New.mp3'));
+      source.copySync(added.path);
+      // Change the bytes so it is genuinely a different track, not a duplicate.
+      added.writeAsBytesSync([
+        ...added.readAsBytesSync(),
+        ...List.filled(64, 0x20),
+      ], flush: true);
+      addTearDown(() => newAlbum.deleteSync(recursive: true));
 
-    await scanDesktop();
-    expect(desktopDb.trackCount(), 6);
+      await scanDesktop();
+      expect(desktopDb.trackCount(), 6);
 
-    final second = await engine.refreshMetadata(client);
-    expect(second.missing, hasLength(1),
-        reason: 'only the new file should need transferring');
-    expect(
-      second.missing.single.hash,
-      await hashFile(added),
-      reason: 'the one pending track is the file that was just added',
-    );
+      final second = await engine.refreshMetadata(client);
+      expect(
+        second.missing,
+        hasLength(1),
+        reason: 'only the new file should need transferring',
+      );
+      expect(
+        second.missing.single.hash,
+        await hashFile(added),
+        reason: 'the one pending track is the file that was just added',
+      );
 
-    final status = await engine.download(
-      client: client,
-      tracks: second.missing,
-      onStatus: (_) {},
-    );
-    expect(status.failures, 0);
-    expect(phoneLibrary.downloadedCount, 6);
-  });
+      final status = await engine.download(
+        client: client,
+        tracks: second.missing,
+        onStatus: (_) {},
+      );
+      expect(status.failures, 0);
+      expect(phoneLibrary.downloadedCount, 6);
+    },
+  );
 
   test('requests without a valid token are rejected', () async {
     await scanDesktop();
@@ -376,8 +405,11 @@ void main() {
     await expectLater(
       impostor.library(),
       throwsA(
-        isA<LibraryClientException>()
-            .having((e) => e.kind, 'kind', ClientErrorKind.unauthorized),
+        isA<LibraryClientException>().having(
+          (e) => e.kind,
+          'kind',
+          ClientErrorKind.unauthorized,
+        ),
       ),
     );
   });
@@ -392,45 +424,52 @@ void main() {
         deviceName: 'Impostor',
       ),
       throwsA(
-        isA<LibraryClientException>()
-            .having((e) => e.kind, 'kind', ClientErrorKind.unauthorized),
+        isA<LibraryClientException>().having(
+          (e) => e.kind,
+          'kind',
+          ClientErrorKind.unauthorized,
+        ),
       ),
     );
   });
 
-  test('a missing source file is reported instead of hanging the sync',
-      () async {
-    await scanDesktop();
-    final client = await pairPhone();
-    addTearDown(client.close);
+  test(
+    'a missing source file is reported instead of hanging the sync',
+    () async {
+      await scanDesktop();
+      final client = await pairPhone();
+      addTearDown(client.close);
 
-    // Point a row at a file that no longer exists, as if the user deleted it
-    // between the scan and the sync.
-    final victim = desktopDb.allTracks().first;
-    desktopDb.upsertTracks([
-      victim.copyWith(sourcePath: p.join(musicFolder.path, 'deleted-song.mp3')),
-    ]);
+      // Point a row at a file that no longer exists, as if the user deleted it
+      // between the scan and the sync.
+      final victim = desktopDb.allTracks().first;
+      desktopDb.upsertTracks([
+        victim.copyWith(
+          sourcePath: p.join(musicFolder.path, 'deleted-song.mp3'),
+        ),
+      ]);
 
-    final engine = SyncEngine(
-      database: phoneDb,
-      library: phoneLibrary,
-      paths: phonePaths,
-    );
-    final plan = await engine.refreshMetadata(client);
+      final engine = SyncEngine(
+        database: phoneDb,
+        library: phoneLibrary,
+        paths: phonePaths,
+      );
+      final plan = await engine.refreshMetadata(client);
 
-    final status = await engine.download(
-      client: client,
-      tracks: plan.missing,
-      onStatus: (_) {},
-    );
+      final status = await engine.download(
+        client: client,
+        tracks: plan.missing,
+        onStatus: (_) {},
+      );
 
-    expect(status.failures, 1);
-    expect(status.completed, 4, reason: 'the other songs still transfer');
+      expect(status.failures, 1);
+      expect(status.completed, 4, reason: 'the other songs still transfer');
 
-    final failed = phoneDb
-        .allTracks()
-        .where((t) => t.syncState == SyncState.failed)
-        .toList();
-    expect(failed, hasLength(1));
-  });
+      final failed = phoneDb
+          .allTracks()
+          .where((t) => t.syncState == SyncState.failed)
+          .toList();
+      expect(failed, hasLength(1));
+    },
+  );
 }

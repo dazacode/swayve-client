@@ -80,7 +80,8 @@ void main() {
       expect(
         isNewerVersion(kAppVersion, '1.1.0'),
         isTrue,
-        reason: 'Counting forward from 1.1.0 is what stops UpdateChecker '
+        reason:
+            'Counting forward from 1.1.0 is what stops UpdateChecker '
             'telling every tester that the last public release is an update.',
       );
     });
@@ -89,7 +90,8 @@ void main() {
       expect(
         isNewerVersion('v$kAppVersion', kAppVersion),
         isFalse,
-        reason: 'This is exactly what update_checker_test asserts, from the '
+        reason:
+            'This is exactly what update_checker_test asserts, from the '
             'other side.',
       );
       expect(isNewerVersion('v1.1.0', kAppVersion), isFalse);

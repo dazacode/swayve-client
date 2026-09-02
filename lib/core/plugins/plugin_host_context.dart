@@ -548,8 +548,7 @@ class _SecretStoreCredentialStore implements SwayveCredentialStore {
 /// effect without a restart. A settings view filled once at activation turns
 /// that design into "restart the app after signing in".
 class _MutableSettingsView implements SwayveSettingsView {
-  _MutableSettingsView(Map<String, Object?>? initial)
-    : _values = {...?initial};
+  _MutableSettingsView(Map<String, Object?>? initial) : _values = {...?initial};
 
   final Map<String, Object?> _values;
   final StreamController<void> _changes = StreamController<void>.broadcast();

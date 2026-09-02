@@ -93,8 +93,10 @@ fluent.FluentThemeData buildFluentTheme({
         // WinUI asks for a heavier body rather than a larger one here, and
         // `AppType` has no separate weight of `title`, so the weight is stated
         // rather than reached for.
-        bodyStrong: AppType.title
-            .copyWith(color: ground.textPrimary, fontWeight: FontWeight.w600),
+        bodyStrong: AppType.title.copyWith(
+          color: ground.textPrimary,
+          fontWeight: FontWeight.w600,
+        ),
         body: AppType.body.copyWith(color: ground.textPrimary),
         caption: AppType.caption.copyWith(color: ground.textSecondary),
       ),
@@ -104,8 +106,7 @@ fluent.FluentThemeData buildFluentTheme({
         backgroundColor: ground.surface,
         highlightColor: accent,
         selectedIconColor: fluent.WidgetStatePropertyAll(accent),
-        unselectedIconColor:
-            fluent.WidgetStatePropertyAll(ground.textDisabled),
+        unselectedIconColor: fluent.WidgetStatePropertyAll(ground.textDisabled),
         selectedTextStyle: fluent.WidgetStatePropertyAll(
           AppType.control.copyWith(color: ground.textPrimary),
         ),

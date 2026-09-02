@@ -79,10 +79,7 @@ class SettingsSection extends StatelessWidget {
             onAction: onAction,
             expressive: false,
           ),
-          if (header != null) ...[
-            const SizedBox(height: AppSpace.md),
-            header!,
-          ],
+          if (header != null) ...[const SizedBox(height: AppSpace.md), header!],
           if (rows.isNotEmpty) ...[
             const SizedBox(height: AppSpace.xs),
             for (var i = 0; i < rows.length; i++) ...[
@@ -90,10 +87,7 @@ class SettingsSection extends StatelessWidget {
               rows[i],
             ],
           ],
-          if (footer != null) ...[
-            const SizedBox(height: AppSpace.md),
-            footer!,
-          ],
+          if (footer != null) ...[const SizedBox(height: AppSpace.md), footer!],
         ],
       ),
     );
@@ -162,7 +156,9 @@ class SettingsRow extends StatelessWidget {
                   const SizedBox(height: AppSpace.xxs),
                   Text(
                     subtitle!,
-                    style: AppType.metadata.copyWith(color: music.textSecondary),
+                    style: AppType.metadata.copyWith(
+                      color: music.textSecondary,
+                    ),
                   ),
                 ],
               ],
@@ -173,8 +169,9 @@ class SettingsRow extends StatelessWidget {
             Flexible(
               child: Text(
                 value!,
-                style: (mono ? AppType.monoSmall : AppType.metadata)
-                    .copyWith(color: valueColor ?? music.textSecondary),
+                style: (mono ? AppType.monoSmall : AppType.metadata).copyWith(
+                  color: valueColor ?? music.textSecondary,
+                ),
                 textAlign: TextAlign.end,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
@@ -313,16 +310,18 @@ class SettingsOptionRow extends StatelessWidget {
                     const SizedBox(height: AppSpace.xxs),
                     Text(
                       summary!,
-                      style:
-                          AppType.metadata.copyWith(color: music.textSecondary),
+                      style: AppType.metadata.copyWith(
+                        color: music.textSecondary,
+                      ),
                     ),
                   ],
                   if (note != null) ...[
                     const SizedBox(height: AppSpace.xs),
                     Text(
                       note!,
-                      style:
-                          AppType.caption.copyWith(color: music.textDisabled),
+                      style: AppType.caption.copyWith(
+                        color: music.textDisabled,
+                      ),
                     ),
                   ],
                 ],
@@ -376,8 +375,7 @@ class SettingsChip extends StatelessWidget {
       child: Opacity(
         opacity: enabled ? 1 : 0.4,
         child: MouseRegion(
-          cursor:
-              enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+          cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
           child: GestureDetector(
             onTap: enabled ? onTap : null,
             child: AnimatedContainer(
@@ -398,8 +396,9 @@ class SettingsChip extends StatelessWidget {
               ),
               child: Text(
                 label,
-                style: (mono ? AppType.monoSmall : AppType.metadata)
-                    .copyWith(color: color),
+                style: (mono ? AppType.monoSmall : AppType.metadata).copyWith(
+                  color: color,
+                ),
               ),
             ),
           ),
@@ -416,7 +415,11 @@ class SettingsChip extends StatelessWidget {
 /// default view of a settings screen. Collapsed by default, one tap away, and
 /// the only place in the product where a port number is allowed on screen.
 class SettingsAdvanced extends StatefulWidget {
-  const SettingsAdvanced({required this.rows, this.label = 'Advanced', super.key});
+  const SettingsAdvanced({
+    required this.rows,
+    this.label = 'Advanced',
+    super.key,
+  });
 
   /// The diagnostics, as ordinary rows.
   final List<Widget> rows;
@@ -438,8 +441,9 @@ class _SettingsAdvancedState extends State<SettingsAdvanced> {
         _Pressable(
           onTap: () => setState(() => _open = !_open),
           child: Container(
-            constraints:
-                const BoxConstraints(minHeight: AppSizes.minTouchTarget),
+            constraints: const BoxConstraints(
+              minHeight: AppSizes.minTouchTarget,
+            ),
             padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
             child: Row(
               children: [
@@ -563,28 +567,36 @@ class SettingsAction extends StatelessWidget {
         : Text(label);
 
     return switch (tone) {
-      SettingsActionTone.primary =>
-        FilledButton(onPressed: action, style: style, child: child),
-      SettingsActionTone.secondary =>
-        OutlinedButton(onPressed: action, style: style, child: child),
-      SettingsActionTone.quiet =>
-        TextButton(onPressed: action, style: style, child: child),
+      SettingsActionTone.primary => FilledButton(
+        onPressed: action,
+        style: style,
+        child: child,
+      ),
+      SettingsActionTone.secondary => OutlinedButton(
+        onPressed: action,
+        style: style,
+        child: child,
+      ),
+      SettingsActionTone.quiet => TextButton(
+        onPressed: action,
+        style: style,
+        child: child,
+      ),
       SettingsActionTone.danger => TextButton(
-          onPressed: action,
-          style: style.copyWith(
-            // Both colours are read here rather than inside the resolver: a
-            // `WidgetStateProperty` outlives the build that made it, and a
-            // closure that reaches for a theme through a captured
-            // `BuildContext` is one that can be asked after its element has
-            // gone.
-            foregroundColor: WidgetStateProperty.resolveWith(
-              (states) => states.contains(WidgetState.disabled)
-                  ? disabledInk
-                  : dangerInk,
-            ),
+        onPressed: action,
+        style: style.copyWith(
+          // Both colours are read here rather than inside the resolver: a
+          // `WidgetStateProperty` outlives the build that made it, and a
+          // closure that reaches for a theme through a captured
+          // `BuildContext` is one that can be asked after its element has
+          // gone.
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) =>
+                states.contains(WidgetState.disabled) ? disabledInk : dangerInk,
           ),
-          child: child,
         ),
+        child: child,
+      ),
     };
   }
 }
@@ -717,12 +729,18 @@ class AdaptiveSettingsGroup extends StatelessWidget {
     final headerWidget = header == null
         ? null
         : Padding(
-            padding: const EdgeInsets.only(left: AppSpace.xs, bottom: AppSpace.xs),
+            padding: const EdgeInsets.only(
+              left: AppSpace.xs,
+              bottom: AppSpace.xs,
+            ),
             child: UtilityLabel(header!),
           );
 
     final body = AppPlatform.isCupertino
-        ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: divided)
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: divided,
+          )
         : Container(
             decoration: BoxDecoration(
               color: music.surfaceRaised,
@@ -790,8 +808,8 @@ class _PressableState extends State<_Pressable> {
             color: _pressed
                 ? context.music.pressOverlay
                 : _hovered
-                    ? context.music.hoverOverlay
-                    : Colors.transparent,
+                ? context.music.hoverOverlay
+                : Colors.transparent,
             child: widget.child,
           ),
         ),
@@ -833,8 +851,9 @@ class DeviceNameSection extends StatefulWidget {
 }
 
 class _DeviceNameSectionState extends State<DeviceNameSection> {
-  late final TextEditingController _controller =
-      TextEditingController(text: widget.name);
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.name,
+  );
 
   @override
   void dispose() {
@@ -906,8 +925,7 @@ class SettingsList extends StatelessWidget {
       children: [
         Center(
           child: ConstrainedBox(
-            constraints:
-                const BoxConstraints(maxWidth: AppSizes.maxProseWidth),
+            constraints: const BoxConstraints(maxWidth: AppSizes.maxProseWidth),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: children,
@@ -940,8 +958,7 @@ class _SettingsSliver extends StatelessWidget {
       sliver: SliverToBoxAdapter(
         child: Center(
           child: ConstrainedBox(
-            constraints:
-                const BoxConstraints(maxWidth: AppSizes.maxProseWidth),
+            constraints: const BoxConstraints(maxWidth: AppSizes.maxProseWidth),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: children,

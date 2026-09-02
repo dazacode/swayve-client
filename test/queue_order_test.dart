@@ -5,29 +5,34 @@ import 'package:music_sync/core/services/queue_order.dart';
 import 'package:music_sync/core/models/track.dart';
 
 Track _track(String id) => Track(
-      id: id,
-      hash: 'hash-$id',
-      title: id,
-      artist: 'Artist',
-      albumArtist: 'Artist',
-      album: 'Album',
-      duration: const Duration(minutes: 3),
-      format: 'mp3',
-      fileSize: 1000,
-      dateAdded: DateTime(2026),
-      lastModified: DateTime(2026),
-    );
+  id: id,
+  hash: 'hash-$id',
+  title: id,
+  artist: 'Artist',
+  albumArtist: 'Artist',
+  album: 'Album',
+  duration: const Duration(minutes: 3),
+  format: 'mp3',
+  fileSize: 1000,
+  dateAdded: DateTime(2026),
+  lastModified: DateTime(2026),
+);
 
 List<String> _ids(List<Track> tracks) => [for (final t in tracks) t.id];
 
 void main() {
-  final album = [for (final id in ['a', 'b', 'c', 'd', 'e']) _track(id)];
+  final album = [
+    for (final id in ['a', 'b', 'c', 'd', 'e']) _track(id),
+  ];
 
   group('rollShuffled', () {
     test('keeps the anchored song playing by putting it first', () {
       for (var seed = 0; seed < 25; seed++) {
-        final rolled =
-            rollShuffled(album, anchor: album[3], random: Random(seed));
+        final rolled = rollShuffled(
+          album,
+          anchor: album[3],
+          random: Random(seed),
+        );
         expect(rolled.first.id, 'd');
       }
     });
@@ -53,8 +58,11 @@ void main() {
     });
 
     test('an anchor that is not in the list is ignored, not inserted', () {
-      final rolled =
-          rollShuffled(album, anchor: _track('zzz'), random: Random(3));
+      final rolled = rollShuffled(
+        album,
+        anchor: _track('zzz'),
+        random: Random(3),
+      );
       expect(_ids(rolled).toSet(), _ids(album).toSet());
     });
   });
@@ -95,7 +103,11 @@ void main() {
       // still has to mean something, and turning shuffle back off has to
       // bring the album's real order back.
       final natural = album;
-      final rolled = rollShuffled(natural, anchor: natural[0], random: Random(4));
+      final rolled = rollShuffled(
+        natural,
+        anchor: natural[0],
+        random: Random(4),
+      );
 
       final dragged = moveItem(rolled, 3, 1);
 

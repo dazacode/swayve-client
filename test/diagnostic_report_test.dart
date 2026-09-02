@@ -70,7 +70,8 @@ void main() {
   }) {
     return DiagnosticReport(
       capturedAt: captured,
-      app: app ??
+      app:
+          app ??
           AppFacts(
             version: '1.2.0-beta.1',
             buildNumber: 7,
@@ -79,13 +80,15 @@ void main() {
             buildLabel: '1.2.0-beta.1 (7) beta',
             sessionSince: DateTime(2026, 8, 18, 13),
           ),
-      device: device ??
+      device:
+          device ??
           const DeviceFacts(
             platform: 'iOS',
             osVersion: 'Version 18.5 (Build 22F76)',
             role: AppRole.mobile,
           ),
-      library: library ??
+      library:
+          library ??
           const LibraryFacts(
             trackCount: 1204,
             albumCount: 98,
@@ -94,7 +97,8 @@ void main() {
             storageUsedBytes: 1024 * 1024 * 512,
           ),
       sources: sources ?? const [],
-      playback: playback ??
+      playback:
+          playback ??
           const PlaybackFacts(
             engineState: 'Nothing loaded',
             hasTrack: false,
@@ -179,22 +183,26 @@ void main() {
       expect(text, isNot(contains('0 sec')));
     });
 
-    test('says the log has nothing in it rather than printing a blank tail',
-        () {
-      expect(report().render(), contains('Nothing has been logged.'));
-    });
+    test(
+      'says the log has nothing in it rather than printing a blank tail',
+      () {
+        expect(report().render(), contains('Nothing has been logged.'));
+      },
+    );
 
     test('never claims a device model, and says why', () {
       final text = report().render();
       expect(text, contains('Device model is not collected'));
     });
 
-    test('a crash log that could not be read is not a clean bill of health',
-        () {
-      final text = report(crashes: CrashFacts.unknown).render();
-      expect(text, contains('The crash log could not be read.'));
-      expect(text, isNot(contains('On record       0')));
-    });
+    test(
+      'a crash log that could not be read is not a clean bill of health',
+      () {
+        final text = report(crashes: CrashFacts.unknown).render();
+        expect(text, contains('The crash log could not be read.'));
+        expect(text, isNot(contains('On record       0')));
+      },
+    );
   });
 
   group('what is deliberately left out', () {
@@ -218,23 +226,25 @@ void main() {
       expect(text, isNot(contains('Sean')));
     });
 
-    test('a plugin is named by its id, which identifies code and not a person',
-        () {
-      final text = report(
-        sources: const [
-          SourceFacts(
-            kind: SourceKind.plugin,
-            label: 'com.example.source',
-            displayName: 'Example Source',
-            state: 'Enabled',
-            detail: 'v0.3.1',
-          ),
-        ],
-      ).render();
+    test(
+      'a plugin is named by its id, which identifies code and not a person',
+      () {
+        final text = report(
+          sources: const [
+            SourceFacts(
+              kind: SourceKind.plugin,
+              label: 'com.example.source',
+              displayName: 'Example Source',
+              state: 'Enabled',
+              detail: 'v0.3.1',
+            ),
+          ],
+        ).render();
 
-      expect(text, contains('com.example.source'));
-      expect(text, contains('Enabled'));
-    });
+        expect(text, contains('com.example.source'));
+        expect(text, contains('Enabled'));
+      },
+    );
 
     test('an empty source list is stated rather than left blank', () {
       expect(report().render(), contains('None registered.'));
@@ -268,10 +278,7 @@ void main() {
         ],
       ).render();
 
-      expect(
-        text.indexOf('first'),
-        lessThan(text.indexOf('second')),
-      );
+      expect(text.indexOf('first'), lessThan(text.indexOf('second')));
       expect(text.indexOf('second'), lessThan(text.indexOf('third')));
     });
 
@@ -309,10 +316,7 @@ void main() {
     });
 
     test('a clean session says so in words', () {
-      expect(
-        report().render(),
-        contains('Nothing at warning level or above.'),
-      );
+      expect(report().render(), contains('Nothing at warning level or above.'));
     });
 
     test("the last playback failure arrives with its stack", () {

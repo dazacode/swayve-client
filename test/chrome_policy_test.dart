@@ -36,9 +36,9 @@ void main() {
     ChromeBridge.resetForTesting();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      return null;
-    });
+          calls.add(call);
+          return null;
+        });
   });
 
   tearDown(() {
@@ -129,9 +129,7 @@ void main() {
     // through this on Apple platforms.
     unawaited(
       navigator.push(
-        CupertinoModalPopupRoute<void>(
-          builder: (_) => const SizedBox.shrink(),
-        ),
+        CupertinoModalPopupRoute<void>(builder: (_) => const SizedBox.shrink()),
       ),
     );
     await tester.pumpAndSettle();

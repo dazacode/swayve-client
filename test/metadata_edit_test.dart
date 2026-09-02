@@ -83,8 +83,15 @@ void main() {
 
   group('an edit overrides the file, and only where it says something', () {
     test('a corrected field wins, an untouched one does not', () {
-      db.upsertTrack(scanned('t1',
-          hash: 'h1', title: 'Trak 1', artist: 'Teh Band', album: 'Demoz'));
+      db.upsertTrack(
+        scanned(
+          't1',
+          hash: 'h1',
+          title: 'Trak 1',
+          artist: 'Teh Band',
+          album: 'Demoz',
+        ),
+      );
       library.reload();
 
       metadata.editTrack(
@@ -117,8 +124,11 @@ void main() {
       library.reload();
 
       expect(library.trackById('t1')!.title, 'Real Title');
-      expect(metadata.editFor(library.trackById('t1')!), isNull,
-          reason: 'an edit that overrides nothing should not be stored at all');
+      expect(
+        metadata.editFor(library.trackById('t1')!),
+        isNull,
+        reason: 'an edit that overrides nothing should not be stored at all',
+      );
     });
 
     test('typing exactly what the file already says is not an edit', () {
@@ -154,12 +164,16 @@ void main() {
   group('an album edit leaves the songs their own', () {
     Album seedAlbum() {
       for (var i = 1; i <= 3; i++) {
-        db.upsertTrack(scanned('t$i',
+        db.upsertTrack(
+          scanned(
+            't$i',
             hash: 'h$i',
             title: 'Song $i',
             artist: 'The Band',
             album: 'Frist Album',
-            trackNumber: i));
+            trackNumber: i,
+          ),
+        );
       }
       library.reload();
       return library.albums.first;
@@ -179,7 +193,10 @@ void main() {
     });
 
     test('and the titles are not flattened along with it', () {
-      metadata.editAlbum(seedAlbum(), const MetadataDraft(album: 'First Album'));
+      metadata.editAlbum(
+        seedAlbum(),
+        const MetadataDraft(album: 'First Album'),
+      );
       library.reload();
 
       expect(
@@ -242,8 +259,11 @@ void main() {
       library.reload();
 
       final track = library.trackById('rebuilt-id')!;
-      expect(track.title, 'Good Title',
-          reason: 'the edit is keyed by content hash, which the file kept');
+      expect(
+        track.title,
+        'Good Title',
+        reason: 'the edit is keyed by content hash, which the file kept',
+      );
     });
 
     test('but not a file whose audio actually changed', () {
@@ -284,12 +304,17 @@ void main() {
     });
 
     test('the corrected values are what goes over the wire', () {
-      db.upsertTrack(scanned('t1',
-          hash: 'h1', title: 'Bad Title', album: 'Bad Album'));
+      db.upsertTrack(
+        scanned('t1', hash: 'h1', title: 'Bad Title', album: 'Bad Album'),
+      );
       library.reload();
       metadata.editTrack(
         library.trackById('t1')!,
-        const MetadataDraft(title: 'Good Title', album: 'Good Album', year: 1999),
+        const MetadataDraft(
+          title: 'Good Title',
+          album: 'Good Album',
+          year: 1999,
+        ),
       );
       library.reload();
 
@@ -360,14 +385,20 @@ void main() {
       const MetadataDraft(title: 'By Hand'),
     );
 
-    expect(metadata.editFor(library.trackById('t1')!)!.source,
-        EditSource.manual);
+    expect(
+      metadata.editFor(library.trackById('t1')!)!.source,
+      EditSource.manual,
+    );
   });
 
   group('one song at a time', () {
     test('a hand correction reaches a single track and no other', () {
-      db.upsertTrack(scanned('t1', hash: 'h1', title: 'Trak 1', album: 'Demoz'));
-      db.upsertTrack(scanned('t2', hash: 'h2', title: 'Trak 2', album: 'Demoz'));
+      db.upsertTrack(
+        scanned('t1', hash: 'h1', title: 'Trak 1', album: 'Demoz'),
+      );
+      db.upsertTrack(
+        scanned('t2', hash: 'h2', title: 'Trak 2', album: 'Demoz'),
+      );
       library.reload();
 
       metadata.editTrack(
@@ -384,40 +415,44 @@ void main() {
       expect(metadata.editedCount, 1);
     });
 
-    test('an accepted recording fills in the song and leaves its place alone',
-        () {
-      db.upsertTrack(scanned(
-        't1',
-        hash: 'h1',
-        title: 'trakc 03',
-        artist: 'Teh Band',
-        album: 'Demoz',
-        trackNumber: 3,
-      ));
-      library.reload();
+    test(
+      'an accepted recording fills in the song and leaves its place alone',
+      () {
+        db.upsertTrack(
+          scanned(
+            't1',
+            hash: 'h1',
+            title: 'trakc 03',
+            artist: 'Teh Band',
+            album: 'Demoz',
+            trackNumber: 3,
+          ),
+        );
+        library.reload();
 
-      metadata.applyRecording(
-        track: library.trackById('t1')!,
-        match: const RecordingMatch(
-          id: 'mbid-1',
-          title: 'The Real Title',
-          artist: 'The Band',
-          album: 'The Real Album',
-          year: 1979,
-        ),
-      );
-      library.reload();
+        metadata.applyRecording(
+          track: library.trackById('t1')!,
+          match: const RecordingMatch(
+            id: 'mbid-1',
+            title: 'The Real Title',
+            artist: 'The Band',
+            album: 'The Real Album',
+            year: 1979,
+          ),
+        );
+        library.reload();
 
-      final fixed = library.trackById('t1')!;
-      expect(fixed.title, 'The Real Title');
-      expect(fixed.artist, 'The Band');
-      expect(fixed.album, 'The Real Album');
-      expect(fixed.year, 1979);
-      // A recording sits at a different position on every release that carries
-      // it, so its number here would be a fact about someone else's pressing.
-      expect(fixed.trackNumber, 3);
-      expect(metadata.editFor(fixed)!.source, EditSource.musicBrainz);
-    });
+        final fixed = library.trackById('t1')!;
+        expect(fixed.title, 'The Real Title');
+        expect(fixed.artist, 'The Band');
+        expect(fixed.album, 'The Real Album');
+        expect(fixed.year, 1979);
+        // A recording sits at a different position on every release that carries
+        // it, so its number here would be a fact about someone else's pressing.
+        expect(fixed.trackNumber, 3);
+        expect(metadata.editFor(fixed)!.source, EditSource.musicBrainz);
+      },
+    );
 
     test('a correction on one song still tells the phones once', () {
       db.upsertTrack(scanned('t1', hash: 'h1'));
@@ -452,8 +487,13 @@ void main() {
       String artist = 'Halo Sun',
       String album = 'Long Way Home',
     }) {
-      return scanned(id, hash: hash, title: title, artist: artist, album: album)
-          .copyWith(
+      return scanned(
+        id,
+        hash: hash,
+        title: title,
+        artist: artist,
+        album: album,
+      ).copyWith(
         mediaId: 'plugin-media-$id',
         originDeviceId: Track.originForPlugin(pluginId),
       );
@@ -515,7 +555,8 @@ void main() {
       expect(
         row().artist,
         'Halo Sun',
-        reason: 'The plugin row merely spells the name the same way. A rename '
+        reason:
+            'The plugin row merely spells the name the same way. A rename '
             'matched by name is exactly how a local correction leaks into a '
             'catalogue that never asked for one.',
       );

@@ -27,10 +27,7 @@ WindowsRelease releaseFor(int? build) {
 
 /// Which set of interface conventions a platform gets, kept pure for the same
 /// reason as the two rules above.
-UiConventions conventionsFor({
-  required bool isApple,
-  required bool isWindows,
-}) {
+UiConventions conventionsFor({required bool isApple, required bool isWindows}) {
   if (isApple) return UiConventions.cupertino;
   if (isWindows) return UiConventions.fluent;
   return UiConventions.material;
@@ -45,17 +42,20 @@ void main() {
       );
     });
 
-    test('Apple platforms follow Cupertino, even on a Windows-shaped guess', () {
-      expect(
-        conventionsFor(isApple: true, isWindows: false),
-        UiConventions.cupertino,
-      );
-      expect(
-        conventionsFor(isApple: true, isWindows: true),
-        UiConventions.cupertino,
-        reason: 'Apple wins; the two are never both true in practice',
-      );
-    });
+    test(
+      'Apple platforms follow Cupertino, even on a Windows-shaped guess',
+      () {
+        expect(
+          conventionsFor(isApple: true, isWindows: false),
+          UiConventions.cupertino,
+        );
+        expect(
+          conventionsFor(isApple: true, isWindows: true),
+          UiConventions.cupertino,
+          reason: 'Apple wins; the two are never both true in practice',
+        );
+      },
+    );
 
     test('anything else falls back to Material', () {
       expect(

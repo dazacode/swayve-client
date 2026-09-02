@@ -53,11 +53,30 @@ final _whitespace = RegExp(r'\s+');
 /// can already be called this, which is exactly why the case is easy to miss:
 /// these names can only ever arrive from a tag.
 const _deviceNames = {
-  'CON', 'PRN', 'AUX', 'NUL',
-  'COM0', 'COM1', 'COM2', 'COM3', 'COM4',
-  'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
-  'LPT0', 'LPT1', 'LPT2', 'LPT3', 'LPT4',
-  'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9',
+  'CON',
+  'PRN',
+  'AUX',
+  'NUL',
+  'COM0',
+  'COM1',
+  'COM2',
+  'COM3',
+  'COM4',
+  'COM5',
+  'COM6',
+  'COM7',
+  'COM8',
+  'COM9',
+  'LPT0',
+  'LPT1',
+  'LPT2',
+  'LPT3',
+  'LPT4',
+  'LPT5',
+  'LPT6',
+  'LPT7',
+  'LPT8',
+  'LPT9',
 };
 
 /// Turns one piece of a tag into one piece of a path.
@@ -68,13 +87,11 @@ const _deviceNames = {
 /// The cost is that two artists who differ only by punctuation collapse into
 /// one folder — rare, and the better trade against a library full of
 /// underscores.
-String tidyComponent(
-  String raw, {
-  required String fallback,
-  int limit = 80,
-}) {
-  var value =
-      raw.replaceAll(_forbidden, ' ').replaceAll(_whitespace, ' ').trim();
+String tidyComponent(String raw, {required String fallback, int limit = 80}) {
+  var value = raw
+      .replaceAll(_forbidden, ' ')
+      .replaceAll(_whitespace, ' ')
+      .trim();
 
   // Trailing dots and spaces are the quiet one. Windows drops them when it
   // stores a name, so `Album.` and `Album ` both become `Album` — two folders
@@ -119,7 +136,8 @@ String vaultPath({
   // point: a path that is four characters too long is still a song somebody
   // wants, and refusing it would leave that song outside the library forever
   // with a reason nobody can act on.
-  var over = sandboxPath.length +
+  var over =
+      sandboxPath.length +
       3 +
       artistDir.length +
       albumDir.length +

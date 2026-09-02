@@ -279,8 +279,9 @@ class AccentPalette {
   static AccentPalette fromTint(
     Color? tint, {
     GroundPalette ground = GroundPalette.dark,
-  }) =>
-      tint == null ? signalFor(ground) : AccentPalette.from(tint, ground: ground);
+  }) => tint == null
+      ? signalFor(ground)
+      : AccentPalette.from(tint, ground: ground);
 
   /// The whole palette for one hue at one saturation, on one ground.
   static AccentPalette _forGround(
@@ -383,8 +384,12 @@ class AccentPalette {
   }
 
   static Color _shift(double hue, double saturation, double lightness) =>
-      HSLColor.fromAHSL(1, hue, saturation, lightness.clamp(0.08, 0.95))
-          .toColor();
+      HSLColor.fromAHSL(
+        1,
+        hue,
+        saturation,
+        lightness.clamp(0.08, 0.95),
+      ).toColor();
 
   /// Near-black rather than pure black, matching the app's own type colour.
   /// `#0A0A0A` has a relative luminance of about 0.003 rather than zero, which

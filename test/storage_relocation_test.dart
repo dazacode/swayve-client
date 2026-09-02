@@ -122,9 +122,9 @@ void main() {
       _track(id: 't3', artworkPath: '$_newRoot/artwork/other.img'),
     ]);
 
-    expect(
-      db.tracksWithArtwork(cover).map((track) => track.id).toSet(),
-      {'t1', 't2'},
-    );
+    expect(db.tracksWithArtwork(cover).map((track) => track.id).toSet(), {
+      't1',
+      't2',
+    });
   });
 }

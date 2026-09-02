@@ -22,12 +22,7 @@ import 'pressable.dart';
 /// Callers pass ordinary sentence case — the uppercasing happens here, so no
 /// screen ends up holding a SHOUTED string literal.
 class UtilityLabel extends StatelessWidget {
-  const UtilityLabel(
-    this.text, {
-    this.trailing,
-    this.color,
-    super.key,
-  });
+  const UtilityLabel(this.text, {this.trailing, this.color, super.key});
 
   /// The label, in any case. Rendered uppercase.
   final String text;
@@ -44,8 +39,7 @@ class UtilityLabel extends StatelessWidget {
     // Inside a poster the palette's secondary ink stands in for
     // `textSecondary`, which is a fixed grey and lands anywhere between
     // invisible and off-key on a field taken from a record.
-    final labelColor =
-        color ?? PosterSurface.inkSoftOf(context);
+    final labelColor = color ?? PosterSurface.inkSoftOf(context);
 
     // The trailing half is derived rather than fixed.
     //

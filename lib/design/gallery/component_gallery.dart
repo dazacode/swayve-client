@@ -31,8 +31,10 @@ class ComponentGallery extends StatelessWidget {
   const ComponentGallery({super.key});
 
   /// Set by `--dart-define=MUSICSYNC_GALLERY=1`.
-  static const bool enabled =
-      bool.fromEnvironment('MUSICSYNC_GALLERY', defaultValue: false);
+  static const bool enabled = bool.fromEnvironment(
+    'MUSICSYNC_GALLERY',
+    defaultValue: false,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -73,7 +75,11 @@ Track _track({
   String artist = 'Kendrick Lamar',
   String album = 'GNX',
   SyncState state = SyncState.downloaded,
-  AudioSpec spec = const AudioSpec(codec: AudioCodec.flac, sampleRate: 96000, bitDepth: 24),
+  AudioSpec spec = const AudioSpec(
+    codec: AudioCodec.flac,
+    sampleRate: 96000,
+    bitDepth: 24,
+  ),
   int? number,
 }) {
   final now = DateTime(2026, 1, 1);
@@ -145,7 +151,11 @@ class _TypeSection extends StatelessWidget {
         const SizedBox(height: AppSpace.sm),
         _TypeRow('Heading', 'Major page titles', AppType.heading),
         _TypeRow('Section', 'Grouping a run of content', AppType.section),
-        _TypeRow('Title', 'A track, an album, an artist in a row', AppType.title),
+        _TypeRow(
+          'Title',
+          'A track, an album, an artist in a row',
+          AppType.title,
+        ),
         _TypeRow('Body', 'Running text and control labels', AppType.body),
         _TypeRow(
           'Metadata',
@@ -160,8 +170,10 @@ class _TypeSection extends StatelessWidget {
         const SizedBox(height: AppSpace.xs),
         const UtilityLabel('Utility label', trailing: '12'),
         const SizedBox(height: AppSpace.xs),
-        Text('FLAC / 24-BIT / 96 KHZ',
-            style: AppType.mono.copyWith(color: context.music.textSecondary)),
+        Text(
+          'FLAC / 24-BIT / 96 KHZ',
+          style: AppType.mono.copyWith(color: context.music.textSecondary),
+        ),
         const SizedBox(height: AppSpace.xxs),
         Text(
           'Utility / mono — supporting technical information',
@@ -192,7 +204,9 @@ class _TypeRow extends StatelessWidget {
           Expanded(
             child: Text(
               usage,
-              style: AppType.caption.copyWith(color: context.music.textDisabled),
+              style: AppType.caption.copyWith(
+                color: context.music.textDisabled,
+              ),
             ),
           ),
         ],
@@ -238,15 +252,12 @@ class _ColorSection extends StatelessWidget {
       'One contextual accent. Signal Blue at rest; artwork-derived while '
           'music is active.',
       [
-        _SwatchGroup(
-          'Neutral — the stable foundation',
-          [
-            _Swatch('canvas', music.canvas),
-            _Swatch('surface', music.surface),
-            _Swatch('surfaceRaised', music.surfaceRaised),
-            _Swatch('divider', music.divider),
-          ],
-        ),
+        _SwatchGroup('Neutral — the stable foundation', [
+          _Swatch('canvas', music.canvas),
+          _Swatch('surface', music.surface),
+          _Swatch('surfaceRaised', music.surfaceRaised),
+          _Swatch('divider', music.divider),
+        ]),
         _SwatchGroup(
           'Brand — the idle accent',
           [
@@ -254,7 +265,8 @@ class _ColorSection extends StatelessWidget {
             _Swatch('accentHover', music.accentHover),
             _Swatch('accentPressed', music.accentPressed),
           ],
-          note: 'What the interface wears when nothing is playing, the '
+          note:
+              'What the interface wears when nothing is playing, the '
               'record is monochrome, or the artwork accent is off. The '
               'dynamic accent borrows this slot; it does not replace it.',
         ),
@@ -270,7 +282,8 @@ class _ColorSection extends StatelessWidget {
                 ).base,
               ),
           ],
-          note: 'Taken from `AccentPalette.from(seed)` — the same call that '
+          note:
+              'Taken from `AccentPalette.from(seed)` — the same call that '
               'colours the mini player and the shelf card for the same '
               'record, walked for contrast on this ground.',
         ),
@@ -285,7 +298,8 @@ class _ColorSection extends StatelessWidget {
                 ).field,
               ),
           ],
-          note: 'Generated through `PosterPalette` for Now Playing, an '
+          note:
+              'Generated through `PosterPalette` for Now Playing, an '
               'album, an artist — full-bleed fields the mark colour above '
               'never has to be. See "Poster environment" below for how deep '
               'it goes on Now Playing specifically.',
@@ -297,7 +311,8 @@ class _ColorSection extends StatelessWidget {
             _Swatch('caution', music.caution),
             _Swatch('negative', music.negative),
           ],
-          note: 'Synced, on-device, offline, failed. Never borrowed for '
+          note:
+              'Synced, on-device, offline, failed. Never borrowed for '
               'decoration, and never replaced by whatever the record is '
               'wearing.',
         ),
@@ -323,16 +338,25 @@ class _SwatchGroup extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: AppType.control.copyWith(color: context.music.textPrimary)),
+          Text(
+            label,
+            style: AppType.control.copyWith(color: context.music.textPrimary),
+          ),
           const SizedBox(height: AppSpace.xs),
-          Wrap(spacing: AppSpace.sm, runSpacing: AppSpace.sm, children: swatches),
+          Wrap(
+            spacing: AppSpace.sm,
+            runSpacing: AppSpace.sm,
+            children: swatches,
+          ),
           if (note != null) ...[
             const SizedBox(height: AppSpace.xs),
             SizedBox(
               width: 420,
               child: Text(
                 note!,
-                style: AppType.caption.copyWith(color: context.music.textDisabled),
+                style: AppType.caption.copyWith(
+                  color: context.music.textDisabled,
+                ),
               ),
             ),
           ],
@@ -380,9 +404,21 @@ class _ArtworkSection extends StatelessWidget {
           runSpacing: AppSpace.md,
           children: const [
             MusicArtwork(size: 44, shape: ArtworkShape.album, label: 'GNX'),
-            MusicArtwork(size: 72, shape: ArtworkShape.album, label: 'To Pimp A Butterfly'),
-            MusicArtwork(size: 72, shape: ArtworkShape.artist, label: 'Kendrick Lamar'),
-            MusicArtwork(size: 72, shape: ArtworkShape.collection, label: 'Recently Added'),
+            MusicArtwork(
+              size: 72,
+              shape: ArtworkShape.album,
+              label: 'To Pimp A Butterfly',
+            ),
+            MusicArtwork(
+              size: 72,
+              shape: ArtworkShape.artist,
+              label: 'Kendrick Lamar',
+            ),
+            MusicArtwork(
+              size: 72,
+              shape: ArtworkShape.collection,
+              label: 'Recently Added',
+            ),
             // No letters to take: this is the glyph fallback.
             MusicArtwork(size: 72, shape: ArtworkShape.album, label: '君の名は'),
             MusicArtwork(size: 72, shape: ArtworkShape.album),
@@ -419,16 +455,36 @@ class _LabelSection extends StatelessWidget {
           spacing: AppSpace.sm,
           runSpacing: AppSpace.sm,
           children: const [
-            QualityBadge(AudioSpec(codec: AudioCodec.flac, sampleRate: 96000, bitDepth: 24)),
-            QualityBadge(AudioSpec(codec: AudioCodec.flac, sampleRate: 44100, bitDepth: 16)),
+            QualityBadge(
+              AudioSpec(
+                codec: AudioCodec.flac,
+                sampleRate: 96000,
+                bitDepth: 24,
+              ),
+            ),
+            QualityBadge(
+              AudioSpec(
+                codec: AudioCodec.flac,
+                sampleRate: 44100,
+                bitDepth: 16,
+              ),
+            ),
             QualityBadge(AudioSpec(codec: AudioCodec.aac, bitrate: 256000)),
             QualityBadge(AudioSpec(codec: AudioCodec.mp3, bitrate: 128000)),
             QualityBadge(
-              AudioSpec(codec: AudioCodec.flac, sampleRate: 96000, bitDepth: 24),
+              AudioSpec(
+                codec: AudioCodec.flac,
+                sampleRate: 96000,
+                bitDepth: 24,
+              ),
               detail: QualityDetail.full,
             ),
             QualityBadge(
-              AudioSpec(codec: AudioCodec.mp3, bitrate: 320000, sampleRate: 44100),
+              AudioSpec(
+                codec: AudioCodec.mp3,
+                bitrate: 320000,
+                sampleRate: 44100,
+              ),
               detail: QualityDetail.full,
             ),
             // Unknown collapses to nothing rather than drawing an empty outline.
@@ -496,13 +552,30 @@ class _TransportSectionState extends State<_TransportSection> {
         const SizedBox(height: AppSpace.md),
         Row(
           children: [
-            PlayButton(isPlaying: false, onPressed: () {}, size: PlayButton.medium),
+            PlayButton(
+              isPlaying: false,
+              onPressed: () {},
+              size: PlayButton.medium,
+            ),
             const SizedBox(width: AppSpace.md),
-            PlayButton(isPlaying: true, onPressed: () {}, size: PlayButton.small),
+            PlayButton(
+              isPlaying: true,
+              onPressed: () {},
+              size: PlayButton.small,
+            ),
             const SizedBox(width: AppSpace.md),
-            const PlayButton(isPlaying: false, onPressed: null, size: PlayButton.small),
+            const PlayButton(
+              isPlaying: false,
+              onPressed: null,
+              size: PlayButton.small,
+            ),
             const SizedBox(width: AppSpace.md),
-            PlayButton(isPlaying: false, onPressed: () {}, size: PlayButton.small, loading: true),
+            PlayButton(
+              isPlaying: false,
+              onPressed: () {},
+              size: PlayButton.small,
+              loading: true,
+            ),
           ],
         ),
         const SizedBox(height: AppSpace.lg),
@@ -596,12 +669,17 @@ class _TrackRowSection extends StatelessWidget {
         const SizedBox(height: AppSpace.md),
         const UtilityLabel('Edge cases'),
         const SizedBox(height: AppSpace.xs),
-        MusicTrackRow(track: _track(title: 'DNA.'), onTap: () {}),
+        MusicTrackRow(
+          track: _track(title: 'DNA.'),
+          onTap: () {},
+        ),
         MusicTrackRow(
           track: _track(
-            title: 'A Very Long Song Title That Would Normally Destroy A Layout '
+            title:
+                'A Very Long Song Title That Would Normally Destroy A Layout '
                 'That Had Not Been Thought About Properly',
-            artist: 'An Artist With A Similarly Unreasonable Name, '
+            artist:
+                'An Artist With A Similarly Unreasonable Name, '
                 'And A Second One, And A Third',
           ),
           onTap: () {},
@@ -634,7 +712,10 @@ class _TileSection extends StatelessWidget {
       key: 'gnx',
       name: 'GNX',
       artist: 'Kendrick Lamar',
-      tracks: [_track(number: 1), _track(title: 'luther', number: 2)],
+      tracks: [
+        _track(number: 1),
+        _track(title: 'luther', number: 2),
+      ],
     );
     final longAlbum = Album(
       key: 'long',
@@ -645,7 +726,10 @@ class _TileSection extends StatelessWidget {
     final artist = Artist(
       key: 'kendrick lamar',
       taggedName: 'Kendrick Lamar',
-      tracks: [_track(), _track(title: 'luther')],
+      tracks: [
+        _track(),
+        _track(title: 'luther'),
+      ],
     );
 
     // Referenced so the fixture timestamp is obviously deliberate rather than
@@ -770,10 +854,7 @@ class _PosterSection extends StatelessWidget {
         const SizedBox(height: AppSpace.lg),
         const UtilityLabel('Type may leave the page'),
         const SizedBox(height: AppSpace.xs),
-        const SizedBox(
-          height: 90,
-          child: BleedHeadline('KENDRICK LAMAR'),
-        ),
+        const SizedBox(height: 90, child: BleedHeadline('KENDRICK LAMAR')),
       ],
     );
   }
@@ -1028,31 +1109,28 @@ class _EmptySection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _Section(
-      'Empty states',
-      'Typography, not illustration.',
-      [
-        SizedBox(
-          height: 260,
-          child: EmptyState(
-            headline: 'Nothing\nhere yet.',
-            message: 'Add music on your PC and it will appear here.',
-            actionLabel: 'Choose a folder',
-            onAction: () {},
-          ),
+    return _Section('Empty states', 'Typography, not illustration.', [
+      SizedBox(
+        height: 260,
+        child: EmptyState(
+          headline: 'Nothing\nhere yet.',
+          message: 'Add music on your PC and it will appear here.',
+          actionLabel: 'Choose a folder',
+          onAction: () {},
         ),
-        const SizedBox(height: AppSpace.lg),
-        const SizedBox(
-          height: 220,
-          child: EmptyState(
-            headline: "Can't\nreach it.",
-            message: 'That library is asleep or on another network. '
-                'Music already on this device still plays.',
-            tone: EmptyTone.warning,
-          ),
+      ),
+      const SizedBox(height: AppSpace.lg),
+      const SizedBox(
+        height: 220,
+        child: EmptyState(
+          headline: "Can't\nreach it.",
+          message:
+              'That library is asleep or on another network. '
+              'Music already on this device still plays.',
+          tone: EmptyTone.warning,
         ),
-      ],
-    );
+      ),
+    ]);
   }
 }
 
@@ -1072,9 +1150,10 @@ class _Section extends StatelessWidget {
       children: [
         SectionHeader(title: title),
         const SizedBox(height: AppSpace.xxs),
-        Text(note,
-            style: AppType.metadata
-                .copyWith(color: context.music.textSecondary)),
+        Text(
+          note,
+          style: AppType.metadata.copyWith(color: context.music.textSecondary),
+        ),
         const SizedBox(height: AppSpace.md),
         ...children,
         const SizedBox(height: AppSpace.xxl),
@@ -1124,10 +1203,12 @@ class _Swatch extends StatelessWidget {
         ),
         const SizedBox(height: AppSpace.xxs),
         SizedBox(
-            width: 96,
-            child: Text(name,
-                style: AppType.caption
-                    .copyWith(color: context.music.textDisabled))),
+          width: 96,
+          child: Text(
+            name,
+            style: AppType.caption.copyWith(color: context.music.textDisabled),
+          ),
+        ),
       ],
     );
   }
@@ -1153,9 +1234,10 @@ class _ShapeDemo extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpace.xxs),
-        Text(label,
-            style: AppType.caption
-                .copyWith(color: context.music.textDisabled)),
+        Text(
+          label,
+          style: AppType.caption.copyWith(color: context.music.textDisabled),
+        ),
       ],
     );
   }

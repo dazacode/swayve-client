@@ -74,14 +74,16 @@ void main() {
   group('falling back', () {
     final english = _track(title: 'Blinding Lights', artist: 'The Weeknd');
 
-    test('every mode answers with the canonical name when there is no other',
-        () {
-      for (final mode in TitleDisplay.values) {
-        expect(displayTitle(english, mode), 'Blinding Lights');
-        expect(displayArtist(english, mode), 'The Weeknd');
-        expect(displayAlbum(english, mode), 'Album');
-      }
-    });
+    test(
+      'every mode answers with the canonical name when there is no other',
+      () {
+        for (final mode in TitleDisplay.values) {
+          expect(displayTitle(english, mode), 'Blinding Lights');
+          expect(displayArtist(english, mode), 'The Weeknd');
+          expect(displayAlbum(english, mode), 'Album');
+        }
+      },
+    );
 
     test('never an empty string and never a placeholder', () {
       for (final mode in TitleDisplay.values) {

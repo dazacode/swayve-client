@@ -25,10 +25,8 @@ void main() {
   /// These files are a few kilobytes of one repeated byte, so the real probe
   /// would — correctly — call every one of them broken, and every test about
   /// duplicates would be a test about corrupt files instead.
-  CleanupService serviceSaying(bool readable) => CleanupService(
-        sandbox: sandbox,
-        readable: (_) => readable,
-      );
+  CleanupService serviceSaying(bool readable) =>
+      CleanupService(sandbox: sandbox, readable: (_) => readable);
 
   setUp(() {
     sandbox = Directory.systemTemp.createTempSync('swayve_sandbox_');
@@ -59,8 +57,10 @@ void main() {
     test('case, punctuation and accents are not differences', () {
       expect(normaliseTitle('Café  Del   Mar'), normaliseTitle('cafe del mar'));
       expect(normaliseTitle("Don't Stop"), normaliseTitle('Dont Stop'));
-      expect(normaliseTitle('Sunday \u2018Best\u2019'),
-          normaliseTitle("Sunday 'Best'"));
+      expect(
+        normaliseTitle('Sunday \u2018Best\u2019'),
+        normaliseTitle("Sunday 'Best'"),
+      );
       expect(normaliseArtist('Beyoncé'), 'beyonce');
       expect(normaliseArtist('Simon & Garfunkel'), 'simon and garfunkel');
       expect(normaliseArtist('Jay-Z'), 'jay z');
@@ -84,8 +84,11 @@ void main() {
         'Paranoid Android (Deluxe Edition)',
         'Paranoid Android (Remastered) [Explicit]',
       ]) {
-        expect(normaliseTitle(decorated), normaliseTitle(bare),
-            reason: decorated);
+        expect(
+          normaliseTitle(decorated),
+          normaliseTitle(bare),
+          reason: decorated,
+        );
       }
     });
 
@@ -99,14 +102,23 @@ void main() {
         'Paranoid Android (Single Version)',
         'Paranoid Android (Nigel Godrich Remix)',
       ]) {
-        expect(normaliseTitle(other), isNot(normaliseTitle(bare)),
-            reason: '$other names a different recording');
+        expect(
+          normaliseTitle(other),
+          isNot(normaliseTitle(bare)),
+          reason: '$other names a different recording',
+        );
       }
     });
 
     test('featured artists are a credit, not part of the song', () {
-      expect(normaliseTitle('Umbrella (feat. Jay-Z)'), normaliseTitle('Umbrella'));
-      expect(normaliseTitle('Umbrella feat. Jay-Z'), normaliseTitle('Umbrella'));
+      expect(
+        normaliseTitle('Umbrella (feat. Jay-Z)'),
+        normaliseTitle('Umbrella'),
+      );
+      expect(
+        normaliseTitle('Umbrella feat. Jay-Z'),
+        normaliseTitle('Umbrella'),
+      );
       expect(normaliseTitle('Umbrella ft. JAY Z'), normaliseTitle('Umbrella'));
       expect(normaliseArtist('Rihanna featuring Jay-Z'), 'rihanna');
 
@@ -167,19 +179,21 @@ void main() {
       expect(ranked.reason, contains('FLAC'));
     });
 
-    test('a row indexed before the header reader is still known to be lossless',
-        () {
-      final flac = _track(
-        id: 'flac',
-        hash: 'a',
-        path: r'C:\m\a.flac',
-        format: 'flac',
-        spec: AudioSpec.unknown,
-      );
-      final mp3 = _track(id: 'mp3', hash: 'b', path: r'C:\m\a.mp3');
+    test(
+      'a row indexed before the header reader is still known to be lossless',
+      () {
+        final flac = _track(
+          id: 'flac',
+          hash: 'a',
+          path: r'C:\m\a.flac',
+          format: 'flac',
+          spec: AudioSpec.unknown,
+        );
+        final mp3 = _track(id: 'mp3', hash: 'b', path: r'C:\m\a.mp3');
 
-      expect(rankCopies([mp3, flac]).keep.id, 'flac');
-    });
+        expect(rankCopies([mp3, flac]).keep.id, 'flac');
+      },
+    );
 
     test('between two lossy copies, the higher bitrate wins', () {
       final low = _track(
@@ -345,8 +359,11 @@ void main() {
       expect(group.keep!.id, 'flac');
       expect(group.reason, contains('FLAC'));
       expect(plan.bytesReclaimed, mp3.lengthSync());
-      expect(plan.sandboxHoldsOnlyCopy, isTrue,
-          reason: 'after a move the sandbox is the only copy');
+      expect(
+        plan.sandboxHoldsOnlyCopy,
+        isTrue,
+        reason: 'after a move the sandbox is the only copy',
+      );
     });
 
     test('a longer gap than the tolerance is left alone', () async {
@@ -423,98 +440,111 @@ void main() {
       expect(plan.groups, isEmpty);
     });
 
-    test('empty, missing, lengthless and unreadable files are all broken',
-        () async {
-      final empty = seed(r'a\empty.mp3', size: 0);
-      final lengthless = seed(r'a\lengthless.mp3');
-      final unreadable = seed(r'a\rotten.mp3', fill: 3);
-      final missing = p.join(sandbox.path, r'a\gone.mp3');
+    test(
+      'empty, missing, lengthless and unreadable files are all broken',
+      () async {
+        final empty = seed(r'a\empty.mp3', size: 0);
+        final lengthless = seed(r'a\lengthless.mp3');
+        final unreadable = seed(r'a\rotten.mp3', fill: 3);
+        final missing = p.join(sandbox.path, r'a\gone.mp3');
 
-      final picky = CleanupService(
-        sandbox: sandbox,
-        readable: (file) => file.path != unreadable.path,
-      );
+        final picky = CleanupService(
+          sandbox: sandbox,
+          readable: (file) => file.path != unreadable.path,
+        );
 
-      final plan = await picky.analyse(
-        tracks: [
-          _track(id: 'empty', hash: 'a', path: empty.path),
-          _track(
-            id: 'lengthless',
-            hash: 'b',
-            path: lengthless.path,
-            duration: Duration.zero,
-          ),
-          _track(id: 'rotten', hash: 'c', path: unreadable.path),
-          _track(id: 'missing', hash: 'd', path: missing),
-        ],
-        intakeMode: IntakeMode.copy,
-      );
+        final plan = await picky.analyse(
+          tracks: [
+            _track(id: 'empty', hash: 'a', path: empty.path),
+            _track(
+              id: 'lengthless',
+              hash: 'b',
+              path: lengthless.path,
+              duration: Duration.zero,
+            ),
+            _track(id: 'rotten', hash: 'c', path: unreadable.path),
+            _track(id: 'missing', hash: 'd', path: missing),
+          ],
+          intakeMode: IntakeMode.copy,
+        );
 
-      expect(plan.groups, hasLength(4));
-      expect(plan.groups.every((g) => g.issue == CleanupIssue.broken), isTrue);
-      expect(plan.groups.every((g) => g.keep == null), isTrue);
-      expect(plan.entriesRemoved, 4);
+        expect(plan.groups, hasLength(4));
+        expect(
+          plan.groups.every((g) => g.issue == CleanupIssue.broken),
+          isTrue,
+        );
+        expect(plan.groups.every((g) => g.keep == null), isTrue);
+        expect(plan.entriesRemoved, 4);
 
-      String reasonFor(String id) => plan.groups
-          .firstWhere((g) => g.remove.single.id == id)
-          .reason;
-      expect(reasonFor('empty'), contains('zero bytes'));
-      expect(reasonFor('lengthless'), contains('no length'));
-      expect(reasonFor('rotten'), contains('read as audio'));
-      expect(reasonFor('missing'), contains('no longer on disk'));
+        String reasonFor(String id) =>
+            plan.groups.firstWhere((g) => g.remove.single.id == id).reason;
+        expect(reasonFor('empty'), contains('zero bytes'));
+        expect(reasonFor('lengthless'), contains('no length'));
+        expect(reasonFor('rotten'), contains('read as audio'));
+        expect(reasonFor('missing'), contains('no longer on disk'));
 
-      // Only what is really there can be reclaimed.
-      expect(plan.bytesReclaimed,
-          lengthless.lengthSync() + unreadable.lengthSync());
-    });
+        // Only what is really there can be reclaimed.
+        expect(
+          plan.bytesReclaimed,
+          lengthless.lengthSync() + unreadable.lengthSync(),
+        );
+      },
+    );
 
-    test('rows pointing outside the sandbox are counted, never planned',
-        () async {
-      final inside = seed(r'a\Airbag.mp3');
-      final elsewhere = seed('Airbag.mp3', root: outside);
+    test(
+      'rows pointing outside the sandbox are counted, never planned',
+      () async {
+        final inside = seed(r'a\Airbag.mp3');
+        final elsewhere = seed('Airbag.mp3', root: outside);
 
-      final plan = await service.analyse(
-        tracks: [
-          _track(id: 'in', hash: 'same', path: inside.path),
-          _track(id: 'out', hash: 'same', path: elsewhere.path),
-        ],
-        intakeMode: IntakeMode.copy,
-      );
+        final plan = await service.analyse(
+          tracks: [
+            _track(id: 'in', hash: 'same', path: inside.path),
+            _track(id: 'out', hash: 'same', path: elsewhere.path),
+          ],
+          intakeMode: IntakeMode.copy,
+        );
 
-      expect(plan.groups, isEmpty, reason: 'one copy is not a duplicate');
-      expect(plan.considered, 1);
-      expect(plan.outsideSandbox, 1);
-      expect(elsewhere.existsSync(), isTrue);
-    });
+        expect(plan.groups, isEmpty, reason: 'one copy is not a duplicate');
+        expect(plan.considered, 1);
+        expect(plan.outsideSandbox, 1);
+        expect(elsewhere.existsSync(), isTrue);
+      },
+    );
 
-    test('a library read back out of the database plans the same way',
-        () async {
-      final db = AppDatabase.openInMemory();
-      addTearDown(db.dispose);
+    test(
+      'a library read back out of the database plans the same way',
+      () async {
+        final db = AppDatabase.openInMemory();
+        addTearDown(db.dispose);
 
-      final kept = seed(r'Radiohead\Airbag.mp3');
-      final stray = seed(r'Downloads\new folder (2)\Airbag.mp3');
+        final kept = seed(r'Radiohead\Airbag.mp3');
+        final stray = seed(r'Downloads\new folder (2)\Airbag.mp3');
 
-      db.upsertTracks([
-        _track(id: 't1', hash: 'same', path: kept.path, title: 'Airbag'),
-        _track(id: 't2', hash: 'same', path: stray.path, title: 'Airbag'),
-      ]);
+        db.upsertTracks([
+          _track(id: 't1', hash: 'same', path: kept.path, title: 'Airbag'),
+          _track(id: 't2', hash: 'same', path: stray.path, title: 'Airbag'),
+        ]);
 
-      final plan = await service.analyse(
-        tracks: db.allTracks(),
-        intakeMode: IntakeMode.copy,
-      );
+        final plan = await service.analyse(
+          tracks: db.allTracks(),
+          intakeMode: IntakeMode.copy,
+        );
 
-      expect(plan.entriesRemoved, 1);
-      expect(plan.groups.single.keep!.id, 't1');
-    });
+        expect(plan.entriesRemoved, 1);
+        expect(plan.groups.single.keep!.id, 't1');
+      },
+    );
   });
 
   // ---------------------------------------------------------- the boundary
 
   group('the sandbox boundary', () {
     test('only paths beneath the sandbox are inside it', () {
-      expect(service.isInsideSandbox(p.join(sandbox.path, 'a', 'b.mp3')), isTrue);
+      expect(
+        service.isInsideSandbox(p.join(sandbox.path, 'a', 'b.mp3')),
+        isTrue,
+      );
       expect(service.isInsideSandbox(sandbox.path), isTrue);
       expect(service.isInsideSandbox(p.join(outside.path, 'b.mp3')), isFalse);
       expect(service.isInsideSandbox(''), isFalse);
@@ -533,66 +563,72 @@ void main() {
       // more than reading a string that happens to contain "..".
       seed('b.mp3', root: outside);
       expect(service.isInsideSandbox(traversal), isFalse);
-      expect(service.isInsideSandbox(p.join(sandbox.path, 'x', '..', 'b.mp3')),
-          isTrue);
+      expect(
+        service.isInsideSandbox(p.join(sandbox.path, 'x', '..', 'b.mp3')),
+        isTrue,
+      );
     });
 
-    test('quarantine refuses a plan naming a file outside the sandbox',
-        () async {
-      final elsewhere = seed('precious.mp3', root: outside);
-      final plan = CleanupPlan(
-        groups: [
-          CleanupGroup(
-            issue: CleanupIssue.broken,
-            keep: null,
-            remove: [_track(id: 'x', hash: 'x', path: elsewhere.path)],
-            reason: 'nonsense',
-            bytes: 0,
-          ),
-        ],
-        intakeMode: IntakeMode.copy,
-        considered: 1,
-        outsideSandbox: 0,
-      );
+    test(
+      'quarantine refuses a plan naming a file outside the sandbox',
+      () async {
+        final elsewhere = seed('precious.mp3', root: outside);
+        final plan = CleanupPlan(
+          groups: [
+            CleanupGroup(
+              issue: CleanupIssue.broken,
+              keep: null,
+              remove: [_track(id: 'x', hash: 'x', path: elsewhere.path)],
+              reason: 'nonsense',
+              bytes: 0,
+            ),
+          ],
+          intakeMode: IntakeMode.copy,
+          considered: 1,
+          outsideSandbox: 0,
+        );
 
-      await expectLater(
-        service.quarantine(plan),
-        throwsA(isA<CleanupException>()),
-      );
-      expect(elsewhere.existsSync(), isTrue);
-    });
+        await expectLater(
+          service.quarantine(plan),
+          throwsA(isA<CleanupException>()),
+        );
+        expect(elsewhere.existsSync(), isTrue);
+      },
+    );
 
-    test('quarantine refuses a .. path even though it spells a real file',
-        () async {
-      final elsewhere = seed('precious.mp3', root: outside);
-      final traversal = p.join(
-        sandbox.path,
-        '..',
-        p.basename(outside.path),
-        'precious.mp3',
-      );
+    test(
+      'quarantine refuses a .. path even though it spells a real file',
+      () async {
+        final elsewhere = seed('precious.mp3', root: outside);
+        final traversal = p.join(
+          sandbox.path,
+          '..',
+          p.basename(outside.path),
+          'precious.mp3',
+        );
 
-      final plan = CleanupPlan(
-        groups: [
-          CleanupGroup(
-            issue: CleanupIssue.broken,
-            keep: null,
-            remove: [_track(id: 'x', hash: 'x', path: traversal)],
-            reason: 'nonsense',
-            bytes: 0,
-          ),
-        ],
-        intakeMode: IntakeMode.copy,
-        considered: 1,
-        outsideSandbox: 0,
-      );
+        final plan = CleanupPlan(
+          groups: [
+            CleanupGroup(
+              issue: CleanupIssue.broken,
+              keep: null,
+              remove: [_track(id: 'x', hash: 'x', path: traversal)],
+              reason: 'nonsense',
+              bytes: 0,
+            ),
+          ],
+          intakeMode: IntakeMode.copy,
+          considered: 1,
+          outsideSandbox: 0,
+        );
 
-      await expectLater(
-        service.quarantine(plan),
-        throwsA(isA<CleanupException>()),
-      );
-      expect(elsewhere.existsSync(), isTrue);
-    });
+        await expectLater(
+          service.quarantine(plan),
+          throwsA(isA<CleanupException>()),
+        );
+        expect(elsewhere.existsSync(), isTrue);
+      },
+    );
   });
 
   // --------------------------------------------------------- the quarantine
@@ -602,11 +638,11 @@ void main() {
     const loserRelative = r'Downloads\new folder (2)\Airbag.mp3';
 
     Track keeperTrack() => _track(
-          id: 't1',
-          hash: 'same',
-          path: p.join(sandbox.path, keeperRelative),
-          title: 'Airbag',
-        );
+      id: 't1',
+      hash: 'same',
+      path: p.join(sandbox.path, keeperRelative),
+      title: 'Airbag',
+    );
 
     Future<CleanupPlan> planForDuplicate() async {
       seed(keeperRelative);
@@ -683,8 +719,11 @@ void main() {
       expect(restored.restored, isEmpty);
       expect(restored.failures, hasLength(1));
       expect(File(loser).readAsBytesSync(), List<int>.filled(11, 42));
-      expect(await service.readManifest(), hasLength(1),
-          reason: 'still held, so somebody can decide what to do');
+      expect(
+        await service.readManifest(),
+        hasLength(1),
+        reason: 'still held, so somebody can decide what to do',
+      );
     });
 
     test('a second quarantine keeps the first one', () async {
@@ -788,23 +827,22 @@ Track _track({
   int? year,
   int? trackNumber,
   String? artworkPath,
-}) =>
-    Track(
-      id: id,
-      hash: hash,
-      title: title,
-      artist: artist,
-      albumArtist: artist,
-      album: album,
-      duration: duration,
-      format: format,
-      fileSize: 0,
-      dateAdded: DateTime(2026),
-      lastModified: DateTime(2026),
-      sourcePath: path,
-      artworkPath: artworkPath,
-      year: year,
-      trackNumber: trackNumber,
-      syncState: SyncState.downloaded,
-      spec: spec,
-    );
+}) => Track(
+  id: id,
+  hash: hash,
+  title: title,
+  artist: artist,
+  albumArtist: artist,
+  album: album,
+  duration: duration,
+  format: format,
+  fileSize: 0,
+  dateAdded: DateTime(2026),
+  lastModified: DateTime(2026),
+  sourcePath: path,
+  artworkPath: artworkPath,
+  year: year,
+  trackNumber: trackNumber,
+  syncState: SyncState.downloaded,
+  spec: spec,
+);

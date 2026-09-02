@@ -19,11 +19,7 @@ import 'package:provider/provider.dart';
 /// stale copy of the song, and a collection that lists the right songs in the
 /// wrong order.
 void main() {
-  Track song(
-    String id, {
-    required String hash,
-    required String title,
-  }) {
+  Track song(String id, {required String hash, required String title}) {
     return Track(
       id: id,
       hash: hash,
@@ -74,8 +70,9 @@ void main() {
   }
 
   group('the heart on a row', () {
-    testWidgets('is drawn without a pointer, and fills on a tap',
-        (tester) async {
+    testWidgets('is drawn without a pointer, and fills on a tap', (
+      tester,
+    ) async {
       // Two regressions in one test.
       //
       // The first: a heart wired to `track.liked` rather than to the store.
@@ -139,8 +136,9 @@ void main() {
       );
     });
 
-    testWidgets('the heart announces its state and carries its own tap',
-        (tester) async {
+    testWidgets('the heart announces its state and carries its own tap', (
+      tester,
+    ) async {
       // Two failures in one assertion, both invisible on screen. A
       // `Semantics(excludeSemantics: true)` drops the gesture detector below
       // it, so a heart without an `onTap` of its own is one a screen reader can

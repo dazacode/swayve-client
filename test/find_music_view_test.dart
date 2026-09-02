@@ -17,23 +17,22 @@ MusicPlace place(
   MusicPlaceKind kind = MusicPlaceKind.swept,
   List<String> samples = const [],
   bool already = false,
-}) =>
-    MusicPlace(
-      path: path,
-      fileCount: files,
-      totalBytes: bytes,
-      kind: kind,
-      sampleNames: samples,
-      alreadyInLibrary: already,
-    );
+}) => MusicPlace(
+  path: path,
+  fileCount: files,
+  totalBytes: bytes,
+  kind: kind,
+  sampleNames: samples,
+  alreadyInLibrary: already,
+);
 
 void main() {
   Widget host(Widget child) => MaterialApp(
-        theme: AppTheme.dark(),
-        home: Scaffold(
-          body: Padding(padding: const EdgeInsets.all(24), child: child),
-        ),
-      );
+    theme: AppTheme.dark(),
+    home: Scaffold(
+      body: Padding(padding: const EdgeInsets.all(24), child: child),
+    ),
+  );
 
   Future<void> pump(WidgetTester tester, Widget child) async {
     tester.view.physicalSize = const Size(1100, 1800);
@@ -52,24 +51,24 @@ void main() {
     ValueChanged<MusicPlace>? onToggle,
     VoidCallback? onSweep,
     VoidCallback? onContinue,
-  }) =>
-      FindMusicView(
-        sweeping: sweeping,
-        hasSwept: hasSwept,
-        places: places,
-        selected: selected,
-        currentPath: currentPath,
-        filesSoFar: filesSoFar,
-        onToggle: onToggle ?? (_) {},
-        onSweep: onSweep ?? () {},
-        onStop: () {},
-        onAddFolder: () {},
-        onContinue: onContinue,
-      );
+  }) => FindMusicView(
+    sweeping: sweeping,
+    hasSwept: hasSwept,
+    places: places,
+    selected: selected,
+    currentPath: currentPath,
+    filesSoFar: filesSoFar,
+    onToggle: onToggle ?? (_) {},
+    onSweep: onSweep ?? () {},
+    onStop: () {},
+    onAddFolder: () {},
+    onContinue: onContinue,
+  );
 
   group('before anything has been looked for', () {
-    testWidgets('offers to go and look rather than opening a picker',
-        (tester) async {
+    testWidgets('offers to go and look rather than opening a picker', (
+      tester,
+    ) async {
       await pump(tester, view());
 
       // The whole premise: a folder picker here asks a question that has no
@@ -78,8 +77,9 @@ void main() {
       expect(find.textContaining('more than one folder'), findsOneWidget);
     });
 
-    testWidgets('does not announce a failure before anything was attempted',
-        (tester) async {
+    testWidgets('does not announce a failure before anything was attempted', (
+      tester,
+    ) async {
       await pump(tester, view());
 
       // The regression: the body used to bring its own display-scale headline
@@ -91,8 +91,9 @@ void main() {
       expect(find.text("WHERE'S\nYOUR MUSIC?"), findsOneWidget);
     });
 
-    testWidgets('one headline carries the page, whatever the state',
-        (tester) async {
+    testWidgets('one headline carries the page, whatever the state', (
+      tester,
+    ) async {
       for (final state in [
         (sweeping: true, swept: false, expected: 'LOOKING\nFOR MUSIC.'),
         (sweeping: false, swept: true, expected: 'NO MUSIC\nFOUND.'),
@@ -108,8 +109,9 @@ void main() {
   });
 
   group('while sweeping', () {
-    testWidgets('shows where it is and what it has, with no invented bar',
-        (tester) async {
+    testWidgets('shows where it is and what it has, with no invented bar', (
+      tester,
+    ) async {
       await pump(
         tester,
         view(sweeping: true, currentPath: r'D:\', filesSoFar: 2847),
@@ -138,8 +140,9 @@ void main() {
   });
 
   group('the results', () {
-    testWidgets('a place already in the library is shown, not hidden',
-        (tester) async {
+    testWidgets('a place already in the library is shown, not hidden', (
+      tester,
+    ) async {
       var toggled = 0;
       await pump(
         tester,
@@ -158,8 +161,9 @@ void main() {
       expect(toggled, 0, reason: 'it is not on offer, so it cannot be ticked');
     });
 
-    testWidgets('folder names stand in for whose music this is',
-        (tester) async {
+    testWidgets('folder names stand in for whose music this is', (
+      tester,
+    ) async {
       await pump(
         tester,
         view(
@@ -204,7 +208,11 @@ void main() {
           hasSwept: true,
           places: [
             place(r'D:\Music', files: 3102, bytes: 41 * 1024 * 1024 * 1024),
-            place(r'C:\Users\n\Music', files: 684, bytes: 4 * 1024 * 1024 * 1024),
+            place(
+              r'C:\Users\n\Music',
+              files: 684,
+              bytes: 4 * 1024 * 1024 * 1024,
+            ),
             place(r'E:\old', files: 412, bytes: 2 * 1024 * 1024 * 1024),
           ],
           selected: {r'D:\Music', r'C:\Users\n\Music'},
@@ -217,36 +225,36 @@ void main() {
     });
 
     testWidgets('nothing ticked disables the way forward', (tester) async {
-      await pump(
-        tester,
-        view(hasSwept: true, places: [place(r'D:\Music')]),
-      );
+      await pump(tester, view(hasSwept: true, places: [place(r'D:\Music')]));
 
       expect(find.text('Nothing chosen yet'), findsOneWidget);
       final button = tester.widget<FilledButton>(find.byType(FilledButton));
       expect(button.onPressed, isNull);
     });
 
-    testWidgets('a place already in the library never counts toward the total',
-        (tester) async {
-      // It cannot be ticked, so a stale entry in the selection set must not
-      // quietly inflate what the footer promises.
-      await pump(
-        tester,
-        view(
-          hasSwept: true,
-          places: [place(r'C:\Swayve', files: 900, already: true)],
-          selected: {r'C:\Swayve'},
-        ),
-      );
+    testWidgets(
+      'a place already in the library never counts toward the total',
+      (tester) async {
+        // It cannot be ticked, so a stale entry in the selection set must not
+        // quietly inflate what the footer promises.
+        await pump(
+          tester,
+          view(
+            hasSwept: true,
+            places: [place(r'C:\Swayve', files: 900, already: true)],
+            selected: {r'C:\Swayve'},
+          ),
+        );
 
-      expect(find.text('Nothing chosen yet'), findsOneWidget);
-    });
+        expect(find.text('Nothing chosen yet'), findsOneWidget);
+      },
+    );
   });
 
   group('after a sweep that found nothing', () {
-    testWidgets('says so without blaming the person, and suggests why',
-        (tester) async {
+    testWidgets('says so without blaming the person, and suggests why', (
+      tester,
+    ) async {
       await pump(tester, view(hasSwept: true));
 
       expect(find.textContaining('drive that was unplugged'), findsOneWidget);

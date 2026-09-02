@@ -48,8 +48,9 @@ class LibraryFacts {
         final mostTracks = artistList
             .map((artist) => artist.tracks.length)
             .reduce((a, b) => a > b ? a : b);
-        final leaders =
-            artistList.where((artist) => artist.tracks.length == mostTracks);
+        final leaders = artistList.where(
+          (artist) => artist.tracks.length == mostTracks,
+        );
         // A single song each, or a tie for first, says nothing true about
         // "most of it" — silence is the honest answer then too.
         if (mostTracks > 1 && leaders.length == 1) {
@@ -81,10 +82,10 @@ class LibraryFacts {
   /// null when neither did. Never forces both into one sentence if only one
   /// is true.
   String? get sentence {
-    final artistPart =
-        topArtist == null ? null : 'Most of it is $topArtist.';
-    final yearPart =
-        oldestYear == null ? null : 'The oldest track is from $oldestYear.';
+    final artistPart = topArtist == null ? null : 'Most of it is $topArtist.';
+    final yearPart = oldestYear == null
+        ? null
+        : 'The oldest track is from $oldestYear.';
     if (artistPart == null && yearPart == null) return null;
     return [artistPart, yearPart].whereType<String>().join(' ');
   }

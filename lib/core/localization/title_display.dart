@@ -49,33 +49,33 @@ enum TitleDisplay {
 
 /// What to put where the song's title goes.
 String displayTitle(Track track, TitleDisplay mode) => _choose(
-      canonical: track.title,
-      alternate: _bestAlternate(
-        translated: track.alternates.translatedTitle,
-        romanized: track.alternates.romanizedTitle,
-      ),
-      mode: mode,
-    );
+  canonical: track.title,
+  alternate: _bestAlternate(
+    translated: track.alternates.translatedTitle,
+    romanized: track.alternates.romanizedTitle,
+  ),
+  mode: mode,
+);
 
 /// What to put where the artist's name goes.
 String displayArtist(Track track, TitleDisplay mode) => _choose(
-      canonical: track.artist,
-      alternate: _bestAlternate(
-        translated: track.alternates.translatedArtist,
-        romanized: track.alternates.romanizedArtist,
-      ),
-      mode: mode,
-    );
+  canonical: track.artist,
+  alternate: _bestAlternate(
+    translated: track.alternates.translatedArtist,
+    romanized: track.alternates.romanizedArtist,
+  ),
+  mode: mode,
+);
 
 /// What to put where the album's name goes.
 String displayAlbum(Track track, TitleDisplay mode) => _choose(
-      canonical: track.album,
-      alternate: _bestAlternate(
-        translated: track.alternates.translatedAlbum,
-        romanized: track.alternates.romanizedAlbum,
-      ),
-      mode: mode,
-    );
+  canonical: track.album,
+  alternate: _bestAlternate(
+    translated: track.alternates.translatedAlbum,
+    romanized: track.alternates.romanizedAlbum,
+  ),
+  mode: mode,
+);
 
 /// The alternate worth showing, of the two kinds that might exist.
 ///

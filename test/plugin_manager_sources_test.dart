@@ -40,8 +40,7 @@ void main() {
   /// the installed list once at construction — so every test installs first
   /// and reads after, which is also the real order: a cold launch finds rows
   /// already written.
-  PluginManager read() =>
-      manager ??= PluginManager(database: db, paths: paths);
+  PluginManager read() => manager ??= PluginManager(database: db, paths: paths);
 
   /// Writes a plugin record straight into the database, bypassing activation,
   /// because none of this depends on the plugin running — which is the point.
@@ -130,24 +129,21 @@ void main() {
 
   group('declaredSources', () {
     test('lists only the plugins that said they were sources', () {
-      install(
-        'dev.test.swayve.one',
-        source: const {'sourceId': 'one_service'},
-      );
+      install('dev.test.swayve.one', source: const {'sourceId': 'one_service'});
       install('dev.test.swayve.two');
       install(
         'dev.test.swayve.three',
         source: const {'sourceId': 'three_service'},
       );
 
-      expect(
-        read().declaredSources.map((entry) => entry.source.sourceId),
-        ['one_service', 'three_service'],
-      );
-      expect(
-        read().declaredSources.map((entry) => entry.plugin.id),
-        ['dev.test.swayve.one', 'dev.test.swayve.three'],
-      );
+      expect(read().declaredSources.map((entry) => entry.source.sourceId), [
+        'one_service',
+        'three_service',
+      ]);
+      expect(read().declaredSources.map((entry) => entry.plugin.id), [
+        'dev.test.swayve.one',
+        'dev.test.swayve.three',
+      ]);
     });
 
     test('is empty when nothing installed declared one', () {

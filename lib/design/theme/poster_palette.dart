@@ -259,9 +259,7 @@ class PosterPalette {
   /// it is the right answer for one it did not.
   double get backdropVeil => _veilFor(
     ink,
-    highContrast
-        ? _minContrastLargeTextHighContrast
-        : _minContrastLargeText,
+    highContrast ? _minContrastLargeTextHighContrast : _minContrastLargeText,
   );
 
   /// This palette as it must be painted when [backdropVeil]'s scrim is all

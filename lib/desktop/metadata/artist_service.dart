@@ -40,10 +40,10 @@ class ArtistProfileService extends ChangeNotifier {
     required LibraryStore library,
     required AppPaths paths,
     WikipediaClient? client,
-  })  : _db = database,
-        _library = library,
-        _paths = paths,
-        _client = client ?? WikipediaClient();
+  }) : _db = database,
+       _library = library,
+       _paths = paths,
+       _client = client ?? WikipediaClient();
 
   final AppDatabase _db;
   final LibraryStore _library;
@@ -88,11 +88,7 @@ class ArtistProfileService extends ChangeNotifier {
   /// A box left empty stops overriding anything, and a name identical to what
   /// the tags already say is not a correction — storing either would mark the
   /// artist as edited forever over a change that changes nothing.
-  void saveDetails({
-    required Artist artist,
-    String? name,
-    String? biography,
-  }) {
+  void saveDetails({required Artist artist, String? name, String? biography}) {
     final existing =
         _db.artistProfile(artist.key) ?? ArtistProfile(key: artist.key);
     final manual = {...existing.manualFields};
@@ -132,19 +128,21 @@ class ArtistProfileService extends ChangeNotifier {
       }
     }
 
-    _db.saveArtistProfile(ArtistProfile(
-      key: artist.key,
-      name: resolvedName,
-      biography: resolvedBiography,
-      source: source,
-      sourceUrl: sourceUrl,
-      imagePath: existing.imagePath,
-      imageCredit: existing.imageCredit,
-      imageLicence: existing.imageLicence,
-      imageSourceUrl: existing.imageSourceUrl,
-      manualFields: manual,
-      fetchedAt: existing.fetchedAt,
-    ));
+    _db.saveArtistProfile(
+      ArtistProfile(
+        key: artist.key,
+        name: resolvedName,
+        biography: resolvedBiography,
+        source: source,
+        sourceUrl: sourceUrl,
+        imagePath: existing.imagePath,
+        imageCredit: existing.imageCredit,
+        imageLicence: existing.imageLicence,
+        imageSourceUrl: existing.imageSourceUrl,
+        manualFields: manual,
+        fetchedAt: existing.fetchedAt,
+      ),
+    );
     _refresh();
   }
 
@@ -180,19 +178,21 @@ class ArtistProfileService extends ChangeNotifier {
 
     final existing =
         _db.artistProfile(artist.key) ?? ArtistProfile(key: artist.key);
-    _db.saveArtistProfile(ArtistProfile(
-      key: artist.key,
-      name: existing.name,
-      biography: existing.biography,
-      source: existing.source,
-      sourceUrl: existing.sourceUrl,
-      imagePath: stored,
-      // A picture off this computer's own disk has no Commons credit, and
-      // carrying the previous one over would put a photographer's name under
-      // a photograph that is not theirs.
-      manualFields: {...existing.manualFields, ArtistProfileField.image},
-      fetchedAt: existing.fetchedAt,
-    ));
+    _db.saveArtistProfile(
+      ArtistProfile(
+        key: artist.key,
+        name: existing.name,
+        biography: existing.biography,
+        source: existing.source,
+        sourceUrl: existing.sourceUrl,
+        imagePath: stored,
+        // A picture off this computer's own disk has no Commons credit, and
+        // carrying the previous one over would put a photographer's name under
+        // a photograph that is not theirs.
+        manualFields: {...existing.manualFields, ArtistProfileField.image},
+        fetchedAt: existing.fetchedAt,
+      ),
+    );
     _refresh();
     return true;
   }
@@ -201,11 +201,13 @@ class ArtistProfileService extends ChangeNotifier {
   void clearImage(Artist artist) {
     final existing = _db.artistProfile(artist.key);
     if (existing == null) return;
-    _db.saveArtistProfile(existing.copyWith(
-      clearImage: true,
-      manualFields: {...existing.manualFields}
-        ..remove(ArtistProfileField.image),
-    ));
+    _db.saveArtistProfile(
+      existing.copyWith(
+        clearImage: true,
+        manualFields: {...existing.manualFields}
+          ..remove(ArtistProfileField.image),
+      ),
+    );
     _refresh();
   }
 
@@ -284,7 +286,7 @@ class ArtistProfileService extends ChangeNotifier {
           _db.artistProfile(artist.key) ?? ArtistProfile(key: artist.key);
       final keepBiography =
           existing.isManual(ArtistProfileField.biography) &&
-              existing.hasBiography;
+          existing.hasBiography;
       final keepImage =
           existing.isManual(ArtistProfileField.image) && existing.hasImage;
 
@@ -315,33 +317,37 @@ class ArtistProfileService extends ChangeNotifier {
           ? existing.biography
           : (summary.extract ?? existing.biography);
       final biographyChanged =
-          !keepBiography && summary.hasExtract && biography != existing.biography;
+          !keepBiography &&
+          summary.hasExtract &&
+          biography != existing.biography;
 
-      _db.saveArtistProfile(ArtistProfile(
-        key: artist.key,
-        // The displayed name is never taken from an article. Its title is
-        // written to be unambiguous in an encyclopaedia — "Bush (British
-        // band)" — which is exactly what nobody wants at the top of a list of
-        // songs.
-        name: existing.name,
-        biography: biography,
-        source: keepBiography
-            ? existing.source
-            : (summary.hasExtract
-                ? ArtistProfileSource.wikipedia
-                : existing.source),
-        sourceUrl: keepBiography
-            ? existing.sourceUrl
-            : (summary.hasExtract
-                ? summary.pageUrl.toString()
-                : existing.sourceUrl),
-        imagePath: imagePath,
-        imageCredit: imageCredit,
-        imageLicence: imageLicence,
-        imageSourceUrl: imageSourceUrl,
-        manualFields: existing.manualFields,
-        fetchedAt: DateTime.now(),
-      ));
+      _db.saveArtistProfile(
+        ArtistProfile(
+          key: artist.key,
+          // The displayed name is never taken from an article. Its title is
+          // written to be unambiguous in an encyclopaedia — "Bush (British
+          // band)" — which is exactly what nobody wants at the top of a list of
+          // songs.
+          name: existing.name,
+          biography: biography,
+          source: keepBiography
+              ? existing.source
+              : (summary.hasExtract
+                    ? ArtistProfileSource.wikipedia
+                    : existing.source),
+          sourceUrl: keepBiography
+              ? existing.sourceUrl
+              : (summary.hasExtract
+                    ? summary.pageUrl.toString()
+                    : existing.sourceUrl),
+          imagePath: imagePath,
+          imageCredit: imageCredit,
+          imageLicence: imageLicence,
+          imageSourceUrl: imageSourceUrl,
+          manualFields: existing.manualFields,
+          fetchedAt: DateTime.now(),
+        ),
+      );
       _refresh();
 
       return (
@@ -400,8 +406,7 @@ class ArtistProfileService extends ChangeNotifier {
   Future<String?> _storeImage(Uint8List bytes) async {
     try {
       await _paths.artistImageDir.create(recursive: true);
-      final file =
-          File(_paths.artistImageFile(cacheKeyFor(hashBytes(bytes))));
+      final file = File(_paths.artistImageFile(cacheKeyFor(hashBytes(bytes))));
       if (!file.existsSync()) {
         await file.writeAsBytes(bytes, flush: true);
       }

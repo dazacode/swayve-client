@@ -68,8 +68,9 @@ class IntakeProgressView extends StatelessWidget {
     final music = context.music;
     final transferring = batch.isRunning;
     final working = transferring || indexing;
-    final phase =
-        indexing ? IntakePhase.indexing : progress?.phase ?? IntakePhase.transferring;
+    final phase = indexing
+        ? IntakePhase.indexing
+        : progress?.phase ?? IntakePhase.transferring;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -79,8 +80,10 @@ class IntakeProgressView extends StatelessWidget {
             children: [
               UtilityLabel(working ? _step(phase) : 'Done'),
               const SizedBox(height: AppSpace.xs),
-              Text(_headline(batch, working, phase),
-                  style: AppType.heroFor(width)),
+              Text(
+                _headline(batch, working, phase),
+                style: AppType.heroFor(width),
+              ),
               const SizedBox(height: AppSpace.lg),
               if (working)
                 _Running(
@@ -151,11 +154,11 @@ class IntakeProgressView extends StatelessWidget {
   /// between counting and copying. What changes is which part of it is under
   /// way, and that is a caption rather than a title.
   static String _step(IntakePhase phase) => switch (phase) {
-        IntakePhase.preparing => 'Counting',
-        IntakePhase.checking => 'Checking',
-        IntakePhase.transferring => 'Setting up',
-        IntakePhase.indexing => 'Nearly there',
-      };
+    IntakePhase.preparing => 'Counting',
+    IntakePhase.checking => 'Checking',
+    IntakePhase.transferring => 'Setting up',
+    IntakePhase.indexing => 'Nearly there',
+  };
 
   static String _headline(IntakeBatch batch, bool working, IntakePhase phase) {
     if (phase == IntakePhase.indexing && working) {
@@ -195,36 +198,33 @@ class _Running extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => switch (phase) {
-        IntakePhase.preparing => _Working(
-            caption: 'Looking through the folders you chose.',
-            detail: progress == null || progress!.foundFiles == 0
-                ? null
-                : '${pluralize(progress!.foundFiles, 'song')} found so far',
-            path: progress?.currentPath,
-            note: 'Nothing has been moved yet. This is the app counting what '
-                'is there, so it can tell you what it is about to do.',
-          ),
-        IntakePhase.checking => _Working(
-            caption: 'Checking what your library already has.',
-            detail: null,
-            path: null,
-            note: 'So nothing is brought in twice.',
-          ),
-        IntakePhase.transferring => _Transferring(
-            batch: batch,
-            progress: progress,
-          ),
-        IntakePhase.indexing => _Working(
-            caption: 'Reading your library.',
-            detail: indexTotal == 0
-                ? null
-                : '$indexedFiles of $indexTotal songs',
-            fraction: indexTotal == 0 ? null : indexedFiles / indexTotal,
-            path: null,
-            note: 'Your music is already where it belongs. This is the app '
-                'reading the tags and artwork so it can show it to you.',
-          ),
-      };
+    IntakePhase.preparing => _Working(
+      caption: 'Looking through the folders you chose.',
+      detail: progress == null || progress!.foundFiles == 0
+          ? null
+          : '${pluralize(progress!.foundFiles, 'song')} found so far',
+      path: progress?.currentPath,
+      note:
+          'Nothing has been moved yet. This is the app counting what '
+          'is there, so it can tell you what it is about to do.',
+    ),
+    IntakePhase.checking => _Working(
+      caption: 'Checking what your library already has.',
+      detail: null,
+      path: null,
+      note: 'So nothing is brought in twice.',
+    ),
+    IntakePhase.transferring => _Transferring(batch: batch, progress: progress),
+    IntakePhase.indexing => _Working(
+      caption: 'Reading your library.',
+      detail: indexTotal == 0 ? null : '$indexedFiles of $indexTotal songs',
+      fraction: indexTotal == 0 ? null : indexedFiles / indexTotal,
+      path: null,
+      note:
+          'Your music is already where it belongs. This is the app '
+          'reading the tags and artwork so it can show it to you.',
+    ),
+  };
 }
 
 /// A phase with something to say and, usually, nothing to be a fraction of.
@@ -282,10 +282,7 @@ class _Working extends StatelessWidget {
           ),
         ],
         const SizedBox(height: AppSpace.md),
-        Text(
-          note,
-          style: AppType.metadata.copyWith(color: music.textDisabled),
-        ),
+        Text(note, style: AppType.metadata.copyWith(color: music.textDisabled)),
       ],
     );
   }
@@ -342,7 +339,7 @@ class _Transferring extends StatelessWidget {
                 left == null
                     ? '${formatBytes(rate.round())}/s'
                     : '${formatBytes(rate.round())}/s · '
-                        '${_roughly(left)} left',
+                          '${_roughly(left)} left',
                 style: AppType.caption.copyWith(color: music.textDisabled),
               ),
           ],
@@ -390,9 +387,9 @@ class _Transferring extends StatelessWidget {
         Text(
           batch.mode == IntakeMode.move
               ? 'You can stop this at any time. Everything already moved stays '
-                  'moved, and the rest is left where it is.'
+                    'moved, and the rest is left where it is.'
               : 'You can stop this at any time. Your original files are not '
-                  'being changed.',
+                    'being changed.',
           style: AppType.metadata.copyWith(color: music.textDisabled),
         ),
       ],
@@ -469,7 +466,8 @@ class _Outcome extends StatelessWidget {
           _Note(
             tone: StatusTone.neutral,
             label: 'Already had it',
-            body: '${pluralize(batch.duplicateFiles, 'song')} was already in '
+            body:
+                '${pluralize(batch.duplicateFiles, 'song')} was already in '
                 'your library, so it was left where it was rather than '
                 'brought in twice. Nothing was deleted.',
           ),
@@ -477,7 +475,8 @@ class _Outcome extends StatelessWidget {
           _Note(
             tone: StatusTone.negative,
             label: "Couldn't bring in",
-            body: '${pluralize(batch.failedFiles, 'song')} could not be '
+            body:
+                '${pluralize(batch.failedFiles, 'song')} could not be '
                 'brought in — usually because another program had the file '
                 'open. They are untouched where they were. There is a list '
                 'under Details.',
@@ -542,7 +541,9 @@ class _Details extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final problems = progress?.problems ?? const <IntakeEvent>[];
-    final log = showActivity ? progress?.log ?? const <IntakeEvent>[] : const <IntakeEvent>[];
+    final log = showActivity
+        ? progress?.log ?? const <IntakeEvent>[]
+        : const <IntakeEvent>[];
 
     return AdvancedDisclosure(
       label: 'Details',
@@ -598,15 +599,15 @@ class _Facts extends StatelessWidget {
                   width: 110,
                   child: Text(
                     label,
-                    style:
-                        AppType.caption.copyWith(color: music.textDisabled),
+                    style: AppType.caption.copyWith(color: music.textDisabled),
                   ),
                 ),
                 Expanded(
                   child: SelectableText(
                     value,
-                    style: AppType.monoSmall
-                        .copyWith(color: music.textSecondary),
+                    style: AppType.monoSmall.copyWith(
+                      color: music.textSecondary,
+                    ),
                     maxLines: 2,
                   ),
                 ),
@@ -646,15 +647,13 @@ class _Problems extends StatelessWidget {
               children: [
                 SelectableText(
                   problem.sourcePath,
-                  style: AppType.monoSmall
-                      .copyWith(color: music.textSecondary),
+                  style: AppType.monoSmall.copyWith(color: music.textSecondary),
                   maxLines: 2,
                 ),
                 if (problem.detail != null)
                   SelectableText(
                     problem.detail!,
-                    style:
-                        AppType.caption.copyWith(color: music.negative),
+                    style: AppType.caption.copyWith(color: music.negative),
                     maxLines: 3,
                   ),
               ],
@@ -709,8 +708,9 @@ class _Activity extends StatelessWidget {
                 Expanded(
                   child: Text(
                     event.sourcePath,
-                    style: AppType.monoSmall
-                        .copyWith(color: music.textDisabled),
+                    style: AppType.monoSmall.copyWith(
+                      color: music.textDisabled,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -725,12 +725,12 @@ class _Activity extends StatelessWidget {
   /// A word per outcome, never a colour alone — §9, and it matters more here
   /// than usual because this list is read at a glance while waiting.
   static String _word(IntakeOutcome outcome) => switch (outcome) {
-        IntakeOutcome.done => 'brought in',
-        IntakeOutcome.duplicate => 'already had',
-        IntakeOutcome.failed => 'failed',
-        IntakeOutcome.skipped => 'skipped',
-        IntakeOutcome.pending => 'waiting',
-      };
+    IntakeOutcome.done => 'brought in',
+    IntakeOutcome.duplicate => 'already had',
+    IntakeOutcome.failed => 'failed',
+    IntakeOutcome.skipped => 'skipped',
+    IntakeOutcome.pending => 'waiting',
+  };
 
   static Color _tone(IntakeEvent event, MusicTheme music) =>
       switch (event.outcome) {

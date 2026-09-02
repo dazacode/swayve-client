@@ -41,8 +41,9 @@ class BackgroundTime {
   /// the app going off screen with work still running — and a second channel
   /// would mean a second native file, which on a project whose Xcode target
   /// list is maintained by hand is a real cost for no gain.
-  static const MethodChannel _channel =
-      MethodChannel('dev.seanmusic.music_sync/sync_activity');
+  static const MethodChannel _channel = MethodChannel(
+    'dev.seanmusic.music_sync/sync_activity',
+  );
 
   final VoidCallback? _onExpiring;
 

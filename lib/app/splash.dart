@@ -58,8 +58,7 @@ class SplashGate extends StatefulWidget {
   State<SplashGate> createState() => _SplashGateState();
 }
 
-class _SplashGateState extends State<SplashGate>
-    with TickerProviderStateMixin {
+class _SplashGateState extends State<SplashGate> with TickerProviderStateMixin {
   late final AnimationController _intro = AnimationController(
     vsync: this,
     duration: SplashGate._intro,
@@ -313,9 +312,9 @@ class _SplashPainter extends CustomPainter {
     // rather than appearing. Linear rather than on [arrival], which overshoots
     // past one and would clip an alpha.
     final ink = Paint()
-      ..color = const Color(0xFFFFFFFF).withValues(
-        alpha: opacity * (intro / _glyphIn).clamp(0.0, 1.0),
-      )
+      ..color = const Color(
+        0xFFFFFFFF,
+      ).withValues(alpha: opacity * (intro / _glyphIn).clamp(0.0, 1.0))
       ..isAntiAlias = true;
 
     _paintBars(canvas, ink);
@@ -342,10 +341,16 @@ class _SplashPainter extends CustomPainter {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            Color.lerp(hue, const Color(0xFFFFFFFF), 0.12)!
-                .withValues(alpha: opacity),
-            Color.lerp(hue, const Color(0xFF000000), 0.32)!
-                .withValues(alpha: opacity),
+            Color.lerp(
+              hue,
+              const Color(0xFFFFFFFF),
+              0.12,
+            )!.withValues(alpha: opacity),
+            Color.lerp(
+              hue,
+              const Color(0xFF000000),
+              0.32,
+            )!.withValues(alpha: opacity),
           ],
         ).createShader(rect),
     );

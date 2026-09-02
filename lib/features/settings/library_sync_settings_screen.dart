@@ -117,7 +117,8 @@ class _LibrarySection extends StatelessWidget {
           ),
         SettingsSwitchRow(
           title: 'List music from libraries that are away',
-          subtitle: 'Shows songs whose library is not connected. They sit '
+          subtitle:
+              'Shows songs whose library is not connected. They sit '
               'greyed out until it is back, and say which one to reconnect to.',
           value: showing,
           onChanged: mobile.setShowHiddenTracks,
@@ -141,10 +142,10 @@ class _LibrarySection extends StatelessWidget {
       footer: SettingsNote(
         showing
             ? 'Your whole collection is listed, whether or not it can be '
-                'played this second.'
+                  'played this second.'
             : 'Off, the list is what plays now: what is on this phone, and what '
-                'is in a connected library, which streams. Anything you have '
-                'liked stays listed either way.',
+                  'is in a connected library, which streams. Anything you have '
+                  'liked stays listed either way.',
       ),
     );
   }
@@ -178,7 +179,7 @@ class _SyncSection extends StatelessWidget {
             label: mobile.devices.length > 1 ? 'Libraries' : 'Library',
             value: mobile.devices.length > 1
                 ? '${mobile.connectedCount} of ${mobile.devices.length} '
-                    'connected'
+                      'connected'
                 : mobile.server!.name,
           ),
           if (mobile.lastSyncAt != null)
@@ -200,8 +201,7 @@ class _SyncSection extends StatelessWidget {
           ],
           SettingsActions([
             SettingsAction(
-              label:
-                  mobile.isPaired ? 'Your libraries' : LibraryWords.connect,
+              label: mobile.isPaired ? 'Your libraries' : LibraryWords.connect,
               onPressed: () => AppNavigator.openSync(context),
             ),
             // Moved from the old settings root's "Remove" section, where it sat
@@ -233,7 +233,8 @@ class _SyncSection extends StatelessWidget {
     final confirmed = await showAdaptiveConfirm(
       context,
       title: name == null ? 'Disconnect this library?' : 'Disconnect $name?',
-      message: 'Your downloaded music stays on this phone and keeps playing. '
+      message:
+          'Your downloaded music stays on this phone and keeps playing. '
           'Anything kept only there stops being playable until you connect it '
           'again.',
       confirmLabel: 'Disconnect',
@@ -280,7 +281,7 @@ class _LockScreenSectionState extends State<_LockScreenSection> {
       context,
       shown
           ? 'Showing a sample for 30 seconds. Lock the phone, or swipe up, and '
-              'look at the Lock Screen or the Dynamic Island.'
+                'look at the Lock Screen or the Dynamic Island.'
           : 'iPhone would not show it. The reason is above.',
       isError: !shown,
     );
@@ -305,12 +306,18 @@ class _LockScreenSectionState extends State<_LockScreenSection> {
     final (tone, word) = switch (support) {
       LiveActivitySupport.ready => (StatusTone.positive, 'On'),
       LiveActivitySupport.turnedOff => (StatusTone.caution, 'Turned off'),
-      LiveActivitySupport.renamedApart =>
-        (StatusTone.caution, 'Installed apart'),
-      LiveActivitySupport.missingExtension =>
-        (StatusTone.neutral, 'Not installed'),
-      LiveActivitySupport.systemTooOld =>
-        (StatusTone.neutral, 'Not on this iPhone'),
+      LiveActivitySupport.renamedApart => (
+        StatusTone.caution,
+        'Installed apart',
+      ),
+      LiveActivitySupport.missingExtension => (
+        StatusTone.neutral,
+        'Not installed',
+      ),
+      LiveActivitySupport.systemTooOld => (
+        StatusTone.neutral,
+        'Not on this iPhone',
+      ),
       LiveActivitySupport.notThisPlatform => (StatusTone.neutral, ''),
     };
 
@@ -327,62 +334,61 @@ class _LockScreenSectionState extends State<_LockScreenSection> {
       footer: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SettingsNote(
-            switch (support) {
-              // The two platforms are not describing the same behaviour here,
-              // and saying so is the point. iOS suspends a backgrounded app
-              // within seconds, so the sync stops and the section admits it;
-              // Android runs a foreground service and the count really does
-              // keep climbing. A shared sentence would have to be false for
-              // one of them.
-              LiveActivitySupport.ready => Platform.isAndroid
+          SettingsNote(switch (support) {
+            // The two platforms are not describing the same behaviour here,
+            // and saying so is the point. iOS suspends a backgrounded app
+            // within seconds, so the sync stops and the section admits it;
+            // Android runs a foreground service and the count really does
+            // keep climbing. A shared sentence would have to be false for
+            // one of them.
+            LiveActivitySupport.ready =>
+              Platform.isAndroid
                   ? 'The next sync will show its progress without the app '
-                      'being open, and will keep downloading while it does.'
+                        'being open, and will keep downloading while it does.'
                   : 'The next sync will show its progress without the app '
-                      'being open. Downloads still stop when iPhone suspends '
-                      'the app, and the card says so when they do.',
-              LiveActivitySupport.turnedOff => Platform.isAndroid
+                        'being open. Downloads still stop when iPhone suspends '
+                        'the app, and the card says so when they do.',
+            LiveActivitySupport.turnedOff =>
+              Platform.isAndroid
                   ? 'Notifications are switched off for this app, so there is '
-                      'nowhere to show it. Syncing itself is unaffected.'
+                        'nowhere to show it. Syncing itself is unaffected.'
                   : 'Live Activities are switched off for this app. Settings → '
-                      'Swayve → Live Activities turns them back on.',
-              LiveActivitySupport.missingExtension =>
-                'This copy of the app was installed without the part that '
-                    'draws it. Sideloading tools offer to strip app '
-                    'extensions — with a free Apple ID each one uses up an App '
-                    'ID, so the option exists for a reason and is easy to '
-                    'leave on. Reinstall with extensions kept to get it back.',
-              LiveActivitySupport.renamedApart =>
-                'The part that draws it was installed under a name that no '
-                    'longer sits beneath this app, so iPhone will not run it — '
-                    'which is what an empty black card in the Dynamic Island '
-                    'means. Sideloading tools give an app a unique name when '
-                    'signing with a free Apple ID; this one renamed the app '
-                    'without renaming its extension to match. Delete the app, '
-                    'clear the tool\'s cache, and install again without '
-                    'changing the bundle identifier.',
-              LiveActivitySupport.systemTooOld =>
-                'Live Activities need iOS 16.2 or newer. Everything else in '
-                    'the app works exactly as it does elsewhere.',
-              LiveActivitySupport.notThisPlatform => '',
-            },
-          ),
+                        'Swayve → Live Activities turns them back on.',
+            LiveActivitySupport.missingExtension =>
+              'This copy of the app was installed without the part that '
+                  'draws it. Sideloading tools offer to strip app '
+                  'extensions — with a free Apple ID each one uses up an App '
+                  'ID, so the option exists for a reason and is easy to '
+                  'leave on. Reinstall with extensions kept to get it back.',
+            LiveActivitySupport.renamedApart =>
+              'The part that draws it was installed under a name that no '
+                  'longer sits beneath this app, so iPhone will not run it — '
+                  'which is what an empty black card in the Dynamic Island '
+                  'means. Sideloading tools give an app a unique name when '
+                  'signing with a free Apple ID; this one renamed the app '
+                  'without renaming its extension to match. Delete the app, '
+                  'clear the tool\'s cache, and install again without '
+                  'changing the bundle identifier.',
+            LiveActivitySupport.systemTooOld =>
+              'Live Activities need iOS 16.2 or newer. Everything else in '
+                  'the app works exactly as it does elsewhere.',
+            LiveActivitySupport.notThisPlatform => '',
+          }),
           if (support.isReady) ...[
             const SizedBox(height: AppSpace.xs),
             SettingsNote(
               Platform.isAndroid
                   ? 'It sits quietly in the shade rather than buzzing: the '
-                      'channel is set to silent, so a sync that takes an hour '
-                      'never interrupts anything.'
+                        'channel is set to silent, so a sync that takes an hour '
+                        'never interrupts anything.'
                   : 'On iPhone 14 Pro and later this appears in the Dynamic '
-                      'Island as well. Every other iPhone shows it on the Lock '
-                      'Screen and in Notification Centre, and never at the top '
-                      'of the screen while you are using something else.',
+                        'Island as well. Every other iPhone shows it on the Lock '
+                        'Screen and in Notification Centre, and never at the top '
+                        'of the screen while you are using something else.',
               quiet: true,
             ),
           ],
-          if (support == LiveActivitySupport.turnedOff ||
-              support.isReady) ...[
+          if (support == LiveActivitySupport.turnedOff || support.isReady) ...[
             const SizedBox(height: AppSpace.md),
             SettingsActions([
               if (support == LiveActivitySupport.turnedOff)

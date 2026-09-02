@@ -265,19 +265,17 @@ class _Nothing extends StatelessWidget {
             Text(
               hasSwept
                   ? 'Swayve looked through this computer and found nothing it '
-                      'can play. If your music is on a drive that was '
-                      'unplugged, connect it and look again — or point Swayve '
-                      'straight at the folder.'
+                        'can play. If your music is on a drive that was '
+                        'unplugged, connect it and look again — or point Swayve '
+                        'straight at the folder.'
                   : 'This takes a minute or two, and nothing is moved or '
-                      'changed by looking.',
+                        'changed by looking.',
               style: AppType.body.copyWith(color: music.textSecondary),
             ),
             const SizedBox(height: AppSpace.lg),
             FilledButton(
               onPressed: hasSwept ? onAddFolder : onSweep,
-              child: Text(
-                hasSwept ? 'Choose a folder' : 'Look for my music',
-              ),
+              child: Text(hasSwept ? 'Choose a folder' : 'Look for my music'),
             ),
           ],
         ),
@@ -330,7 +328,7 @@ class _Footer extends StatelessWidget {
                   selectedPlaces.isEmpty
                       ? 'Nothing chosen yet'
                       : '${pluralize(selectedPlaces.length, 'place')} · '
-                          '${pluralize(songs, 'song')} · ${formatBytes(bytes)}',
+                            '${pluralize(songs, 'song')} · ${formatBytes(bytes)}',
                   style: AppType.metadata.copyWith(
                     color: selectedPlaces.isEmpty
                         ? music.textDisabled

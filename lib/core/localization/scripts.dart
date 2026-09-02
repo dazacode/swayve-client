@@ -58,15 +58,15 @@ class ScriptRange {
 /// correct.
 class RomanizedRun {
   const RomanizedRun(this.consumed, this.candidates)
-      : lengthensPreviousVowel = false;
+    : lengthensPreviousVowel = false;
 
   /// A character that says nothing itself and stretches the sound before it —
   /// the katakana chōonpu, ー. Its romanization depends on what has already
   /// been written, which no romanizer can see, so it is handed back as an
   /// instruction rather than as text and [transliterations] carries it out.
   const RomanizedRun.lengthenPreviousVowel(this.consumed)
-      : candidates = const <String>[],
-        lengthensPreviousVowel = true;
+    : candidates = const <String>[],
+      lengthensPreviousVowel = true;
 
   final int consumed;
 
@@ -215,8 +215,9 @@ List<String> crossJoin(
   required int cap,
 }) {
   if (options.isEmpty) return prefixes;
-  final branching =
-      prefixes.length * options.length <= cap ? options.length : 1;
+  final branching = prefixes.length * options.length <= cap
+      ? options.length
+      : 1;
   return <String>[
     for (final prefix in prefixes)
       for (var i = 0; i < branching; i++) '$prefix${options[i]}',
@@ -377,20 +378,49 @@ const KatakanaRomanizer katakanaRomanizer = KatakanaRomanizer();
 /// [HangulSyllableRomanizer.consume] would then start throwing away the
 /// spellings that matter.
 const List<List<String>> hangulLeads = <List<String>>[
-  <String>['g'], <String>['kk'], <String>['n'], <String>['d'],
-  <String>['tt'], <String>['r', 'l'], <String>['m'], <String>['b'],
-  <String>['pp'], <String>['s'], <String>['ss'], <String>[''],
-  <String>['j'], <String>['jj'], <String>['ch'], <String>['k'],
-  <String>['t'], <String>['p'], <String>['h'],
+  <String>['g'],
+  <String>['kk'],
+  <String>['n'],
+  <String>['d'],
+  <String>['tt'],
+  <String>['r', 'l'],
+  <String>['m'],
+  <String>['b'],
+  <String>['pp'],
+  <String>['s'],
+  <String>['ss'],
+  <String>[''],
+  <String>['j'],
+  <String>['jj'],
+  <String>['ch'],
+  <String>['k'],
+  <String>['t'],
+  <String>['p'],
+  <String>['h'],
 ];
 
 /// The twenty-one vowels, in Unicode's order.
 const List<List<String>> hangulVowels = <List<String>>[
-  <String>['a'], <String>['ae'], <String>['ya'], <String>['yae'],
-  <String>['eo'], <String>['e'], <String>['yeo'], <String>['ye'],
-  <String>['o'], <String>['wa'], <String>['wae'], <String>['oe'],
-  <String>['yo'], <String>['u'], <String>['wo'], <String>['we'],
-  <String>['wi'], <String>['yu'], <String>['eu'], <String>['ui'],
+  <String>['a'],
+  <String>['ae'],
+  <String>['ya'],
+  <String>['yae'],
+  <String>['eo'],
+  <String>['e'],
+  <String>['yeo'],
+  <String>['ye'],
+  <String>['o'],
+  <String>['wa'],
+  <String>['wae'],
+  <String>['oe'],
+  <String>['yo'],
+  <String>['u'],
+  <String>['wo'],
+  <String>['we'],
+  <String>['wi'],
+  <String>['yu'],
+  <String>['eu'],
+  <String>['ui'],
   <String>['i'],
 ];
 
@@ -402,13 +432,34 @@ const List<List<String>> hangulVowels = <List<String>>[
 /// romanization exists to be pronounced and typed rather than to be reversed.
 /// ㄹ again carries both, mirroring [hangulLeads].
 const List<List<String>> hangulTails = <List<String>>[
-  <String>[''], <String>['k'], <String>['kk'], <String>['ks'],
-  <String>['n'], <String>['nj'], <String>['nh'], <String>['t'],
-  <String>['l', 'r'], <String>['lg'], <String>['lm'], <String>['lb'],
-  <String>['ls'], <String>['lt'], <String>['lp'], <String>['lh'],
-  <String>['m'], <String>['p'], <String>['ps'], <String>['t'],
-  <String>['t'], <String>['ng'], <String>['t'], <String>['t'],
-  <String>['k'], <String>['t'], <String>['p'], <String>['t'],
+  <String>[''],
+  <String>['k'],
+  <String>['kk'],
+  <String>['ks'],
+  <String>['n'],
+  <String>['nj'],
+  <String>['nh'],
+  <String>['t'],
+  <String>['l', 'r'],
+  <String>['lg'],
+  <String>['lm'],
+  <String>['lb'],
+  <String>['ls'],
+  <String>['lt'],
+  <String>['lp'],
+  <String>['lh'],
+  <String>['m'],
+  <String>['p'],
+  <String>['ps'],
+  <String>['t'],
+  <String>['t'],
+  <String>['ng'],
+  <String>['t'],
+  <String>['t'],
+  <String>['k'],
+  <String>['t'],
+  <String>['p'],
+  <String>['t'],
 ];
 
 /// Hangul syllable blocks, taken apart with the arithmetic Unicode was built
@@ -472,21 +523,50 @@ const HangulSyllableRomanizer hangulRomanizer = HangulSyllableRomanizer();
 /// reason. The hard and soft signs map to the empty string, which is honest —
 /// they modify the consonant beside them and spell no sound of their own.
 const Map<String, List<String>> cyrillicTable = <String, List<String>>{
-  'а': <String>['a'], 'б': <String>['b'], 'в': <String>['v'],
-  'г': <String>['g'], 'д': <String>['d'], 'е': <String>['e'],
-  'ё': <String>['yo', 'e'], 'ж': <String>['zh'], 'з': <String>['z'],
-  'и': <String>['i'], 'й': <String>['y', 'i'], 'к': <String>['k'],
-  'л': <String>['l'], 'м': <String>['m'], 'н': <String>['n'],
-  'о': <String>['o'], 'п': <String>['p'], 'р': <String>['r'],
-  'с': <String>['s'], 'т': <String>['t'], 'у': <String>['u'],
-  'ф': <String>['f'], 'х': <String>['kh', 'h'], 'ц': <String>['ts'],
-  'ч': <String>['ch'], 'ш': <String>['sh'], 'щ': <String>['shch', 'sch'],
-  'ъ': <String>[''], 'ы': <String>['y'], 'ь': <String>[''],
-  'э': <String>['e'], 'ю': <String>['yu'], 'я': <String>['ya'],
-  'і': <String>['i'], 'ї': <String>['yi'], 'є': <String>['ye'],
-  'ґ': <String>['g'], 'ў': <String>['w', 'u'],
-  'ђ': <String>['dj'], 'ј': <String>['j'], 'љ': <String>['lj'],
-  'њ': <String>['nj'], 'ћ': <String>['c'], 'џ': <String>['dz'],
+  'а': <String>['a'],
+  'б': <String>['b'],
+  'в': <String>['v'],
+  'г': <String>['g'],
+  'д': <String>['d'],
+  'е': <String>['e'],
+  'ё': <String>['yo', 'e'],
+  'ж': <String>['zh'],
+  'з': <String>['z'],
+  'и': <String>['i'],
+  'й': <String>['y', 'i'],
+  'к': <String>['k'],
+  'л': <String>['l'],
+  'м': <String>['m'],
+  'н': <String>['n'],
+  'о': <String>['o'],
+  'п': <String>['p'],
+  'р': <String>['r'],
+  'с': <String>['s'],
+  'т': <String>['t'],
+  'у': <String>['u'],
+  'ф': <String>['f'],
+  'х': <String>['kh', 'h'],
+  'ц': <String>['ts'],
+  'ч': <String>['ch'],
+  'ш': <String>['sh'],
+  'щ': <String>['shch', 'sch'],
+  'ъ': <String>[''],
+  'ы': <String>['y'],
+  'ь': <String>[''],
+  'э': <String>['e'],
+  'ю': <String>['yu'],
+  'я': <String>['ya'],
+  'і': <String>['i'],
+  'ї': <String>['yi'],
+  'є': <String>['ye'],
+  'ґ': <String>['g'],
+  'ў': <String>['w', 'u'],
+  'ђ': <String>['dj'],
+  'ј': <String>['j'],
+  'љ': <String>['lj'],
+  'њ': <String>['nj'],
+  'ћ': <String>['c'],
+  'џ': <String>['dz'],
 };
 
 const TableRomanizer cyrillicRomanizer = TableRomanizer(
@@ -510,29 +590,59 @@ const TableRomanizer cyrillicRomanizer = TableRomanizer(
 /// before a voiced sound and *ef* before an unvoiced one, and no table can tell
 /// which without knowing the word. Both are offered rather than one guessed.
 const Map<String, List<String>> greekTable = <String, List<String>>{
-  'αι': <String>['ai', 'e'], 'ει': <String>['ei', 'i'],
-  'οι': <String>['oi', 'i'], 'ου': <String>['ou', 'u'],
-  'αυ': <String>['av', 'af'], 'ευ': <String>['ev', 'ef'],
+  'αι': <String>['ai', 'e'],
+  'ει': <String>['ei', 'i'],
+  'οι': <String>['oi', 'i'],
+  'ου': <String>['ou', 'u'],
+  'αυ': <String>['av', 'af'],
+  'ευ': <String>['ev', 'ef'],
   'ηυ': <String>['iv', 'if'],
-  'γγ': <String>['ng'], 'γκ': <String>['gk', 'g'],
-  'γξ': <String>['nx'], 'γχ': <String>['nch'],
-  'μπ': <String>['b', 'mp'], 'ντ': <String>['d', 'nt'],
-  'τσ': <String>['ts'], 'τζ': <String>['tz'],
+  'γγ': <String>['ng'],
+  'γκ': <String>['gk', 'g'],
+  'γξ': <String>['nx'],
+  'γχ': <String>['nch'],
+  'μπ': <String>['b', 'mp'],
+  'ντ': <String>['d', 'nt'],
+  'τσ': <String>['ts'],
+  'τζ': <String>['tz'],
 
-  'α': <String>['a'], 'β': <String>['v', 'b'], 'γ': <String>['g'],
-  'δ': <String>['d'], 'ε': <String>['e'], 'ζ': <String>['z'],
-  'η': <String>['i', 'e'], 'θ': <String>['th'], 'ι': <String>['i'],
-  'κ': <String>['k'], 'λ': <String>['l'], 'μ': <String>['m'],
-  'ν': <String>['n'], 'ξ': <String>['x'], 'ο': <String>['o'],
-  'π': <String>['p'], 'ρ': <String>['r'], 'σ': <String>['s'],
-  'ς': <String>['s'], 'τ': <String>['t'], 'υ': <String>['y', 'u'],
-  'φ': <String>['f', 'ph'], 'χ': <String>['ch', 'kh'], 'ψ': <String>['ps'],
+  'α': <String>['a'],
+  'β': <String>['v', 'b'],
+  'γ': <String>['g'],
+  'δ': <String>['d'],
+  'ε': <String>['e'],
+  'ζ': <String>['z'],
+  'η': <String>['i', 'e'],
+  'θ': <String>['th'],
+  'ι': <String>['i'],
+  'κ': <String>['k'],
+  'λ': <String>['l'],
+  'μ': <String>['m'],
+  'ν': <String>['n'],
+  'ξ': <String>['x'],
+  'ο': <String>['o'],
+  'π': <String>['p'],
+  'ρ': <String>['r'],
+  'σ': <String>['s'],
+  'ς': <String>['s'],
+  'τ': <String>['t'],
+  'υ': <String>['y', 'u'],
+  'φ': <String>['f', 'ph'],
+  'χ': <String>['ch', 'kh'],
+  'ψ': <String>['ps'],
   'ω': <String>['o'],
 
-  'ά': <String>['a'], 'έ': <String>['e'], 'ή': <String>['i'],
-  'ί': <String>['i'], 'ό': <String>['o'], 'ύ': <String>['y'],
-  'ώ': <String>['o'], 'ϊ': <String>['i'], 'ϋ': <String>['y'],
-  'ΐ': <String>['i'], 'ΰ': <String>['y'],
+  'ά': <String>['a'],
+  'έ': <String>['e'],
+  'ή': <String>['i'],
+  'ί': <String>['i'],
+  'ό': <String>['o'],
+  'ύ': <String>['y'],
+  'ώ': <String>['o'],
+  'ϊ': <String>['i'],
+  'ϋ': <String>['y'],
+  'ΐ': <String>['i'],
+  'ΰ': <String>['y'],
 };
 
 const TableRomanizer greekRomanizer = TableRomanizer(

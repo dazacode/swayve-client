@@ -122,13 +122,15 @@ class MusicFinder {
 
         if (message is _Update) {
           if (!controller.isClosed) {
-            controller.add(FindProgress(
-              currentPath: message.currentPath,
-              filesSoFar: message.filesSoFar,
-              places: message.places,
-              looseSongs: message.looseSongs,
-              done: message.done,
-            ));
+            controller.add(
+              FindProgress(
+                currentPath: message.currentPath,
+                filesSoFar: message.filesSoFar,
+                places: message.places,
+                looseSongs: message.looseSongs,
+                done: message.done,
+              ),
+            );
           }
           if (message.done) {
             shutDown();
@@ -163,8 +165,7 @@ class MusicFinder {
             roots: roots,
             skipPaths: _lowercased({...skipPaths, ..._appStorageRoot()}),
             rootPaths: _lowercased(roots.map((root) => root.path)),
-            sandboxPath:
-                sandboxPath == null ? null : p.normalize(sandboxPath),
+            sandboxPath: sandboxPath == null ? null : p.normalize(sandboxPath),
             maxDepth: maxDepth,
             minFilesPerPlace: minFilesPerPlace,
             maxPlaces: maxPlaces,
@@ -238,19 +239,24 @@ class MusicFinder {
         // `add` above will drop it for that reason. It stays in the list for
         // the machines where Music has been redirected somewhere iTunes did
         // not follow, which is the only case where it is the sole way in.
-        add(p.join(home, 'Music', 'iTunes', 'iTunes Media'),
-            MusicPlaceKind.known);
+        add(
+          p.join(home, 'Music', 'iTunes', 'iTunes Media'),
+          MusicPlaceKind.known,
+        );
       }
 
       // Both spellings: `OneDrive` is what a signed-in machine sets, and
       // `OneDriveConsumer` is what a machine with both a personal and a work
       // account sets for the personal one — which is the one with the music.
-      final oneDrive = Platform.environment['OneDrive'] ??
+      final oneDrive =
+          Platform.environment['OneDrive'] ??
           Platform.environment['OneDriveConsumer'];
       if (oneDrive != null) {
         add(p.join(oneDrive, 'Music'), MusicPlaceKind.known);
-        add(p.join(oneDrive, 'Music', 'iTunes', 'iTunes Media'),
-            MusicPlaceKind.known);
+        add(
+          p.join(oneDrive, 'Music', 'iTunes', 'iTunes Media'),
+          MusicPlaceKind.known,
+        );
       }
     }
 
@@ -260,11 +266,16 @@ class MusicFinder {
       // that still has a card reader or an optical drive mapped there whether
       // they exist can spin the hardware up and stall for seconds on a
       // question whose answer is no.
-      for (var letter = 'C'.codeUnitAt(0);
-          letter <= 'Z'.codeUnitAt(0);
-          letter++) {
-        add('${String.fromCharCode(letter)}:${p.separator}',
-            MusicPlaceKind.swept, isVolume: true);
+      for (
+        var letter = 'C'.codeUnitAt(0);
+        letter <= 'Z'.codeUnitAt(0);
+        letter++
+      ) {
+        add(
+          '${String.fromCharCode(letter)}:${p.separator}',
+          MusicPlaceKind.swept,
+          isVolume: true,
+        );
       }
     }
 
@@ -499,7 +510,8 @@ class _Sweeper {
       } else {
         stack.removeLast();
         final node = frame.finish(
-          retainChildren: frame.depth == 0 ||
+          retainChildren:
+              frame.depth == 0 ||
               _containers.contains(frame.path.toLowerCase()),
         );
         if (stack.isEmpty) return node;
@@ -696,7 +708,8 @@ class _Sweeper {
   /// your collection" that a walk without tags can know. A known folder wins a
   /// tie, since it is the one the person can be expected to recognise.
   List<MusicPlace> _visiblePlaces() {
-    final ordered = [..._found]..sort((a, b) {
+    final ordered = [..._found]
+      ..sort((a, b) {
         final byCount = b.fileCount.compareTo(a.fileCount);
         if (byCount != 0) return byCount;
         if (a.kind != b.kind) {
@@ -712,13 +725,15 @@ class _Sweeper {
     final now = DateTime.now().millisecondsSinceEpoch;
     if (!force && !done && now - _lastSentMs < _minSendGapMs) return;
     _lastSentMs = now;
-    request.sendPort.send(_Update(
-      currentPath: currentPath,
-      filesSoFar: _filesSoFar,
-      places: _visiblePlaces(),
-      looseSongs: Map.of(_loose),
-      done: done,
-    ));
+    request.sendPort.send(
+      _Update(
+        currentPath: currentPath,
+        filesSoFar: _filesSoFar,
+        places: _visiblePlaces(),
+        looseSongs: Map.of(_loose),
+        done: done,
+      ),
+    );
   }
 }
 
@@ -830,5 +845,6 @@ bool _covers(String ancestor, String candidate) =>
 /// feature only exists; a case-sensitive filesystem would occasionally fail to
 /// prune something it should have, which costs a duplicate row and never a
 /// wrong count.
-Set<String> _lowercased(Iterable<String> paths) =>
-    {for (final path in paths) p.normalize(path).toLowerCase()};
+Set<String> _lowercased(Iterable<String> paths) => {
+  for (final path in paths) p.normalize(path).toLowerCase(),
+};

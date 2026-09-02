@@ -71,13 +71,15 @@ class _LyricsLookupSectionState extends State<_LyricsLookupSection> {
       rows: [
         SettingsSwitchRow(
           title: 'Genius annotations',
-          subtitle: 'Sends a title and artist to Genius to verify the song '
+          subtitle:
+              'Sends a title and artist to Genius to verify the song '
               'and fetch what people have written about specific lines. '
               'Needs the token below as well. The lyric text itself comes '
               'from LRCLIB and needs neither this switch nor a token.',
           value: db.getBoolSetting(SettingKeys.lyricsLookup),
-          onChanged: (value) =>
-              setState(() => db.setBoolSetting(SettingKeys.lyricsLookup, value)),
+          onChanged: (value) => setState(
+            () => db.setBoolSetting(SettingKeys.lyricsLookup, value),
+          ),
         ),
       ],
       footer: const SettingsNote(
@@ -102,8 +104,9 @@ class _GeniusTokenSection extends StatefulWidget {
 
 class _GeniusTokenSectionState extends State<_GeniusTokenSection> {
   late final AppDatabase _db = context.read<AppDatabase>();
-  late final TextEditingController _controller =
-      TextEditingController(text: _db.getSetting(SettingKeys.geniusApiToken) ?? '');
+  late final TextEditingController _controller = TextEditingController(
+    text: _db.getSetting(SettingKeys.geniusApiToken) ?? '',
+  );
 
   @override
   void dispose() {
@@ -173,7 +176,8 @@ class _LyricsTranslationSection extends StatefulWidget {
   const _LyricsTranslationSection();
 
   @override
-  State<_LyricsTranslationSection> createState() => _LyricsTranslationSectionState();
+  State<_LyricsTranslationSection> createState() =>
+      _LyricsTranslationSectionState();
 }
 
 class _LyricsTranslationSectionState extends State<_LyricsTranslationSection> {
@@ -186,14 +190,16 @@ class _LyricsTranslationSectionState extends State<_LyricsTranslationSection> {
       rows: [
         SettingsSwitchRow(
           title: 'Translate lyrics',
-          subtitle: 'Shows an English line under each lyric, sent to a '
+          subtitle:
+              'Shows an English line under each lyric, sent to a '
               'translation service run by someone else.',
           value: db.getBoolSetting(SettingKeys.translateLyrics),
           onChanged: _setTranslateLyrics,
         ),
         SettingsSwitchRow(
           title: 'Show pronunciation',
-          subtitle: 'A romanized line under lyrics written in another '
+          subtitle:
+              'A romanized line under lyrics written in another '
               'script. Computed on this device — nothing is sent anywhere.',
           value: db.getBoolSetting(SettingKeys.lyricsPronunciation),
           onChanged: (value) => setState(
@@ -227,7 +233,8 @@ class _LyricsTranslationSectionState extends State<_LyricsTranslationSection> {
         // The same facts `TranslatableText._tap` states, in the same order —
         // this is the same underlying switch, and it should read the same
         // wherever it is turned on.
-        message: 'Song and artist names are sent to ${service.sourceName}, a '
+        message:
+            'Song and artist names are sent to ${service.sourceName}, a '
             'translation service run by someone else, so they can be '
             'translated. Your audio is not sent, and nothing about what you '
             'have played is sent. The original titles are kept, and you can '
@@ -243,7 +250,8 @@ class _LyricsTranslationSectionState extends State<_LyricsTranslationSection> {
     final agreedToLyrics = await showAdaptiveConfirm(
       context,
       title: 'Translate lyrics?',
-      message: 'Whole lyric lines — not just a title — are sent to '
+      message:
+          'Whole lyric lines — not just a title — are sent to '
           '${service.sourceName} so an English line can be shown '
           'underneath each one. You can turn this off again at any time.',
       confirmLabel: 'Turn on',

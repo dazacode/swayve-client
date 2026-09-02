@@ -8,7 +8,8 @@ import 'package:music_sync/core/services/library_store.dart';
 /// The rest of the library as a metadata source: a bootleg somebody already
 /// retagged, sitting a few rows away from the one being fixed now.
 void main() {
-  Track song(String id, {required String title, required String artist}) => Track(
+  Track song(String id, {required String title, required String artist}) =>
+      Track(
         id: id,
         hash: 'hash-$id',
         title: title,
@@ -29,7 +30,11 @@ void main() {
   setUp(() {
     db = AppDatabase.openInMemory();
     db.upsertTracks([
-      song('a', title: 'Bloom (Extended Intro Mix)', artist: 'Sultan + Shepard'),
+      song(
+        'a',
+        title: 'Bloom (Extended Intro Mix)',
+        artist: 'Sultan + Shepard',
+      ),
       song('b', title: 'Unrelated Song', artist: 'Somebody Else'),
     ]);
     library = LibraryStore(db)..reload();
@@ -39,10 +44,12 @@ void main() {
 
   test('finds a matching track already in the library', () async {
     final source = LocalLibrarySource(library);
-    final results = await source.search(const MetadataQuery(
-      title: 'Bloom (Extended Intro Mix)',
-      artists: ['Sultan + Shepard'],
-    ));
+    final results = await source.search(
+      const MetadataQuery(
+        title: 'Bloom (Extended Intro Mix)',
+        artists: ['Sultan + Shepard'],
+      ),
+    );
 
     expect(results, isNotEmpty);
     expect(results.first.title, 'Bloom (Extended Intro Mix)');
@@ -50,10 +57,12 @@ void main() {
 
   test('excludes the track being looked up from its own results', () async {
     final source = LocalLibrarySource(library, excludeTrackId: 'a');
-    final results = await source.search(const MetadataQuery(
-      title: 'Bloom (Extended Intro Mix)',
-      artists: ['Sultan + Shepard'],
-    ));
+    final results = await source.search(
+      const MetadataQuery(
+        title: 'Bloom (Extended Intro Mix)',
+        artists: ['Sultan + Shepard'],
+      ),
+    );
 
     expect(results.any((c) => c.providerItemId == 'a'), isFalse);
   });

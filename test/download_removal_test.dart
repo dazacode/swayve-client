@@ -71,17 +71,29 @@ void main() {
     db = AppDatabase.open(paths.databaseFile);
 
     db.upsertTracks([
-      song('here', title: 'Held Here', origin: 'studio', localPath: '/p/a.flac'),
-      song('also', title: 'Also Held', origin: 'studio', localPath: '/p/b.flac'),
+      song(
+        'here',
+        title: 'Held Here',
+        origin: 'studio',
+        localPath: '/p/a.flac',
+      ),
+      song(
+        'also',
+        title: 'Also Held',
+        origin: 'studio',
+        localPath: '/p/b.flac',
+      ),
       song('orphan', title: 'From Nowhere', localPath: '/p/c.flac'),
       song('remote', title: 'Not Downloaded', origin: 'studio'),
     ]);
-    db.upsertDevice(PairedDevice(
-      id: 'studio',
-      name: 'Studio PC',
-      token: 'token',
-      pairedAt: DateTime(2026),
-    ));
+    db.upsertDevice(
+      PairedDevice(
+        id: 'studio',
+        name: 'Studio PC',
+        token: 'token',
+        pairedAt: DateTime(2026),
+      ),
+    );
 
     library = LibraryStore(db);
     mobile = MobileController(
@@ -158,10 +170,7 @@ void main() {
     test('asking this phone for its downloads answers with all of them', () {
       // `thisDeviceId` is the one library whose downloads are everything on
       // the phone, whichever machine each song originally came from.
-      expect(
-        mobile.downloadsFrom(MusicLibrary.thisDeviceId).length,
-        3,
-      );
+      expect(mobile.downloadsFrom(MusicLibrary.thisDeviceId).length, 3);
     });
   });
 
@@ -194,8 +203,11 @@ void main() {
       final standing = mobile.standingFor(library.trackById('here')!);
       expect(standing.isPlayable, isFalse);
       expect(standing.label, 'Offline');
-      expect(standing.deviceName, 'Studio PC',
-          reason: 'it still names the library to go back to');
+      expect(
+        standing.deviceName,
+        'Studio PC',
+        reason: 'it still names the library to go back to',
+      );
     });
   });
 }

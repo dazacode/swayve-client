@@ -599,11 +599,7 @@ class _TabBar extends StatelessWidget {
     // frosted-blur-vs-opaque split — lives in `GlassSurface` now, shared with
     // whatever else in the product wants the same treatment. `nav` keeps this
     // bar's own numbers unchanged.
-    return GlassSurface(
-      tier: GlassTier.nav,
-      border: true,
-      child: row,
-    );
+    return GlassSurface(tier: GlassTier.nav, border: true, child: row);
   }
 }
 

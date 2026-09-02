@@ -70,9 +70,9 @@ class SearchCoordinator extends ChangeNotifier {
     required LibraryStore library,
     PluginSearchGateway? plugins,
     String? Function(Track track)? attributeUnstamped,
-  })  : _library = library,
-        _plugins = plugins,
-        _unstamped = attributeUnstamped;
+  }) : _library = library,
+       _plugins = plugins,
+       _unstamped = attributeUnstamped;
 
   final LibraryStore _library;
   final PluginSearchGateway? _plugins;
@@ -192,8 +192,7 @@ class SearchCoordinator extends ChangeNotifier {
       LinkState.connected => SourceAvailability.ready,
       LinkState.searching || LinkState.offline => SourceAvailability.asleep,
       LinkState.incompatible ||
-      LinkState.unpaired =>
-        SourceAvailability.needsAttention,
+      LinkState.unpaired => SourceAvailability.needsAttention,
     };
   }
 
@@ -367,10 +366,16 @@ class SearchCoordinator extends ChangeNotifier {
         wanted.isEmpty || wanted.contains(type);
 
     final songs = wants(SearchContentType.songs)
-        ? [for (final r in resolved) if (!r.best.isVideo) r]
+        ? [
+            for (final r in resolved)
+              if (!r.best.isVideo) r,
+          ]
         : const <ResolvedTrack>[];
     final videos = wants(SearchContentType.videos)
-        ? [for (final r in resolved) if (r.best.isVideo) r]
+        ? [
+            for (final r in resolved)
+              if (r.best.isVideo) r,
+          ]
         : const <ResolvedTrack>[];
 
     return UnifiedSearchResults(
@@ -452,27 +457,27 @@ class SearchCoordinator extends ChangeNotifier {
     return switch (sort) {
       SearchSort.relevance => byScore,
       SearchSort.title => (a, b) {
-          final by = a.best.title.toLowerCase().compareTo(
-                b.best.title.toLowerCase(),
-              );
-          return by != 0 ? by : byScore(a, b);
-        },
+        final by = a.best.title.toLowerCase().compareTo(
+          b.best.title.toLowerCase(),
+        );
+        return by != 0 ? by : byScore(a, b);
+      },
       SearchSort.artist => (a, b) {
-          final by = a.best.artist.toLowerCase().compareTo(
-                b.best.artist.toLowerCase(),
-              );
-          return by != 0 ? by : byScore(a, b);
-        },
+        final by = a.best.artist.toLowerCase().compareTo(
+          b.best.artist.toLowerCase(),
+        );
+        return by != 0 ? by : byScore(a, b);
+      },
       SearchSort.album => (a, b) {
-          final by = a.best.album.toLowerCase().compareTo(
-                b.best.album.toLowerCase(),
-              );
-          return by != 0 ? by : byScore(a, b);
-        },
+        final by = a.best.album.toLowerCase().compareTo(
+          b.best.album.toLowerCase(),
+        );
+        return by != 0 ? by : byScore(a, b);
+      },
       SearchSort.duration => (a, b) {
-          final by = a.best.duration.compareTo(b.best.duration);
-          return by != 0 ? by : byScore(a, b);
-        },
+        final by = a.best.duration.compareTo(b.best.duration);
+        return by != 0 ? by : byScore(a, b);
+      },
     };
   }
 

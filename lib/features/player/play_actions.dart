@@ -127,9 +127,7 @@ Future<void> playAndShow(
     // The player screen carries this one itself when it is open, so this is
     // for the desktop and for a phone that stayed on the list.
     final failure = player.lastError;
-    if (failure != null &&
-        context.mounted &&
-        !AppNavigator.isNowPlayingOpen) {
+    if (failure != null && context.mounted && !AppNavigator.isNowPlayingOpen) {
       showAppMessage(context, failure, isError: true);
     }
   } finally {
@@ -142,5 +140,4 @@ Future<void> playTrackAndShow(
   BuildContext context,
   Track track, {
   String? queueTitle,
-}) =>
-    playAndShow(context, [track], queueTitle: queueTitle);
+}) => playAndShow(context, [track], queueTitle: queueTitle);

@@ -149,8 +149,11 @@ void main() {
     );
 
     expect(variant, isNotNull);
-    expect(variant!.profileId, SyncProfile.original.id,
-        reason: 'the request was answered, just not with a conversion');
+    expect(
+      variant!.profileId,
+      SyncProfile.original.id,
+      reason: 'the request was answered, just not with a conversion',
+    );
     expect(variant.converted, isFalse);
     expect(variant.hash, sourceTrack.hash);
     expect(variant.size, flacBytes.length);
@@ -211,9 +214,9 @@ void main() {
   test('bytes that do not match the advertised hash are thrown away', () async {
     // The source changes underneath the index — an edited tag, a re-rip —
     // so what the server sends no longer hashes to what the row claims.
-    File(sourceTrack.sourcePath!).writeAsBytesSync(
-      List<int>.filled(flacBytes.length, 9),
-    );
+    File(
+      sourceTrack.sourcePath!,
+    ).writeAsBytesSync(List<int>.filled(flacBytes.length, 9));
 
     final result = await engine.download(
       client: client,
@@ -228,36 +231,41 @@ void main() {
     phoneLibrary.reload();
     final stored = phoneLibrary.trackById(sourceTrack.id)!;
     expect(stored.syncState, SyncState.failed);
-    expect(stored.localPath, isNull,
-        reason: 'a file that failed its checksum must not be playable');
-  });
-
-  test('a missing source is reported as missing, not as a conversion fault',
-      () async {
-    File(sourceTrack.sourcePath!).deleteSync();
-
     expect(
-      () => client.variant(
-        trackId: sourceTrack.id,
-        profile: SyncProfile.balanced,
-      ),
-      returnsNormally,
-    );
-
-    final target = File(p.join(sandbox.path, 'gone.bin'));
-    await expectLater(
-      client.downloadAudio(
-        trackId: sourceTrack.id,
-        target: target,
-        profile: SyncProfile.balanced,
-      ),
-      throwsA(
-        isA<LibraryClientException>().having(
-          (e) => e.kind,
-          'kind',
-          ClientErrorKind.missing,
-        ),
-      ),
+      stored.localPath,
+      isNull,
+      reason: 'a file that failed its checksum must not be playable',
     );
   });
+
+  test(
+    'a missing source is reported as missing, not as a conversion fault',
+    () async {
+      File(sourceTrack.sourcePath!).deleteSync();
+
+      expect(
+        () => client.variant(
+          trackId: sourceTrack.id,
+          profile: SyncProfile.balanced,
+        ),
+        returnsNormally,
+      );
+
+      final target = File(p.join(sandbox.path, 'gone.bin'));
+      await expectLater(
+        client.downloadAudio(
+          trackId: sourceTrack.id,
+          target: target,
+          profile: SyncProfile.balanced,
+        ),
+        throwsA(
+          isA<LibraryClientException>().having(
+            (e) => e.kind,
+            'kind',
+            ClientErrorKind.missing,
+          ),
+        ),
+      );
+    },
+  );
 }

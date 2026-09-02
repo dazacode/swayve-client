@@ -54,13 +54,13 @@ void main() {
   }
 
   MusicPlace placeOf(Directory directory) => MusicPlace(
-        path: directory.path,
-        // Deliberately wrong. The service re-enumerates rather than trusting
-        // what the sweep counted, and this is what proves it.
-        fileCount: 999,
-        totalBytes: 999,
-        kind: MusicPlaceKind.chosen,
-      );
+    path: directory.path,
+    // Deliberately wrong. The service re-enumerates rather than trusting
+    // what the sweep counted, and this is what proves it.
+    fileCount: 999,
+    totalBytes: 999,
+    kind: MusicPlaceKind.chosen,
+  );
 
   List<File> audioIn(Directory directory) => directory
       .listSync(recursive: true)
@@ -75,30 +75,30 @@ void main() {
       .toList();
 
   group('planning', () {
-    test('counts what is really there, not what the sweep remembered',
-        () async {
-      song(p.join('Radiohead', 'Kid A', '01 Everything.mp3'), 'one');
-      song(p.join('Radiohead', 'Kid A', '02 The National.mp3'), 'two');
-      song(p.join('Radiohead', 'Kid A', 'cover.jpg'), 'not music');
+    test(
+      'counts what is really there, not what the sweep remembered',
+      () async {
+        song(p.join('Radiohead', 'Kid A', '01 Everything.mp3'), 'one');
+        song(p.join('Radiohead', 'Kid A', '02 The National.mp3'), 'two');
+        song(p.join('Radiohead', 'Kid A', 'cover.jpg'), 'not music');
 
-      final plan = await service.plan(
-        [placeOf(music)],
-        sandboxPath: sandbox.path,
-      );
+        final plan = await service.plan([
+          placeOf(music),
+        ], sandboxPath: sandbox.path);
 
-      expect(plan.files, 2);
-      expect(plan.bytes, 6);
-      expect(plan.knownFiles, 0);
-      expect(plan.places.single.files, 2);
-    });
+        expect(plan.files, 2);
+        expect(plan.bytes, 6);
+        expect(plan.knownFiles, 0);
+        expect(plan.places.single.files, 2);
+      },
+    );
 
     test('says whether a move would be a rename or a transfer', () async {
       song('a.mp3', 'a');
 
-      final plan = await service.plan(
-        [placeOf(music)],
-        sandboxPath: sandbox.path,
-      );
+      final plan = await service.plan([
+        placeOf(music),
+      ], sandboxPath: sandbox.path);
 
       // Same temp directory, so same drive: the whole point of the consent
       // screen is that this case costs nothing to move and everything to copy.
@@ -123,10 +123,9 @@ void main() {
         outcome: IntakeOutcome.duplicate,
       );
 
-      final plan = await service.plan(
-        [placeOf(music)],
-        sandboxPath: sandbox.path,
-      );
+      final plan = await service.plan([
+        placeOf(music),
+      ], sandboxPath: sandbox.path);
 
       expect(plan.files, 1);
       expect(plan.knownFiles, 1);
@@ -137,10 +136,9 @@ void main() {
       final inside = Directory(p.join(sandbox.path, 'Ripped'))..createSync();
       File(p.join(inside.path, 'a.mp3')).writeAsBytesSync(utf8.encode('a'));
 
-      final plan = await service.plan(
-        [placeOf(inside)],
-        sandboxPath: sandbox.path,
-      );
+      final plan = await service.plan([
+        placeOf(inside),
+      ], sandboxPath: sandbox.path);
 
       expect(plan.files, 0);
       expect(plan.places.single.insideSandbox, isTrue);
@@ -149,10 +147,9 @@ void main() {
 
     test('free space is reported when the system will say', () async {
       song('a.mp3', 'a');
-      final plan = await service.plan(
-        [placeOf(music)],
-        sandboxPath: sandbox.path,
-      );
+      final plan = await service.plan([
+        placeOf(music),
+      ], sandboxPath: sandbox.path);
 
       // Writable is established by writing, so it is never in doubt.
       expect(plan.sandboxWritable, isTrue);
@@ -238,8 +235,10 @@ void main() {
       );
 
       expect(batch!.doneFiles, 1);
-      expect(audioIn(sandbox).single.readAsStringSync(),
-          'pretend this is forty megabytes');
+      expect(
+        audioIn(sandbox).single.readAsStringSync(),
+        'pretend this is forty megabytes',
+      );
     });
 
     test('progress is measured in bytes, not in files', () async {
@@ -313,8 +312,9 @@ void main() {
 
       final takes = [(first, 'take one'), (second, 'take 2')];
       for (final (place, content) in takes) {
-        final file =
-            File(p.join(place.path, 'Nina Simone', 'Live', '01 Wild.mp3'));
+        final file = File(
+          p.join(place.path, 'Nina Simone', 'Live', '01 Wild.mp3'),
+        );
         file.parent.createSync(recursive: true);
         file.writeAsBytesSync(utf8.encode(content));
       }
@@ -339,8 +339,8 @@ void main() {
         ..alwaysTransferBytes = true
         // What a failing disk or a full volume looks like from here: the bytes
         // are down, and they are not the right bytes.
-        ..afterCopy =
-            (landed) => landed.writeAsBytesSync(utf8.encode('the wh'));
+        ..afterCopy = (landed) =>
+            landed.writeAsBytesSync(utf8.encode('the wh'));
 
       final batch = await service.start(
         places: [placeOf(music)],
@@ -416,8 +416,10 @@ void main() {
 
       expect(batch!.doneFiles, 1);
       expect(original.existsSync(), isFalse);
-      expect(audioIn(sandbox).single.readAsStringSync(),
-          'across a drive boundary');
+      expect(
+        audioIn(sandbox).single.readAsStringSync(),
+        'across a drive boundary',
+      );
       expect(partialsIn(sandbox), isEmpty);
     });
 
@@ -491,10 +493,9 @@ void main() {
       // What a crash between the rename and the row update leaves behind: the
       // file is in the sandbox, the row still says pending, and nothing on
       // disk connects the two.
-      final alreadyLanded =
-          File(p.join(sandbox.path, 'Unknown Artist', 'Unknown Album',
-              'first.mp3'))
-            ..parent.createSync(recursive: true);
+      final alreadyLanded = File(
+        p.join(sandbox.path, 'Unknown Artist', 'Unknown Album', 'first.mp3'),
+      )..parent.createSync(recursive: true);
       first.renameSync(alreadyLanded.path);
 
       await service.resume('interrupted', sandboxPath: sandbox.path);
@@ -514,37 +515,40 @@ void main() {
       expect(vanished.detail, contains('interrupted run'));
     });
 
-    test('a claimed move that finished is settled, not attempted again',
-        () async {
-      final only = song('only.mp3', 'a whole song');
-      final hash = await hashFile(only);
+    test(
+      'a claimed move that finished is settled, not attempted again',
+      () async {
+        final only = song('only.mp3', 'a whole song');
+        final hash = await hashFile(only);
 
-      db.beginIntake(
-        batch: 'interrupted',
-        mode: IntakeMode.move,
-        roots: [music.path],
-        files: [(path: only.path, size: only.lengthSync())],
-      );
-      final row = db.pendingIntakeFiles('interrupted').single;
+        db.beginIntake(
+          batch: 'interrupted',
+          mode: IntakeMode.move,
+          roots: [music.path],
+          files: [(path: only.path, size: only.lengthSync())],
+        );
+        final row = db.pendingIntakeFiles('interrupted').single;
 
-      // Exactly what a run does before it touches anything, and then the
-      // rename itself — with the machine dying in the gap before the settle.
-      final dest = File(p.join(sandbox.path, 'A Band', 'A Record', '01 A.mp3'))
-        ..parent.createSync(recursive: true);
-      db.claimIntakeFile(row.id, destPath: dest.path, hash: hash);
-      only.renameSync(dest.path);
+        // Exactly what a run does before it touches anything, and then the
+        // rename itself — with the machine dying in the gap before the settle.
+        final dest = File(
+          p.join(sandbox.path, 'A Band', 'A Record', '01 A.mp3'),
+        )..parent.createSync(recursive: true);
+        db.claimIntakeFile(row.id, destPath: dest.path, hash: hash);
+        only.renameSync(dest.path);
 
-      await service.resume('interrupted', sandboxPath: sandbox.path);
+        await service.resume('interrupted', sandboxPath: sandbox.path);
 
-      final settled = db.intakeFiles('interrupted').single;
-      expect(settled.outcome, IntakeOutcome.done);
-      expect(settled.destPath, dest.path);
-      expect(settled.hash, hash);
+        final settled = db.intakeFiles('interrupted').single;
+        expect(settled.outcome, IntakeOutcome.done);
+        expect(settled.destPath, dest.path);
+        expect(settled.hash, hash);
 
-      expect(dest.readAsStringSync(), 'a whole song');
-      expect(audioIn(sandbox), hasLength(1));
-      expect(db.intakeBatch('interrupted')!.canUndo, isTrue);
-    });
+        expect(dest.readAsStringSync(), 'a whole song');
+        expect(audioIn(sandbox), hasLength(1));
+        expect(db.intakeBatch('interrupted')!.canUndo, isTrue);
+      },
+    );
 
     test('a claimed move that did not finish is a provable failure', () async {
       final only = song('only.mp3', 'a whole song');
@@ -706,8 +710,10 @@ void main() {
       );
       await service.undo(batch!.id);
 
-      expect(Directory(p.join(sandbox.path, 'Portishead')).existsSync(),
-          isFalse);
+      expect(
+        Directory(p.join(sandbox.path, 'Portishead')).existsSync(),
+        isFalse,
+      );
       expect(sandbox.existsSync(), isTrue);
     });
 
@@ -720,10 +726,7 @@ void main() {
       );
 
       expect(batch!.canUndo, isFalse);
-      expect(
-        () => service.undo(batch.id),
-        throwsA(isA<IntakeException>()),
-      );
+      expect(() => service.undo(batch.id), throwsA(isA<IntakeException>()));
       expect(audioIn(sandbox), hasLength(1));
     });
 
@@ -746,23 +749,32 @@ void main() {
   });
 
   group('names Windows will keep', () {
-    String under(String artist, String album, String title,
-            {int? track, int? disc, String extension = '.mp3'}) =>
-        vaultPath(
-          sandboxPath: r'C:\Library',
-          artist: artist,
-          album: album,
-          title: title,
-          trackNumber: track,
-          discNumber: disc,
-          extension: extension,
-        );
+    String under(
+      String artist,
+      String album,
+      String title, {
+      int? track,
+      int? disc,
+      String extension = '.mp3',
+    }) => vaultPath(
+      sandboxPath: r'C:\Library',
+      artist: artist,
+      album: album,
+      title: title,
+      trackNumber: track,
+      discNumber: disc,
+      extension: extension,
+    );
 
     test('the ordinary case is the obvious one', () {
       expect(
         under('Aphex Twin', 'Selected Ambient Works', 'Xtal', track: 1),
-        p.join(r'C:\Library', 'Aphex Twin', 'Selected Ambient Works',
-            '01 Xtal.mp3'),
+        p.join(
+          r'C:\Library',
+          'Aphex Twin',
+          'Selected Ambient Works',
+          '01 Xtal.mp3',
+        ),
       );
     });
 
@@ -778,8 +790,12 @@ void main() {
     });
 
     test('no illegal character survives', () {
-      final path = under('AC/DC', 'Live: 1980?', 'Who Made Who <demo>|',
-          track: 3);
+      final path = under(
+        'AC/DC',
+        'Live: 1980?',
+        'Who Made Who <demo>|',
+        track: 3,
+      );
       final relative = p.relative(path, from: r'C:\Library');
 
       expect(relative, isNot(contains(':')));
@@ -800,28 +816,45 @@ void main() {
     test('device names are escaped, stem and all', () {
       expect(p.basename(under('A', 'B', 'NUL')), 'NUL_.mp3');
       expect(p.basename(under('A', 'B', 'con.live')), 'con_.live.mp3');
-      expect(p.split(p.relative(under('PRN', 'COM1', 'x'),
-              from: r'C:\Library'))
-          .take(2),
-          ['PRN_', 'COM1_']);
+      expect(
+        p
+            .split(p.relative(under('PRN', 'COM1', 'x'), from: r'C:\Library'))
+            .take(2),
+        ['PRN_', 'COM1_'],
+      );
       expect(p.basename(under('A', 'B', 'nothing')), 'nothing.mp3');
     });
 
-    test('trailing dots and spaces are removed, because Windows removes them',
-        () {
-      // `Album.` and `Album ` are both stored as `Album`, so two folders that
-      // were meant to be different silently become one.
-      expect(p.split(p.relative(under('Artist ', 'Album.', 'x'),
-          from: r'C:\Library')).take(2), ['Artist', 'Album']);
-      expect(p.basename(under('A', 'B', 'Fade Out...')), 'Fade Out.mp3');
-    });
+    test(
+      'trailing dots and spaces are removed, because Windows removes them',
+      () {
+        // `Album.` and `Album ` are both stored as `Album`, so two folders that
+        // were meant to be different silently become one.
+        expect(
+          p
+              .split(
+                p.relative(
+                  under('Artist ', 'Album.', 'x'),
+                  from: r'C:\Library',
+                ),
+              )
+              .take(2),
+          ['Artist', 'Album'],
+        );
+        expect(p.basename(under('A', 'B', 'Fade Out...')), 'Fade Out.mp3');
+      },
+    );
 
     test('an empty tag becomes a name people can find again', () {
       final path = under('', '   ', '');
       expect(
         path,
-        p.join(r'C:\Library', unknownArtist, unknownAlbum,
-            '$untitledTrack.mp3'),
+        p.join(
+          r'C:\Library',
+          unknownArtist,
+          unknownAlbum,
+          '$untitledTrack.mp3',
+        ),
       );
     });
 

@@ -148,7 +148,7 @@ class OnDeviceScreen extends StatelessWidget {
         subtitle: tracks.isEmpty
             ? null
             : '${pluralize(tracks.length, 'song')} · '
-                '${formatBytes(library.storageUsedBytes)}',
+                  '${formatBytes(library.storageUsedBytes)}',
         leading: AppIconButton(
           icon: AppIcons.back,
           onPressed: () => Navigator.of(context).maybePop(),
@@ -197,7 +197,8 @@ class OnDeviceScreen extends StatelessWidget {
                 // missing. An empty page here is not a fault — it is a phone
                 // that has been listening over Wi‑Fi and has never needed to
                 // do anything else.
-                message: 'Songs you download are kept here, and they play '
+                message:
+                    'Songs you download are kept here, and they play '
                     'with every library switched off.',
                 actionLabel: 'Find music',
                 onAction: () =>
@@ -227,17 +228,8 @@ class OnDeviceScreen extends StatelessWidget {
     );
   }
 
-  void _play(
-    BuildContext context,
-    List<Track> tracks, {
-    bool shuffle = false,
-  }) {
-    playAndShow(
-      context,
-      tracks,
-      queueTitle: _queueTitle,
-      shuffle: shuffle,
-    );
+  void _play(BuildContext context, List<Track> tracks, {bool shuffle = false}) {
+    playAndShow(context, tracks, queueTitle: _queueTitle, shuffle: shuffle);
   }
 
   /// The page's own menu: everything that acts on the whole of what is held
@@ -282,7 +274,8 @@ class OnDeviceScreen extends StatelessWidget {
     await showAdaptiveMenu(
       context,
       title: Availability.onDevice,
-      message: '${pluralize(tracks.length, 'song')} · '
+      message:
+          '${pluralize(tracks.length, 'song')} · '
           '${formatBytes(library.storageUsedBytes)}',
       actions: [
         // Above Remove all, because it is the one people want and because the
@@ -331,7 +324,8 @@ class OnDeviceScreen extends StatelessWidget {
     return showAdaptiveMenu(
       context,
       title: 'Remove downloads from…',
-      message: 'Only the copies on this phone go. The songs stay in your '
+      message:
+          'Only the copies on this phone go. The songs stay in your '
           'library.',
       actions: [
         for (final source in sources) _librarySweep(context, mobile, source),
@@ -391,9 +385,9 @@ class OnDeviceScreen extends StatelessWidget {
   /// forgotten pairing has no name to put on a button, and those are exactly
   /// the songs a bulk sweep should not quietly take.
   List<MusicLibrary> _sourcesWithDownloads(MobileController mobile) => [
-        for (final source in mobile.libraries)
-          if (source.id != MusicLibrary.thisDeviceId &&
-              mobile.downloadsFrom(source.id).isNotEmpty)
-            source,
-      ];
+    for (final source in mobile.libraries)
+      if (source.id != MusicLibrary.thisDeviceId &&
+          mobile.downloadsFrom(source.id).isNotEmpty)
+        source,
+  ];
 }

@@ -33,8 +33,9 @@ void main() {
   setUp(() async {
     Log.resetForTest();
     sandbox = Directory.systemTemp.createTempSync('musicsync_warned_');
-    final paths =
-        await AppPaths.forRoot(Directory(p.join(sandbox.path, 'storage')));
+    final paths = await AppPaths.forRoot(
+      Directory(p.join(sandbox.path, 'storage')),
+    );
 
     db = AppDatabase.openInMemory();
     library = LibraryStore(db);
@@ -56,8 +57,7 @@ void main() {
   /// The events this run produced, newest first.
   List<LogEvent> warnings() => Log.recent(minimum: LogLevel.warn);
 
-  test('a music folder that is gone is written down, not just noted',
-      () async {
+  test('a music folder that is gone is written down, not just noted', () async {
     await controller.setMusicFolder(p.join(sandbox.path, 'not-here'));
 
     // The person's half is unchanged: whatever eventually reads this field
@@ -72,28 +72,34 @@ void main() {
     expect(logged.first.subsystem, LogSubsystem.storage);
   });
 
-  test('intake asked for before a library has a home is written down',
-      () async {
-    final batch = await controller.bringIn(
-      places: const [],
-      mode: IntakeMode.copy,
-    );
+  test(
+    'intake asked for before a library has a home is written down',
+    () async {
+      final batch = await controller.bringIn(
+        places: const [],
+        mode: IntakeMode.copy,
+      );
 
-    expect(batch, isNull);
-    expect(controller.warning, 'Choose where your library should live first.');
+      expect(batch, isNull);
+      expect(
+        controller.warning,
+        'Choose where your library should live first.',
+      );
 
-    final logged = warnings();
-    expect(logged, isNotEmpty);
-    expect(
-      logged.first.message,
-      'Intake asked for before a library folder was chosen',
-    );
-  });
+      final logged = warnings();
+      expect(logged, isNotEmpty);
+      expect(
+        logged.first.message,
+        'Intake asked for before a library folder was chosen',
+      );
+    },
+  );
 
   test('nothing is logged when nothing went wrong', () async {
     final music = Directory(p.join(sandbox.path, 'music'))..createSync();
-    File(p.join(music.path, 'song.mp3'))
-        .writeAsBytesSync(List<int>.filled(2048, 7));
+    File(
+      p.join(music.path, 'song.mp3'),
+    ).writeAsBytesSync(List<int>.filled(2048, 7));
 
     await controller.setMusicFolder(music.path);
 

@@ -158,9 +158,10 @@ Future<void> showDesktopIntro(
   BuildContext context, {
   required IntroDestination onFindMusic,
 }) {
-  return Navigator.of(context, rootNavigator: true).push<void>(
-    _introRoute(context, IntroFlow(onFindMusic: onFindMusic)),
-  );
+  return Navigator.of(
+    context,
+    rootNavigator: true,
+  ).push<void>(_introRoute(context, IntroFlow(onFindMusic: onFindMusic)));
 }
 
 /// How the introduction arrives.
@@ -354,8 +355,7 @@ class _IntroFlowState extends State<IntroFlow> {
                   Expanded(
                     child: PageView(
                       controller: _pages,
-                      onPageChanged: (index) =>
-                          setState(() => _index = index),
+                      onPageChanged: (index) => setState(() => _index = index),
                       children: [
                         IntroThesisPage(gutter: gutter, columnWidth: width),
                         IntroNoAccountPage(gutter: gutter, columnWidth: width),
@@ -419,7 +419,12 @@ class _FindMusicPage extends StatelessWidget {
     return IntroPageLayout(
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(gutter, AppSpace.xl, gutter, AppSpace.xl),
+          padding: EdgeInsets.fromLTRB(
+            gutter,
+            AppSpace.xl,
+            gutter,
+            AppSpace.xl,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

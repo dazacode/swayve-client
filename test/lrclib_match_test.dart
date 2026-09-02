@@ -66,34 +66,37 @@ void main() {
     // track whose local tags don't mirror LRCLIB's own stored strings
     // byte for byte, even though LRCLIB's fuzzy search — the index this
     // scores against — genuinely has it.
-    test('a differently-tagged real match still scores well against the search fallback', () {
-      final track = _track(
-        title: 'この世界に生まれたわけ',
-        artist: 'FUNKY MONKEY BABYS',
-        album: 'FUNKY MONKEY BABYS 10th Anniversary "COMPLETE BEST"',
-        duration: const Duration(minutes: 5, seconds: 56),
-      );
-      final matches = scoreLrclibHits(track, const [
-        LrclibSearchResult(
-          id: 42,
-          trackName: 'この世界に生まれたわけ',
-          artistName: 'FUNKY MONKEY BABYS',
-          albumName: 'FUNKY MONKEY BABYS 10th Anniversary "COMPLETE BEST"',
-          durationSeconds: 356,
-          syncedLyrics: '[00:01.00]lyrics here',
-        ),
-        LrclibSearchResult(
-          id: 43,
-          trackName: 'Completely Unrelated Song',
-          artistName: 'Nobody In Particular',
-          durationSeconds: 180,
-          plainLyrics: 'unrelated',
-        ),
-      ]);
+    test(
+      'a differently-tagged real match still scores well against the search fallback',
+      () {
+        final track = _track(
+          title: 'この世界に生まれたわけ',
+          artist: 'FUNKY MONKEY BABYS',
+          album: 'FUNKY MONKEY BABYS 10th Anniversary "COMPLETE BEST"',
+          duration: const Duration(minutes: 5, seconds: 56),
+        );
+        final matches = scoreLrclibHits(track, const [
+          LrclibSearchResult(
+            id: 42,
+            trackName: 'この世界に生まれたわけ',
+            artistName: 'FUNKY MONKEY BABYS',
+            albumName: 'FUNKY MONKEY BABYS 10th Anniversary "COMPLETE BEST"',
+            durationSeconds: 356,
+            syncedLyrics: '[00:01.00]lyrics here',
+          ),
+          LrclibSearchResult(
+            id: 43,
+            trackName: 'Completely Unrelated Song',
+            artistName: 'Nobody In Particular',
+            durationSeconds: 180,
+            plainLyrics: 'unrelated',
+          ),
+        ]);
 
-      expect(matches.first.result.id, 42);
-      expect(matches.first.score.tier, MatchTier.strong);
-    });
+        expect(matches.first.result.id, 42);
+        expect(matches.first.score.tier, MatchTier.strong);
+      },
+    );
 
     test('results with no lyrics at all still score, but asTrack is null', () {
       const bare = LrclibSearchResult(

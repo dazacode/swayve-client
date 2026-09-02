@@ -120,8 +120,9 @@ class LibraryPushService extends ChangeNotifier {
     required SwayveLibraryPushProvider provider,
   }) async {
     final algorithm = provider.dedupAlgorithm;
-    final known =
-        algorithm == null ? const <String>{} : await provider.knownUploadHashes();
+    final known = algorithm == null
+        ? const <String>{}
+        : await provider.knownUploadHashes();
 
     final newTracks = <Track>[];
     final alreadyPresent = <Track>[];
@@ -218,8 +219,11 @@ class LibraryPushService extends ChangeNotifier {
         final bytes = track.heldSize;
         final path = track.playablePath;
         if (path == null) {
-          _fail(track, bytes,
-              reason: "Swayve doesn't have this song's file anymore.");
+          _fail(
+            track,
+            bytes,
+            reason: "Swayve doesn't have this song's file anymore.",
+          );
           continue;
         }
 
@@ -237,8 +241,7 @@ class LibraryPushService extends ChangeNotifier {
         }
 
         final contentHash = algorithm == null ? '' : _digest(data, algorithm);
-        final knownDuplicate =
-            algorithm != null && known.contains(contentHash);
+        final knownDuplicate = algorithm != null && known.contains(contentHash);
 
         if (knownDuplicate && !uploadKnownDuplicatesAnyway) {
           _settle(bytes, outcome: SwayveUploadOutcome.alreadyPresent);
@@ -331,11 +334,9 @@ class LibraryPushService extends ChangeNotifier {
     _failedFiles++;
     _doneFiles++;
     _doneBytes += bytes;
-    _failures.add(LibraryPushFailure(
-      name: track.title,
-      reason: reason,
-      detail: detail,
-    ));
+    _failures.add(
+      LibraryPushFailure(name: track.title, reason: reason, detail: detail),
+    );
     _notify();
   }
 

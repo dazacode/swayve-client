@@ -35,14 +35,14 @@ void main() {
     late BuildContext captured;
     await tester.pumpWidget(
       MaterialApp(
-        theme: accent == null
-            ? AppTheme.dark()
-            : AppTheme.dark(accent: accent),
+        theme: accent == null ? AppTheme.dark() : AppTheme.dark(accent: accent),
         home: Scaffold(
-          body: Builder(builder: (context) {
-            captured = context;
-            return child;
-          }),
+          body: Builder(
+            builder: (context) {
+              captured = context;
+              return child;
+            },
+          ),
         ),
       ),
     );
@@ -50,8 +50,9 @@ void main() {
   }
 
   group('the accent reaches the interface', () {
-    testWidgets('a themed accent arrives through the extension and the scheme',
-        (tester) async {
+    testWidgets('a themed accent arrives through the extension and the scheme', (
+      tester,
+    ) async {
       final context = await pump(tester, accent: crimson);
 
       // The route almost everything takes.
@@ -84,7 +85,9 @@ void main() {
       expect(Theme.of(context).colorScheme.primary, AppColors.accent);
     });
 
-    testWidgets('the play button fills with the field, not the mark', (tester) async {
+    testWidgets('the play button fills with the field, not the mark', (
+      tester,
+    ) async {
       // The end of the chain. `PlayButton` is the one filled circle in the
       // product and the control the whole accent exists for, so it is the
       // widget where reading `AppColors.accent` instead of `context.music`
@@ -125,17 +128,20 @@ void main() {
     // correct `ColorScheme` and a `MusicTheme` still carrying every dark value,
     // and nothing throws. The page paints white and every widget that reads a
     // slot paints near-black type on it.
-    testWidgets('the light theme carries the light ground on the extension',
-        (tester) async {
+    testWidgets('the light theme carries the light ground on the extension', (
+      tester,
+    ) async {
       late BuildContext captured;
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.light(),
           home: Scaffold(
-            body: Builder(builder: (context) {
-              captured = context;
-              return const SizedBox();
-            }),
+            body: Builder(
+              builder: (context) {
+                captured = context;
+                return const SizedBox();
+              },
+            ),
           ),
         ),
       );
@@ -165,10 +171,12 @@ void main() {
         MaterialApp(
           theme: AppTheme.dark(),
           home: Scaffold(
-            body: Builder(builder: (context) {
-              captured = context;
-              return const SizedBox();
-            }),
+            body: Builder(
+              builder: (context) {
+                captured = context;
+                return const SizedBox();
+              },
+            ),
           ),
         ),
       );
@@ -191,10 +199,12 @@ void main() {
           MaterialApp(
             theme: theme,
             home: Scaffold(
-              body: Builder(builder: (context) {
-                captured = context;
-                return const SizedBox();
-              }),
+              body: Builder(
+                builder: (context) {
+                  captured = context;
+                  return const SizedBox();
+                },
+              ),
             ),
           ),
         );
@@ -206,18 +216,26 @@ void main() {
       }
 
       const yellow = Color(0xFFE7B23C);
-      final onDark = await accentUnder(AppTheme.dark(
-        accent: AccentPalette.from(yellow, ground: GroundPalette.dark),
-      ));
-      final onLight = await accentUnder(AppTheme.light(
-        accent: AccentPalette.from(yellow, ground: GroundPalette.light),
-      ));
+      final onDark = await accentUnder(
+        AppTheme.dark(
+          accent: AccentPalette.from(yellow, ground: GroundPalette.dark),
+        ),
+      );
+      final onLight = await accentUnder(
+        AppTheme.light(
+          accent: AccentPalette.from(yellow, ground: GroundPalette.light),
+        ),
+      );
 
       expect(onDark, isNot(onLight));
-      expect(contrastRatio(onDark, GroundPalette.dark.canvas),
-          greaterThanOrEqualTo(4.5));
-      expect(contrastRatio(onLight, GroundPalette.light.canvas),
-          greaterThanOrEqualTo(4.5));
+      expect(
+        contrastRatio(onDark, GroundPalette.dark.canvas),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        contrastRatio(onLight, GroundPalette.light.canvas),
+        greaterThanOrEqualTo(4.5),
+      );
     });
   });
 
@@ -298,8 +316,14 @@ void main() {
       // Every accent-bearing slot has to make the trip, not just the base one:
       // a selected row whose wash cut while the play button faded would pull
       // the composition apart for the length of the transition.
-      expect(half.accentWash, Color.lerp(signal.accentWash, red.accentWash, 0.5));
-      expect(half.nowPlaying, Color.lerp(signal.nowPlaying, red.nowPlaying, 0.5));
+      expect(
+        half.accentWash,
+        Color.lerp(signal.accentWash, red.accentWash, 0.5),
+      );
+      expect(
+        half.nowPlaying,
+        Color.lerp(signal.nowPlaying, red.nowPlaying, 0.5),
+      );
       expect(half.lossless, Color.lerp(signal.lossless, red.lossless, 0.5));
     });
   });

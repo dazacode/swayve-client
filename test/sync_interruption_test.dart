@@ -44,19 +44,19 @@ void main() {
   late String audioHash;
 
   Track trackFor(String id) => Track(
-        id: id,
-        hash: audioHash,
-        title: 'Song $id',
-        artist: 'An Artist',
-        albumArtist: 'An Artist',
-        album: 'An Album',
-        duration: const Duration(minutes: 4),
-        format: 'mp3',
-        fileSize: audio.length,
-        dateAdded: DateTime(2026),
-        lastModified: DateTime(2026),
-        spec: const AudioSpec(codec: AudioCodec.mp3, bitrate: 320000),
-      );
+    id: id,
+    hash: audioHash,
+    title: 'Song $id',
+    artist: 'An Artist',
+    albumArtist: 'An Artist',
+    album: 'An Album',
+    duration: const Duration(minutes: 4),
+    format: 'mp3',
+    fileSize: audio.length,
+    dateAdded: DateTime(2026),
+    lastModified: DateTime(2026),
+    spec: const AudioSpec(codec: AudioCodec.mp3, bitrate: 320000),
+  );
 
   setUp(() async {
     sandbox = Directory.systemTemp.createTempSync('musicsync_stop_');
@@ -85,8 +85,7 @@ void main() {
     }
   });
 
-  test('a transfer stops part-way through rather than after the song',
-      () async {
+  test('a transfer stops part-way through rather than after the song', () async {
     final cancel = CancelSignal();
     final target = File(p.join(sandbox.path, 'partial.part'));
 
@@ -105,120 +104,152 @@ void main() {
     await expectLater(transfer, throwsA(isA<SyncCancelledException>()));
 
     final kept = target.existsSync() ? target.lengthSync() : 0;
-    expect(kept, greaterThan(0),
-        reason: 'what arrived before the stop has to survive it');
-    expect(kept, lessThan(audio.length),
-        reason: 'the whole file arriving means nothing was interrupted');
+    expect(
+      kept,
+      greaterThan(0),
+      reason: 'what arrived before the stop has to survive it',
+    );
+    expect(
+      kept,
+      lessThan(audio.length),
+      reason: 'the whole file arriving means nothing was interrupted',
+    );
   });
 
-  test('the next attempt continues the file instead of starting it again',
-      () async {
-    final cancel = CancelSignal();
-    final target = File(p.join(sandbox.path, 'resumed.part'));
+  test(
+    'the next attempt continues the file instead of starting it again',
+    () async {
+      final cancel = CancelSignal();
+      final target = File(p.join(sandbox.path, 'resumed.part'));
 
-    try {
-      await client.downloadAudio(
+      try {
+        await client.downloadAudio(
+          trackId: 'track-1',
+          target: target,
+          expectedSize: audio.length,
+          cancel: cancel,
+          onProgress: (received, total) {
+            if (received > 0 && !cancel.isCancelled) cancel.cancel();
+          },
+        );
+      } on SyncCancelledException {
+        // Expected; the point of this test is what happens next.
+      }
+
+      final afterStop = target.lengthSync();
+      server.ranges.clear();
+
+      final outcome = await client.downloadAudio(
         trackId: 'track-1',
         target: target,
         expectedSize: audio.length,
-        cancel: cancel,
-        onProgress: (received, total) {
-          if (received > 0 && !cancel.isCancelled) cancel.cancel();
+      );
+
+      expect(server.ranges, [
+        'bytes=$afterStop-',
+      ], reason: 'the second attempt has to ask for the rest, not the lot');
+      expect(outcome.received, audio.length);
+      expect(
+        await hashFile(target),
+        audioHash,
+        reason: 'a resumed file that does not hash is a corrupted file',
+      );
+    },
+  );
+
+  test(
+    'stopping writes down what is left, and does not fail the song',
+    () async {
+      final tracks = [for (var i = 1; i <= 3; i++) trackFor('track-$i')];
+      db.upsertTracks(tracks);
+      library.reload();
+
+      engine.beginRun();
+      final statuses = <SyncStatus>[];
+      final run = engine.download(
+        client: client,
+        tracks: tracks,
+        onStatus: (status) {
+          statuses.add(status);
+          if ((status.currentFileProgress ?? 0) > 0 && !engine.isCancelled) {
+            engine.cancel();
+          }
         },
       );
-    } on SyncCancelledException {
-      // Expected; the point of this test is what happens next.
-    }
 
-    final afterStop = target.lengthSync();
-    server.ranges.clear();
+      final result = await run;
 
-    final outcome = await client.downloadAudio(
-      trackId: 'track-1',
-      target: target,
-      expectedSize: audio.length,
-    );
+      expect(
+        result.phase,
+        SyncPhase.idle,
+        reason: 'a sync someone stopped is not a sync that failed',
+      );
+      expect(result.failures, 0);
+      expect(result.total, 3, reason: 'the run keeps its own length');
 
-    expect(server.ranges, ['bytes=$afterStop-'],
-        reason: 'the second attempt has to ask for the rest, not the lot');
-    expect(outcome.received, audio.length);
-    expect(await hashFile(target), audioHash,
-        reason: 'a resumed file that does not hash is a corrupted file');
-  });
+      final saved = SyncRun.load(db);
+      expect(
+        saved,
+        isNotNull,
+        reason: 'the queue is what makes resuming possible',
+      );
+      expect(saved!.total, 3);
+      expect(saved.completed, result.completed);
+      expect(saved.pending.length, 3 - result.completed);
+      expect(
+        saved.pending.first,
+        'track-${result.completed + 1}',
+        reason: 'the song that was interrupted is still first in the queue',
+      );
 
-  test('stopping writes down what is left, and does not fail the song',
-      () async {
-    final tracks = [for (var i = 1; i <= 3; i++) trackFor('track-$i')];
-    db.upsertTracks(tracks);
-    library.reload();
+      // The interrupted song is owed, not broken. A failed row would show a
+      // warning on the sync screen for something nobody did wrong.
+      final interrupted = db.trackById(saved.pending.first)!;
+      expect(interrupted.syncState, SyncState.remote);
+    },
+  );
 
-    engine.beginRun();
-    final statuses = <SyncStatus>[];
-    final run = engine.download(
-      client: client,
-      tracks: tracks,
-      onStatus: (status) {
-        statuses.add(status);
-        if ((status.currentFileProgress ?? 0) > 0 && !engine.isCancelled) {
-          engine.cancel();
-        }
-      },
-    );
+  test(
+    'resuming carries the count forward and clears the queue when done',
+    () async {
+      final tracks = [for (var i = 1; i <= 2; i++) trackFor('track-$i')];
+      db.upsertTracks(tracks);
+      library.reload();
 
-    final result = await run;
+      // Stands in for a run that got through 5 of 7 songs before the app was
+      // closed: two are left, and the count must not start again at zero.
+      SyncRun(
+        pending: ['track-1', 'track-2'],
+        total: 7,
+        completed: 5,
+        profileId: SyncProfile.original.id,
+      ).save(db);
 
-    expect(result.phase, SyncPhase.idle,
-        reason: 'a sync someone stopped is not a sync that failed');
-    expect(result.failures, 0);
-    expect(result.total, 3, reason: 'the run keeps its own length');
+      engine.beginRun();
+      final statuses = <SyncStatus>[];
+      final result = await engine.download(
+        client: client,
+        tracks: tracks,
+        completedBefore: 5,
+        runTotal: 7,
+        onStatus: statuses.add,
+      );
 
-    final saved = SyncRun.load(db);
-    expect(saved, isNotNull, reason: 'the queue is what makes resuming possible');
-    expect(saved!.total, 3);
-    expect(saved.completed, result.completed);
-    expect(saved.pending.length, 3 - result.completed);
-    expect(saved.pending.first, 'track-${result.completed + 1}',
-        reason: 'the song that was interrupted is still first in the queue');
-
-    // The interrupted song is owed, not broken. A failed row would show a
-    // warning on the sync screen for something nobody did wrong.
-    final interrupted = db.trackById(saved.pending.first)!;
-    expect(interrupted.syncState, SyncState.remote);
-  });
-
-  test('resuming carries the count forward and clears the queue when done',
-      () async {
-    final tracks = [for (var i = 1; i <= 2; i++) trackFor('track-$i')];
-    db.upsertTracks(tracks);
-    library.reload();
-
-    // Stands in for a run that got through 5 of 7 songs before the app was
-    // closed: two are left, and the count must not start again at zero.
-    SyncRun(
-      pending: ['track-1', 'track-2'],
-      total: 7,
-      completed: 5,
-      profileId: SyncProfile.original.id,
-    ).save(db);
-
-    engine.beginRun();
-    final statuses = <SyncStatus>[];
-    final result = await engine.download(
-      client: client,
-      tracks: tracks,
-      completedBefore: 5,
-      runTotal: 7,
-      onStatus: statuses.add,
-    );
-
-    expect(statuses.first.completed, 5,
-        reason: 'the first thing shown on resuming is where it got to');
-    expect(statuses.first.total, 7);
-    expect(result.completed, 7);
-    expect(result.phase, SyncPhase.done);
-    expect(SyncRun.load(db), isNull,
-        reason: 'a finished run has nothing left to resume');
-  });
+      expect(
+        statuses.first.completed,
+        5,
+        reason: 'the first thing shown on resuming is where it got to',
+      );
+      expect(statuses.first.total, 7);
+      expect(result.completed, 7);
+      expect(result.phase, SyncPhase.done);
+      expect(
+        SyncRun.load(db),
+        isNull,
+        reason: 'a finished run has nothing left to resume',
+      );
+    },
+  );
 
   test('a stop raised before the transfers begin is still a stop', () async {
     final tracks = [trackFor('track-1')];
@@ -269,8 +300,7 @@ class _SlowLibraryServer {
     return _SlowLibraryServer._(server, bytes, hash);
   }
 
-  Uri get baseUri =>
-      Uri(scheme: 'http', host: '127.0.0.1', port: _server.port);
+  Uri get baseUri => Uri(scheme: 'http', host: '127.0.0.1', port: _server.port);
 
   Future<void> stop() => _server.close(force: true);
 
@@ -286,10 +316,12 @@ class _SlowLibraryServer {
       // to hang when in fact it had never been answered.
       //
       // A real server handles requests concurrently, so this one does too.
-      unawaited(_respond(request).catchError((Object _) {
-        // The client hung up, which is precisely what a stopped transfer looks
-        // like from this end.
-      }));
+      unawaited(
+        _respond(request).catchError((Object _) {
+          // The client hung up, which is precisely what a stopped transfer looks
+          // like from this end.
+        }),
+      );
     }
   }
 

@@ -91,8 +91,12 @@ void main() {
       // Albums and artists are derived from the visible list, so the Library
       // masthead's three superscript figures describe the three pages behind
       // them rather than the table underneath.
-      expect(library.albums.expand((a) => a.tracks).map((t) => t.id), ['here-1']);
-      expect(library.artists.expand((a) => a.tracks).map((t) => t.id), ['here-1']);
+      expect(library.albums.expand((a) => a.tracks).map((t) => t.id), [
+        'here-1',
+      ]);
+      expect(library.artists.expand((a) => a.tracks).map((t) => t.id), [
+        'here-1',
+      ]);
       expect(library.search('on the').tracks, isEmpty);
     });
 
@@ -119,7 +123,10 @@ void main() {
       expect(db.trackById('there-1')!.liked, isTrue);
 
       library.registerPlay('there-1');
-      expect(library.allTracks.firstWhere((t) => t.id == 'there-1').playCount, 1);
+      expect(
+        library.allTracks.firstWhere((t) => t.id == 'there-1').playCount,
+        1,
+      );
     });
 
     test('a play is counted once, not once per list it appears in', () {
@@ -209,8 +216,9 @@ void main() {
 
     setUp(() async {
       sandbox = Directory.systemTemp.createTempSync('musicsync_twopcs_');
-      phonePaths =
-          await AppPaths.forRoot(Directory(p.join(sandbox.path, 'phone')));
+      phonePaths = await AppPaths.forRoot(
+        Directory(p.join(sandbox.path, 'phone')),
+      );
       phoneDb = AppDatabase.open(phonePaths.databaseFile);
       phoneLibrary = LibraryStore(phoneDb);
       engine = SyncEngine(
@@ -277,20 +285,22 @@ void main() {
       expect(phoneLibrary.allTracks, hasLength(3));
     });
 
-    test('a song genuinely deleted on its own computer is still noticed',
-        () async {
-      await engine.refreshMetadata(laptop.client, deviceId: 'laptop');
-      await engine.refreshMetadata(desktop.client, deviceId: 'desktop');
+    test(
+      'a song genuinely deleted on its own computer is still noticed',
+      () async {
+        await engine.refreshMetadata(laptop.client, deviceId: 'laptop');
+        await engine.refreshMetadata(desktop.client, deviceId: 'desktop');
 
-      laptop.forgetFirstTrack();
-      final plan = await engine.refreshMetadata(
-        laptop.client,
-        deviceId: 'laptop',
-      );
+        laptop.forgetFirstTrack();
+        final plan = await engine.refreshMetadata(
+          laptop.client,
+          deviceId: 'laptop',
+        );
 
-      // Scoping the orphan check must narrow it, not switch it off.
-      expect(plan.orphaned.map((t) => t.title), ['Laptop Song A']);
-    });
+        // Scoping the orphan check must narrow it, not switch it off.
+        expect(plan.orphaned.map((t) => t.title), ['Laptop Song A']);
+      },
+    );
 
     test('each computer keeps its own library version', () async {
       await engine.refreshMetadata(laptop.client, deviceId: 'laptop');
@@ -320,8 +330,7 @@ void main() {
       await engine.refreshMetadata(laptop.client, deviceId: 'laptop');
 
       phoneLibrary.reload();
-      final after =
-          phoneLibrary.allTracks.firstWhere((t) => t.id == track.id);
+      final after = phoneLibrary.allTracks.firstWhere((t) => t.id == track.id);
       expect(after.originDeviceId, 'laptop');
     });
   });
@@ -366,20 +375,22 @@ void main() {
       expect(upgraded.trackById('old-1')!.originDeviceId, 'the-only-pc');
     });
 
-    test('survives a migration that was interrupted after the column landed',
-        () {
-      // `_upgrade` is not transactional, so a process killed between the ALTER
-      // and the version bump comes back holding the column and still claiming
-      // to be at 7. That phone must still be able to open its own library.
-      sqlite3.open(path)
-        ..execute('ALTER TABLE tracks ADD COLUMN origin_device_id TEXT')
-        ..close();
+    test(
+      'survives a migration that was interrupted after the column landed',
+      () {
+        // `_upgrade` is not transactional, so a process killed between the ALTER
+        // and the version bump comes back holding the column and still claiming
+        // to be at 7. That phone must still be able to open its own library.
+        sqlite3.open(path)
+          ..execute('ALTER TABLE tracks ADD COLUMN origin_device_id TEXT')
+          ..close();
 
-      final upgraded = AppDatabase.open(path);
-      addTearDown(upgraded.dispose);
+        final upgraded = AppDatabase.open(path);
+        addTearDown(upgraded.dispose);
 
-      expect(upgraded.trackById('old-1'), isNotNull);
-    });
+        expect(upgraded.trackById('old-1'), isNotNull);
+      },
+    );
   });
 }
 
@@ -442,11 +453,13 @@ class _FakeComputer {
     for (var i = 0; i < titles.length; i++) {
       final file = File(p.join(music.path, '$deviceId-$i.flac'))
         ..writeAsBytesSync(List<int>.generate(2048, (b) => (b + i) & 0xff));
-      db.upsertTrack(_track(
-        '$deviceId-$i',
-        title: titles[i],
-        deviceId: null,
-      ).copyWith(sourcePath: file.path));
+      db.upsertTrack(
+        _track(
+          '$deviceId-$i',
+          title: titles[i],
+          deviceId: null,
+        ).copyWith(sourcePath: file.path),
+      );
     }
     db.setIntSetting(SettingKeys.libraryVersion, titles.length);
 

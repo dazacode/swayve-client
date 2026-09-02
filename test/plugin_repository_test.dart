@@ -48,10 +48,10 @@ MockClient _github({
 }
 
 Map<String, Object?> _tree(List<String> paths) => {
-      'tree': [
-        for (final path in paths) {'path': path, 'type': 'blob'},
-      ],
-    };
+  'tree': [
+    for (final path in paths) {'path': path, 'type': 'blob'},
+  ],
+};
 
 List<int> _json(Map<String, Object?> value) => utf8.encode(jsonEncode(value));
 
@@ -99,48 +99,52 @@ void main() {
   });
 
   group('discovering plugins', () {
-    test('finds a plugin.json in a subdirectory, and names the directory',
-        () async {
-      final source = PluginRepositorySource(
-        httpClient: _github(
-          tree: _tree([
-            'README.md',
-            'youtube_music/plugin.json',
-            'youtube_music/lib/src/parsing/item_parser.dart',
-          ]),
-          files: {
-            '/dazacode/Daza-Swayve-plugins/HEAD/youtube_music/plugin.json':
-                _json(
-              testManifest(
-                id: 'app.swayve.plugins.youtube_music',
-                name: 'YouTube Music',
-                permissions: ['network', 'webview'],
-              ),
-            ),
-          },
-        ),
-      );
+    test(
+      'finds a plugin.json in a subdirectory, and names the directory',
+      () async {
+        final source = PluginRepositorySource(
+          httpClient: _github(
+            tree: _tree([
+              'README.md',
+              'youtube_music/plugin.json',
+              'youtube_music/lib/src/parsing/item_parser.dart',
+            ]),
+            files: {
+              '/dazacode/Daza-Swayve-plugins/HEAD/youtube_music/plugin.json':
+                  _json(
+                    testManifest(
+                      id: 'app.swayve.plugins.youtube_music',
+                      name: 'YouTube Music',
+                      permissions: ['network', 'webview'],
+                    ),
+                  ),
+            },
+          ),
+        );
 
-      final found = await source.discover(
-        'https://github.com/dazacode/Daza-Swayve-plugins',
-      );
+        final found = await source.discover(
+          'https://github.com/dazacode/Daza-Swayve-plugins',
+        );
 
-      expect(found, hasLength(1));
-      expect(found.single.manifest.name, 'YouTube Music');
-      expect(found.single.manifest.permissions, ['network', 'webview']);
-      expect(found.single.location, 'youtube_music');
-      expect(found.single.packaged, isFalse);
-    });
+        expect(found, hasLength(1));
+        expect(found.single.manifest.name, 'YouTube Music');
+        expect(found.single.manifest.permissions, ['network', 'webview']);
+        expect(found.single.location, 'youtube_music');
+        expect(found.single.packaged, isFalse);
+      },
+    );
 
     test('a repository with two plugins offers both', () async {
       final source = PluginRepositorySource(
         httpClient: _github(
           tree: _tree(['youtube_music/plugin.json', 'soundcloud/plugin.json']),
           files: {
-            '/o/r/HEAD/youtube_music/plugin.json':
-                _json(testManifest(id: 'a.ytm', name: 'YouTube Music')),
-            '/o/r/HEAD/soundcloud/plugin.json':
-                _json(testManifest(id: 'a.sc', name: 'SoundCloud')),
+            '/o/r/HEAD/youtube_music/plugin.json': _json(
+              testManifest(id: 'a.ytm', name: 'YouTube Music'),
+            ),
+            '/o/r/HEAD/soundcloud/plugin.json': _json(
+              testManifest(id: 'a.sc', name: 'SoundCloud'),
+            ),
           },
         ),
       );
@@ -157,10 +161,12 @@ void main() {
         httpClient: _github(
           tree: _tree(['youtube_music/plugin.json', 'soundcloud/plugin.json']),
           files: {
-            '/o/r/main/youtube_music/plugin.json':
-                _json(testManifest(id: 'a.ytm', name: 'YouTube Music')),
-            '/o/r/main/soundcloud/plugin.json':
-                _json(testManifest(id: 'a.sc', name: 'SoundCloud')),
+            '/o/r/main/youtube_music/plugin.json': _json(
+              testManifest(id: 'a.ytm', name: 'YouTube Music'),
+            ),
+            '/o/r/main/soundcloud/plugin.json': _json(
+              testManifest(id: 'a.sc', name: 'SoundCloud'),
+            ),
           },
         ),
       );
@@ -172,32 +178,33 @@ void main() {
       expect(found.single.manifest.name, 'SoundCloud');
     });
 
-    test('a packaged bundle wins over the manifest it was built from',
-        () async {
-      final manifest = testManifest(id: 'a.ytm', name: 'YouTube Music');
-      final source = PluginRepositorySource(
-        httpClient: _github(
-          tree: _tree([
-            'youtube_music/plugin.json',
-            'dist/youtube_music-0.1.0.swayveplugin',
-          ]),
-          files: {
-            '/o/r/HEAD/youtube_music/plugin.json': _json(manifest),
-            '/o/r/HEAD/dist/youtube_music-0.1.0.swayveplugin':
-                buildTestPluginBundle(manifest: manifest, signed: true),
-          },
-        ),
-      );
+    test(
+      'a packaged bundle wins over the manifest it was built from',
+      () async {
+        final manifest = testManifest(id: 'a.ytm', name: 'YouTube Music');
+        final source = PluginRepositorySource(
+          httpClient: _github(
+            tree: _tree([
+              'youtube_music/plugin.json',
+              'dist/youtube_music-0.1.0.swayveplugin',
+            ]),
+            files: {
+              '/o/r/HEAD/youtube_music/plugin.json': _json(manifest),
+              '/o/r/HEAD/dist/youtube_music-0.1.0.swayveplugin':
+                  buildTestPluginBundle(manifest: manifest, signed: true),
+            },
+          ),
+        );
 
-      final found = await source.discover('o/r');
-      expect(found, hasLength(1));
-      expect(found.single.packaged, isTrue);
-      expect(found.single.signed, isTrue);
-      expect(found.single.location, 'dist/youtube_music-0.1.0.swayveplugin');
-    });
+        final found = await source.discover('o/r');
+        expect(found, hasLength(1));
+        expect(found.single.packaged, isTrue);
+        expect(found.single.signed, isTrue);
+        expect(found.single.location, 'dist/youtube_music-0.1.0.swayveplugin');
+      },
+    );
 
-    test('falls back to a release asset when the tree holds nothing',
-        () async {
+    test('falls back to a release asset when the tree holds nothing', () async {
       final bundle = buildTestPluginBundle(
         manifest: testManifest(id: 'a.ytm', name: 'YouTube Music'),
       );
@@ -210,7 +217,7 @@ void main() {
                 'name': 'youtube_music-0.1.0.swayveplugin',
                 'browser_download_url':
                     'https://github.com/o/r/releases/download/v0.1.0/'
-                        'youtube_music-0.1.0.swayveplugin',
+                    'youtube_music-0.1.0.swayveplugin',
               },
             ],
           },
@@ -269,39 +276,43 @@ void main() {
       );
     });
 
-    test('a repository nobody can read is not reported as an empty one',
-        () async {
-      final source = PluginRepositorySource(
-        httpClient: _github(tree: const {}, treeStatus: 404),
-      );
+    test(
+      'a repository nobody can read is not reported as an empty one',
+      () async {
+        final source = PluginRepositorySource(
+          httpClient: _github(tree: const {}, treeStatus: 404),
+        );
 
-      expect(
-        source.discover('o/private'),
-        throwsA(
-          isA<PluginRepositoryException>().having(
-            (error) => error.message,
-            'message',
-            contains('no public repository at o/private'),
+        expect(
+          source.discover('o/private'),
+          throwsA(
+            isA<PluginRepositoryException>().having(
+              (error) => error.message,
+              'message',
+              contains('no public repository at o/private'),
+            ),
           ),
-        ),
-      );
-    });
+        );
+      },
+    );
 
-    test('an address that is not a repository never leaves the device',
-        () async {
-      var requests = 0;
-      final source = PluginRepositorySource(
-        httpClient: MockClient((request) async {
-          requests++;
-          return http.Response('{}', 200);
-        }),
-      );
+    test(
+      'an address that is not a repository never leaves the device',
+      () async {
+        var requests = 0;
+        final source = PluginRepositorySource(
+          httpClient: MockClient((request) async {
+            requests++;
+            return http.Response('{}', 200);
+          }),
+        );
 
-      await expectLater(
-        source.discover('https://gitlab.com/owner/repo'),
-        throwsA(isA<PluginRepositoryException>()),
-      );
-      expect(requests, 0);
-    });
+        await expectLater(
+          source.discover('https://gitlab.com/owner/repo'),
+          throwsA(isA<PluginRepositoryException>()),
+        );
+        expect(requests, 0);
+      },
+    );
   });
 }

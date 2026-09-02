@@ -46,8 +46,9 @@ void main() {
   void seed() {
     const sizes = [400000, 90000, 1200000, 60000, 750000, 30000, 2000000];
     for (var i = 0; i < sizes.length; i++) {
-      File(p.join(source.path, 'song $i.mp3'))
-          .writeAsBytesSync(List<int>.filled(sizes[i], (i * 31) & 0xff));
+      File(
+        p.join(source.path, 'song $i.mp3'),
+      ).writeAsBytesSync(List<int>.filled(sizes[i], (i * 31) & 0xff));
     }
   }
 
@@ -94,8 +95,11 @@ void main() {
     // It did not simply jump from nothing to everything. Somebody watching had
     // something to watch.
     final distinct = snapshots.map((s) => s.doneBytes).toSet();
-    expect(distinct.length, greaterThan(1),
-        reason: 'the byte count never moved during the run');
+    expect(
+      distinct.length,
+      greaterThan(1),
+      reason: 'the byte count never moved during the run',
+    );
 
     // And it only ever went forwards.
     var previous = -1;
@@ -111,8 +115,9 @@ void main() {
     expect(last.problems, isEmpty);
   });
 
-  testWidgets('the screen drawn from a real run says something true',
-      (tester) async {
+  testWidgets('the screen drawn from a real run says something true', (
+    tester,
+  ) async {
     late IntakeProgress finished;
 
     await tester.runAsync(() async {
@@ -170,8 +175,9 @@ void main() {
     expect(find.text('brought in'), findsWidgets);
   });
 
-  testWidgets('a file that cannot be read is reported while it runs',
-      (tester) async {
+  testWidgets('a file that cannot be read is reported while it runs', (
+    tester,
+  ) async {
     late IntakeProgress finished;
 
     await tester.runAsync(() async {
@@ -199,8 +205,11 @@ void main() {
     expect(finished.problems.length, lessThanOrEqualTo(finished.failedFiles));
     for (final problem in finished.problems) {
       expect(problem.outcome, IntakeOutcome.failed);
-      expect(problem.detail, isNotNull,
-          reason: 'a failure with no reason is not worth showing');
+      expect(
+        problem.detail,
+        isNotNull,
+        reason: 'a failure with no reason is not worth showing',
+      );
     }
   });
 }

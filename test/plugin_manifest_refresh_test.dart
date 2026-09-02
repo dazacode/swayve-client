@@ -50,9 +50,7 @@ void main() {
     return manager;
   }
 
-  void store(
-    InstalledPlugin plugin,
-  ) => db.upsertPlugin(plugin);
+  void store(InstalledPlugin plugin) => db.upsertPlugin(plugin);
 
   InstalledPlugin stored(String id) =>
       db.plugins().firstWhere((p) => p.id == id);
@@ -125,15 +123,15 @@ void main() {
     test('the manager exposes the refreshed row, not the stale one', () {
       // It refreshes in the constructor precisely so nothing can read the old
       // value first: a screen built from a stale row is built once.
-      store(row(manifest: const <String, Object?>{'capabilities': <Object?>[]}));
-      final manager = managerWith(
-        <String, Map<String, Object?> Function()>{
-          'app.swayve.test': () => const <String, Object?>{
-            'id': 'app.swayve.test',
-            'capabilities': <Object?>['visuals'],
-          },
-        },
+      store(
+        row(manifest: const <String, Object?>{'capabilities': <Object?>[]}),
       );
+      final manager = managerWith(<String, Map<String, Object?> Function()>{
+        'app.swayve.test': () => const <String, Object?>{
+          'id': 'app.swayve.test',
+          'capabilities': <Object?>['visuals'],
+        },
+      });
       expect(manager.installed.single.capabilities, <String>['visuals']);
     });
   });

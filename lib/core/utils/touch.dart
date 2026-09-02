@@ -60,8 +60,7 @@ abstract final class AppTouch {
       _preview || (!kIsWeb && (Platform.isIOS || Platform.isAndroid));
 
   /// Forces the touch rules on, for reviewing the phone build from a desktop.
-  static const bool _preview =
-      bool.fromEnvironment('MUSICSYNC_TOUCH');
+  static const bool _preview = bool.fromEnvironment('MUSICSYNC_TOUCH');
 
   /// True on Android, where a touch that doesn't ripple reads as a dead build.
   ///

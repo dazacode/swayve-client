@@ -54,20 +54,19 @@ void main() {
   // `MaterialApp` via its `builder`, which is what `AdaptiveSwitch` needs on
   // Windows — see README.md's "Windows and WinUI" section.
   Widget host() => ChangeNotifierProvider<DesktopController>.value(
-        value: desktop,
-        child: MaterialApp(
-          theme: AppTheme.dark(),
-          localizationsDelegates: const [fluent.FluentLocalizations.delegate],
-          builder: (context, child) => fluent.FluentTheme(
-            data: fluent.FluentThemeData(),
-            child: child!,
-          ),
-          home: const Scaffold(body: SharingSettingsScreen()),
-        ),
-      );
+    value: desktop,
+    child: MaterialApp(
+      theme: AppTheme.dark(),
+      localizationsDelegates: const [fluent.FluentLocalizations.delegate],
+      builder: (context, child) =>
+          fluent.FluentTheme(data: fluent.FluentThemeData(), child: child!),
+      home: const Scaffold(body: SharingSettingsScreen()),
+    ),
+  );
 
-  testWidgets('starts off, and switching it on reveals the credentials',
-      (tester) async {
+  testWidgets('starts off, and switching it on reveals the credentials', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(1100, 1400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);

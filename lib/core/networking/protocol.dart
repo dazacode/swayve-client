@@ -275,9 +275,6 @@ Compatibility checkCompatibility({
 Uri apiUri(Uri base, String path, {String? token, Map<String, String>? query}) {
   return base.replace(
     path: path,
-    queryParameters: {
-      ...?query,
-      kTokenQueryParam: ?token,
-    },
+    queryParameters: {...?query, kTokenQueryParam: ?token},
   );
 }

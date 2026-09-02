@@ -21,9 +21,7 @@ void main() {
       // not small, zero. A crossfeed that quietly dulls centred vocals would be
       // a tone control wearing a costume.
       for (final level in Crossfeed.values) {
-        final runner = _Reference(
-          SoundChain(crossfeed: level).design(48000),
-        );
+        final runner = _Reference(SoundChain(crossfeed: level).design(48000));
         final left = _noise(2048, seed: 7);
         final right = Float64List.fromList(left);
         runner.process(left, right);
@@ -41,8 +39,9 @@ void main() {
       // *nothing else* moves — that the response is flat across the spectrum
       // rather than sagging through the crossover region the way a crossfeed
       // built from a plain lowpass would.
-      final program = const SoundChain(crossfeed: Crossfeed.strong)
-          .design(48000);
+      final program = const SoundChain(
+        crossfeed: Crossfeed.strong,
+      ).design(48000);
 
       for (final frequency in [40.0, 200.0, 700.0, 3000.0, 12000.0]) {
         final runner = _Reference(program);
@@ -76,20 +75,26 @@ void main() {
     });
 
     test('more blend means less separation', () {
-      double separationAt(Crossfeed level) => CrossfeedSection.design(level, 48000)
-          .crossDbAt(100, 48000);
+      double separationAt(Crossfeed level) =>
+          CrossfeedSection.design(level, 48000).crossDbAt(100, 48000);
 
-      expect(separationAt(Crossfeed.subtle),
-          lessThan(separationAt(Crossfeed.natural)));
-      expect(separationAt(Crossfeed.natural),
-          lessThan(separationAt(Crossfeed.strong)));
+      expect(
+        separationAt(Crossfeed.subtle),
+        lessThan(separationAt(Crossfeed.natural)),
+      );
+      expect(
+        separationAt(Crossfeed.natural),
+        lessThan(separationAt(Crossfeed.strong)),
+      );
     });
 
     test('blend costs headroom, and off costs none', () {
       expect(Crossfeed.off.headroomDb, 0);
       expect(Crossfeed.natural.headroomDb, lessThan(0));
-      expect(Crossfeed.strong.headroomDb,
-          lessThan(Crossfeed.subtle.headroomDb));
+      expect(
+        Crossfeed.strong.headroomDb,
+        lessThan(Crossfeed.subtle.headroomDb),
+      );
     });
   });
 
@@ -137,10 +142,9 @@ void main() {
     test('it is dropped entirely from a chain that cannot raise the level', () {
       expect(SoundChain.flat.design(48000).limiter.isIdentity, isTrue);
       expect(
-        const SoundChain(curve: EqCurve(gainsDb: [-3, 0, 0, 0, 0, 0, 0, 0, 0, 0]))
-            .design(48000)
-            .limiter
-            .isIdentity,
+        const SoundChain(
+          curve: EqCurve(gainsDb: [-3, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        ).design(48000).limiter.isIdentity,
         isFalse,
         reason: 'a curve with headroom of its own is still a chain',
       );
@@ -159,14 +163,11 @@ void main() {
         const SoundChain(crossfeed: Crossfeed.subtle).design(48000).isBypassed,
         isFalse,
       );
+      expect(const SoundChain(trimDb: -2).design(48000).isBypassed, isFalse);
       expect(
-        const SoundChain(trimDb: -2).design(48000).isBypassed,
-        isFalse,
-      );
-      expect(
-        SoundChain(curve: presetById('signature').curve)
-            .design(48000)
-            .isBypassed,
+        SoundChain(
+          curve: presetById('signature').curve,
+        ).design(48000).isBypassed,
         isFalse,
       );
     });
@@ -242,10 +243,7 @@ void main() {
 
       expect(map['sampleRate'], 44100.0);
       expect(map['bandCount'], kEqBandCount);
-      expect(
-        (map['coefficients']! as List).length,
-        kEqBandCount * 5,
-      );
+      expect((map['coefficients']! as List).length, kEqBandCount * 5);
       expect((map['crossfeed']! as List).length, 3);
       expect((map['limiter']! as List).length, 2);
     });

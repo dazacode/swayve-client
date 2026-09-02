@@ -73,9 +73,9 @@ Future<Response> rangedFileResponse(
 /// The content type a WebDAV or sync client should be told a track is, from
 /// its stored format string.
 String audioContentType(String format) => switch (format.toLowerCase()) {
-      'mp3' => 'audio/mpeg',
-      'm4a' || 'aac' => 'audio/mp4',
-      'flac' => 'audio/flac',
-      'wav' => 'audio/wav',
-      _ => 'application/octet-stream',
-    };
+  'mp3' => 'audio/mpeg',
+  'm4a' || 'aac' => 'audio/mp4',
+  'flac' => 'audio/flac',
+  'wav' => 'audio/wav',
+  _ => 'application/octet-stream',
+};

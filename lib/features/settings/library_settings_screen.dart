@@ -39,8 +39,9 @@ class YourLibrarySettingsScreen extends StatelessWidget {
                   label: 'Kept in',
                   value: folder == null ? 'Not set up yet' : _shortPath(folder),
                   mono: folder != null,
-                  valueColor:
-                      folder == null ? context.music.textDisabled : null,
+                  valueColor: folder == null
+                      ? context.music.textDisabled
+                      : null,
                 ),
                 SettingsRow(
                   label: 'Songs indexed',
@@ -62,9 +63,9 @@ class YourLibrarySettingsScreen extends StatelessWidget {
                         // cleaning, tagging, syncing — work on a whole library
                         // rather than on whichever corner of it was pointed at.
                         ? 'Swayve keeps your whole library in this one folder. '
-                            'Music from anywhere else is brought into it.'
+                              'Music from anywhere else is brought into it.'
                         : 'Swayve can look around this computer and bring your '
-                            'music together into one folder.',
+                              'music together into one folder.',
                   ),
                   const SizedBox(height: AppSpace.md),
                   SettingsActions([
@@ -125,7 +126,8 @@ class YourLibrarySettingsScreen extends StatelessWidget {
     final confirmed = await showAdaptiveConfirm(
       context,
       title: 'Forget this folder?',
-      message: 'The library index is cleared. Your music files are not touched.',
+      message:
+          'The library index is cleared. Your music files are not touched.',
       confirmLabel: 'Forget',
       isDestructive: true,
     );

@@ -60,14 +60,14 @@ enum LibraryKind {
   bool get isPlugin => this == LibraryKind.pluginSource;
 
   static LibraryKind fromName(String? name) => switch (name) {
-        'thisDevice' => LibraryKind.thisDevice,
-        'sharedLibrary' => LibraryKind.sharedLibrary,
-        'pluginSource' => LibraryKind.pluginSource,
-        // Anything unrecognised — including a row written before this column
-        // existed — is a computer this person owns, because until sharing
-        // existed that is the only thing a pairing could have been.
-        _ => LibraryKind.myComputer,
-      };
+    'thisDevice' => LibraryKind.thisDevice,
+    'sharedLibrary' => LibraryKind.sharedLibrary,
+    'pluginSource' => LibraryKind.pluginSource,
+    // Anything unrecognised — including a row written before this column
+    // existed — is a computer this person owns, because until sharing
+    // existed that is the only thing a pairing could have been.
+    _ => LibraryKind.myComputer,
+  };
 }
 
 /// What a library allows this player to do with its music.
@@ -149,10 +149,10 @@ class LibraryGrant {
 
   /// The wire form, sent by a computer when it hands out a token.
   Map<String, Object?> toJson() => {
-        'stream': allowStreaming,
-        'download': allowDownload,
-        if (expiresAt != null) 'expiresAt': expiresAt!.millisecondsSinceEpoch,
-      };
+    'stream': allowStreaming,
+    'download': allowDownload,
+    if (expiresAt != null) 'expiresAt': expiresAt!.millisecondsSinceEpoch,
+  };
 
   /// Reads a grant off the wire, defaulting to [full].
   ///
@@ -307,8 +307,7 @@ class MusicLibrary {
   final bool hidden;
 
   /// Whether music can be played from here right now.
-  bool get isReachable =>
-      kind.isAlwaysReachable || link == LinkState.connected;
+  bool get isReachable => kind.isAlwaysReachable || link == LinkState.connected;
 
   /// Whether this is the phone's own music.
   bool get isOnThisDevice => kind == LibraryKind.thisDevice;
@@ -317,9 +316,8 @@ class MusicLibrary {
   bool get isPluginLibrary => kind.isPlugin;
 
   /// The plugin behind this library, or null when no plugin is.
-  String? get pluginId => kind.isPlugin
-      ? id.substring(Track.pluginOriginPrefix.length)
-      : null;
+  String? get pluginId =>
+      kind.isPlugin ? id.substring(Track.pluginOriginPrefix.length) : null;
 
   /// Whether the phone is currently looking for it.
   bool get isSearching => link == LinkState.searching;

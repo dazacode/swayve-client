@@ -107,8 +107,8 @@ class TitleDisplayController extends ChangeNotifier {
   /// back to [TitleDisplay.both]. Public so the test for that fallback can name
   /// the thing it is testing.
   static TitleDisplay decode(String? value) => switch (value) {
-        'original' => TitleDisplay.original,
-        'translated' => TitleDisplay.translated,
-        _ => TitleDisplay.both,
-      };
+    'original' => TitleDisplay.original,
+    'translated' => TitleDisplay.translated,
+    _ => TitleDisplay.both,
+  };
 }

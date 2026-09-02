@@ -177,10 +177,7 @@ class _Shortcut extends StatelessWidget {
     final music = context.music;
 
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpace.xs,
-        vertical: 3,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs, vertical: 3),
       decoration: BoxDecoration(
         color: music.surfaceRaised,
         borderRadius: AppRadii.allSmall,
@@ -210,22 +207,22 @@ class _DeviceChip extends StatelessWidget {
     // state changes and nothing around it does. Scan progress is already
     // throttled to ten updates a second by the controller, which is the rate
     // this line can express anyway.
-    final (name, sharing, scanning, processed, total) =
-        context.select<DesktopController, (String, bool, bool, int, int)>(
-      (desktop) => (
-        desktop.identity.name,
-        desktop.isServerRunning,
-        desktop.isScanning,
-        desktop.scanProgress?.processed ?? 0,
-        desktop.scanProgress?.total ?? 0,
-      ),
-    );
+    final (name, sharing, scanning, processed, total) = context
+        .select<DesktopController, (String, bool, bool, int, int)>(
+          (desktop) => (
+            desktop.identity.name,
+            desktop.isServerRunning,
+            desktop.isScanning,
+            desktop.scanProgress?.processed ?? 0,
+            desktop.scanProgress?.total ?? 0,
+          ),
+        );
 
     final (label, tone) = switch ((sharing, scanning)) {
       (_, true) => (
-          total > 0 ? 'Adding music · $processed of $total' : 'Adding music',
-          StatusTone.active,
-        ),
+        total > 0 ? 'Adding music · $processed of $total' : 'Adding music',
+        StatusTone.active,
+      ),
       (true, false) => ('Library up to date', StatusTone.positive),
       (false, false) => ('Not sharing', StatusTone.caution),
     };

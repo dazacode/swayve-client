@@ -88,15 +88,15 @@ class SoundEngineInfo {
   }
 
   SoundEngineInfo copyWith({double? hardwareSampleRate}) => SoundEngineInfo(
-        available: available,
-        name: name,
-        maxBands: maxBands,
-        runsChain: runsChain,
-        precisionBits: precisionBits,
-        hardwareSampleRate: hardwareSampleRate ?? this.hardwareSampleRate,
-        supportsLevels: supportsLevels,
-        maxLevelBands: maxLevelBands,
-      );
+    available: available,
+    name: name,
+    maxBands: maxBands,
+    runsChain: runsChain,
+    precisionBits: precisionBits,
+    hardwareSampleRate: hardwareSampleRate ?? this.hardwareSampleRate,
+    supportsLevels: supportsLevels,
+    maxLevelBands: maxLevelBands,
+  );
 
   static SoundEngineInfo fromMap(Map<Object?, Object?>? map) {
     if (map == null) return SoundEngineInfo.none;
@@ -120,14 +120,17 @@ class SoundEngineInfo {
 class SoundBridge {
   const SoundBridge();
 
-  static const MethodChannel _channel =
-      MethodChannel('dev.seanmusic.music_sync/sound');
+  static const MethodChannel _channel = MethodChannel(
+    'dev.seanmusic.music_sync/sound',
+  );
 
-  static const EventChannel _routeChannel =
-      EventChannel('dev.seanmusic.music_sync/sound_route');
+  static const EventChannel _routeChannel = EventChannel(
+    'dev.seanmusic.music_sync/sound_route',
+  );
 
-  static const EventChannel _levelsChannel =
-      EventChannel('dev.seanmusic.music_sync/sound_levels');
+  static const EventChannel _levelsChannel = EventChannel(
+    'dev.seanmusic.music_sync/sound_levels',
+  );
 
   /// Asks the platform what it can do.
   ///
@@ -144,9 +147,9 @@ class SoundBridge {
 
   /// Turns the chain on or off without discarding its settings.
   Future<void> setEnabled(bool enabled) => _guard(
-        () => _channel.invokeMethod<void>('setEnabled', {'enabled': enabled}),
-        fallback: null,
-      );
+    () => _channel.invokeMethod<void>('setEnabled', {'enabled': enabled}),
+    fallback: null,
+  );
 
   /// Sends a designed program down to the native side.
   ///
@@ -172,16 +175,12 @@ class SoundBridge {
   /// Asking the output to match the file removes that conversion. The device
   /// is free to refuse — Bluetooth usually does — so the returned rate is the
   /// truth and the requested one is only a wish.
-  Future<double?> matchSampleRate(int hertz) => _guard(
-        () async {
-          final result = await _channel.invokeMethod<Object?>(
-            'matchSampleRate',
-            {'sampleRate': hertz},
-          );
-          return (result as num?)?.toDouble();
-        },
-        fallback: null,
-      );
+  Future<double?> matchSampleRate(int hertz) => _guard(() async {
+    final result = await _channel.invokeMethod<Object?>('matchSampleRate', {
+      'sampleRate': hertz,
+    });
+    return (result as num?)?.toDouble();
+  }, fallback: null);
 
   /// The current output, for platforms that report it natively.
   ///
@@ -189,11 +188,11 @@ class SoundBridge {
   /// side also knows the sample rate — which `audio_session` does not, and
   /// which the filters have to be designed for.
   Future<OutputRoute?> currentRoute() => _guard(
-        () async => _routeFrom(
-          await _channel.invokeMapMethod<Object?, Object?>('currentRoute'),
-        ),
-        fallback: null,
-      );
+    () async => _routeFrom(
+      await _channel.invokeMapMethod<Object?, Object?>('currentRoute'),
+    ),
+    fallback: null,
+  );
 
   /// Bakes a correct trim into an audio file already on disk, on platforms
   /// that can do it — see `PluginDownloader._maybeFixupAudio` for why this
@@ -218,13 +217,10 @@ class SoundBridge {
   /// Mirrors [applyChain]: nothing here but a sample rate and a flat run of
   /// biquad coefficients — see [LevelMeterProgram]. Called once at startup
   /// and again whenever the output route changes, same as the equaliser.
-  Future<void> applyLevelMeter(
-    LevelMeterProgram program,
-  ) =>
-      _guard(
-        () => _channel.invokeMethod<void>('setLevelMeter', program.toMap()),
-        fallback: null,
-      );
+  Future<void> applyLevelMeter(LevelMeterProgram program) => _guard(
+    () => _channel.invokeMethod<void>('setLevelMeter', program.toMap()),
+    fallback: null,
+  );
 
   /// Level readings pushed by the platform, roughly thirty times a second.
   ///
@@ -240,9 +236,9 @@ class SoundBridge {
       .where((reading) => reading != null)
       .cast<LevelReading>()
       .handleError((Object error) {
-    // A platform with no level stream simply never emits.
-    debugPrint('Sound: level stream unavailable ($error)');
-  });
+        // A platform with no level stream simply never emits.
+        debugPrint('Sound: level stream unavailable ($error)');
+      });
 
   /// Route changes pushed by the platform.
   Stream<OutputRoute> routeChanges() => _routeChannel
@@ -251,9 +247,9 @@ class SoundBridge {
       .where((route) => route != null)
       .cast<OutputRoute>()
       .handleError((Object error) {
-    // A platform with no route stream simply never emits.
-    debugPrint('Sound: route stream unavailable ($error)');
-  });
+        // A platform with no route stream simply never emits.
+        debugPrint('Sound: route stream unavailable ($error)');
+      });
 
   OutputRoute? _routeFrom(Map<Object?, Object?>? map) {
     if (map == null) return null;

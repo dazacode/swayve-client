@@ -93,8 +93,11 @@ void main() {
       db.upsertTrack(scanned('rebuilt-id', hash: 'h1'));
       library.reload();
 
-      expect(library.trackById('rebuilt-id')!.liked, isTrue,
-          reason: 'the like is keyed by content hash, which the file kept');
+      expect(
+        library.trackById('rebuilt-id')!.liked,
+        isTrue,
+        reason: 'the like is keyed by content hash, which the file kept',
+      );
     });
 
     test('moving the whole music folder', () {
@@ -239,26 +242,31 @@ void main() {
       final upgraded = AppDatabase.open(path);
       addTearDown(upgraded.dispose);
 
-      expect(upgraded.trackById('old-1'), isNotNull,
-          reason: 'a migration must never lose a library');
+      expect(
+        upgraded.trackById('old-1'),
+        isNotNull,
+        reason: 'a migration must never lose a library',
+      );
       expect(upgraded.likedCount(), 0);
 
       upgraded.setLiked('hash-old', true);
       expect(upgraded.trackById('old-1')!.liked, isTrue);
     });
 
-    test('and the like is still there after the app is closed and reopened',
-        () {
-      AppDatabase.open(path)
-        ..setLiked('hash-old', true)
-        ..dispose();
+    test(
+      'and the like is still there after the app is closed and reopened',
+      () {
+        AppDatabase.open(path)
+          ..setLiked('hash-old', true)
+          ..dispose();
 
-      final reopened = AppDatabase.open(path);
-      addTearDown(reopened.dispose);
+        final reopened = AppDatabase.open(path);
+        addTearDown(reopened.dispose);
 
-      expect(reopened.trackById('old-1')!.liked, isTrue);
-      expect(reopened.likedCount(), 1);
-    });
+        expect(reopened.trackById('old-1')!.liked, isTrue);
+        expect(reopened.likedCount(), 1);
+      },
+    );
   });
 
   group('a like made on the phone reaches the computer', () {
@@ -281,8 +289,9 @@ void main() {
         Directory(p.join(sandbox.path, 'pc')),
         makeCurrent: false,
       );
-      final phonePaths =
-          await AppPaths.forRoot(Directory(p.join(sandbox.path, 'phone')));
+      final phonePaths = await AppPaths.forRoot(
+        Directory(p.join(sandbox.path, 'phone')),
+      );
 
       desktopDb = AppDatabase.open(desktopPaths.databaseFile);
       phoneDb = AppDatabase.open(phonePaths.databaseFile);
@@ -300,15 +309,17 @@ void main() {
         ..writeAsBytesSync(List<int>.generate(4096, (i) => i & 0xff));
       hash = await hashFile(file);
 
-      final track = scanned('track-1', hash: hash, sourcePath: file.path)
-          .copyWith(fileSize: file.lengthSync());
+      final track = scanned(
+        'track-1',
+        hash: hash,
+        sourcePath: file.path,
+      ).copyWith(fileSize: file.lengthSync());
       desktopDb.upsertTrack(track);
       desktopLibrary.reload();
 
-      phoneDb.upsertTrack(track.copyWith(
-        sourcePath: '',
-        syncState: SyncState.remote,
-      ));
+      phoneDb.upsertTrack(
+        track.copyWith(sourcePath: '', syncState: SyncState.remote),
+      );
       phoneLibrary.reload();
 
       final pairing = PairingManager(desktopDb);
@@ -350,12 +361,14 @@ void main() {
       // outbound hook at the computer.
       phoneLibrary.likeSink = (track, liked) {
         LikeOutbox.load(phoneDb)
-          ..record(PendingLike(
-            trackId: track.id,
-            hash: track.hash,
-            liked: liked,
-            at: track.likedAt ?? DateTime.now(),
-          ))
+          ..record(
+            PendingLike(
+              trackId: track.id,
+              hash: track.hash,
+              liked: liked,
+              at: track.likedAt ?? DateTime.now(),
+            ),
+          )
           ..save(phoneDb);
       };
     });
@@ -404,8 +417,11 @@ void main() {
 
       expect(desktopDb.trackById('track-1')!.liked, isTrue);
       expect(desktopLibrary.likedTracks, hasLength(1));
-      expect(LikeOutbox.load(phoneDb).isEmpty, isTrue,
-          reason: 'a delivered like must not be sent again');
+      expect(
+        LikeOutbox.load(phoneDb).isEmpty,
+        isTrue,
+        reason: 'a delivered like must not be sent again',
+      );
     });
 
     test('a like made while the computer was away still arrives', () async {
@@ -419,24 +435,28 @@ void main() {
       expect(desktopDb.trackById('track-1')!.liked, isTrue);
     });
 
-    test('the like keeps the moment it was tapped, not the moment it landed',
-        () async {
-      final tappedAt = DateTime.fromMillisecondsSinceEpoch(1700000000000);
-      LikeOutbox.load(phoneDb)
-        ..record(PendingLike(
-          trackId: 'track-1',
-          hash: hash,
-          liked: true,
-          at: tappedAt,
-        ))
-        ..save(phoneDb);
+    test(
+      'the like keeps the moment it was tapped, not the moment it landed',
+      () async {
+        final tappedAt = DateTime.fromMillisecondsSinceEpoch(1700000000000);
+        LikeOutbox.load(phoneDb)
+          ..record(
+            PendingLike(
+              trackId: 'track-1',
+              hash: hash,
+              liked: true,
+              at: tappedAt,
+            ),
+          )
+          ..save(phoneDb);
 
-      await flush();
+        await flush();
 
-      // Otherwise everybody's liked songs would be ordered by when their
-      // computer happened to be awake.
-      expect(desktopDb.trackById('track-1')!.likedAt, tappedAt);
-    });
+        // Otherwise everybody's liked songs would be ordered by when their
+        // computer happened to be awake.
+        expect(desktopDb.trackById('track-1')!.likedAt, tappedAt);
+      },
+    );
 
     test('unliking travels too, and the computer stops listing it', () async {
       phoneLibrary.setLiked('track-1', true);
@@ -450,18 +470,23 @@ void main() {
       expect(desktopLibrary.likedTracks, isEmpty);
     });
 
-    test('the computer tells its other phones by moving the library version',
-        () async {
-      final before = desktopDb.getIntSetting(SettingKeys.libraryVersion);
-      phoneLibrary.setLiked('track-1', true);
-      await flush();
+    test(
+      'the computer tells its other phones by moving the library version',
+      () async {
+        final before = desktopDb.getIntSetting(SettingKeys.libraryVersion);
+        phoneLibrary.setLiked('track-1', true);
+        await flush();
 
-      expect(likesRecorded, 1);
-      expect(desktopDb.getIntSetting(SettingKeys.libraryVersion),
+        expect(likesRecorded, 1);
+        expect(
+          desktopDb.getIntSetting(SettingKeys.libraryVersion),
           greaterThan(before),
-          reason: 'nothing pushes; a phone only comes and looks when the '
-              'version moves');
-    });
+          reason:
+              'nothing pushes; a phone only comes and looks when the '
+              'version moves',
+        );
+      },
+    );
 
     test('a like made on the computer arrives on the phone', () async {
       desktopLibrary.setLiked('track-1', true);
@@ -473,44 +498,50 @@ void main() {
       expect(phoneLibrary.likedTracks, hasLength(1));
     });
 
-    test('and one taken back on the computer is taken back on the phone',
-        () async {
-      desktopLibrary.setLiked('track-1', true);
-      await engine.refreshMetadata(client, profile: SyncProfile.original);
-      phoneLibrary.reload();
-      expect(phoneLibrary.trackById('track-1')!.liked, isTrue);
+    test(
+      'and one taken back on the computer is taken back on the phone',
+      () async {
+        desktopLibrary.setLiked('track-1', true);
+        await engine.refreshMetadata(client, profile: SyncProfile.original);
+        phoneLibrary.reload();
+        expect(phoneLibrary.trackById('track-1')!.liked, isTrue);
 
-      desktopLibrary.setLiked('track-1', false);
-      await engine.refreshMetadata(client, profile: SyncProfile.original);
-      phoneLibrary.reload();
+        desktopLibrary.setLiked('track-1', false);
+        await engine.refreshMetadata(client, profile: SyncProfile.original);
+        phoneLibrary.reload();
 
-      expect(phoneLibrary.trackById('track-1')!.liked, isFalse);
-    });
+        expect(phoneLibrary.trackById('track-1')!.liked, isFalse);
+      },
+    );
 
-    test('a refresh does not undo a like that is still waiting to be sent',
-        () async {
-      // The order that makes this hard: hearted on the phone, and a library
-      // refresh happens before the message goes out. The computer's answer
-      // says "not liked", and believing it would silently revert the tap.
-      phoneLibrary.setLiked('track-1', true);
+    test(
+      'a refresh does not undo a like that is still waiting to be sent',
+      () async {
+        // The order that makes this hard: hearted on the phone, and a library
+        // refresh happens before the message goes out. The computer's answer
+        // says "not liked", and believing it would silently revert the tap.
+        phoneLibrary.setLiked('track-1', true);
 
-      await engine.refreshMetadata(client, profile: SyncProfile.original);
-      phoneLibrary.reload();
+        await engine.refreshMetadata(client, profile: SyncProfile.original);
+        phoneLibrary.reload();
 
-      expect(phoneLibrary.trackById('track-1')!.liked, isTrue);
+        expect(phoneLibrary.trackById('track-1')!.liked, isTrue);
 
-      await flush();
-      await engine.refreshMetadata(client, profile: SyncProfile.original);
-      phoneLibrary.reload();
+        await flush();
+        await engine.refreshMetadata(client, profile: SyncProfile.original);
+        phoneLibrary.reload();
 
-      expect(phoneLibrary.trackById('track-1')!.liked, isTrue);
-      expect(desktopDb.trackById('track-1')!.liked, isTrue);
-    });
+        expect(phoneLibrary.trackById('track-1')!.liked, isTrue);
+        expect(desktopDb.trackById('track-1')!.liked, isTrue);
+      },
+    );
 
     test('a like never queues a download', () async {
       desktopLibrary.setLiked('track-1', true);
-      final plan =
-          await engine.refreshMetadata(client, profile: SyncProfile.original);
+      final plan = await engine.refreshMetadata(
+        client,
+        profile: SyncProfile.original,
+      );
 
       // The track was never downloaded, so it is still missing — but nothing
       // about the like may change the *bytes* the phone is owed.
@@ -527,8 +558,9 @@ void main() {
 
     setUp(() async {
       sandbox = Directory.systemTemp.createTempSync('musicsync_pclike_');
-      final paths =
-          await AppPaths.forRoot(Directory(p.join(sandbox.path, 'storage')));
+      final paths = await AppPaths.forRoot(
+        Directory(p.join(sandbox.path, 'storage')),
+      );
       db = AppDatabase.openInMemory();
       library = LibraryStore(db);
       controller = DesktopController(
@@ -566,8 +598,11 @@ void main() {
       final after = controller.libraryVersion;
       library.setLiked('t1', true);
 
-      expect(controller.libraryVersion, after,
-          reason: 'every bump costs each paired phone a full library read');
+      expect(
+        controller.libraryVersion,
+        after,
+        reason: 'every bump costs each paired phone a full library read',
+      );
     });
   });
 
@@ -582,8 +617,9 @@ void main() {
 
     setUp(() async {
       sandbox = Directory.systemTemp.createTempSync('musicsync_oldpeer_');
-      final phonePaths =
-          await AppPaths.forRoot(Directory(p.join(sandbox.path, 'phone')));
+      final phonePaths = await AppPaths.forRoot(
+        Directory(p.join(sandbox.path, 'phone')),
+      );
       phoneDb = AppDatabase.open(phonePaths.databaseFile);
       phoneLibrary = LibraryStore(phoneDb);
       engine = SyncEngine(
@@ -604,26 +640,28 @@ void main() {
         if (request.uri.path == ApiRoutes.library) {
           request.response
             ..headers.contentType = ContentType.json
-            ..write(jsonEncode({
-              'version': 4,
-              'protocol': 3,
-              'tracks': [
-                {
-                  'id': 'track-1',
-                  'hash': 'h1',
-                  'title': 'Song',
-                  'artist': 'Artist',
-                  'albumArtist': 'Artist',
-                  'album': 'Album',
-                  'durationMs': 180000,
-                  'format': 'flac',
-                  'fileSize': 4096,
-                  'hasArtwork': false,
-                  'dateAdded': 0,
-                  'lastModified': 0,
-                },
-              ],
-            }));
+            ..write(
+              jsonEncode({
+                'version': 4,
+                'protocol': 3,
+                'tracks': [
+                  {
+                    'id': 'track-1',
+                    'hash': 'h1',
+                    'title': 'Song',
+                    'artist': 'Artist',
+                    'albumArtist': 'Artist',
+                    'album': 'Album',
+                    'durationMs': 180000,
+                    'format': 'flac',
+                    'fileSize': 4096,
+                    'hasArtwork': false,
+                    'dateAdded': 0,
+                    'lastModified': 0,
+                  },
+                ],
+              }),
+            );
         } else {
           request.response.statusCode = 404;
         }
@@ -647,15 +685,19 @@ void main() {
       }
     });
 
-    test('still syncs, and the sync is not failed by the missing route',
-        () async {
-      final plan =
-          await engine.refreshMetadata(client, profile: SyncProfile.original);
+    test(
+      'still syncs, and the sync is not failed by the missing route',
+      () async {
+        final plan = await engine.refreshMetadata(
+          client,
+          profile: SyncProfile.original,
+        );
 
-      expect(plan.missing, hasLength(1));
-      expect(plan.libraryVersion, 4);
-      expect(phoneDb.getIntSetting(SettingKeys.libraryVersion), 4);
-    });
+        expect(plan.missing, hasLength(1));
+        expect(plan.libraryVersion, 4);
+        expect(phoneDb.getIntSetting(SettingKeys.libraryVersion), 4);
+      },
+    );
 
     test('does not erase the likes already on the phone', () async {
       phoneLibrary.setLiked('track-1', true);
@@ -670,20 +712,22 @@ void main() {
       expect(phoneLibrary.likedTracks, hasLength(1));
     });
 
-    test('answers a like with 404, which the phone treats as "keep it here"',
-        () async {
-      final accepted = await client.setLiked(
-        trackId: 'track-1',
-        hash: 'h1',
-        liked: true,
-      );
+    test(
+      'answers a like with 404, which the phone treats as "keep it here"',
+      () async {
+        final accepted = await client.setLiked(
+          trackId: 'track-1',
+          hash: 'h1',
+          liked: true,
+        );
 
-      // Not an exception. A computer that cannot keep likes is still a
-      // computer this phone syncs music with perfectly well, and a sync that
-      // failed over one bit would have its priorities backwards.
-      expect(accepted, isFalse);
-      expect(paths, contains(ApiRoutes.trackLike('track-1')));
-    });
+        // Not an exception. A computer that cannot keep likes is still a
+        // computer this phone syncs music with perfectly well, and a sync that
+        // failed over one bit would have its priorities backwards.
+        expect(accepted, isFalse);
+        expect(paths, contains(ApiRoutes.trackLike('track-1')));
+      },
+    );
   });
 
   group('the wire', () {
@@ -715,17 +759,19 @@ void main() {
       expect(plain.toWireJson(hasArtwork: false)['likedAt'], isNull);
     });
 
-    test('a payload from before likes existed reads as no like, not as a lie',
-        () {
-      final onPhone = Track.fromWireJson({
-        'id': 't1',
-        'hash': 'h1',
-        'title': 'Song',
-        'durationMs': 1,
-        'format': 'mp3',
-      });
-      expect(onPhone.liked, isFalse);
-    });
+    test(
+      'a payload from before likes existed reads as no like, not as a lie',
+      () {
+        final onPhone = Track.fromWireJson({
+          'id': 't1',
+          'hash': 'h1',
+          'title': 'Song',
+          'durationMs': 1,
+          'format': 'mp3',
+        });
+        expect(onPhone.liked, isFalse);
+      },
+    );
 
     test('the minimum stays put, because an old peer still works', () {
       // The rule this file exists to protect: additive changes negotiate. A
@@ -750,12 +796,14 @@ void main() {
     test('collapses a song hearted and unhearted into one intention', () {
       final outbox = LikeOutbox.load(db);
       for (final liked in [true, false, true]) {
-        outbox.record(PendingLike(
-          trackId: 't1',
-          hash: 'h1',
-          liked: liked,
-          at: DateTime(2026, 1, liked ? 1 : 2),
-        ));
+        outbox.record(
+          PendingLike(
+            trackId: 't1',
+            hash: 'h1',
+            liked: liked,
+            at: DateTime(2026, 1, liked ? 1 : 2),
+          ),
+        );
       }
       outbox.save(db);
 
@@ -769,39 +817,49 @@ void main() {
 
     test('survives the app being closed', () {
       LikeOutbox.load(db)
-        ..record(PendingLike(
-          trackId: 't1',
-          hash: 'h1',
-          liked: true,
-          at: DateTime(2026),
-        ))
+        ..record(
+          PendingLike(
+            trackId: 't1',
+            hash: 'h1',
+            liked: true,
+            at: DateTime(2026),
+          ),
+        )
         ..save(db);
 
       expect(LikeOutbox.load(db).entries.single.hash, 'h1');
     });
 
-    test('a like tapped again during delivery is not dropped with the old one',
-        () {
-      final sent = PendingLike(
-        trackId: 't1',
-        hash: 'h1',
-        liked: true,
-        at: DateTime(2026),
-      );
-      final outbox = LikeOutbox(<String, PendingLike>{'h1': sent});
-      expect(outbox.holds(sent), isTrue);
+    test(
+      'a like tapped again during delivery is not dropped with the old one',
+      () {
+        final sent = PendingLike(
+          trackId: 't1',
+          hash: 'h1',
+          liked: true,
+          at: DateTime(2026),
+        );
+        final outbox = LikeOutbox(<String, PendingLike>{'h1': sent});
+        expect(outbox.holds(sent), isTrue);
 
-      // The tap that happened while the request was in flight.
-      outbox.record(PendingLike(
-        trackId: 't1',
-        hash: 'h1',
-        liked: false,
-        at: DateTime(2026, 1, 2),
-      ));
-      expect(outbox.holds(sent), isFalse,
-          reason: 'forgetting it here would strand the phone disagreeing with '
-              'the computer and nothing left to say about it');
-    });
+        // The tap that happened while the request was in flight.
+        outbox.record(
+          PendingLike(
+            trackId: 't1',
+            hash: 'h1',
+            liked: false,
+            at: DateTime(2026, 1, 2),
+          ),
+        );
+        expect(
+          outbox.holds(sent),
+          isFalse,
+          reason:
+              'forgetting it here would strand the phone disagreeing with '
+              'the computer and nothing left to say about it',
+        );
+      },
+    );
 
     test('a corrupt queue is discarded rather than blocking start-up', () {
       db.setSetting(SettingKeys.pendingLikes, 'not json at all');

@@ -60,7 +60,8 @@ void main() {
             expect(
               DefaultTextStyle.of(context).style.decoration,
               fallbackDecoration,
-              reason: 'If this ever stops being true, the assertion below has '
+              reason:
+                  'If this ever stops being true, the assertion below has '
                   'stopped testing anything and this file needs rewriting.',
             );
             return const SizedBox.shrink();
@@ -92,7 +93,8 @@ void main() {
     expect(
       decoration,
       isNot(fallbackDecoration),
-      reason: 'Text under a sheet surface must not inherit the framework\'s '
+      reason:
+          'Text under a sheet surface must not inherit the framework\'s '
           '"no Material above me" fallback. A yellow double underline on every '
           'string in the queue is what this looks like on a device.',
     );

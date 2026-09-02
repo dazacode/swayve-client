@@ -122,24 +122,29 @@ void _encodingTests() {
     expect(variant.hash, await hashFile(variant.file));
   });
 
-  test('the reported bitrate is measured, not the one that was requested',
-      () async {
-    final variant = await service.variantFor(
-      track: losslessTrack,
-      profile: SyncProfile.balanced,
-    );
+  test(
+    'the reported bitrate is measured, not the one that was requested',
+    () async {
+      final variant = await service.variantFor(
+        track: losslessTrack,
+        profile: SyncProfile.balanced,
+      );
 
-    // This is the invariant that matters: the number under a song title on a
-    // phone comes from the bytes on disk. A target of 192 kbps is a ceiling
-    // the encoder is free to come in under, and it does — simple material
-    // genuinely costs fewer bits, and reporting 192 for a file that isn't
-    // would be the kind of small lie this app avoids everywhere else.
-    final fromBytes = variant.size * 8 / seconds;
-    expect(variant.spec.bitrate, closeTo(fromBytes, fromBytes * 0.02));
+      // This is the invariant that matters: the number under a song title on a
+      // phone comes from the bytes on disk. A target of 192 kbps is a ceiling
+      // the encoder is free to come in under, and it does — simple material
+      // genuinely costs fewer bits, and reporting 192 for a file that isn't
+      // would be the kind of small lie this app avoids everywhere else.
+      final fromBytes = variant.size * 8 / seconds;
+      expect(variant.spec.bitrate, closeTo(fromBytes, fromBytes * 0.02));
 
-    expect(variant.spec.bitrate, lessThanOrEqualTo(240000),
-        reason: 'never meaningfully above the ceiling it was given');
-  });
+      expect(
+        variant.spec.bitrate,
+        lessThanOrEqualTo(240000),
+        reason: 'never meaningfully above the ceiling it was given',
+      );
+    },
+  );
 
   test('a second request is served from the cache, unchanged', () async {
     final first = await service.variantFor(
@@ -156,8 +161,11 @@ void _encodingTests() {
     expect(second.hash, first.hash);
     expect(second.size, first.size);
     expect(second.file.path, first.file.path);
-    expect(service.convertedThisSession, before,
-        reason: 'nothing should have been encoded the second time');
+    expect(
+      service.convertedThisSession,
+      before,
+      reason: 'nothing should have been encoded the second time',
+    );
   });
 
   test('two profiles produce two different files', () async {
@@ -177,15 +185,15 @@ void _encodingTests() {
   test('simultaneous requests for one song encode it once', () async {
     final results = await Future.wait([
       for (var i = 0; i < 5; i++)
-        service.variantFor(
-          track: losslessTrack,
-          profile: SyncProfile.balanced,
-        ),
+        service.variantFor(track: losslessTrack, profile: SyncProfile.balanced),
     ]);
 
     expect(results.map((v) => v.hash).toSet(), hasLength(1));
-    expect(service.convertedThisSession, 1,
-        reason: 'a phone reading ahead must not start five encoders');
+    expect(
+      service.convertedThisSession,
+      1,
+      reason: 'a phone reading ahead must not start five encoders',
+    );
   });
 
   test('asking for the originals returns the source untouched', () async {
@@ -295,11 +303,11 @@ Uint8List _sineWav({required int seconds, required int sampleRate}) {
   final out = BytesBuilder();
   void ascii(String value) => out.add(value.codeUnits);
   void u32(int value) => out.add([
-        value & 0xff,
-        (value >> 8) & 0xff,
-        (value >> 16) & 0xff,
-        (value >> 24) & 0xff,
-      ]);
+    value & 0xff,
+    (value >> 8) & 0xff,
+    (value >> 16) & 0xff,
+    (value >> 24) & 0xff,
+  ]);
   void u16(int value) => out.add([value & 0xff, (value >> 8) & 0xff]);
 
   ascii('RIFF');
@@ -332,7 +340,8 @@ Uint8List _sineWav({required int seconds, required int sampleRate}) {
 
   for (var frame = 0; frame < frames; frame++) {
     final t = frame / sampleRate;
-    final value = 0.30 * math.sin(2 * math.pi * 440 * t) +
+    final value =
+        0.30 * math.sin(2 * math.pi * 440 * t) +
         0.20 * math.sin(2 * math.pi * 1319 * t) +
         0.35 * noise();
     final pcm = (value * 32767).round().clamp(-32768, 32767);

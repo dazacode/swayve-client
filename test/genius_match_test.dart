@@ -4,10 +4,7 @@ import 'package:music_sync/core/lyrics/genius_models.dart';
 import 'package:music_sync/core/metadata/resolver/confidence_scorer.dart';
 import 'package:music_sync/core/models/track.dart';
 
-Track _track({
-  String title = 'Blinding Lights',
-  String artist = 'The Weeknd',
-}) {
+Track _track({String title = 'Blinding Lights', String artist = 'The Weeknd'}) {
   return Track(
     id: 't1',
     hash: 'hash-1',
@@ -94,52 +91,67 @@ void main() {
     // scorer, comparing the words, can. `LyricsService.searchGeniusMatches`
     // relies on exactly this: it drops anything that lands in
     // [MatchTier.weak] before the picker ever shows it.
-    test('a community ranking page scores weak against the song actually playing', () {
-      final track = _track(title: 'FATHER (feat. Travis Scott)', artist: 'Kanye West');
-      final matches = scoreHits(track, const [
-        GeniusSongHit(
-          id: 'real',
+    test(
+      'a community ranking page scores weak against the song actually playing',
+      () {
+        final track = _track(
           title: 'FATHER (feat. Travis Scott)',
-          primaryArtistName: 'Kanye West',
-        ),
-        GeniusSongHit(
-          id: 'ranking-page',
-          title: 'Highest To Lowest: Kanye West',
-          primaryArtistName: 'GeniusCommunityUser42',
-        ),
-        GeniusSongHit(
-          id: 'list-page',
-          title: 'Every Album I Listened To In 2021',
-          primaryArtistName: 'SomeListMaker',
-        ),
-      ]);
+          artist: 'Kanye West',
+        );
+        final matches = scoreHits(track, const [
+          GeniusSongHit(
+            id: 'real',
+            title: 'FATHER (feat. Travis Scott)',
+            primaryArtistName: 'Kanye West',
+          ),
+          GeniusSongHit(
+            id: 'ranking-page',
+            title: 'Highest To Lowest: Kanye West',
+            primaryArtistName: 'GeniusCommunityUser42',
+          ),
+          GeniusSongHit(
+            id: 'list-page',
+            title: 'Every Album I Listened To In 2021',
+            primaryArtistName: 'SomeListMaker',
+          ),
+        ]);
 
-      final real = matches.firstWhere((m) => m.hit.id == 'real');
-      final rankingPage = matches.firstWhere((m) => m.hit.id == 'ranking-page');
-      final listPage = matches.firstWhere((m) => m.hit.id == 'list-page');
+        final real = matches.firstWhere((m) => m.hit.id == 'real');
+        final rankingPage = matches.firstWhere(
+          (m) => m.hit.id == 'ranking-page',
+        );
+        final listPage = matches.firstWhere((m) => m.hit.id == 'list-page');
 
-      // Not `strong` — see the first test in this file for why an exact
-      // title/artist match still only reaches `likely`.
-      expect(real.score.tier, MatchTier.likely);
-      expect(rankingPage.score.tier, MatchTier.weak);
-      expect(listPage.score.tier, MatchTier.weak);
-      expect(matches.first.hit.id, 'real');
-    });
+        // Not `strong` — see the first test in this file for why an exact
+        // title/artist match still only reaches `likely`.
+        expect(real.score.tier, MatchTier.likely);
+        expect(rankingPage.score.tier, MatchTier.weak);
+        expect(listPage.score.tier, MatchTier.weak);
+        expect(matches.first.hit.id, 'real');
+      },
+    );
 
-    test('a same-title different-artist hit scores lower than the real match', () {
-      final track = _track();
-      final real = scoreHits(track, const [
-        GeniusSongHit(id: '1', title: 'Blinding Lights', primaryArtistName: 'The Weeknd'),
-      ]).single;
-      final impostor = scoreHits(track, const [
-        GeniusSongHit(
-          id: '2',
-          title: 'Blinding Lights',
-          primaryArtistName: 'A Cover Band',
-        ),
-      ]).single;
+    test(
+      'a same-title different-artist hit scores lower than the real match',
+      () {
+        final track = _track();
+        final real = scoreHits(track, const [
+          GeniusSongHit(
+            id: '1',
+            title: 'Blinding Lights',
+            primaryArtistName: 'The Weeknd',
+          ),
+        ]).single;
+        final impostor = scoreHits(track, const [
+          GeniusSongHit(
+            id: '2',
+            title: 'Blinding Lights',
+            primaryArtistName: 'A Cover Band',
+          ),
+        ]).single;
 
-      expect(impostor.score.value, lessThan(real.score.value));
-    });
+        expect(impostor.score.value, lessThan(real.score.value));
+      },
+    );
   });
 }

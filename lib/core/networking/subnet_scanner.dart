@@ -54,9 +54,7 @@ class SubnetScanner {
       }
     }
 
-    await Future.wait([
-      for (var i = 0; i < concurrency; i++) worker(),
-    ]);
+    await Future.wait([for (var i = 0; i < concurrency; i++) worker()]);
 
     return found.values.toList();
   }
@@ -77,14 +75,19 @@ class SubnetScanner {
     final client = HttpClient()..connectionTimeout = timeout;
     try {
       final request = await client
-          .getUrl(Uri(scheme: 'http', host: host, port: port, path: ApiRoutes.status))
+          .getUrl(
+            Uri(scheme: 'http', host: host, port: port, path: ApiRoutes.status),
+          )
           .timeout(timeout);
       final response = await request.close().timeout(timeout);
       if (response.statusCode != 200) {
         await response.drain<void>();
         return null;
       }
-      final body = await response.transform(utf8.decoder).join().timeout(timeout);
+      final body = await response
+          .transform(utf8.decoder)
+          .join()
+          .timeout(timeout);
       final json = jsonDecode(body);
       if (json is! Map<String, Object?>) return null;
       final status = ServerStatus.fromJson(json);

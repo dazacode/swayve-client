@@ -130,22 +130,22 @@ class _SyncSetupSheetState extends State<_SyncSetupSheet> {
     final counted = _ready && mobile.plan != null;
     final everythingDetail = counted
         ? 'All ${pluralize(pending.length, 'song')} come over at '
-            '${profile.label}, about ${formatBytes(projected)}. It can be '
-            'stopped part-way, and whatever has arrived stays.'
+              '${profile.label}, about ${formatBytes(projected)}. It can be '
+              'stopped part-way, and whatever has arrived stays.'
         : _ready
-            ? 'Everything comes over at ${profile.label} as soon as $name '
-                'answers.'
-            : 'Working out how much there is to bring over…';
+        ? 'Everything comes over at ${profile.label} as soon as $name '
+              'answers.'
+        : 'Working out how much there is to bring over…';
     // Explore, not Library. Library is what this person has already saved — On
     // device and Liked — so it is the one tab that will *not* be listing the
     // songs this choice leaves behind. Explore is where every library and
     // everything on it is listed, which is where the picking actually happens.
     final chooseDetail = counted
         ? 'Nothing is downloaded now. All '
-            '${pluralize(pending.length, 'song')} stay listed in Explore, and '
-            'you bring them over a song or an album at a time.'
+              '${pluralize(pending.length, 'song')} stay listed in Explore, and '
+              'you bring them over a song or an album at a time.'
         : 'Nothing is downloaded now. Every song $name has stays listed in '
-            'Explore, and you bring them over a song or an album at a time.';
+              'Explore, and you bring them over a song or an album at a time.';
 
     return DraggableScrollableSheet(
       expand: false,
@@ -222,7 +222,8 @@ class _SyncSetupSheetState extends State<_SyncSetupSheet> {
             const SizedBox(height: AppSpace.xl),
             AdaptiveSwitchRow(
               title: 'Keep it up to date on its own',
-              subtitle: 'New music added to $name arrives whenever this app is '
+              subtitle:
+                  'New music added to $name arrives whenever this app is '
                   'open near it. Off means nothing downloads until you ask.',
               value: mobile.autoSync,
               onChanged: mobile.setAutoSync,
@@ -256,7 +257,8 @@ class _SyncSetupSheetState extends State<_SyncSetupSheet> {
                 // choice within a minute of it being made: the next time the
                 // app opened near the library it would quietly fetch the whole
                 // thing anyway, which is what was just declined.
-                note: 'Keeping up to date on its own switches off with this, so '
+                note:
+                    'Keeping up to date on its own switches off with this, so '
                     'nothing arrives unasked. Downloads can turn it back on.',
                 onTap: () => _finish(context, SyncSetupChoice.chooseManually),
               ),
@@ -265,8 +267,9 @@ class _SyncSetupSheetState extends State<_SyncSetupSheet> {
             Text(
               'All of this lives in Downloads afterwards, and a sync can be '
               'stopped at any time without losing what has already arrived.',
-              style:
-                  AppType.caption.copyWith(color: context.music.textDisabled),
+              style: AppType.caption.copyWith(
+                color: context.music.textDisabled,
+              ),
               textAlign: TextAlign.center,
             ),
           ],
@@ -378,8 +381,9 @@ class _ChoiceRow extends StatelessWidget {
                   const SizedBox(height: AppSpace.xxs),
                   Text(
                     detail,
-                    style: AppType.metadata
-                        .copyWith(color: context.music.textSecondary),
+                    style: AppType.metadata.copyWith(
+                      color: context.music.textSecondary,
+                    ),
                   ),
                   if (note != null) ...[
                     const SizedBox(height: AppSpace.xs),
@@ -575,7 +579,8 @@ class _LimitSection extends StatelessWidget {
           const SizedBox(height: AppSpace.md),
           AdaptiveSwitchRow(
             title: 'Make room automatically',
-            subtitle: 'When a sync would go over, the songs played longest ago '
+            subtitle:
+                'When a sync would go over, the songs played longest ago '
                 'come off first. Off means it stops and tells you instead.',
             value: mobile.storage.autoFree,
             onChanged: mobile.setAutoFreeSpace,
@@ -615,8 +620,7 @@ class _LimitChip extends StatelessWidget {
             vertical: AppSpace.xs,
           ),
           decoration: BoxDecoration(
-            color:
-                selected ? context.music.accentWash : context.music.surface,
+            color: selected ? context.music.accentWash : context.music.surface,
             borderRadius: AppRadii.allPill,
             border: Border.all(
               color: selected ? context.music.accent : context.music.divider,

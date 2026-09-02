@@ -102,10 +102,9 @@ void main() {
       final recent = Log.recent();
       expect(recent.map((e) => e.message), ['a failure', 'a warning']);
 
-      expect(
-        Log.recent(minimum: LogLevel.error).map((e) => e.message),
-        ['a failure'],
-      );
+      expect(Log.recent(minimum: LogLevel.error).map((e) => e.message), [
+        'a failure',
+      ]);
       expect(Log.recent(limit: 1).single.message, 'a failure');
     });
 
@@ -151,8 +150,10 @@ void main() {
 
     test('a long stack is trimmed and says how much went', () {
       final long = StackTrace.fromString(
-        List.generate(60, (i) => '#$i      frame$i (package:x/x.dart:1:1)')
-            .join('\n'),
+        List.generate(
+          60,
+          (i) => '#$i      frame$i (package:x/x.dart:1:1)',
+        ).join('\n'),
       );
       Log.error(LogSubsystem.app, 'a failure', stack: long);
 
@@ -190,39 +191,41 @@ void main() {
       expect(live, contains('could not reach the song'));
     });
 
-    test('rotates at the ceiling and keeps exactly one previous file',
-        () async {
-      await Log.attachFile(sandbox);
+    test(
+      'rotates at the ceiling and keeps exactly one previous file',
+      () async {
+        await Log.attachFile(sandbox);
 
-      // Roughly 900 bytes an event, so this passes 512 KB comfortably and
-      // rotates more than once — which is the case that must not leave three
-      // files behind.
-      final padding = 'x' * 900;
-      for (var i = 0; i < 1400; i++) {
-        Log.info(LogSubsystem.scanner, 'event $i $padding');
-        if (i % 100 == 0) await Log.flush();
-      }
-      await Log.flush();
+        // Roughly 900 bytes an event, so this passes 512 KB comfortably and
+        // rotates more than once — which is the case that must not leave three
+        // files behind.
+        final padding = 'x' * 900;
+        for (var i = 0; i < 1400; i++) {
+          Log.info(LogSubsystem.scanner, 'event $i $padding');
+          if (i % 100 == 0) await Log.flush();
+        }
+        await Log.flush();
 
-      final live = File(p.join(sandbox.path, 'swayve.log'));
-      final rotated = File(p.join(sandbox.path, 'swayve.1.log'));
-      expect(rotated.existsSync(), isTrue, reason: 'It must have rotated.');
-      expect(live.lengthSync(), lessThanOrEqualTo(Log.maxFileBytes * 2));
+        final live = File(p.join(sandbox.path, 'swayve.log'));
+        final rotated = File(p.join(sandbox.path, 'swayve.1.log'));
+        expect(rotated.existsSync(), isTrue, reason: 'It must have rotated.');
+        expect(live.lengthSync(), lessThanOrEqualTo(Log.maxFileBytes * 2));
 
-      final names = sandbox
-          .listSync()
-          .map((entity) => p.basename(entity.path))
-          .where((name) => name.startsWith('swayve'))
-          .toList();
-      expect(names, unorderedEquals(['swayve.log', 'swayve.1.log']));
+        final names = sandbox
+            .listSync()
+            .map((entity) => p.basename(entity.path))
+            .where((name) => name.startsWith('swayve'))
+            .toList();
+        expect(names, unorderedEquals(['swayve.log', 'swayve.1.log']));
 
-      final text = await Log.readFile();
-      expect(
-        text.indexOf('event 1399'),
-        greaterThan(text.indexOf('event 1300')),
-        reason: 'readFile puts the rotated file first, so it reads in order.',
-      );
-    });
+        final text = await Log.readFile();
+        expect(
+          text.indexOf('event 1399'),
+          greaterThan(text.indexOf('event 1300')),
+          reason: 'readFile puts the rotated file first, so it reads in order.',
+        );
+      },
+    );
 
     test('clear empties the ring and takes the files with it', () async {
       await Log.attachFile(sandbox);
@@ -236,12 +239,14 @@ void main() {
       expect(await Log.readFile(), isEmpty);
     });
 
-    test('readFile is empty rather than throwing when nothing is attached',
-        () async {
-      Log.info(LogSubsystem.app, 'in memory only');
-      expect(await Log.readFile(), isEmpty);
-      expect(Log.events, hasLength(1));
-    });
+    test(
+      'readFile is empty rather than throwing when nothing is attached',
+      () async {
+        Log.info(LogSubsystem.app, 'in memory only');
+        expect(await Log.readFile(), isEmpty);
+        expect(Log.events, hasLength(1));
+      },
+    );
   });
 
   group('it must never take the app down', () {

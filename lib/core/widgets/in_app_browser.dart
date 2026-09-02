@@ -108,8 +108,7 @@ class _InAppBrowserState extends State<InAppBrowser> {
               heading,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AppType.title
-                  .copyWith(color: context.music.textPrimary),
+              style: AppType.title.copyWith(color: context.music.textPrimary),
             ),
             Text(
               widget.url.host,
@@ -150,7 +149,9 @@ class _InAppBrowserState extends State<InAppBrowser> {
 
 /// Hands a URL to the system and forgets about it.
 void unawaitedLaunch(Uri url) {
-  launchUrl(url, mode: LaunchMode.externalApplication).catchError((Object error) {
+  launchUrl(url, mode: LaunchMode.externalApplication).catchError((
+    Object error,
+  ) {
     debugPrint('Could not hand $url to the system: $error');
     return false;
   });

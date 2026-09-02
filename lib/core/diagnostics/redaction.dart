@@ -121,8 +121,9 @@ Map<String, Object?> redactMap(Map<String, Object?> data) {
 
   final result = <String, Object?>{};
   for (final entry in data.entries) {
-    result[entry.key] =
-        _isSensitiveKey(entry.key) ? redactedMarker : _redactValue(entry.value);
+    result[entry.key] = _isSensitiveKey(entry.key)
+        ? redactedMarker
+        : _redactValue(entry.value);
   }
   return result;
 }
@@ -175,7 +176,9 @@ Object? _redactValue(Object? value) {
 }
 
 /// A URL, from its scheme to the first whitespace or quote.
-final RegExp _url = RegExp('''\\b[a-zA-Z][a-zA-Z0-9+.\\-]*://[^\\s<>"'`\\]]*''');
+final RegExp _url = RegExp(
+  '''\\b[a-zA-Z][a-zA-Z0-9+.\\-]*://[^\\s<>"'`\\]]*''',
+);
 
 /// `label=value` or `label: value`, capturing the label so it survives.
 ///

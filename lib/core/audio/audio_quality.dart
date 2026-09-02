@@ -21,25 +21,27 @@ enum AudioCodec {
 
   /// True when decoding returns exactly what was encoded.
   bool get isLossless =>
-      this == AudioCodec.flac || this == AudioCodec.alac || this == AudioCodec.pcm;
+      this == AudioCodec.flac ||
+      this == AudioCodec.alac ||
+      this == AudioCodec.pcm;
 
   String get label => switch (this) {
-        AudioCodec.flac => 'FLAC',
-        AudioCodec.alac => 'ALAC',
-        AudioCodec.pcm => 'WAV',
-        AudioCodec.mp3 => 'MP3',
-        AudioCodec.aac => 'AAC',
-        AudioCodec.unknown => 'Audio',
-      };
+    AudioCodec.flac => 'FLAC',
+    AudioCodec.alac => 'ALAC',
+    AudioCodec.pcm => 'WAV',
+    AudioCodec.mp3 => 'MP3',
+    AudioCodec.aac => 'AAC',
+    AudioCodec.unknown => 'Audio',
+  };
 
   static AudioCodec fromName(String? value) => switch (value) {
-        'flac' => AudioCodec.flac,
-        'alac' => AudioCodec.alac,
-        'pcm' => AudioCodec.pcm,
-        'mp3' => AudioCodec.mp3,
-        'aac' => AudioCodec.aac,
-        _ => AudioCodec.unknown,
-      };
+    'flac' => AudioCodec.flac,
+    'alac' => AudioCodec.alac,
+    'pcm' => AudioCodec.pcm,
+    'mp3' => AudioCodec.mp3,
+    'aac' => AudioCodec.aac,
+    _ => AudioCodec.unknown,
+  };
 
   /// Best guess from a container extension, for files indexed before the
   /// header reader existed. Deliberately conservative: `.m4a` could be either
@@ -72,21 +74,21 @@ enum QualityTier {
   unknown;
 
   String get label => switch (this) {
-        QualityTier.hiRes => 'Hi-Res Lossless',
-        QualityTier.lossless => 'Lossless',
-        QualityTier.highLossy => 'High quality',
-        QualityTier.standardLossy => 'Compressed',
-        QualityTier.unknown => 'Unknown',
-      };
+    QualityTier.hiRes => 'Hi-Res Lossless',
+    QualityTier.lossless => 'Lossless',
+    QualityTier.highLossy => 'High quality',
+    QualityTier.standardLossy => 'Compressed',
+    QualityTier.unknown => 'Unknown',
+  };
 
   /// Short form for a badge next to a track.
   String get shortLabel => switch (this) {
-        QualityTier.hiRes => 'HI-RES',
-        QualityTier.lossless => 'LOSSLESS',
-        QualityTier.highLossy => 'HIGH',
-        QualityTier.standardLossy => 'LOSSY',
-        QualityTier.unknown => '',
-      };
+    QualityTier.hiRes => 'HI-RES',
+    QualityTier.lossless => 'LOSSLESS',
+    QualityTier.highLossy => 'HIGH',
+    QualityTier.standardLossy => 'LOSSY',
+    QualityTier.unknown => '',
+  };
 
   bool get isLossless =>
       this == QualityTier.hiRes || this == QualityTier.lossless;
@@ -168,20 +170,20 @@ class AudioSpec {
   }
 
   Map<String, Object?> toJson() => {
-        'codec': codec.name,
-        'sampleRate': sampleRate,
-        'bitDepth': bitDepth,
-        'bitrate': bitrate,
-        'channels': channels,
-      };
+    'codec': codec.name,
+    'sampleRate': sampleRate,
+    'bitDepth': bitDepth,
+    'bitrate': bitrate,
+    'channels': channels,
+  };
 
   static AudioSpec fromJson(Map<String, Object?> json) => AudioSpec(
-        codec: AudioCodec.fromName(json['codec'] as String?),
-        sampleRate: json['sampleRate'] as int?,
-        bitDepth: json['bitDepth'] as int?,
-        bitrate: json['bitrate'] as int?,
-        channels: json['channels'] as int?,
-      );
+    codec: AudioCodec.fromName(json['codec'] as String?),
+    sampleRate: json['sampleRate'] as int?,
+    bitDepth: json['bitDepth'] as int?,
+    bitrate: json['bitrate'] as int?,
+    channels: json['channels'] as int?,
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -193,7 +195,8 @@ class AudioSpec {
       other.channels == channels;
 
   @override
-  int get hashCode => Object.hash(codec, sampleRate, bitDepth, bitrate, channels);
+  int get hashCode =>
+      Object.hash(codec, sampleRate, bitDepth, bitrate, channels);
 
   @override
   String toString() => 'AudioSpec($detailLine)';
@@ -214,11 +217,7 @@ String _formatRate(int hertz) {
 /// it for a wireless link. Starting from the master costs one stage less, and
 /// on a wire it costs none at all.
 class SignalPath {
-  const SignalPath({
-    required this.spec,
-    required this.output,
-    this.sourceSpec,
-  });
+  const SignalPath({required this.spec, required this.output, this.sourceSpec});
 
   /// What is actually being played on this device.
   final AudioSpec spec;
@@ -279,7 +278,7 @@ class SignalPath {
       if (origin.codec.isLossless) {
         return 'Made from the lossless copy in the library to save space '
             'here. Compressed once${output.isLossyLink ? ', then again by the '
-                'wireless link' : ' — the wire adds nothing on top'}.';
+                      'wireless link' : ' — the wire adds nothing on top'}.';
       }
       return 'Compressed twice before it reached this phone: once when the '
           'file was made, once when it was converted to fit. Raising the '

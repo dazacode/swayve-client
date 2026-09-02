@@ -16,9 +16,14 @@ void main() {
   tearDown(() => db.dispose());
 
   List<({String path, int size})> files(int count) => [
-        for (var i = 0; i < count; i++)
-          (path: r'D:\Music\song' '$i.mp3', size: (i + 1) * 1000),
-      ];
+    for (var i = 0; i < count; i++)
+      (
+        path:
+            r'D:\Music\song'
+            '$i.mp3',
+        size: (i + 1) * 1000,
+      ),
+  ];
 
   group('opening a batch', () {
     test('writes every file down before anything is touched', () {
@@ -68,39 +73,57 @@ void main() {
   });
 
   group('settling files', () {
-    setUp(() => db.beginIntake(
-          batch: 'b1',
-          mode: IntakeMode.move,
-          roots: const [],
-          files: files(4),
-        ));
+    setUp(
+      () => db.beginIntake(
+        batch: 'b1',
+        mode: IntakeMode.move,
+        roots: const [],
+        files: files(4),
+      ),
+    );
 
-    test('a settled file leaves the pending list, so resume never repeats it',
-        () {
-      final first = db.pendingIntakeFiles('b1').first;
-      db.settleIntakeFile(
-        first.id,
-        outcome: IntakeOutcome.done,
-        destPath: r'C:\Swayve\Artist\Album\01 Song.mp3',
-        hash: 'aaa',
-      );
+    test(
+      'a settled file leaves the pending list, so resume never repeats it',
+      () {
+        final first = db.pendingIntakeFiles('b1').first;
+        db.settleIntakeFile(
+          first.id,
+          outcome: IntakeOutcome.done,
+          destPath: r'C:\Swayve\Artist\Album\01 Song.mp3',
+          hash: 'aaa',
+        );
 
-      final pending = db.pendingIntakeFiles('b1');
-      expect(pending, hasLength(3));
-      expect(pending.any((r) => r.id == first.id), isFalse);
-    });
+        final pending = db.pendingIntakeFiles('b1');
+        expect(pending, hasLength(3));
+        expect(pending.any((r) => r.id == first.id), isFalse);
+      },
+    );
 
     test('tallies count what happened, including what did not work', () {
       final rows = db.pendingIntakeFiles('b1');
       db
-        ..settleIntakeFile(rows[0].id,
-            outcome: IntakeOutcome.done, destPath: r'C:\S\a.mp3', hash: 'a')
-        ..settleIntakeFile(rows[1].id,
-            outcome: IntakeOutcome.duplicate, detail: r'C:\S\a.mp3')
-        ..settleIntakeFile(rows[2].id,
-            outcome: IntakeOutcome.failed, detail: 'Access is denied')
-        ..settleIntakeFile(rows[3].id, outcome: IntakeOutcome.done,
-            destPath: r'C:\S\b.mp3', hash: 'b');
+        ..settleIntakeFile(
+          rows[0].id,
+          outcome: IntakeOutcome.done,
+          destPath: r'C:\S\a.mp3',
+          hash: 'a',
+        )
+        ..settleIntakeFile(
+          rows[1].id,
+          outcome: IntakeOutcome.duplicate,
+          detail: r'C:\S\a.mp3',
+        )
+        ..settleIntakeFile(
+          rows[2].id,
+          outcome: IntakeOutcome.failed,
+          detail: 'Access is denied',
+        )
+        ..settleIntakeFile(
+          rows[3].id,
+          outcome: IntakeOutcome.done,
+          destPath: r'C:\S\b.mp3',
+          hash: 'b',
+        );
 
       final batch = db.intakeBatch('b1')!;
       expect(batch.totalFiles, 4);
@@ -121,8 +144,9 @@ void main() {
         detail: r'C:\Swayve\Artist\Album\01 Song.flac',
       );
 
-      final settled =
-          db.intakeFiles('b1', outcome: IntakeOutcome.duplicate).single;
+      final settled = db
+          .intakeFiles('b1', outcome: IntakeOutcome.duplicate)
+          .single;
       expect(settled.detail, r'C:\Swayve\Artist\Album\01 Song.flac');
       // The original is untouched, so its path is still the whole record of
       // where a file the user still owns is sitting.
@@ -131,21 +155,27 @@ void main() {
   });
 
   group('claiming a destination before moving', () {
-    setUp(() => db.beginIntake(
-          batch: 'b1',
-          mode: IntakeMode.move,
-          roots: const [],
-          files: files(2),
-        ));
+    setUp(
+      () => db.beginIntake(
+        batch: 'b1',
+        mode: IntakeMode.move,
+        roots: const [],
+        files: files(2),
+      ),
+    );
 
     test('a claim names a destination without settling anything', () {
       final row = db.pendingIntakeFiles('b1').first;
-      db.claimIntakeFile(row.id,
-          destPath: r'C:\Swayve\Artist\Album\01 Song.mp3', hash: 'aaa');
+      db.claimIntakeFile(
+        row.id,
+        destPath: r'C:\Swayve\Artist\Album\01 Song.mp3',
+        hash: 'aaa',
+      );
 
       // Still pending: a claim is intent, not fact. Nothing has been moved.
-      final claimed =
-          db.pendingIntakeFiles('b1').firstWhere((r) => r.id == row.id);
+      final claimed = db
+          .pendingIntakeFiles('b1')
+          .firstWhere((r) => r.id == row.id);
       expect(claimed.outcome, IntakeOutcome.pending);
       expect(claimed.destPath, r'C:\Swayve\Artist\Album\01 Song.mp3');
       expect(claimed.hash, 'aaa');
@@ -159,17 +189,20 @@ void main() {
       final row = db.pendingIntakeFiles('b1').first;
       db.claimIntakeFile(row.id, destPath: r'C:\Swayve\a.mp3', hash: 'aaa');
 
-      final resumed = db.pendingIntakeFiles('b1').firstWhere(
-            (r) => r.id == row.id,
-          );
+      final resumed = db
+          .pendingIntakeFiles('b1')
+          .firstWhere((r) => r.id == row.id);
       expect(resumed.destPath, isNotNull);
       expect(resumed.hash, 'aaa');
     });
 
     test('a claim cannot resurrect or rewrite a settled row', () {
       final row = db.pendingIntakeFiles('b1').first;
-      db.settleIntakeFile(row.id,
-          outcome: IntakeOutcome.done, destPath: r'C:\Swayve\real.mp3');
+      db.settleIntakeFile(
+        row.id,
+        outcome: IntakeOutcome.done,
+        destPath: r'C:\Swayve\real.mp3',
+      );
 
       db.claimIntakeFile(row.id, destPath: r'C:\Swayve\wrong.mp3', hash: 'zzz');
 
@@ -210,8 +243,11 @@ void main() {
         files: files(1),
       );
       db
-        ..settleIntakeFile(db.pendingIntakeFiles('b1').single.id,
-            outcome: IntakeOutcome.done, destPath: r'C:\S\a.mp3')
+        ..settleIntakeFile(
+          db.pendingIntakeFiles('b1').single.id,
+          outcome: IntakeOutcome.done,
+          destPath: r'C:\S\a.mp3',
+        )
         ..finishIntake('b1', IntakeState.done);
 
       expect(db.intakeBatch('b1')!.canUndo, isTrue);
@@ -225,8 +261,11 @@ void main() {
         files: files(1),
       );
       db
-        ..settleIntakeFile(db.pendingIntakeFiles('b1').single.id,
-            outcome: IntakeOutcome.done, destPath: r'C:\S\a.mp3')
+        ..settleIntakeFile(
+          db.pendingIntakeFiles('b1').single.id,
+          outcome: IntakeOutcome.done,
+          destPath: r'C:\S\a.mp3',
+        )
         ..finishIntake('b1', IntakeState.done);
 
       final batch = db.intakeBatch('b1')!;
@@ -244,8 +283,11 @@ void main() {
       );
       final rows = db.pendingIntakeFiles('b1');
       db
-        ..settleIntakeFile(rows[0].id,
-            outcome: IntakeOutcome.done, destPath: r'C:\S\a.mp3')
+        ..settleIntakeFile(
+          rows[0].id,
+          outcome: IntakeOutcome.done,
+          destPath: r'C:\S\a.mp3',
+        )
         ..settleIntakeFile(rows[1].id, outcome: IntakeOutcome.skipped)
         ..settleIntakeFile(rows[2].id, outcome: IntakeOutcome.skipped)
         ..finishIntake('b1', IntakeState.cancelled);
@@ -270,37 +312,53 @@ void main() {
   });
 
   group('reading it back', () {
-    test('an unparseable mode reads as a copy, which declines to offer undo',
-        () {
-      // The safe direction. Reading a copy as a move would offer to put files
-      // "back" on top of originals that never moved.
+    test(
+      'an unparseable mode reads as a copy, which declines to offer undo',
+      () {
+        // The safe direction. Reading a copy as a move would offer to put files
+        // "back" on top of originals that never moved.
+        db.beginIntake(
+          batch: 'b1',
+          mode: IntakeMode.move,
+          roots: const [],
+          files: files(1),
+        );
+        db.settleIntakeFile(
+          db.pendingIntakeFiles('b1').single.id,
+          outcome: IntakeOutcome.done,
+        );
+        db.finishIntake('b1', IntakeState.done);
+
+        expect(db.intakeBatch('b1')!.mode, IntakeMode.move);
+        expect(db.intakeBatch('missing'), isNull);
+      },
+    );
+
+    test('batches come back newest first', () async {
       db.beginIntake(
-        batch: 'b1',
+        batch: 'old',
+        mode: IntakeMode.copy,
+        roots: const [],
+        files: files(1),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      db.beginIntake(
+        batch: 'new',
         mode: IntakeMode.move,
         roots: const [],
         files: files(1),
       );
-      db.settleIntakeFile(db.pendingIntakeFiles('b1').single.id,
-          outcome: IntakeOutcome.done);
-      db.finishIntake('b1', IntakeState.done);
-
-      expect(db.intakeBatch('b1')!.mode, IntakeMode.move);
-      expect(db.intakeBatch('missing'), isNull);
-    });
-
-    test('batches come back newest first', () async {
-      db.beginIntake(
-          batch: 'old', mode: IntakeMode.copy, roots: const [], files: files(1));
-      await Future<void>.delayed(const Duration(milliseconds: 5));
-      db.beginIntake(
-          batch: 'new', mode: IntakeMode.move, roots: const [], files: files(1));
 
       expect(db.intakeBatches().map((b) => b.id).first, 'new');
     });
 
     test('forgetting a batch takes its files with it', () {
       db.beginIntake(
-          batch: 'b1', mode: IntakeMode.move, roots: const [], files: files(2));
+        batch: 'b1',
+        mode: IntakeMode.move,
+        roots: const [],
+        files: files(2),
+      );
       db.deleteIntakeBatch('b1');
 
       expect(db.intakeBatch('b1'), isNull);
@@ -310,26 +368,28 @@ void main() {
   });
 
   group('progress', () {
-    test('is measured in bytes, because file counts lie about mixed formats',
-        () {
-      // One 60 MB FLAC among nine 3 MB MP3s: nine files in is 90% of the
-      // files and 31% of the work.
-      db.beginIntake(
-        batch: 'b1',
-        mode: IntakeMode.move,
-        roots: const [],
-        files: [
-          for (var i = 0; i < 9; i++) (path: 'small$i.mp3', size: 3000000),
-          (path: 'big.flac', size: 60000000),
-        ],
-      );
-      for (final row in db.pendingIntakeFiles('b1').take(9)) {
-        db.settleIntakeFile(row.id, outcome: IntakeOutcome.done);
-      }
+    test(
+      'is measured in bytes, because file counts lie about mixed formats',
+      () {
+        // One 60 MB FLAC among nine 3 MB MP3s: nine files in is 90% of the
+        // files and 31% of the work.
+        db.beginIntake(
+          batch: 'b1',
+          mode: IntakeMode.move,
+          roots: const [],
+          files: [
+            for (var i = 0; i < 9; i++) (path: 'small$i.mp3', size: 3000000),
+            (path: 'big.flac', size: 60000000),
+          ],
+        );
+        for (final row in db.pendingIntakeFiles('b1').take(9)) {
+          db.settleIntakeFile(row.id, outcome: IntakeOutcome.done);
+        }
 
-      final batch = db.intakeBatch('b1')!;
-      expect(batch.doneFiles, 9);
-      expect(batch.fraction, closeTo(27000000 / 87000000, 0.001));
-    });
+        final batch = db.intakeBatch('b1')!;
+        expect(batch.doneFiles, 9);
+        expect(batch.fraction, closeTo(27000000 / 87000000, 0.001));
+      },
+    );
   });
 }

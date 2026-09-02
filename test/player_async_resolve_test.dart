@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
-import 'package:just_audio_background/just_audio_background.dart' show MediaItem;
+import 'package:just_audio_background/just_audio_background.dart'
+    show MediaItem;
 import 'package:music_sync/core/database/app_database.dart';
 import 'package:music_sync/core/models/track.dart';
 import 'package:music_sync/core/services/library_store.dart';
@@ -50,11 +51,7 @@ void main() {
     // beside the point — but a real `AudioPlayer` needs a platform channel
     // that does not exist here.
     engine = _SilentPlayer();
-    player = PlayerController(
-      library: library,
-      player: engine,
-      database: db,
-    );
+    player = PlayerController(library: library, player: engine, database: db);
   });
 
   tearDown(() {
@@ -136,14 +133,13 @@ void main() {
         return ResolvedSource(uri: Uri.parse('https://x/${track.id}'));
       };
 
-      await player.playAll(<Track>[
-        for (var i = 0; i < 20; i++) song('t$i'),
-      ]);
+      await player.playAll(<Track>[for (var i = 0; i < 20; i++) song('t$i')]);
 
       expect(
         asked.length,
         lessThan(20),
-        reason: 'Resolving the entire queue put a wait proportional to its '
+        reason:
+            'Resolving the entire queue put a wait proportional to its '
             'size in front of the first note — twelve round trips to start an '
             'album, hundreds to shuffle a library, all fired at once at a '
             'service that throttles a burst like that. Pressing play sat there '
@@ -153,7 +149,8 @@ void main() {
       expect(
         asked,
         contains('t0'),
-        reason: 'The song being started is the one thing that has to exist '
+        reason:
+            'The song being started is the one thing that has to exist '
             'before the engine can be handed anything.',
       );
     });
@@ -166,14 +163,13 @@ void main() {
         return ResolvedSource(uri: Uri.parse('https://x/${track.id}'));
       };
 
-      await player.playAll(<Track>[
-        for (var i = 0; i < 20; i++) song('t$i'),
-      ]);
+      await player.playAll(<Track>[for (var i = 0; i < 20; i++) song('t$i')]);
 
       expect(
         asked,
         containsAll(<String>['t1', 't2']),
-        reason: 'Look-ahead is what keeps an ordinary advance from waiting: '
+        reason:
+            'Look-ahead is what keeps an ordinary advance from waiting: '
             'the next song is resolved before the current one ends.',
       );
     });
@@ -186,16 +182,16 @@ void main() {
         return ResolvedSource(uri: Uri.parse('https://x/${track.id}'));
       };
 
-      await player.playAll(
-        <Track>[for (var i = 0; i < 20; i++) song('t$i')],
-        startIndex: 10,
-      );
+      await player.playAll(<Track>[
+        for (var i = 0; i < 20; i++) song('t$i'),
+      ], startIndex: 10);
 
       expect(asked, contains('t10'));
       expect(
         asked,
         isNot(contains('t0')),
-        reason: 'The window follows the song being played, not the top of the '
+        reason:
+            'The window follows the song being played, not the top of the '
             'list. Tapping the eleventh track of an album must not resolve the '
             'ten above it.',
       );
@@ -392,7 +388,8 @@ void main() {
       expect(
         player.duration,
         const Duration(minutes: 3, seconds: 7),
-        reason: 'It is the only figure of the three that is a fact about the '
+        reason:
+            'It is the only figure of the three that is a fact about the '
             'bytes being decoded rather than a description of them.',
       );
     });
@@ -403,7 +400,8 @@ void main() {
       expect(
         library.trackById('a')!.duration,
         const Duration(minutes: 3, seconds: 7),
-        reason: 'Written when the queue resolves rather than when the song is '
+        reason:
+            'Written when the queue resolves rather than when the song is '
             'reached, so a list of ten does not rewrite itself under whoever '
             'is reading it one row at a time.',
       );
@@ -420,7 +418,8 @@ void main() {
       expect(
         library.trackById('a')!.duration,
         const Duration(minutes: 3, seconds: 7),
-        reason: 'The engine used to write its own reading here, and a stream '
+        reason:
+            'The engine used to write its own reading here, and a stream '
             'reported at twice its real length became the stored length of '
             'that song for good. Every later play then started from the wrong '
             'figure instead of correcting it, so repairing on resolve is what '
@@ -436,8 +435,10 @@ void main() {
       engine.reportDuration(const Duration(minutes: 6, seconds: 14));
       await Future<void>.delayed(Duration.zero);
 
-      expect(library.trackById('a')!.duration,
-          const Duration(minutes: 3, seconds: 7));
+      expect(
+        library.trackById('a')!.duration,
+        const Duration(minutes: 3, seconds: 7),
+      );
       expect(player.duration, const Duration(minutes: 3, seconds: 7));
     });
 
@@ -450,32 +451,36 @@ void main() {
       expect(
         library.trackById('a')!.duration,
         const Duration(minutes: 3, seconds: 7),
-        reason: 'A plugin that does not state a length must not cost the host '
+        reason:
+            'A plugin that does not state a length must not cost the host '
             'the only other answer it has.',
       );
     });
 
-    test('is enforced as the real end of the stream, not just a label',
-        () async {
-      await resolveWith(const Duration(minutes: 3, seconds: 7));
+    test(
+      'is enforced as the real end of the stream, not just a label',
+      () async {
+        await resolveWith(const Duration(minutes: 3, seconds: 7));
 
-      final built = engine.loaded.single.single;
-      expect(
-        built,
-        isA<ClippingAudioSource>(),
-        reason: 'A rendition whose container and codec disagree about a '
-            'sample rate can have the engine\'s own reading of it out by a '
-            'factor of two, and just_audio only stops decoding — and only '
-            'auto-advances — once it reaches whatever end it was told '
-            'about. Clipping to the length the resolver stated makes that '
-            'the real playback boundary, not just a number printed over '
-            'whatever the engine decides to do.',
-      );
-      expect(
-        (built as ClippingAudioSource).end,
-        const Duration(minutes: 3, seconds: 7),
-      );
-    });
+        final built = engine.loaded.single.single;
+        expect(
+          built,
+          isA<ClippingAudioSource>(),
+          reason:
+              'A rendition whose container and codec disagree about a '
+              'sample rate can have the engine\'s own reading of it out by a '
+              'factor of two, and just_audio only stops decoding — and only '
+              'auto-advances — once it reaches whatever end it was told '
+              'about. Clipping to the length the resolver stated makes that '
+              'the real playback boundary, not just a number printed over '
+              'whatever the engine decides to do.',
+        );
+        expect(
+          (built as ClippingAudioSource).end,
+          const Duration(minutes: 3, seconds: 7),
+        );
+      },
+    );
 
     test(
       'reaches the Now Playing tag before the database row is corrected',
@@ -486,7 +491,8 @@ void main() {
         expect(
           (built.tag as MediaItem).duration,
           const Duration(minutes: 3, seconds: 7),
-          reason: 'This tag is what just_audio_background publishes to '
+          reason:
+              'This tag is what just_audio_background publishes to '
               'iOS\'s lock screen and Control Center — and it corrects its '
               'own publish the moment the *engine\'s* reading disagrees '
               'with it, which is the reading this app already knows not to '
@@ -505,7 +511,8 @@ void main() {
       expect(
         engine.loaded.single.single,
         isNot(isA<ClippingAudioSource>()),
-        reason: 'Clipping to an unstated length would be a guess, and a '
+        reason:
+            'Clipping to an unstated length would be a guess, and a '
             'wrong guess truncates a song early rather than merely '
             'mislabels it.',
       );

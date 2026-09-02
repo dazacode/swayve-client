@@ -34,29 +34,23 @@ void main() {
   /// widening a screen's internals to be testable would be a worse trade than
   /// restating five words. `All` is the extra scope the screen prepends to the
   /// content types, and is the one label with no counterpart in the enum.
-  const scopes = <String>[
-    'All',
-    'Songs',
-    'Albums',
-    'Artists',
-    'Videos',
-  ];
+  const scopes = <String>['All', 'Songs', 'Albums', 'Artists', 'Videos'];
 
   /// The narrowest screen the product targets. An iPhone SE is 320pt wide.
   const narrowestPhone = Size(320, 640);
 
   Widget host(List<String> labels) => MaterialApp(
-        theme: AppTheme.dark(),
-        home: Scaffold(
-          body: Center(
-            child: AdaptiveSegmentedControl(
-              labels: labels,
-              index: 0,
-              onChanged: (_) {},
-            ),
-          ),
+    theme: AppTheme.dark(),
+    home: Scaffold(
+      body: Center(
+        child: AdaptiveSegmentedControl(
+          labels: labels,
+          index: 0,
+          onChanged: (_) {},
         ),
-      );
+      ),
+    ),
+  );
 
   testWidgets('the scope bar fits the narrowest phone', (tester) async {
     tester.view
@@ -88,7 +82,8 @@ void main() {
     expect(
       scopes.length,
       SearchContentType.values.length + 1,
-      reason: 'Explore draws one scope per content type, plus "All". A kind '
+      reason:
+          'Explore draws one scope per content type, plus "All". A kind '
           'added to SearchContentType needs a segment here — and needs the '
           'width test above to still pass with it.',
     );

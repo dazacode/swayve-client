@@ -25,8 +25,9 @@ void main() {
   setUp(() async {
     sandbox = Directory.systemTemp.createTempSync('musicsync_notify_');
     music = Directory(p.join(sandbox.path, 'music'))..createSync();
-    final paths =
-        await AppPaths.forRoot(Directory(p.join(sandbox.path, 'storage')));
+    final paths = await AppPaths.forRoot(
+      Directory(p.join(sandbox.path, 'storage')),
+    );
 
     db = AppDatabase.openInMemory();
     library = LibraryStore(db);
@@ -45,8 +46,9 @@ void main() {
 
   void seed(int count) {
     for (var i = 0; i < count; i++) {
-      File(p.join(music.path, 'track $i.mp3'))
-          .writeAsBytesSync(List<int>.filled(2048, i & 0xff));
+      File(
+        p.join(music.path, 'track $i.mp3'),
+      ).writeAsBytesSync(List<int>.filled(2048, i & 0xff));
     }
   }
 
@@ -79,45 +81,54 @@ void main() {
 
     await controller.setMusicFolder(music.path);
 
-    expect(sawFinalCount, isTrue,
-        reason: 'the library never announced the imported tracks');
+    expect(
+      sawFinalCount,
+      isTrue,
+      reason: 'the library never announced the imported tracks',
+    );
     expect(controller.isScanning, isFalse);
   });
 
-  test('a rescan asked for mid-scan runs afterwards instead of vanishing',
-      () async {
-    seed(40);
-    await controller.setMusicFolder(music.path);
+  test(
+    'a rescan asked for mid-scan runs afterwards instead of vanishing',
+    () async {
+      seed(40);
+      await controller.setMusicFolder(music.path);
 
-    // Count the passes rather than the files: the point is that the second
-    // request is honoured at all, not which pass happens to notice a file.
-    var scansStarted = 0;
-    var wasScanning = false;
-    controller.addListener(() {
-      if (controller.isScanning && !wasScanning) scansStarted++;
-      wasScanning = controller.isScanning;
-    });
+      // Count the passes rather than the files: the point is that the second
+      // request is honoured at all, not which pass happens to notice a file.
+      var scansStarted = 0;
+      var wasScanning = false;
+      controller.addListener(() {
+        if (controller.isScanning && !wasScanning) scansStarted++;
+        wasScanning = controller.isScanning;
+      });
 
-    // `rescan` marks itself busy before its first await, so by the time this
-    // future is handed back a scan is genuinely in flight.
-    final inFlight = controller.rescan();
-    expect(controller.isScanning, isTrue);
+      // `rescan` marks itself busy before its first await, so by the time this
+      // future is handed back a scan is genuinely in flight.
+      final inFlight = controller.rescan();
+      expect(controller.isScanning, isTrue);
 
-    // What the folder watcher does when an album is copied in mid-scan.
-    // Content distinct from every seeded file: identity follows bytes, so a
-    // duplicate would be adopted as the same track rather than a new one.
-    File(p.join(music.path, 'late arrival.mp3'))
-        .writeAsBytesSync(List<int>.filled(4096, 0xab));
-    await controller.rescan(reason: ScanReason.watcher);
+      // What the folder watcher does when an album is copied in mid-scan.
+      // Content distinct from every seeded file: identity follows bytes, so a
+      // duplicate would be adopted as the same track rather than a new one.
+      File(
+        p.join(music.path, 'late arrival.mp3'),
+      ).writeAsBytesSync(List<int>.filled(4096, 0xab));
+      await controller.rescan(reason: ScanReason.watcher);
 
-    await inFlight;
-    // The queued pass is launched from the first one's tail, so let it finish.
-    while (controller.isScanning) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
+      await inFlight;
+      // The queued pass is launched from the first one's tail, so let it finish.
+      while (controller.isScanning) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
 
-    expect(scansStarted, 2, reason: 'the queued rescan never ran');
-    expect(library.trackCount, 41,
-        reason: 'the file added mid-scan was never picked up');
-  });
+      expect(scansStarted, 2, reason: 'the queued rescan never ran');
+      expect(
+        library.trackCount,
+        41,
+        reason: 'the file added mid-scan was never picked up',
+      );
+    },
+  );
 }

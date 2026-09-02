@@ -42,7 +42,12 @@ class AnnotationRail extends StatelessWidget {
       // facing the lyrics, because a card floating in space has no edge left
       // that needs to read as flush.
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(0, AppSpace.md, AppSpace.md, AppSpace.md),
+        padding: const EdgeInsets.fromLTRB(
+          0,
+          AppSpace.md,
+          AppSpace.md,
+          AppSpace.md,
+        ),
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: context.music.surface,
@@ -75,7 +80,10 @@ class AnnotationRail extends StatelessWidget {
                     ),
                     for (var i = 0; i < annotations.length; i++) ...[
                       if (i > 0)
-                        Divider(height: AppSpace.md, color: context.music.divider),
+                        Divider(
+                          height: AppSpace.md,
+                          color: context.music.divider,
+                        ),
                       AnnotationEntry(annotation: annotations[i]),
                     ],
                     const SizedBox(height: AppSpace.md),

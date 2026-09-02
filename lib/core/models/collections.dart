@@ -127,9 +127,8 @@ class Album {
   /// a title-string bucket with anything else, so its count of one is not
   /// an undercount of some larger record — there is no record to undercount.
   ReleaseType? get releaseType {
-    final incomplete = tracks.any(
-          (t) => t.isPluginTrack && t.album.trim().isNotEmpty,
-        ) &&
+    final incomplete =
+        tracks.any((t) => t.isPluginTrack && t.album.trim().isNotEmpty) &&
         !key.startsWith(Track.albumKeyIdPrefix);
     if (incomplete) return null;
     return ReleaseType.forTrackCount(tracks.length);
@@ -151,9 +150,8 @@ class Album {
   bool get isFullyDownloaded =>
       tracks.isNotEmpty && downloadedCount == tracks.length;
 
-  DateTime get dateAdded => tracks
-      .map((t) => t.dateAdded)
-      .reduce((a, b) => a.isAfter(b) ? a : b);
+  DateTime get dateAdded =>
+      tracks.map((t) => t.dateAdded).reduce((a, b) => a.isAfter(b) ? a : b);
 }
 
 /// An artist, derived from the track list, plus whatever has been written
@@ -269,12 +267,14 @@ List<Artist> groupIntoArtists(
   }
 
   final artists = buckets.entries
-      .map((e) => Artist(
-            key: e.key,
-            taggedName: names[e.key]!,
-            tracks: e.value..sort(compareTracksByTitle),
-            profile: profiles[e.key],
-          ))
+      .map(
+        (e) => Artist(
+          key: e.key,
+          taggedName: names[e.key]!,
+          tracks: e.value..sort(compareTracksByTitle),
+          profile: profiles[e.key],
+        ),
+      )
       .toList();
   artists.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   return artists;

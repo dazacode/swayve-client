@@ -150,7 +150,8 @@ abstract final class ChromeBridge {
           // `Log.info` rather than `Log.debug`: `Log.debug` is a silent no-op
           // unless verbose logging is on, and a report somebody sends after
           // seeing the bug is exactly the report that will not have had it on.
-          final fields = (call.arguments as Map?)?.map(
+          final fields =
+              (call.arguments as Map?)?.map(
                 (key, value) => MapEntry(key.toString(), value),
               ) ??
               const <String, Object?>{};
@@ -165,7 +166,11 @@ abstract final class ChromeBridge {
           if (fields['reason'] == 'shellInvariant') {
             final ok = fields['ok'] == true;
             if (ok) {
-              Log.info(LogSubsystem.ui, 'Native shell invariant holds', data: fields);
+              Log.info(
+                LogSubsystem.ui,
+                'Native shell invariant holds',
+                data: fields,
+              );
             } else {
               Log.warn(
                 LogSubsystem.ui,

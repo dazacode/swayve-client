@@ -40,19 +40,19 @@ void main() {
   late PluginManager plugins;
 
   Track song(String id) => Track(
-        id: id,
-        hash: 'h$id',
-        title: 'Squabble Up',
-        artist: 'Kendrick Lamar',
-        albumArtist: 'Kendrick Lamar',
-        album: 'GNX',
-        duration: const Duration(minutes: 3),
-        format: 'flac',
-        fileSize: 4096,
-        sourcePath: '/music/$id.flac',
-        dateAdded: DateTime(2026),
-        lastModified: DateTime(2026),
-      );
+    id: id,
+    hash: 'h$id',
+    title: 'Squabble Up',
+    artist: 'Kendrick Lamar',
+    albumArtist: 'Kendrick Lamar',
+    album: 'GNX',
+    duration: const Duration(minutes: 3),
+    format: 'flac',
+    fileSize: 4096,
+    sourcePath: '/music/$id.flac',
+    dateAdded: DateTime(2026),
+    lastModified: DateTime(2026),
+  );
 
   setUp(() async {
     // Nothing here writes a log file: with no directory attached, [Log] stays
@@ -92,14 +92,12 @@ void main() {
   /// arrangement — a test host that differs from the real tree is a test that
   /// can pass while the app is broken.
   Widget appAround(Widget child) => MaterialApp(
-        theme: AppTheme.dark(),
-        localizationsDelegates: const [fluent.FluentLocalizations.delegate],
-        builder: (context, inner) => fluent.FluentTheme(
-          data: fluent.FluentThemeData(),
-          child: inner!,
-        ),
-        home: child,
-      );
+    theme: AppTheme.dark(),
+    localizationsDelegates: const [fluent.FluentLocalizations.delegate],
+    builder: (context, inner) =>
+        fluent.FluentTheme(data: fluent.FluentThemeData(), child: inner!),
+    home: child,
+  );
 
   /// The app around the screen, as a phone runs it.
   Widget phone(MobileController mobile, Widget child) {
@@ -140,20 +138,19 @@ void main() {
     );
   }
 
-
   MobileController newPhone() => MobileController(
-        database: db,
-        library: library,
-        paths: paths,
-        identity: const DeviceIdentity(id: 'phone', name: 'Test Phone'),
-      );
+    database: db,
+    library: library,
+    paths: paths,
+    identity: const DeviceIdentity(id: 'phone', name: 'Test Phone'),
+  );
 
   DesktopController newComputer() => DesktopController(
-        database: db,
-        library: library,
-        identity: const DeviceIdentity(id: 'pc', name: 'Test PC'),
-        paths: paths,
-      );
+    database: db,
+    library: library,
+    identity: const DeviceIdentity(id: 'pc', name: 'Test PC'),
+    paths: paths,
+  );
 
   group('what the screen shows', () {
     testWidgets('every section is on the page, in order', (tester) async {
@@ -180,8 +177,9 @@ void main() {
       }
     });
 
-    testWidgets('the library counts are the library, not a placeholder',
-        (tester) async {
+    testWidgets('the library counts are the library, not a placeholder', (
+      tester,
+    ) async {
       db.upsertTrack(song('t1'));
       db.upsertTrack(song('t2'));
       library.reload();
@@ -197,8 +195,9 @@ void main() {
       expect(find.text('2'), findsWidgets);
     });
 
-    testWidgets('no source pretends to exist before one is set up',
-        (tester) async {
+    testWidgets('no source pretends to exist before one is set up', (
+      tester,
+    ) async {
       final mobile = newPhone();
       addTearDown(mobile.dispose);
 
@@ -210,8 +209,9 @@ void main() {
       expect(find.textContaining('Nothing is registered yet'), findsOneWidget);
     });
 
-    testWidgets('the privacy promise is beside the export button, not buried',
-        (tester) async {
+    testWidgets('the privacy promise is beside the export button, not buried', (
+      tester,
+    ) async {
       final mobile = newPhone();
       addTearDown(mobile.dispose);
 
@@ -228,8 +228,9 @@ void main() {
       );
     });
 
-    testWidgets('the computer renders it too, with no phone in the tree',
-        (tester) async {
+    testWidgets('the computer renders it too, with no phone in the tree', (
+      tester,
+    ) async {
       final desktop = newComputer();
       addTearDown(desktop.dispose);
 
@@ -252,11 +253,11 @@ void main() {
       copied = null;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(SystemChannels.platform, (call) async {
-        if (call.method == 'Clipboard.setData') {
-          copied = (call.arguments as Map)['text'] as String?;
-        }
-        return null;
-      });
+            if (call.method == 'Clipboard.setData') {
+              copied = (call.arguments as Map)['text'] as String?;
+            }
+            return null;
+          });
     });
 
     tearDown(() {
@@ -264,8 +265,9 @@ void main() {
           .setMockMethodCallHandler(SystemChannels.platform, null);
     });
 
-    testWidgets('Copy report puts the whole document on the clipboard',
-        (tester) async {
+    testWidgets('Copy report puts the whole document on the clipboard', (
+      tester,
+    ) async {
       final mobile = newPhone();
       addTearDown(mobile.dispose);
 
@@ -283,8 +285,9 @@ void main() {
       expect(copied, contains('RECENT LOG'));
     });
 
-    testWidgets('Read it first shows the same document on screen',
-        (tester) async {
+    testWidgets('Read it first shows the same document on screen', (
+      tester,
+    ) async {
       final mobile = newPhone();
       addTearDown(mobile.dispose);
 
@@ -306,16 +309,14 @@ void main() {
       // The count was never what this test is about. That the document itself
       // is on screen is the next line, and that one stays exact.
       expect(find.text('Diagnostic report'), findsAtLeastNWidgets(1));
-      expect(
-        find.textContaining('SWAYVE DIAGNOSTIC REPORT'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('SWAYVE DIAGNOSTIC REPORT'), findsOneWidget);
     });
   });
 
   group('the log viewer', () {
-    testWidgets('opens from the Errors section and shows what was logged',
-        (tester) async {
+    testWidgets('opens from the Errors section and shows what was logged', (
+      tester,
+    ) async {
       Log.warn(LogSubsystem.plugin, 'Source timed out');
       Log.error(LogSubsystem.playback, 'Stream would not open');
 
@@ -361,8 +362,9 @@ void main() {
       expect(find.textContaining('Stream would not open'), findsOneWidget);
     });
 
-    testWidgets('a long log is built lazily rather than all at once',
-        (tester) async {
+    testWidgets('a long log is built lazily rather than all at once', (
+      tester,
+    ) async {
       // The ring holds a thousand events. A column of a thousand `Text`
       // widgets is the thing this screen must never become — the person
       // scrolling it is usually already looking at a performance problem.
@@ -388,8 +390,9 @@ void main() {
       );
     });
 
-    testWidgets('the crash log says nothing has crashed, and means it',
-        (tester) async {
+    testWidgets('the crash log says nothing has crashed, and means it', (
+      tester,
+    ) async {
       // Reset inside the test body rather than in `setUp` or `tearDown`.
       // `CrashReporter` serialises its writes behind a future, and a future
       // made outside a widget test's fake clock is one that clock never

@@ -25,9 +25,9 @@ Future<void> openSetup(BuildContext context) {
   final database = context.read<AppDatabase>();
 
   Widget build(BuildContext routeContext) => ChangeNotifierProvider(
-        create: (_) => SetupController(desktop: desktop, database: database),
-        child: const SetupScreen(),
-      );
+    create: (_) => SetupController(desktop: desktop, database: database),
+    child: const SetupScreen(),
+  );
 
   return Navigator.of(context).push<void>(
     AppPlatform.isCupertino
@@ -37,8 +37,10 @@ Future<void> openSetup(BuildContext context) {
             reverseTransitionDuration: AppMotion.of(context, AppMotion.fast),
             pageBuilder: (routeContext, _, _) => build(routeContext),
             transitionsBuilder: (context, animation, _, child) {
-              final curved =
-                  CurvedAnimation(parent: animation, curve: AppMotion.curve);
+              final curved = CurvedAnimation(
+                parent: animation,
+                curve: AppMotion.curve,
+              );
               return FadeTransition(
                 opacity: curved,
                 child: SlideTransition(

@@ -254,7 +254,8 @@ bool _isUnromanizableLetter(int rune) {
 /// it is both smaller to read and faster than sixty-three map lookups. The last
 /// two entries are the floating voicing marks, which [_foldCompatibility] then
 /// folds into the kana before them.
-const String _halfWidthKatakana = '。「」、・ヲァィゥェォャュョッー'
+const String _halfWidthKatakana =
+    '。「」、・ヲァィゥェォャュョッー'
     'アイウエオカキクケコサシスセソタチツテトナニヌネノ'
     'ハヒフヘホマミムメモヤユヨラリルレロワン゛゜';
 
@@ -345,14 +346,14 @@ String _unifyPunctuation(String text) {
       case 0x201C || 0x201D || 0x201E || 0x201F || 0x2033 || 0x00AB || 0x00BB:
         out.write('"');
       case 0x2010 ||
-            0x2011 ||
-            0x2012 ||
-            0x2013 ||
-            0x2014 ||
-            0x2015 ||
-            0x2212 ||
-            0xFE58 ||
-            0xFE63:
+          0x2011 ||
+          0x2012 ||
+          0x2013 ||
+          0x2014 ||
+          0x2015 ||
+          0x2212 ||
+          0xFE58 ||
+          0xFE63:
         out.write('-');
       case 0x2026:
         out.write('...');
@@ -374,7 +375,8 @@ String _unifyPunctuation(String text) {
 /// Lowercase only, because [normalizeForSearch] lowers the case before it gets
 /// here. Halving the table halves the chance of one half drifting from the
 /// other.
-const String _accented = 'àáâãäåāăą'
+const String _accented =
+    'àáâãäåāăą'
     'çćĉċč'
     'ďđð'
     'èéêëēĕėęě'
@@ -394,7 +396,8 @@ const String _accented = 'àáâãäåāăą'
     'ýÿŷ'
     'źżž';
 
-const String _unaccented = 'aaaaaaaaa'
+const String _unaccented =
+    'aaaaaaaaa'
     'ccccc'
     'ddd'
     'eeeeeeeee'
@@ -502,13 +505,17 @@ final RegExp _trailingDashSuffix = RegExp(r'\s-\s+([^-]*)$');
 /// one that occasionally matches a title twice. Normalising the marker to
 /// nothing means `feat.`, `ft`, `featuring` and `Feat` all stop being four
 /// different strings, which is all this ever needed to do.
-final RegExp _guestMarkers =
-    RegExp(r'\b(?:feat|ft|featuring|prod)\b\.?', caseSensitive: false);
+final RegExp _guestMarkers = RegExp(
+  r'\b(?:feat|ft|featuring|prod)\b\.?',
+  caseSensitive: false,
+);
 
 String _stripTagNoise(String text) {
   var out = text.replaceAllMapped(
     _bracketedGroup,
-    (match) => _noiseOnly.hasMatch(match.group(1)!.trim()) ? ' ' : ' ${match.group(1)} ',
+    (match) => _noiseOnly.hasMatch(match.group(1)!.trim())
+        ? ' '
+        : ' ${match.group(1)} ',
   );
   final trailing = _trailingDashSuffix.firstMatch(out);
   if (trailing != null && _noiseOnly.hasMatch(trailing.group(1)!.trim())) {

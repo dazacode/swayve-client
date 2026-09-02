@@ -29,16 +29,16 @@ void main() {
   tearDown(() => stub.close(force: true));
 
   UpdateChecker checkerFor() => UpdateChecker(
-        endpoint: Uri(scheme: 'http', host: '127.0.0.1', port: stub.port),
-      );
+    endpoint: Uri(scheme: 'http', host: '127.0.0.1', port: stub.port),
+  );
 
   String releaseJson(String tag) => jsonEncode({
-        'tag_name': tag,
-        'name': 'Swayve $tag',
-        'html_url': 'https://example.invalid/releases/$tag',
-        'body': 'notes',
-        'published_at': '2026-01-02T03:04:05Z',
-      });
+    'tag_name': tag,
+    'name': 'Swayve $tag',
+    'html_url': 'https://example.invalid/releases/$tag',
+    'body': 'notes',
+    'published_at': '2026-01-02T03:04:05Z',
+  });
 
   test('a newer tag is reported as an available update', () async {
     body = releaseJson('v99.0.0');
@@ -78,12 +78,15 @@ void main() {
     expect(result.release, isNull);
   });
 
-  test('a rate-limited or erroring GitHub is reported as unreachable', () async {
-    status = 403;
-    body = '{"message":"rate limit exceeded"}';
+  test(
+    'a rate-limited or erroring GitHub is reported as unreachable',
+    () async {
+      status = 403;
+      body = '{"message":"rate limit exceeded"}';
 
-    expect((await checkerFor().check()).outcome, UpdateOutcome.unreachable);
-  });
+      expect((await checkerFor().check()).outcome, UpdateOutcome.unreachable);
+    },
+  );
 
   test('malformed JSON is survived rather than thrown', () async {
     body = 'not json at all';

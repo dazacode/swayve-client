@@ -5,10 +5,19 @@ import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
 
 void main() {
   const lines = [
-    SwayveLyricLine(at: Duration(seconds: 0), text: "I can't feel my face when I'm with you"),
-    SwayveLyricLine(at: Duration(seconds: 5), text: 'But I love it, but I love it'),
+    SwayveLyricLine(
+      at: Duration(seconds: 0),
+      text: "I can't feel my face when I'm with you",
+    ),
+    SwayveLyricLine(
+      at: Duration(seconds: 5),
+      text: 'But I love it, but I love it',
+    ),
     SwayveLyricLine(at: Duration(seconds: 10), text: ''),
-    SwayveLyricLine(at: Duration(seconds: 15), text: 'Ooh I fall in love again'),
+    SwayveLyricLine(
+      at: Duration(seconds: 15),
+      text: 'Ooh I fall in love again',
+    ),
   ];
 
   group('mapping Genius referents onto synced lines', () {
@@ -68,8 +77,10 @@ void main() {
 
       expect(mapped, hasLength(2));
       expect(mapped.every((m) => m.lineIndex == 3), isTrue);
-      expect(mapped.map((m) => m.annotation.bodyPlain),
-          ['First note.', 'Second note.']);
+      expect(mapped.map((m) => m.annotation.bodyPlain), [
+        'First note.',
+        'Second note.',
+      ]);
     });
 
     test('an empty fragment is skipped rather than matched to anything', () {

@@ -53,19 +53,25 @@ class _AppButtonState extends State<AppButton> {
   bool get _enabled => widget.onPressed != null && !widget.busy;
 
   EdgeInsets get _padding => switch (widget.size) {
-        AppButtonSize.small =>
-          const EdgeInsets.symmetric(horizontal: AppSpace.sm, vertical: AppSpace.xs),
-        AppButtonSize.medium =>
-          const EdgeInsets.symmetric(horizontal: AppSpace.md, vertical: AppSpace.sm),
-        AppButtonSize.large =>
-          const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.md),
-      };
+    AppButtonSize.small => const EdgeInsets.symmetric(
+      horizontal: AppSpace.sm,
+      vertical: AppSpace.xs,
+    ),
+    AppButtonSize.medium => const EdgeInsets.symmetric(
+      horizontal: AppSpace.md,
+      vertical: AppSpace.sm,
+    ),
+    AppButtonSize.large => const EdgeInsets.symmetric(
+      horizontal: AppSpace.lg,
+      vertical: AppSpace.md,
+    ),
+  };
 
   double get _iconSize => switch (widget.size) {
-        AppButtonSize.small => 16,
-        AppButtonSize.medium => 18,
-        AppButtonSize.large => 20,
-      };
+    AppButtonSize.small => 16,
+    AppButtonSize.medium => 18,
+    AppButtonSize.large => 20,
+  };
 
   /// The label, at each size.
   ///
@@ -77,13 +83,13 @@ class _AppButtonState extends State<AppButton> {
   /// [AppType.title], which is the size Material's own buttons are set at in
   /// `AppTheme`.
   TextStyle get _textStyle => switch (widget.size) {
-        AppButtonSize.small => AppType.metadata.copyWith(
-            fontWeight: FontWeight.w600,
-            color: _foreground,
-          ),
-        AppButtonSize.medium => AppType.control.copyWith(color: _foreground),
-        AppButtonSize.large => AppType.title.copyWith(color: _foreground),
-      };
+    AppButtonSize.small => AppType.metadata.copyWith(
+      fontWeight: FontWeight.w600,
+      color: _foreground,
+    ),
+    AppButtonSize.medium => AppType.control.copyWith(color: _foreground),
+    AppButtonSize.large => AppType.title.copyWith(color: _foreground),
+  };
 
   Color get _foreground {
     if (!_enabled) return context.music.textDisabled;
@@ -108,18 +114,20 @@ class _AppButtonState extends State<AppButton> {
         _hovered ? context.music.dividerStrong : context.music.surfaceRaised,
       AppButtonVariant.ghost =>
         _hovered ? context.music.hoverOverlay : Colors.transparent,
-      AppButtonVariant.danger => _hovered
-          ? context.music.negative.withValues(alpha: 0.18)
-          : Colors.transparent,
+      AppButtonVariant.danger =>
+        _hovered
+            ? context.music.negative.withValues(alpha: 0.18)
+            : Colors.transparent,
     };
   }
 
   Border? get _border => switch (widget.variant) {
-        AppButtonVariant.secondary => Border.all(color: context.music.divider),
-        AppButtonVariant.danger =>
-          Border.all(color: context.music.negative.withValues(alpha: 0.5)),
-        _ => null,
-      };
+    AppButtonVariant.secondary => Border.all(color: context.music.divider),
+    AppButtonVariant.danger => Border.all(
+      color: context.music.negative.withValues(alpha: 0.5),
+    ),
+    _ => null,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -316,12 +324,12 @@ class _AppIconButtonState extends State<AppIconButton> {
     final fg = !enabled
         ? music.textDisabled
         : widget.filled
-            // Filled means filled with the accent's field, so the glyph on top
-            // is that field's own ink rather than a fixed white — see
-            // AppButton.
-            ? music.onAccentField
-            : (widget.color ??
-                (_hovered ? music.textPrimary : music.textSecondary));
+        // Filled means filled with the accent's field, so the glyph on top
+        // is that field's own ink rather than a fixed white — see
+        // AppButton.
+        ? music.onAccentField
+        : (widget.color ??
+              (_hovered ? music.textPrimary : music.textSecondary));
 
     // The drawn button, which is the same on every platform and at exactly the
     // same size. Everything below only decides what wraps it.
@@ -378,10 +386,7 @@ class _AppIconButtonState extends State<AppIconButton> {
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onPressed,
-        child: disc,
-      ),
+      child: GestureDetector(onTap: widget.onPressed, child: disc),
     );
   }
 
@@ -390,7 +395,11 @@ class _AppIconButtonState extends State<AppIconButton> {
   /// which this control had no equivalent of at all — hover was its only
   /// feedback, and hover is a thing a phone does not have. Both grow to
   /// [AppTouch.minTarget] to hit while staying [AppIconButton.size] to look at.
-  Widget _touchable(BuildContext context, Widget disc, {required bool enabled}) {
+  Widget _touchable(
+    BuildContext context,
+    Widget disc, {
+    required bool enabled,
+  }) {
     final music = context.music;
     return _TouchTarget(
       minSize: Size.square(AppTouch.minTarget),
@@ -415,11 +424,13 @@ class _AppIconButtonState extends State<AppIconButton> {
               ],
             )
           : GestureDetector(
-              onTapDown:
-                  enabled ? (_) => setState(() => _pressed = true) : null,
+              onTapDown: enabled
+                  ? (_) => setState(() => _pressed = true)
+                  : null,
               onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
-              onTapCancel:
-                  enabled ? () => setState(() => _pressed = false) : null,
+              onTapCancel: enabled
+                  ? () => setState(() => _pressed = false)
+                  : null,
               onTap: widget.onPressed,
               child: AnimatedScale(
                 scale: _pressed ? 0.97 : 1,
@@ -476,8 +487,8 @@ class _TouchTarget extends SingleChildRenderObjectWidget {
 
 class _RenderTouchTarget extends RenderShiftedBox {
   _RenderTouchTarget({required Size minSize, RenderBox? child})
-      : _minSize = minSize,
-        super(child);
+    : _minSize = minSize,
+      super(child);
 
   Size get minSize => _minSize;
   Size _minSize;
@@ -543,8 +554,9 @@ class _RenderTouchTarget extends RenderShiftedBox {
     child.layout(constraints, parentUsesSize: true);
     size = _sizeFor(child.size, constraints);
     final childParentData = child.parentData! as BoxParentData;
-    childParentData.offset =
-        Alignment.center.alongOffset(size - child.size as Offset);
+    childParentData.offset = Alignment.center.alongOffset(
+      size - child.size as Offset,
+    );
   }
 
   /// A press anywhere in the grown box counts as a press on the child.

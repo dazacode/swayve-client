@@ -203,7 +203,11 @@ class _SpaceDiagramPainter extends CustomPainter {
     } else {
       canvas
         ..drawLine(Offset(left.dx, cy - 5), Offset(right.dx, cy - 5), linePaint)
-        ..drawLine(Offset(left.dx, cy + 5), Offset(right.dx, cy + 5), linePaint);
+        ..drawLine(
+          Offset(left.dx, cy + 5),
+          Offset(right.dx, cy + 5),
+          linePaint,
+        );
     }
 
     final dotPaint = Paint()..color = ink.withValues(alpha: 0.22);

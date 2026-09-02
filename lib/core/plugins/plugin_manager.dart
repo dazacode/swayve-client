@@ -458,9 +458,9 @@ class PluginManager extends ChangeNotifier {
     required String id,
   }) {
     final declared =
-        (manifest['permissions'] as List<Object?>?)
-            ?.whereType<String>()
-            .toList(growable: false) ??
+        (manifest['permissions'] as List<Object?>?)?.whereType<String>().toList(
+          growable: false,
+        ) ??
         const <String>[];
 
     final withheld = [

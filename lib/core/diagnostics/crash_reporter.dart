@@ -93,8 +93,7 @@ abstract final class CrashReporter {
     Object error,
     StackTrace stack, {
     String origin = 'zone',
-  }) =>
-      _record(error, stack, origin: origin);
+  }) => _record(error, stack, origin: origin);
 
   /// The crash file as one string, newest session last. Empty when none.
   static Future<String> read() async {
@@ -229,19 +228,17 @@ abstract final class CrashReporter {
       Log.fatal(
         LogSubsystem.app,
         'Uncaught $origin error',
-        data: {
-          'origin': origin,
-          'library': ?library,
-          'while': ?context,
-        },
+        data: {'origin': origin, 'library': ?library, 'while': ?context},
         error: error,
         stack: stack,
       );
 
       final entry = StringBuffer()
         ..writeln()
-        ..writeln('=== crash ${DateTime.now().toIso8601String()} '
-            '· $origin · Swayve $kBuildLabel ===')
+        ..writeln(
+          '=== crash ${DateTime.now().toIso8601String()} '
+          '· $origin · Swayve $kBuildLabel ===',
+        )
         ..writeln(redact(error.toString()));
       if (context != null) entry.writeln('while ${redact(context)}');
       entry.writeln(redact(stack.toString().trimRight()));

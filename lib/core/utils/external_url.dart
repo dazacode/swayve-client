@@ -23,9 +23,9 @@ Future<bool> openExternalUrl(Uri url, {BuildContext? context}) async {
   if (url.scheme != 'https' && url.scheme != 'http') return false;
 
   if (Platform.isAndroid && context != null && context.mounted) {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => InAppBrowser(url: url)),
-    );
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => InAppBrowser(url: url)));
     return true;
   }
 

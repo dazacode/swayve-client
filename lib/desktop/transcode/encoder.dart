@@ -38,8 +38,8 @@ enum EncoderProblem {
 
 class EncoderLookup {
   const EncoderLookup.found(Encoder this.encoder)
-      : problem = null,
-        detail = null;
+    : problem = null,
+      detail = null;
   const EncoderLookup.missing(this.problem, this.detail) : encoder = null;
 
   final Encoder? encoder;
@@ -53,14 +53,14 @@ class EncoderLookup {
 
   /// A sentence for the settings screen.
   String get message => switch (problem) {
-        null => encoder!.version,
-        EncoderProblem.notFound =>
-          'No encoder found. Music is sent to phones exactly as it is stored, '
-              'which works, but a lossless library will fill a phone quickly.',
-        EncoderProblem.unusable =>
-          'An encoder is present but would not run. Fetch it again with '
-              '${Platform.isWindows ? 'tool/fetch_ffmpeg.ps1' : 'tool/fetch_ffmpeg.sh'}.',
-      };
+    null => encoder!.version,
+    EncoderProblem.notFound =>
+      'No encoder found. Music is sent to phones exactly as it is stored, '
+          'which works, but a lossless library will fill a phone quickly.',
+    EncoderProblem.unusable =>
+      'An encoder is present but would not run. Fetch it again with '
+          '${Platform.isWindows ? 'tool/fetch_ffmpeg.ps1' : 'tool/fetch_ffmpeg.sh'}.',
+  };
 }
 
 /// Locates an ffmpeg the app can use.
@@ -83,11 +83,10 @@ Future<EncoderLookup> findEncoder({String? overridePath}) async {
     if (!isBareName) sawSomething = true;
 
     try {
-      final result = await Process.run(
-        candidate,
-        const ['-hide_banner', '-version'],
-        stdoutEncoding: SystemEncoding(),
-      );
+      final result = await Process.run(candidate, const [
+        '-hide_banner',
+        '-version',
+      ], stdoutEncoding: SystemEncoding());
       if (result.exitCode != 0) {
         lastError = 'exit ${result.exitCode}';
         continue;

@@ -70,8 +70,7 @@ void main() {
     expect(facts.artists, 2);
   });
 
-  test('says nothing about a top artist or an oldest year below the floor',
-      () {
+  test('says nothing about a top artist or an oldest year below the floor', () {
     // Ten copies of the same artist and year — a real pattern, and still
     // below the honesty floor. A guess dressed as an insight is worse than no
     // insight at all.
@@ -87,8 +86,7 @@ void main() {
     expect(facts.sentence, isNull);
   });
 
-  test('names a top artist and an oldest year once the library clears it',
-      () {
+  test('names a top artist and an oldest year once the library clears it', () {
     final tracks = [
       for (var i = 0; i < 15; i++)
         track('r$i', artist: 'Radiohead', album: 'Album $i', year: 1997 + i),
@@ -98,28 +96,35 @@ void main() {
     seed(tracks);
 
     final facts = LibraryFacts.of(library);
-    expect(facts.songs, greaterThanOrEqualTo(LibraryFacts.minimumSongsForFacts));
+    expect(
+      facts.songs,
+      greaterThanOrEqualTo(LibraryFacts.minimumSongsForFacts),
+    );
     expect(facts.topArtist, 'Radiohead');
     expect(facts.oldestYear, 1997);
     expect(facts.sentence, contains('Radiohead'));
     expect(facts.sentence, contains('1997'));
   });
 
-  test('a tie for the most-represented artist says nothing rather than guess',
-      () {
-    final tracks = [
-      for (var i = 0; i < 10; i++) track('a$i', artist: 'Artist A', year: 2000),
-      for (var i = 0; i < 10; i++) track('b$i', artist: 'Artist B', year: 2000),
-    ];
-    seed(tracks);
+  test(
+    'a tie for the most-represented artist says nothing rather than guess',
+    () {
+      final tracks = [
+        for (var i = 0; i < 10; i++)
+          track('a$i', artist: 'Artist A', year: 2000),
+        for (var i = 0; i < 10; i++)
+          track('b$i', artist: 'Artist B', year: 2000),
+      ];
+      seed(tracks);
 
-    final facts = LibraryFacts.of(library);
-    expect(facts.songs, 20);
-    expect(facts.topArtist, isNull);
-    // The year is not tied, so it can still say something even though the
-    // artist cannot — the two facts are independent.
-    expect(facts.oldestYear, 2000);
-  });
+      final facts = LibraryFacts.of(library);
+      expect(facts.songs, 20);
+      expect(facts.topArtist, isNull);
+      // The year is not tied, so it can still say something even though the
+      // artist cannot — the two facts are independent.
+      expect(facts.oldestYear, 2000);
+    },
+  );
 
   test('an implausible year is treated as absent, not as the oldest', () {
     final tracks = [

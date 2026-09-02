@@ -17,13 +17,14 @@ void main() {
 
     test('verifies and parses', () {
       if (!File(bundlePath).existsSync()) {
-        markTestSkipped('$bundlePath not built — run '
-            '`dart run tools/package_plugin.dart plugins/youtube_music '
-            '--out dist` in swayve-plugins first.');
+        markTestSkipped(
+          '$bundlePath not built — run '
+          '`dart run tools/package_plugin.dart plugins/youtube_music '
+          '--out dist` in swayve-plugins first.',
+        );
         return;
       }
-      final result =
-          readPluginBundleBytes(File(bundlePath).readAsBytesSync());
+      final result = readPluginBundleBytes(File(bundlePath).readAsBytesSync());
 
       expect(result.isSuccess, isTrue, reason: result.error);
       expect(result.manifest!.id, 'app.swayve.plugins.youtube_music');
@@ -130,9 +131,7 @@ void main() {
 
     test('a manifest requiring a newer plugin API is rejected', () {
       final result = readPluginBundleBytes(
-        buildTestPluginBundle(
-          manifest: testManifest(swayvePluginApi: 999),
-        ),
+        buildTestPluginBundle(manifest: testManifest(swayvePluginApi: 999)),
       );
 
       expect(result.isSuccess, isFalse);
@@ -165,8 +164,9 @@ void main() {
     });
 
     test('completely non-zip bytes are rejected, not thrown', () {
-      final result =
-          readPluginBundleBytes(Uint8List.fromList('not a zip'.codeUnits));
+      final result = readPluginBundleBytes(
+        Uint8List.fromList('not a zip'.codeUnits),
+      );
 
       expect(result.isSuccess, isFalse);
       expect(result.error, isNotNull);

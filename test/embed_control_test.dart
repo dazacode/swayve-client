@@ -11,13 +11,12 @@ SwayveWebEmbed _embed({
   },
   String? document = '<!doctype html>',
   String uri = 'https://example.test/embed/one',
-}) =>
-    SwayveWebEmbed(
-      kind: SwayveWebEmbedKind.inAppWebView,
-      uri: Uri.parse(uri),
-      controls: controls,
-      document: document,
-    );
+}) => SwayveWebEmbed(
+  kind: SwayveWebEmbedKind.inAppWebView,
+  uri: Uri.parse(uri),
+  controls: controls,
+  document: document,
+);
 
 /// Driving an embedded player the app knows nothing about.
 ///
@@ -40,7 +39,8 @@ void main() {
       expect(
         controller.canDrive,
         isFalse,
-        reason: 'A plugin that cannot script its player should get the old '
+        reason:
+            'A plugin that cannot script its player should get the old '
             'behaviour, not a transport that does nothing.',
       );
       expect(controller.canSeek, isFalse);
@@ -60,7 +60,8 @@ void main() {
       expect(
         controller.canSeek,
         isFalse,
-        reason: 'The SDK says an absent control must be disabled rather than '
+        reason:
+            'The SDK says an absent control must be disabled rather than '
             'attempted, so a seek bar here would swallow a drag and do '
             'nothing.',
       );
@@ -100,7 +101,8 @@ void main() {
       expect(
         controller.playback.duration,
         const Duration(seconds: 210),
-        reason: 'A scrubber that vanished on one malformed tick would flicker '
+        reason:
+            'A scrubber that vanished on one malformed tick would flicker '
             'through the whole song.',
       );
     });
@@ -115,7 +117,8 @@ void main() {
       expect(
         controller.playback.position,
         const Duration(seconds: 210),
-        reason: '"It finished" and "it is back at the start" are different '
+        reason:
+            '"It finished" and "it is back at the start" are different '
             'things, and only one of them happened.',
       );
     });
@@ -128,7 +131,8 @@ void main() {
       expect(
         controller.showingPlainPage,
         isTrue,
-        reason: 'The adapter page claims the service\'s address without having '
+        reason:
+            'The adapter page claims the service\'s address without having '
             'been served from it, and a web view loading a string that way '
             'sends no referer — so the commonest reason a service refuses here '
             'is the frame rather than the video. Navigating to the address '
@@ -138,14 +142,16 @@ void main() {
       expect(
         controller.playback.error,
         isNull,
-        reason: 'What is about to be on screen is a different page. Carrying '
+        reason:
+            'What is about to be on screen is a different page. Carrying '
             'the old one\'s complaint onto it would put an error over a video '
             'that is about to play.',
       );
       expect(
         controller.canDrive,
         isFalse,
-        reason: 'The bridge is not on that page, so every call this app could '
+        reason:
+            'The bridge is not on that page, so every call this app could '
             'make would land on nothing. The transport has to stand down with '
             'it.',
       );
@@ -169,7 +175,8 @@ void main() {
       expect(
         controller.playback.error,
         'Blocked in your country.',
-        reason: 'It was already the plain page. Swallowing this error would '
+        reason:
+            'It was already the plain page. Swallowing this error would '
             'leave a black rectangle and no explanation.',
       );
     });
@@ -184,7 +191,8 @@ void main() {
       expect(
         controller.showingPlainPage,
         isFalse,
-        reason: 'The refusal is per page. Giving up the host transport for the '
+        reason:
+            'The refusal is per page. Giving up the host transport for the '
             'rest of the session over a song that has since changed would be '
             'paying for one failure forever.',
       );
@@ -230,7 +238,8 @@ void main() {
       expect(
         controller.playback.playing,
         isFalse,
-        reason: 'Otherwise the transport describes the previous video until '
+        reason:
+            'Otherwise the transport describes the previous video until '
             'the next one happens to report.',
       );
     });

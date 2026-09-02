@@ -32,7 +32,8 @@ enum LibraryIssue {
   splitAlbum(
     weight: 100,
     title: 'Albums split in two',
-    detail: 'The same record filed under more than one spelling, so it shows '
+    detail:
+        'The same record filed under more than one spelling, so it shows '
         'up twice in the library.',
   ),
 
@@ -41,7 +42,8 @@ enum LibraryIssue {
   placeholderArtist(
     weight: 90,
     title: 'No artist',
-    detail: 'Files whose artist is missing, or a placeholder a tagger wrote '
+    detail:
+        'Files whose artist is missing, or a placeholder a tagger wrote '
         'when it had nothing to say.',
   ),
 
@@ -49,14 +51,16 @@ enum LibraryIssue {
   filenameTitle(
     weight: 80,
     title: 'Titles that are really filenames',
-    detail: 'Titles like `01_track01` or `Track 05` — what the file was '
+    detail:
+        'Titles like `01_track01` or `Track 05` — what the file was '
         'called, not what the song is.',
   ),
 
   placeholderAlbum(
     weight: 70,
     title: 'No album',
-    detail: 'Files with no album to belong to, which strands them outside '
+    detail:
+        'Files with no album to belong to, which strands them outside '
         'every record in the library.',
   ),
 
@@ -66,7 +70,8 @@ enum LibraryIssue {
   missingAlbumArtist(
     weight: 60,
     title: 'No album artist',
-    detail: 'Albums whose tracks all name the same artist while the album '
+    detail:
+        'Albums whose tracks all name the same artist while the album '
         'artist field is empty.',
   ),
 
@@ -82,7 +87,8 @@ enum LibraryIssue {
   noTrackNumber(
     weight: 40,
     title: 'No track number',
-    detail: 'Albums that will play in alphabetical order because nothing says '
+    detail:
+        'Albums that will play in alphabetical order because nothing says '
         'what order they go in.',
   ),
 
@@ -195,7 +201,9 @@ class AlbumCluster {
     // Some songs know who played them and some do not. The untagged half lands
     // under a different album artist and the record comes apart, which is the
     // same damage as a misspelling by a different route.
-    final placeholders = tracks.where((t) => isPlaceholderName(t.artist)).length;
+    final placeholders = tracks
+        .where((t) => isPlaceholderName(t.artist))
+        .length;
     if (placeholders > 0 && placeholders < tracks.length) {
       return AlbumInconsistency.mixedTagging;
     }
@@ -372,27 +380,28 @@ LibraryHealth analyseLibrary(Iterable<Track> tracks) {
     }
   }
 
-  final buckets = <HealthBucket>[
-    for (final issue in LibraryIssue.values)
-      if ((found[issue] ?? const []).isNotEmpty)
-        HealthBucket(
-          issue: issue,
-          tracks: found[issue]!,
-          albums: switch (issue) {
-            LibraryIssue.splitAlbum => splitAlbums,
-            LibraryIssue.missingAlbumArtist => needsAlbumArtist,
-            _ => const [],
-          },
-        ),
-  ]..sort((a, b) {
-      // Severity first, and only then size. Multiplying the two was the
-      // obvious alternative and it inverts exactly the case this is meant to
-      // get right: three thousand songs with no genre would outrank the one
-      // record showing up twice, which is the thing a person can actually see.
-      final bySeverity = b.issue.weight.compareTo(a.issue.weight);
-      if (bySeverity != 0) return bySeverity;
-      return b.count.compareTo(a.count);
-    });
+  final buckets =
+      <HealthBucket>[
+        for (final issue in LibraryIssue.values)
+          if ((found[issue] ?? const []).isNotEmpty)
+            HealthBucket(
+              issue: issue,
+              tracks: found[issue]!,
+              albums: switch (issue) {
+                LibraryIssue.splitAlbum => splitAlbums,
+                LibraryIssue.missingAlbumArtist => needsAlbumArtist,
+                _ => const [],
+              },
+            ),
+      ]..sort((a, b) {
+        // Severity first, and only then size. Multiplying the two was the
+        // obvious alternative and it inverts exactly the case this is meant to
+        // get right: three thousand songs with no genre would outrank the one
+        // record showing up twice, which is the thing a person can actually see.
+        final bySeverity = b.issue.weight.compareTo(a.issue.weight);
+        if (bySeverity != 0) return bySeverity;
+        return b.count.compareTo(a.count);
+      });
 
   return LibraryHealth(
     buckets: buckets,
@@ -459,8 +468,10 @@ bool isPlaceholderName(String? value) {
 // ------------------------------------------------------------------- titles
 
 /// A container extension that survived into the title field.
-final _extension =
-    RegExp(r'\.(mp3|m4a|mp4|aac|flac|wav|wma|ogg|opus|aiff?)$', caseSensitive: false);
+final _extension = RegExp(
+  r'\.(mp3|m4a|mp4|aac|flac|wav|wma|ogg|opus|aiff?)$',
+  caseSensitive: false,
+);
 
 /// `Track 05`, `audio_1234`, `untitled 3` — a word that means "a song" and a
 /// number that means "the fifth one".
@@ -566,10 +577,7 @@ List<AlbumCluster> clusterAlbums(Iterable<Track> tracks) {
   final parent = List<int>.generate(keys.length, (i) => i);
   final folders = [
     for (final key in keys)
-      seeds[key]!
-          .map(_directoryOf)
-          .whereType<String>()
-          .toSet(),
+      seeds[key]!.map(_directoryOf).whereType<String>().toSet(),
   ];
 
   int find(int i) {
@@ -600,16 +608,14 @@ List<AlbumCluster> clusterAlbums(Iterable<Track> tracks) {
       // why an unnamed `Greatest Hits` will attach itself to somebody's
       // `Greatest Hits` rather than sit alone. That is usually right and is
       // always only a proposal.
-      final artistsAgree = left[0].isEmpty ||
-          right[0].isEmpty ||
-          _near(left[0], right[0]);
+      final artistsAgree =
+          left[0].isEmpty || right[0].isEmpty || _near(left[0], right[0]);
       // Named by different people and sitting in the same folder is what a
       // compilation with no album artist looks like from here — twelve songs by
       // twelve performers that are unmistakably one record. Requiring the
       // folder as well as the album name is what stops two unrelated
       // `Greatest Hits` from being taken for each other.
-      if (!artistsAgree &&
-          folders[i].intersection(folders[j]).isEmpty) {
+      if (!artistsAgree && folders[i].intersection(folders[j]).isEmpty) {
         continue;
       }
       if (!_near(left[1], right[1], allowPrefix: true)) continue;
@@ -655,22 +661,28 @@ List<AlbumCluster> clusterAlbums(Iterable<Track> tracks) {
   // Everything still untagged is one bin. It is not a record and never claims
   // to be — [AlbumCluster.hasName] is false for it — but the batch runner needs
   // these tracks somewhere, and losing them silently would be worse than a bin.
-  final leftovers =
-      untagged.where((track) => !claimed.contains(track.id)).toList();
+  final leftovers = untagged
+      .where((track) => !claimed.contains(track.id))
+      .toList();
   if (leftovers.isNotEmpty) {
-    clusters.add(AlbumCluster(
-      key: 'unknown-album',
-      album: '',
-      artist: '',
-      tracks: leftovers,
-    ));
+    clusters.add(
+      AlbumCluster(
+        key: 'unknown-album',
+        album: '',
+        artist: '',
+        tracks: leftovers,
+      ),
+    );
   }
 
   clusters.sort((a, b) => a.key.compareTo(b.key));
   return clusters;
 }
 
-AlbumCluster _buildCluster(List<Track> tracks, {required int attachedUntagged}) {
+AlbumCluster _buildCluster(
+  List<Track> tracks, {
+  required int attachedUntagged,
+}) {
   final album = _mostCommon(tracks.map((t) => t.album)) ?? '';
   final artist = _mostCommon(tracks.map(_artistOf)) ?? '';
   return AlbumCluster(
@@ -749,8 +761,10 @@ String _clusterKey(String artist, String album) =>
 String _normalise(String value) {
   var result = value.trim().toLowerCase();
   result = result.replaceAll(
-    RegExp(r'[\(\[][^\)\]]*\b(deluxe|remaster(ed)?|edition|version|reissue|'
-        r'anniversary|expanded|bonus|disc|disk|cd)\b[^\)\]]*[\)\]]'),
+    RegExp(
+      r'[\(\[][^\)\]]*\b(deluxe|remaster(ed)?|edition|version|reissue|'
+      r'anniversary|expanded|bonus|disc|disk|cd)\b[^\)\]]*[\)\]]',
+    ),
     ' ',
   );
   result = result.replaceAll(RegExp(r'\b(disc|disk|cd)\s*\d+\b'), ' ');

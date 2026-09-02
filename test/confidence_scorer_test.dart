@@ -13,15 +13,14 @@ void main() {
     Duration? duration,
     String? album,
     int? year,
-  }) =>
-      MetadataCandidate(
-        sourceId: 'test',
-        title: title,
-        artists: [artist],
-        duration: duration,
-        album: album,
-        year: year,
-      );
+  }) => MetadataCandidate(
+    sourceId: 'test',
+    title: title,
+    artists: [artist],
+    duration: duration,
+    album: album,
+    year: year,
+  );
 
   group('the §10 duration example', () {
     final query = MetadataQuery(
@@ -51,22 +50,28 @@ void main() {
       );
       final shortMix = scoreCandidate(
         query,
-        candidate(title: 'Bloom', duration: const Duration(minutes: 3, seconds: 42)),
+        candidate(
+          title: 'Bloom',
+          duration: const Duration(minutes: 3, seconds: 42),
+        ),
       );
       expect(shortMix.value, lessThan(exact.value));
     });
 
-    test('a same-length different-song title does not outscore a real match', () {
-      final unrelated = scoreCandidate(
-        query,
-        candidate(
-          title: 'Some Other Song',
-          artist: 'Somebody Else',
-          duration: const Duration(minutes: 7, seconds: 3),
-        ),
-      );
-      expect(unrelated.tier, MatchTier.weak);
-    });
+    test(
+      'a same-length different-song title does not outscore a real match',
+      () {
+        final unrelated = scoreCandidate(
+          query,
+          candidate(
+            title: 'Some Other Song',
+            artist: 'Somebody Else',
+            duration: const Duration(minutes: 7, seconds: 3),
+          ),
+        );
+        expect(unrelated.tier, MatchTier.weak);
+      },
+    );
   });
 
   group('artist spelling variants (§6)', () {

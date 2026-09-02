@@ -149,9 +149,9 @@ Future<void> _printDiagnosticsReport() async {
 /// the process CI is waiting on.
 Future<String> _probeAudioEngine() async {
   try {
-    final info = await const SoundBridge()
-        .probe()
-        .timeout(const Duration(seconds: 2));
+    final info = await const SoundBridge().probe().timeout(
+      const Duration(seconds: 2),
+    );
     return info.available
         ? 'available (${info.detail})'
         : 'unavailable (${info.name})';

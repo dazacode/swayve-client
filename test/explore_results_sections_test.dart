@@ -27,27 +27,27 @@ import 'package:provider/provider.dart';
 ///   their query had failed.
 void main() {
   Track song(String id, {required String title}) => Track(
-        id: id,
-        hash: 'hash-$id',
-        title: title,
-        artist: 'Aster Vale',
-        albumArtist: 'Aster Vale',
-        album: 'Longwave',
-        duration: const Duration(minutes: 3),
-        format: 'flac',
-        fileSize: 4096,
-        sourcePath: '/music/$id.flac',
-        dateAdded: DateTime(2026),
-        lastModified: DateTime(2026),
-      );
+    id: id,
+    hash: 'hash-$id',
+    title: title,
+    artist: 'Aster Vale',
+    albumArtist: 'Aster Vale',
+    album: 'Longwave',
+    duration: const Duration(minutes: 3),
+    format: 'flac',
+    fileSize: 4096,
+    sourcePath: '/music/$id.flac',
+    dateAdded: DateTime(2026),
+    lastModified: DateTime(2026),
+  );
 
   SearchSource source(String id, String name) => SearchSource(
-        id: id,
-        name: name,
-        availability: SourceAvailability.ready,
-        contentTypes: const {SearchContentType.songs},
-        canSearch: true,
-      );
+    id: id,
+    name: name,
+    availability: SourceAvailability.ready,
+    contentTypes: const {SearchContentType.songs},
+    canSearch: true,
+  );
 
   ResolvedTrack resolved(Track track, {List<SearchSource> from = const []}) =>
       ResolvedTrack(best: track, sources: from, score: 1);
@@ -92,19 +92,19 @@ void main() {
     UnifiedSearchResults results, {
     SearchContentType? contentType,
     bool noSourcesSelected = false,
-  }) =>
-      UnifiedResultsView(
-        results: results,
-        contentType: contentType,
-        onSeeAll: (_) {},
-        noSourcesSelected: noSourcesSelected,
-        onSelectAllSources: () {},
-        noMatchesMessage: 'Nothing you can reach right now matches "wave".',
-      );
+  }) => UnifiedResultsView(
+    results: results,
+    contentType: contentType,
+    onSeeAll: (_) {},
+    noSourcesSelected: noSourcesSelected,
+    onSelectAllSources: () {},
+    noMatchesMessage: 'Nothing you can reach right now matches "wave".',
+  );
 
   group('source headings', () {
-    testWidgets('name the source that answered, one heading each',
-        (tester) async {
+    testWidgets('name the source that answered, one heading each', (
+      tester,
+    ) async {
       // The bug this replaces: every one of these rows came back from a plugin,
       // and every one of them was filed under a single heading that read
       // `NOT CONNECTED` because a plugin's origin matched no registered device.
@@ -123,15 +123,19 @@ void main() {
                   source: soundcloud,
                   results: [
                     resolved(song('a', title: 'Longwave'), from: [soundcloud]),
-                    resolved(song('b', title: 'Longwave (edit)'),
-                        from: [soundcloud]),
+                    resolved(
+                      song('b', title: 'Longwave (edit)'),
+                      from: [soundcloud],
+                    ),
                   ],
                 ),
                 SourceSection(
                   source: desktop,
                   results: [
-                    resolved(song('c', title: 'Longwave (master)'),
-                        from: [desktop]),
+                    resolved(
+                      song('c', title: 'Longwave (master)'),
+                      from: [desktop],
+                    ),
                   ],
                 ),
               ],
@@ -160,8 +164,10 @@ void main() {
                   source: soundcloud,
                   results: [
                     for (var i = 0; i < 3; i++)
-                      resolved(song('s$i', title: 'Longwave $i'),
-                          from: [soundcloud]),
+                      resolved(
+                        song('s$i', title: 'Longwave $i'),
+                        from: [soundcloud],
+                      ),
                   ],
                 ),
               ],
@@ -173,7 +179,8 @@ void main() {
       expect(
         find.textContaining('SOUNDCLOUD  /  3'),
         findsOneWidget,
-        reason: 'The count belongs to the source that produced the run, not to '
+        reason:
+            'The count belongs to the source that produced the run, not to '
             'the merged answer above it.',
       );
     });
@@ -214,8 +221,9 @@ void main() {
   });
 
   group('no sources selected', () {
-    testWidgets('is explained as itself, not as a failed search',
-        (tester) async {
+    testWidgets('is explained as itself, not as a failed search', (
+      tester,
+    ) async {
       // The empty set and null are different, and this is where the difference
       // becomes something somebody reads. Somebody who hit Clear caused this
       // page, and telling them their query matched nothing would send them off
@@ -246,8 +254,9 @@ void main() {
       expect(find.textContaining('TOP RESULT'), findsOneWidget);
     });
 
-    testWidgets('is absent rather than filled with the first song',
-        (tester) async {
+    testWidgets('is absent rather than filled with the first song', (
+      tester,
+    ) async {
       // Null means "nothing stood clearly above the rest". Promoting the head
       // of the songs list into the slot would make the section always present
       // and never meaningful, which is the same as teaching people to skip it.
@@ -266,8 +275,9 @@ void main() {
   });
 
   group('a recording that is in more than one place', () {
-    testWidgets('is one row, with the other holders named under it',
-        (tester) async {
+    testWidgets('is one row, with the other holders named under it', (
+      tester,
+    ) async {
       final phone = source('this-device', 'This iPhone');
       final soundcloud = source('plugin.sc', 'SoundCloud');
       final track = song('a', title: 'Longwave');
@@ -296,7 +306,8 @@ void main() {
       expect(
         find.textContaining('This iPhone'),
         findsNothing,
-        reason: 'The first source is the one the row already plays from. '
+        reason:
+            'The first source is the one the row already plays from. '
             'Naming it again would read as the song being somewhere else.',
       );
     });

@@ -95,17 +95,22 @@ void main() {
         expect(
           shipped.contains(entry.value.fontWeight),
           isTrue,
-          reason: '${entry.key} asks for ${entry.value.fontWeight}, '
+          reason:
+              '${entry.key} asks for ${entry.value.fontWeight}, '
               'which is not a bundled weight',
         );
       }
     });
 
     test('the hero scales down rather than overflowing a small phone', () {
-      expect(AppType.heroFor(320).fontSize!,
-          lessThan(AppType.heroFor(800).fontSize!));
-      expect(AppType.heroFor(1400).fontSize!,
-          greaterThan(AppType.heroFor(800).fontSize!));
+      expect(
+        AppType.heroFor(320).fontSize!,
+        lessThan(AppType.heroFor(800).fontSize!),
+      );
+      expect(
+        AppType.heroFor(1400).fontSize!,
+        greaterThan(AppType.heroFor(800).fontSize!),
+      );
     });
 
     testWidgets('the bundled face reaches the widget tree', (tester) async {
@@ -118,8 +123,9 @@ void main() {
   });
 
   group('utility labels', () {
-    testWidgets('uppercase happens in the component, not at the call site',
-        (tester) async {
+    testWidgets('uppercase happens in the component, not at the call site', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         host(const UtilityLabel('Recently added', trailing: '12')),
       );
@@ -130,43 +136,55 @@ void main() {
   });
 
   group('quality badges stay out of the way', () {
-    testWidgets('an unknown spec collapses instead of drawing an empty outline',
-        (tester) async {
-      await tester.pumpWidget(host(const QualityBadge(AudioSpec.unknown)));
-      expect(find.byType(Container), findsNothing);
-    });
+    testWidgets(
+      'an unknown spec collapses instead of drawing an empty outline',
+      (tester) async {
+        await tester.pumpWidget(host(const QualityBadge(AudioSpec.unknown)));
+        expect(find.byType(Container), findsNothing);
+      },
+    );
 
-    testWidgets('lossless says so in words, not only in colour', (tester) async {
+    testWidgets('lossless says so in words, not only in colour', (
+      tester,
+    ) async {
       await tester.pumpWidget(
-        host(const QualityBadge(
-          AudioSpec(codec: AudioCodec.flac, sampleRate: 96000, bitDepth: 24),
-        )),
+        host(
+          const QualityBadge(
+            AudioSpec(codec: AudioCodec.flac, sampleRate: 96000, bitDepth: 24),
+          ),
+        ),
       );
       expect(find.text('HI-RES'), findsOneWidget);
     });
 
-    testWidgets('the full detail line is uppercase and slash-separated',
-        (tester) async {
+    testWidgets('the full detail line is uppercase and slash-separated', (
+      tester,
+    ) async {
       await tester.pumpWidget(
-        host(const QualityBadge(
-          AudioSpec(codec: AudioCodec.flac, sampleRate: 96000, bitDepth: 24),
-          detail: QualityDetail.full,
-        )),
+        host(
+          const QualityBadge(
+            AudioSpec(codec: AudioCodec.flac, sampleRate: 96000, bitDepth: 24),
+            detail: QualityDetail.full,
+          ),
+        ),
       );
       expect(find.text('FLAC / 24-BIT / 96 KHZ'), findsOneWidget);
     });
   });
 
   group('the current track is marked twice', () {
-    testWidgets('accent type and an equaliser glyph, not colour alone',
-        (tester) async {
+    testWidgets('accent type and an equaliser glyph, not colour alone', (
+      tester,
+    ) async {
       await tester.pumpWidget(
-        host(MusicTrackRow(
-          track: track(),
-          isCurrent: true,
-          isPlaying: true,
-          onTap: () {},
-        )),
+        host(
+          MusicTrackRow(
+            track: track(),
+            isCurrent: true,
+            isPlaying: true,
+            onTap: () {},
+          ),
+        ),
       );
 
       // The second mark: a glyph, which survives being unable to tell the
@@ -178,8 +196,9 @@ void main() {
       expect(title.style!.color, MusicTheme.dark.nowPlaying);
     });
 
-    testWidgets('a row that is not current carries neither mark',
-        (tester) async {
+    testWidgets('a row that is not current carries neither mark', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         host(MusicTrackRow(track: track(), onTap: () {})),
       );
@@ -188,15 +207,18 @@ void main() {
       expect(title.style!.color, AppColors.textPrimary);
     });
 
-    testWidgets('an album list drops the artwork but keeps the number',
-        (tester) async {
+    testWidgets('an album list drops the artwork but keeps the number', (
+      tester,
+    ) async {
       await tester.pumpWidget(
-        host(MusicTrackRow(
-          track: track(),
-          showArtwork: false,
-          index: 3,
-          onTap: () {},
-        )),
+        host(
+          MusicTrackRow(
+            track: track(),
+            showArtwork: false,
+            index: 3,
+            onTap: () {},
+          ),
+        ),
       );
       expect(find.byType(MusicArtwork), findsNothing);
       expect(find.text('3'), findsOneWidget);
@@ -204,26 +226,32 @@ void main() {
   });
 
   group('artwork', () {
-    testWidgets('a missing cover gets initials rather than a generic glyph',
-        (tester) async {
+    testWidgets('a missing cover gets initials rather than a generic glyph', (
+      tester,
+    ) async {
       await tester.pumpWidget(
-        host(const MusicArtwork(
-          size: 80,
-          shape: ArtworkShape.album,
-          label: 'To Pimp A Butterfly',
-        )),
+        host(
+          const MusicArtwork(
+            size: 80,
+            shape: ArtworkShape.album,
+            label: 'To Pimp A Butterfly',
+          ),
+        ),
       );
       expect(find.text('TP'), findsOneWidget);
     });
 
-    testWidgets('a label with no Latin letters falls back to a glyph',
-        (tester) async {
+    testWidgets('a label with no Latin letters falls back to a glyph', (
+      tester,
+    ) async {
       await tester.pumpWidget(
-        host(const MusicArtwork(
-          size: 80,
-          shape: ArtworkShape.album,
-          label: '君の名は',
-        )),
+        host(
+          const MusicArtwork(
+            size: 80,
+            shape: ArtworkShape.album,
+            label: '君の名は',
+          ),
+        ),
       );
       expect(find.byType(Icon), findsOneWidget);
     });
@@ -271,13 +299,16 @@ void main() {
   });
 
   group('empty states speak in type', () {
-    testWidgets('the headline is stacked and shouted, the message is not',
-        (tester) async {
+    testWidgets('the headline is stacked and shouted, the message is not', (
+      tester,
+    ) async {
       await tester.pumpWidget(
-        host(const EmptyState(
-          headline: 'Nothing\nhere yet.',
-          message: 'Add music on your PC and it will appear here.',
-        )),
+        host(
+          const EmptyState(
+            headline: 'Nothing\nhere yet.',
+            message: 'Add music on your PC and it will appear here.',
+          ),
+        ),
       );
       expect(find.text('NOTHING\nHERE YET.'), findsOneWidget);
       expect(
@@ -300,7 +331,8 @@ void main() {
         expect(
           ratio,
           greaterThanOrEqualTo(4.5),
-          reason: 'hue $hue produced ${ratio.toStringAsFixed(2)}:1 — '
+          reason:
+              'hue $hue produced ${ratio.toStringAsFixed(2)}:1 — '
               'a field its own ink cannot be read on',
         );
       }
@@ -334,8 +366,9 @@ void main() {
       expect(PosterPalette.fromTint(null), PosterPalette.neutral);
     });
 
-    testWidgets('a poster hands its ink to plain text inside it',
-        (tester) async {
+    testWidgets('a poster hands its ink to plain text inside it', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         host(
           const PosterField(
@@ -360,17 +393,20 @@ void main() {
   });
 
   group('motion is reducible', () {
-    testWidgets('every duration collapses when animations are disabled',
-        (tester) async {
+    testWidgets('every duration collapses when animations are disabled', (
+      tester,
+    ) async {
       late BuildContext captured;
       await tester.pumpWidget(
         MediaQuery(
           data: const MediaQueryData(disableAnimations: true),
           child: MaterialApp(
-            home: Builder(builder: (context) {
-              captured = context;
-              return const SizedBox();
-            }),
+            home: Builder(
+              builder: (context) {
+                captured = context;
+                return const SizedBox();
+              },
+            ),
           ),
         ),
       );
@@ -394,10 +430,14 @@ void main() {
     });
 
     test('secondary text clears AA and disabled text clears large-text AA', () {
-      expect(contrastRatio(AppColors.textSecondary, AppColors.canvas),
-          greaterThanOrEqualTo(4.5));
-      expect(contrastRatio(AppColors.textDisabled, AppColors.canvas),
-          greaterThanOrEqualTo(3.0));
+      expect(
+        contrastRatio(AppColors.textSecondary, AppColors.canvas),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        contrastRatio(AppColors.textDisabled, AppColors.canvas),
+        greaterThanOrEqualTo(3.0),
+      );
     });
   });
 
@@ -415,15 +455,21 @@ void main() {
       final name = ground.brightness == Brightness.dark ? 'dark' : 'light';
 
       test('$name: text clears its threshold on the canvas', () {
-        expect(contrastRatio(ground.textPrimary, ground.canvas),
-            greaterThanOrEqualTo(7.0));
-        expect(contrastRatio(ground.textSecondary, ground.canvas),
-            greaterThanOrEqualTo(4.5));
+        expect(
+          contrastRatio(ground.textPrimary, ground.canvas),
+          greaterThanOrEqualTo(7.0),
+        );
+        expect(
+          contrastRatio(ground.textSecondary, ground.canvas),
+          greaterThanOrEqualTo(4.5),
+        );
         // Large-text AA. Deliberately not used for anything that has to be
         // read, and deliberately still held to a floor: "de-emphasised" is not
         // a licence to be invisible.
-        expect(contrastRatio(ground.textDisabled, ground.canvas),
-            greaterThanOrEqualTo(3.0));
+        expect(
+          contrastRatio(ground.textDisabled, ground.canvas),
+          greaterThanOrEqualTo(3.0),
+        );
       });
 
       test('$name: status says its piece in colour as well as in words', () {
@@ -441,7 +487,8 @@ void main() {
           expect(
             ratio,
             greaterThanOrEqualTo(4.5),
-            reason: '$name ${entry.key} ${entry.value} measures '
+            reason:
+                '$name ${entry.key} ${entry.value} measures '
                 '${ratio.toStringAsFixed(2)}:1 on the canvas',
           );
         }
@@ -470,7 +517,8 @@ void main() {
           expect(
             ratio,
             greaterThanOrEqualTo(1.08),
-            reason: '$name divider on ${entry.key} measures '
+            reason:
+                '$name divider on ${entry.key} measures '
                 '${ratio.toStringAsFixed(3)}:1 — a hairline nobody can see',
           );
         }
@@ -506,17 +554,27 @@ void main() {
       // the overlay alphas by eye, and the measurement says there is nothing to
       // tune: 5% white on `#090909` is a 1.110:1 step and 5% black on `#F4F4F5`
       // is 1.114:1. Asserting the alphas match is how that stays true.
-      expect(GroundPalette.light.hoverOverlay.a,
-          GroundPalette.dark.hoverOverlay.a);
-      expect(GroundPalette.light.pressOverlay.a,
-          GroundPalette.dark.pressOverlay.a);
+      expect(
+        GroundPalette.light.hoverOverlay.a,
+        GroundPalette.dark.hoverOverlay.a,
+      );
+      expect(
+        GroundPalette.light.pressOverlay.a,
+        GroundPalette.dark.pressOverlay.a,
+      );
 
       // And the ink genuinely is flipped, rather than the light ground having
       // inherited a white wash that does nothing on a white page.
-      expect(relativeLuminance(GroundPalette.dark.hoverOverlay.withValues(alpha: 1)),
-          greaterThan(0.9));
-      expect(relativeLuminance(GroundPalette.light.hoverOverlay.withValues(alpha: 1)),
-          lessThan(0.1));
+      expect(
+        relativeLuminance(GroundPalette.dark.hoverOverlay.withValues(alpha: 1)),
+        greaterThan(0.9),
+      );
+      expect(
+        relativeLuminance(
+          GroundPalette.light.hoverOverlay.withValues(alpha: 1),
+        ),
+        lessThan(0.1),
+      );
     });
   });
 
@@ -548,14 +606,16 @@ void main() {
         expect(
           entry.value.color,
           isNull,
-          reason: '${entry.key} has taken a colour back on, which pins it to '
+          reason:
+              '${entry.key} has taken a colour back on, which pins it to '
               'one ground',
         );
       }
     });
 
-    testWidgets('a plain Text still comes out the ground\'s own colour',
-        (tester) async {
+    testWidgets('a plain Text still comes out the ground\'s own colour', (
+      tester,
+    ) async {
       // The other half of the same decision: colours were removed from the
       // tokens on the promise that the theme would put them back through
       // `DefaultTextStyle`. If that stopped being true the type would not be
@@ -574,8 +634,9 @@ void main() {
         // first frame of the cross-fade — and the fact that it is needed at
         // all is the ground riding on `MusicTheme.lerp` working as intended.
         await tester.pumpAndSettle();
-        final resolved =
-            DefaultTextStyle.of(tester.element(find.text('GNX'))).style;
+        final resolved = DefaultTextStyle.of(
+          tester.element(find.text('GNX')),
+        ).style;
         expect(resolved.color, ground.textPrimary);
       }
     });

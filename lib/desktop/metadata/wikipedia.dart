@@ -160,12 +160,13 @@ class WikipediaClient {
     Uri? searchBase,
     Uri? actionApi,
     Uri? commonsApi,
-  })  : _client = client ?? (HttpClient()..connectionTimeout = _timeout),
-        _searchBase =
-            searchBase ?? Uri.parse('https://en.wikipedia.org/w/rest.php/v1/'),
-        _actionApi = actionApi ?? Uri.parse('https://en.wikipedia.org/w/api.php'),
-        _commonsApi =
-            commonsApi ?? Uri.parse('https://commons.wikimedia.org/w/api.php');
+  }) : _client = client ?? (HttpClient()..connectionTimeout = _timeout),
+       _searchBase =
+           searchBase ?? Uri.parse('https://en.wikipedia.org/w/rest.php/v1/'),
+       _actionApi =
+           actionApi ?? Uri.parse('https://en.wikipedia.org/w/api.php'),
+       _commonsApi =
+           commonsApi ?? Uri.parse('https://commons.wikimedia.org/w/api.php');
 
   final HttpClient _client;
 
@@ -230,10 +231,9 @@ class WikipediaClient {
     if (query.isEmpty || _isUnknown(query)) return const [];
 
     final json = await _getJson(
-      _searchBase.resolve('search/page').replace(queryParameters: {
-        'q': query,
-        'limit': '$limit',
-      }),
+      _searchBase
+          .resolve('search/page')
+          .replace(queryParameters: {'q': query, 'limit': '$limit'}),
     );
 
     final pages = json['pages'];
@@ -246,18 +246,22 @@ class WikipediaClient {
       if (key == null) continue;
       final thumbnail = entry['thumbnail'];
 
-      matches.add(ArticleMatch(
-        key: key,
-        title: _string(entry['title']) ?? key,
-        description: _string(entry['description']),
-        // The excerpt arrives with the matched words wrapped in markup, so it
-        // is stripped rather than shown — a row reading
-        // `<span class="searchmatch">Bush</span>` helps nobody choose.
-        excerpt: _plainText(_string(entry['excerpt'])),
-        thumbnailUrl: _absoluteUrl(
-          thumbnail is Map<String, Object?> ? _string(thumbnail['url']) : null,
+      matches.add(
+        ArticleMatch(
+          key: key,
+          title: _string(entry['title']) ?? key,
+          description: _string(entry['description']),
+          // The excerpt arrives with the matched words wrapped in markup, so it
+          // is stripped rather than shown — a row reading
+          // `<span class="searchmatch">Bush</span>` helps nobody choose.
+          excerpt: _plainText(_string(entry['excerpt'])),
+          thumbnailUrl: _absoluteUrl(
+            thumbnail is Map<String, Object?>
+                ? _string(thumbnail['url'])
+                : null,
+          ),
         ),
-      ));
+      );
     }
     return matches;
   }
@@ -269,24 +273,26 @@ class WikipediaClient {
     if (title.isEmpty) return null;
 
     final json = await _getJson(
-      _actionApi.replace(queryParameters: {
-        'action': 'query',
-        'format': 'json',
-        'formatversion': '2',
-        // An artist's article is often reached through a redirect from the
-        // name on the record ("Ziggy Stardust" -> "David Bowie"), and without
-        // this the answer is a page that exists but says nothing.
-        'redirects': '1',
-        'titles': title.replaceAll('_', ' '),
-        'prop': 'extracts|pageimages|info',
-        // The introduction only, as plain text: the lead section is the part
-        // that reads as a description of a musician, and the rest is a
-        // discography nobody wants pasted into an app.
-        'exintro': '1',
-        'explaintext': '1',
-        'piprop': 'original|name',
-        'inprop': 'url',
-      }),
+      _actionApi.replace(
+        queryParameters: {
+          'action': 'query',
+          'format': 'json',
+          'formatversion': '2',
+          // An artist's article is often reached through a redirect from the
+          // name on the record ("Ziggy Stardust" -> "David Bowie"), and without
+          // this the answer is a page that exists but says nothing.
+          'redirects': '1',
+          'titles': title.replaceAll('_', ' '),
+          'prop': 'extracts|pageimages|info',
+          // The introduction only, as plain text: the lead section is the part
+          // that reads as a description of a musician, and the rest is a
+          // discography nobody wants pasted into an app.
+          'exintro': '1',
+          'explaintext': '1',
+          'piprop': 'original|name',
+          'inprop': 'url',
+        },
+      ),
     );
 
     final query = json['query'];
@@ -342,14 +348,16 @@ class WikipediaClient {
     if (bytes == null || bytes.isEmpty) return null;
 
     final extra = info['extmetadata'];
-    final Map<String, Object?> metadata =
-        extra is Map<String, Object?> ? extra : const {};
+    final Map<String, Object?> metadata = extra is Map<String, Object?>
+        ? extra
+        : const {};
 
     return CommonsImage(
       bytes: bytes,
       // "Artist" is Commons' name for the author of the work, and its value is
       // a fragment of HTML — usually a link to the photographer's user page.
-      credit: _plainText(_metadataValue(metadata, 'Artist')) ??
+      credit:
+          _plainText(_metadataValue(metadata, 'Artist')) ??
           _plainText(_metadataValue(metadata, 'Credit')),
       licence: _plainText(_metadataValue(metadata, 'LicenseShortName')),
       descriptionUrl: switch (_string(info['descriptionurl'])) {
@@ -367,19 +375,21 @@ class WikipediaClient {
     required int width,
   }) async {
     final json = await _getJson(
-      api.replace(queryParameters: {
-        'action': 'query',
-        'format': 'json',
-        'formatversion': '2',
-        'titles': title,
-        'prop': 'imageinfo',
-        'iiprop': 'url|extmetadata',
-        // A profile picture on a phone has no use for the 4000-pixel original,
-        // and asking for one would move several megabytes over somebody's
-        // connection to fill a circle 150 points wide.
-        'iiurlwidth': '$width',
-        'iiextmetadatafilter': 'Artist|Credit|LicenseShortName|LicenseUrl',
-      }),
+      api.replace(
+        queryParameters: {
+          'action': 'query',
+          'format': 'json',
+          'formatversion': '2',
+          'titles': title,
+          'prop': 'imageinfo',
+          'iiprop': 'url|extmetadata',
+          // A profile picture on a phone has no use for the 4000-pixel original,
+          // and asking for one would move several megabytes over somebody's
+          // connection to fill a circle 150 points wide.
+          'iiurlwidth': '$width',
+          'iiextmetadatafilter': 'Artist|Credit|LicenseShortName|LicenseUrl',
+        },
+      ),
     );
 
     final query = json['query'];
@@ -409,8 +419,10 @@ class WikipediaClient {
         request.maxRedirects = 5;
 
         final response = await request.close().timeout(_timeout);
-        final body =
-            await response.transform(utf8.decoder).join().timeout(_timeout);
+        final body = await response
+            .transform(utf8.decoder)
+            .join()
+            .timeout(_timeout);
 
         if (response.statusCode == 429) {
           throw WikipediaException(

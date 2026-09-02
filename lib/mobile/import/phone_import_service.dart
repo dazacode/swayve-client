@@ -235,11 +235,11 @@ class PhoneImportService {
     required AppPaths paths,
     Uuid uuid = const Uuid(),
     DateTime Function() clock = DateTime.now,
-  })  : _db = database,
-        _library = library,
-        _paths = paths,
-        _uuid = uuid,
-        _clock = clock;
+  }) : _db = database,
+       _library = library,
+       _paths = paths,
+       _uuid = uuid,
+       _clock = clock;
 
   final AppDatabase _db;
   final LibraryStore _library;
@@ -295,6 +295,7 @@ class PhoneImportService {
         data: {'name': entry.name, 'why': entry.detail ?? entry.reason},
       );
     }
+
     var alreadyHad = 0;
 
     // What this phone already holds, by content. Read once, up front, and kept
@@ -323,25 +324,31 @@ class PhoneImportService {
 
       final sourcePath = sources[index];
       final name = p.basename(sourcePath);
-      onProgress?.call(PhoneImportProgress(
-        phase: PhoneImportPhase.copying,
-        done: index,
-        total: sources.length,
-        currentName: name,
-      ));
+      onProgress?.call(
+        PhoneImportProgress(
+          phase: PhoneImportPhase.copying,
+          done: index,
+          total: sources.length,
+          currentName: name,
+        ),
+      );
 
       if (!isSupportedAudioFile(sourcePath)) {
-        skip(PhoneImportSkip(
-          name: name,
-          reason: 'Swayve cannot play this kind of file.',
-          detail: 'Unsupported extension: ${p.extension(sourcePath)}',
-        ));
+        skip(
+          PhoneImportSkip(
+            name: name,
+            reason: 'Swayve cannot play this kind of file.',
+            detail: 'Unsupported extension: ${p.extension(sourcePath)}',
+          ),
+        );
         continue;
       }
 
       final source = File(sourcePath);
-      final format =
-          p.extension(sourcePath).replaceFirst('.', '').toLowerCase();
+      final format = p
+          .extension(sourcePath)
+          .replaceFirst('.', '')
+          .toLowerCase();
 
       // Written under a fresh id from the start, so two files copied at the
       // same moment can never contend for one name, and named `.part` until it
@@ -349,8 +356,9 @@ class PhoneImportService {
       // the same reason: a file in `audio/` is a file the rest of the app is
       // entitled to believe is complete.
       final stagedId = _uuid.v4();
-      final partial =
-          File(p.join(_paths.tempDir.path, '$stagedId.$format.part'));
+      final partial = File(
+        p.join(_paths.tempDir.path, '$stagedId.$format.part'),
+      );
 
       _CopyOutcome outcome;
       try {
@@ -361,28 +369,33 @@ class PhoneImportService {
         continue;
       } catch (error) {
         await _deleteQuietly(partial);
-        skip(PhoneImportSkip(
-          name: name,
-          reason: "Swayve couldn't copy this one.",
-          detail: error.toString(),
-        ));
+        skip(
+          PhoneImportSkip(
+            name: name,
+            reason: "Swayve couldn't copy this one.",
+            detail: error.toString(),
+          ),
+        );
         continue;
       }
 
       if (outcome.bytes == 0) {
         await _deleteQuietly(partial);
-        skip(PhoneImportSkip(
-          name: name,
-          reason: 'This file is empty.',
-          detail: '0 bytes',
-        ));
+        skip(
+          PhoneImportSkip(
+            name: name,
+            reason: 'This file is empty.',
+            detail: '0 bytes',
+          ),
+        );
         continue;
       }
 
       final existing = knownByHash[outcome.hash];
       if (existing != null) {
         final held = existing.localPath;
-        final isHeld = existing.syncState == SyncState.downloaded &&
+        final isHeld =
+            existing.syncState == SyncState.downloaded &&
             held != null &&
             File(held).existsSync();
 
@@ -444,11 +457,13 @@ class PhoneImportService {
       knownByHash[outcome.hash] = _placeholderFor(copied);
     }
 
-    onProgress?.call(PhoneImportProgress(
-      phase: PhoneImportPhase.copying,
-      done: sources.length,
-      total: sources.length,
-    ));
+    onProgress?.call(
+      PhoneImportProgress(
+        phase: PhoneImportPhase.copying,
+        done: sources.length,
+        total: sources.length,
+      ),
+    );
 
     // ------------------------------------------------------------ read tags
     final now = _clock();
@@ -456,22 +471,26 @@ class PhoneImportService {
 
     for (var index = 0; index < fresh.length; index++) {
       final item = fresh[index];
-      onProgress?.call(PhoneImportProgress(
-        phase: PhoneImportPhase.reading,
-        done: index,
-        total: fresh.length,
-        currentName: p.basename(item.sourcePath),
-      ));
+      onProgress?.call(
+        PhoneImportProgress(
+          phase: PhoneImportPhase.reading,
+          done: index,
+          total: fresh.length,
+          currentName: p.basename(item.sourcePath),
+        ),
+      );
       await _letTheScreenBreathe();
 
       read.add(_Read(item, _readTags(item, readArtwork: false)));
     }
 
-    onProgress?.call(PhoneImportProgress(
-      phase: PhoneImportPhase.reading,
-      done: fresh.length,
-      total: fresh.length,
-    ));
+    onProgress?.call(
+      PhoneImportProgress(
+        phase: PhoneImportPhase.reading,
+        done: fresh.length,
+        total: fresh.length,
+      ),
+    );
 
     // -------------------------------------------------------------- artwork
     //
@@ -502,12 +521,14 @@ class PhoneImportService {
       if (cancel?.isCancelled ?? false) break;
 
       final (key, entry) = (albums[index].key, albums[index].value);
-      onProgress?.call(PhoneImportProgress(
-        phase: PhoneImportPhase.artwork,
-        done: index,
-        total: albums.length,
-        currentName: entry.tags.album,
-      ));
+      onProgress?.call(
+        PhoneImportProgress(
+          phase: PhoneImportPhase.artwork,
+          done: index,
+          total: albums.length,
+          currentName: entry.tags.album,
+        ),
+      );
       await _letTheScreenBreathe();
 
       final withCover = _readTags(entry.file, readArtwork: true);
@@ -515,18 +536,22 @@ class PhoneImportService {
       if (path != null) artworkByAlbum[key] = path;
     }
 
-    onProgress?.call(PhoneImportProgress(
-      phase: PhoneImportPhase.artwork,
-      done: albums.length,
-      total: albums.length,
-    ));
+    onProgress?.call(
+      PhoneImportProgress(
+        phase: PhoneImportPhase.artwork,
+        done: albums.length,
+        total: albums.length,
+      ),
+    );
 
     // ------------------------------------------------------------- indexing
-    onProgress?.call(const PhoneImportProgress(
-      phase: PhoneImportPhase.indexing,
-      done: 0,
-      total: 1,
-    ));
+    onProgress?.call(
+      const PhoneImportProgress(
+        phase: PhoneImportPhase.indexing,
+        done: 0,
+        total: 1,
+      ),
+    );
 
     final rows = <Track>[
       ...adopted,
@@ -534,8 +559,11 @@ class PhoneImportService {
         _trackFor(
           entry,
           dateAdded: now,
-          artworkPath: artworkByAlbum[
-              Track.albumKeyFor(entry.tags.albumArtist, entry.tags.album)],
+          artworkPath:
+              artworkByAlbum[Track.albumKeyFor(
+                entry.tags.albumArtist,
+                entry.tags.album,
+              )],
         ),
     ];
 
@@ -555,11 +583,13 @@ class PhoneImportService {
       _library.reload();
     }
 
-    onProgress?.call(const PhoneImportProgress(
-      phase: PhoneImportPhase.indexing,
-      done: 1,
-      total: 1,
-    ));
+    onProgress?.call(
+      const PhoneImportProgress(
+        phase: PhoneImportPhase.indexing,
+        done: 1,
+        total: 1,
+      ),
+    );
 
     return PhoneImportResult(
       added: rows.length,
@@ -695,20 +725,20 @@ class PhoneImportService {
   /// been read — so everything textual on it is deliberately blank rather than
   /// guessed.
   Track _placeholderFor(_Copied item) => Track(
-        id: item.id,
-        hash: item.hash,
-        title: '',
-        artist: '',
-        albumArtist: '',
-        album: '',
-        duration: Duration.zero,
-        format: item.format,
-        fileSize: item.bytes,
-        localPath: item.localPath,
-        dateAdded: item.modified,
-        lastModified: item.modified,
-        syncState: SyncState.downloaded,
-      );
+    id: item.id,
+    hash: item.hash,
+    title: '',
+    artist: '',
+    albumArtist: '',
+    album: '',
+    duration: Duration.zero,
+    format: item.format,
+    fileSize: item.bytes,
+    localPath: item.localPath,
+    dateAdded: item.modified,
+    lastModified: item.modified,
+    syncState: SyncState.downloaded,
+  );
 
   /// Copies [source] to [destination] and hashes it in the same pass.
   ///
@@ -765,7 +795,11 @@ class PhoneImportService {
       modified = _clock();
     }
 
-    return _CopyOutcome(hash: hash.toString(), bytes: bytes, modified: modified);
+    return _CopyOutcome(
+      hash: hash.toString(),
+      bytes: bytes,
+      modified: modified,
+    );
   }
 
   /// Puts a finished partial where the app expects to find audio.
@@ -819,7 +853,8 @@ class PhoneImportService {
       reason: failedOnSource
           ? "Swayve couldn't read this file."
           : "Swayve couldn't save a copy — this phone may be out of space.",
-      detail: '${error.message}'
+      detail:
+          '${error.message}'
           '${error.osError == null ? '' : ' (${error.osError})'}',
     );
   }

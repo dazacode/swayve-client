@@ -69,8 +69,8 @@ class QueueEndDig extends StatelessWidget {
       builder: (context, snapshot) {
         final finished =
             snapshot.data?.processingState == ProcessingState.completed &&
-                player.repeat != PlayerRepeat.all &&
-                !player.hasNext;
+            player.repeat != PlayerRepeat.all &&
+            !player.hasNext;
         if (!finished) return const SizedBox.shrink();
 
         final library = context.read<LibraryStore>();

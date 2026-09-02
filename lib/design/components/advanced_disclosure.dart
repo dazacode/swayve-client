@@ -85,8 +85,9 @@ class AdvancedDisclosureState extends State<AdvancedDisclosure> {
                 const SizedBox(width: AppSpace.xxs),
                 Text(
                   widget.label.toUpperCase(),
-                  style: AppType.utility
-                      .copyWith(color: context.music.textSecondary),
+                  style: AppType.utility.copyWith(
+                    color: context.music.textSecondary,
+                  ),
                 ),
               ],
             ),
@@ -157,15 +158,17 @@ class DetailRow extends StatelessWidget {
             width: _labelColumn,
             child: Text(
               label,
-              style: AppType.metadata
-                  .copyWith(color: context.music.textSecondary),
+              style: AppType.metadata.copyWith(
+                color: context.music.textSecondary,
+              ),
             ),
           ),
           Expanded(
             child: SelectableText(
               value,
-              style: AppType.monoSmall
-                  .copyWith(color: context.music.textSecondary),
+              style: AppType.monoSmall.copyWith(
+                color: context.music.textSecondary,
+              ),
             ),
           ),
           if (trailing != null) ...[

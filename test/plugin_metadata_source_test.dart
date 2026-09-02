@@ -37,38 +37,39 @@ void main() {
   });
 
   group('pluginMetadataSources', () {
-    test('one source per running plugin with a metadataSearch provider',
-        () async {
-      installFakePlugin(
-        db,
-        id: 'plugin.a',
-        name: 'Plugin A',
-        capabilities: ['metadata_search'],
-      );
-      installFakePlugin(
-        db,
-        id: 'plugin.b',
-        name: 'Plugin B',
-        capabilities: ['search'],
-      );
-      plugins = PluginManager(
-        database: db,
-        paths: paths,
-        factories: FakePlugin.factories({
-          'plugin.a': () => FakePlugin(
-                metadataSearch: FakeMetadataSearchProvider(),
-              ),
-          'plugin.b': FakePlugin.new,
-        }),
-      );
-      await plugins.restore();
+    test(
+      'one source per running plugin with a metadataSearch provider',
+      () async {
+        installFakePlugin(
+          db,
+          id: 'plugin.a',
+          name: 'Plugin A',
+          capabilities: ['metadata_search'],
+        );
+        installFakePlugin(
+          db,
+          id: 'plugin.b',
+          name: 'Plugin B',
+          capabilities: ['search'],
+        );
+        plugins = PluginManager(
+          database: db,
+          paths: paths,
+          factories: FakePlugin.factories({
+            'plugin.a': () =>
+                FakePlugin(metadataSearch: FakeMetadataSearchProvider()),
+            'plugin.b': FakePlugin.new,
+          }),
+        );
+        await plugins.restore();
 
-      final sources = pluginMetadataSources(plugins);
+        final sources = pluginMetadataSources(plugins);
 
-      expect(sources, hasLength(1));
-      expect(sources.single.sourceId, 'plugin.a');
-      expect(sources.single.displayName, 'Plugin A');
-    });
+        expect(sources, hasLength(1));
+        expect(sources.single.sourceId, 'plugin.a');
+        expect(sources.single.displayName, 'Plugin A');
+      },
+    );
 
     test('a disabled plugin contributes nothing', () async {
       installFakePlugin(
@@ -82,9 +83,8 @@ void main() {
         database: db,
         paths: paths,
         factories: FakePlugin.factories({
-          'plugin.a': () => FakePlugin(
-                metadataSearch: FakeMetadataSearchProvider(),
-              ),
+          'plugin.a': () =>
+              FakePlugin(metadataSearch: FakeMetadataSearchProvider()),
         }),
       );
       await plugins.restore();
@@ -92,47 +92,49 @@ void main() {
       expect(pluginMetadataSources(plugins), isEmpty);
     });
 
-    test('search fans the query out to the plugin and maps its answer',
-        () async {
-      final provider = FakeMetadataSearchProvider(
-        candidates: [
-          fakePluginMetadataCandidate(
-            providerItemId: 'yt123',
-            title: 'Bloom (Extended Intro Mix)',
-            artists: const ['Sultan + Shepard'],
-            duration: const Duration(minutes: 7, seconds: 3),
-          ),
-        ],
-      );
-      installFakePlugin(
-        db,
-        id: 'youtube_music',
-        name: 'YouTube Music',
-        capabilities: ['metadata_search'],
-      );
-      plugins = PluginManager(
-        database: db,
-        paths: paths,
-        factories: FakePlugin.factories({
-          'youtube_music': () => FakePlugin(metadataSearch: provider),
-        }),
-      );
-      await plugins.restore();
-
-      final results = await pluginMetadataSources(plugins).single.search(
-            const MetadataQuery(
+    test(
+      'search fans the query out to the plugin and maps its answer',
+      () async {
+        final provider = FakeMetadataSearchProvider(
+          candidates: [
+            fakePluginMetadataCandidate(
+              providerItemId: 'yt123',
               title: 'Bloom (Extended Intro Mix)',
-              artists: ['Sultan + Shepard'],
+              artists: const ['Sultan + Shepard'],
+              duration: const Duration(minutes: 7, seconds: 3),
             ),
-          );
+          ],
+        );
+        installFakePlugin(
+          db,
+          id: 'youtube_music',
+          name: 'YouTube Music',
+          capabilities: ['metadata_search'],
+        );
+        plugins = PluginManager(
+          database: db,
+          paths: paths,
+          factories: FakePlugin.factories({
+            'youtube_music': () => FakePlugin(metadataSearch: provider),
+          }),
+        );
+        await plugins.restore();
 
-      expect(provider.queries, hasLength(1));
-      expect(provider.queries.single.title, 'Bloom (Extended Intro Mix)');
-      expect(results, hasLength(1));
-      expect(results.single.sourceId, 'youtube_music');
-      expect(results.single.providerItemId, 'yt123');
-      expect(results.single.duration, const Duration(minutes: 7, seconds: 3));
-    });
+        final results = await pluginMetadataSources(plugins).single.search(
+          const MetadataQuery(
+            title: 'Bloom (Extended Intro Mix)',
+            artists: ['Sultan + Shepard'],
+          ),
+        );
+
+        expect(provider.queries, hasLength(1));
+        expect(provider.queries.single.title, 'Bloom (Extended Intro Mix)');
+        expect(results, hasLength(1));
+        expect(results.single.sourceId, 'youtube_music');
+        expect(results.single.providerItemId, 'yt123');
+        expect(results.single.duration, const Duration(minutes: 7, seconds: 3));
+      },
+    );
   });
 
   group('resolveMetadataUrl', () {
@@ -182,9 +184,8 @@ void main() {
         database: db,
         paths: paths,
         factories: FakePlugin.factories({
-          'youtube_music': () => FakePlugin(
-                metadataSearch: FakeMetadataSearchProvider(),
-              ),
+          'youtube_music': () =>
+              FakePlugin(metadataSearch: FakeMetadataSearchProvider()),
         }),
       );
       await plugins.restore();
@@ -197,64 +198,66 @@ void main() {
       expect(resolution, isA<MetadataUrlNotRecognized>());
     });
 
-    test('a host declared by a disabled plugin asks the user to switch it on',
-        () async {
-      installFakePlugin(
-        db,
-        id: 'youtube_music',
-        name: 'YouTube Music',
-        capabilities: ['metadata_search'],
-        supportedHosts: {'music.youtube.com'},
-        enabled: false,
-      );
-      plugins = PluginManager(
-        database: db,
-        paths: paths,
-        factories: FakePlugin.factories({
-          'youtube_music': () => FakePlugin(
-                metadataSearch: FakeMetadataSearchProvider(),
-              ),
-        }),
-      );
-      await plugins.restore();
+    test(
+      'a host declared by a disabled plugin asks the user to switch it on',
+      () async {
+        installFakePlugin(
+          db,
+          id: 'youtube_music',
+          name: 'YouTube Music',
+          capabilities: ['metadata_search'],
+          supportedHosts: {'music.youtube.com'},
+          enabled: false,
+        );
+        plugins = PluginManager(
+          database: db,
+          paths: paths,
+          factories: FakePlugin.factories({
+            'youtube_music': () =>
+                FakePlugin(metadataSearch: FakeMetadataSearchProvider()),
+          }),
+        );
+        await plugins.restore();
 
-      final resolution = await resolveMetadataUrl(
-        Uri.parse('https://music.youtube.com/watch?v=abc123'),
-        plugins,
-      );
+        final resolution = await resolveMetadataUrl(
+          Uri.parse('https://music.youtube.com/watch?v=abc123'),
+          plugins,
+        );
 
-      expect(resolution, isA<MetadataUrlNeedsPlugin>());
-      final needsPlugin = resolution as MetadataUrlNeedsPlugin;
-      expect(needsPlugin.pluginId, 'youtube_music');
-      expect(needsPlugin.pluginName, 'YouTube Music');
-    });
+        expect(resolution, isA<MetadataUrlNeedsPlugin>());
+        final needsPlugin = resolution as MetadataUrlNeedsPlugin;
+        expect(needsPlugin.pluginId, 'youtube_music');
+        expect(needsPlugin.pluginName, 'YouTube Music');
+      },
+    );
 
-    test('the plugin recognises the host but has nothing for this URL',
-        () async {
-      installFakePlugin(
-        db,
-        id: 'youtube_music',
-        name: 'YouTube Music',
-        capabilities: ['metadata_search'],
-        supportedHosts: {'music.youtube.com'},
-      );
-      plugins = PluginManager(
-        database: db,
-        paths: paths,
-        factories: FakePlugin.factories({
-          'youtube_music': () => FakePlugin(
-                metadataSearch: FakeMetadataSearchProvider(),
-              ),
-        }),
-      );
-      await plugins.restore();
+    test(
+      'the plugin recognises the host but has nothing for this URL',
+      () async {
+        installFakePlugin(
+          db,
+          id: 'youtube_music',
+          name: 'YouTube Music',
+          capabilities: ['metadata_search'],
+          supportedHosts: {'music.youtube.com'},
+        );
+        plugins = PluginManager(
+          database: db,
+          paths: paths,
+          factories: FakePlugin.factories({
+            'youtube_music': () =>
+                FakePlugin(metadataSearch: FakeMetadataSearchProvider()),
+          }),
+        );
+        await plugins.restore();
 
-      final resolution = await resolveMetadataUrl(
-        Uri.parse('https://music.youtube.com/watch?v=nope'),
-        plugins,
-      );
+        final resolution = await resolveMetadataUrl(
+          Uri.parse('https://music.youtube.com/watch?v=nope'),
+          plugins,
+        );
 
-      expect(resolution, isA<MetadataUrlEmpty>());
-    });
+        expect(resolution, isA<MetadataUrlEmpty>());
+      },
+    );
   });
 }

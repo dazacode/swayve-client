@@ -76,8 +76,10 @@ const _versionOverride = int.fromEnvironment('MUSICSYNC_IOS', defaultValue: 0);
 /// Pretends to be a given Windows build number, for the same reason.
 ///
 ///     --dart-define=MUSICSYNC_WINBUILD=19045   (Windows 10 22H2)
-const _windowsBuildOverride =
-    int.fromEnvironment('MUSICSYNC_WINBUILD', defaultValue: 0);
+const _windowsBuildOverride = int.fromEnvironment(
+  'MUSICSYNC_WINBUILD',
+  defaultValue: 0,
+);
 
 /// The Windows build number, read once.
 ///
@@ -88,8 +90,9 @@ const _windowsBuildOverride =
 int? _readWindowsBuild() {
   if (kIsWeb || !Platform.isWindows) return null;
   try {
-    final match =
-        RegExp(r'Build\s+(\d+)').firstMatch(Platform.operatingSystemVersion);
+    final match = RegExp(
+      r'Build\s+(\d+)',
+    ).firstMatch(Platform.operatingSystemVersion);
     return match == null ? null : int.tryParse(match.group(1)!);
   } catch (_) {
     return null;
@@ -164,8 +167,9 @@ abstract final class AppPlatform {
   static bool get isWindowsDevice => !kIsWeb && Platform.isWindows;
 
   /// The device's major OS version, or null when it can't be determined.
-  static final int? majorVersion =
-      _versionOverride > 0 ? _versionOverride : _readMajorVersion();
+  static final int? majorVersion = _versionOverride > 0
+      ? _versionOverride
+      : _readMajorVersion();
 
   /// The first iOS release built on Liquid Glass.
   static const int liquidGlassFrom = 26;
@@ -192,8 +196,9 @@ abstract final class AppPlatform {
   static const int windows11Build = 22000;
   static const int windows11ModernBuild = 22621;
 
-  static final int? windowsBuild =
-      _windowsBuildOverride > 0 ? _windowsBuildOverride : _readWindowsBuild();
+  static final int? windowsBuild = _windowsBuildOverride > 0
+      ? _windowsBuildOverride
+      : _readWindowsBuild();
 
   /// Which Windows generation to draw for.
   ///

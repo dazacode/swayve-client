@@ -42,7 +42,10 @@ class PluginMetadataSource implements MetadataResolverSource {
     final found = await provider
         .searchTrack(_toSdkQuery(query))
         .timeout(sdk.SwayveTimeouts.operation);
-    return [for (final candidate in found) _fromSdkCandidate(candidate, sourceId: pluginId)];
+    return [
+      for (final candidate in found)
+        _fromSdkCandidate(candidate, sourceId: pluginId),
+    ];
   }
 }
 
@@ -55,14 +58,14 @@ class PluginMetadataSource implements MetadataResolverSource {
 /// its own id and has no meaning for an arbitrary local file with no such
 /// id (see the plan's note on this).
 List<PluginMetadataSource> pluginMetadataSources(PluginManager plugins) => [
-      for (final entry in plugins.active)
-        for (final provider in entry.context.registeredMetadataSearchProviders)
-          PluginMetadataSource(
-            pluginId: entry.plugin.id,
-            displayName: plugins.nameFor(entry.plugin.id),
-            provider: provider,
-          ),
-    ];
+  for (final entry in plugins.active)
+    for (final provider in entry.context.registeredMetadataSearchProviders)
+      PluginMetadataSource(
+        pluginId: entry.plugin.id,
+        displayName: plugins.nameFor(entry.plugin.id),
+        provider: provider,
+      ),
+];
 
 /// How a pasted URL was routed, for the §15-17 "paste a link" fallback.
 sealed class MetadataUrlResolution {
@@ -112,7 +115,9 @@ Future<MetadataUrlResolution> resolveMetadataUrl(
     if (source == null || !source.supportedHosts.contains(host)) continue;
 
     for (final provider in entry.context.registeredMetadataSearchProviders) {
-      final found = await provider.resolveUrl(url).timeout(sdk.SwayveTimeouts.operation);
+      final found = await provider
+          .resolveUrl(url)
+          .timeout(sdk.SwayveTimeouts.operation);
       if (found != null) {
         return MetadataUrlFound(
           _fromSdkCandidate(found, sourceId: entry.plugin.id),
@@ -136,7 +141,8 @@ Future<MetadataUrlResolution> resolveMetadataUrl(
 Set<String> _supportedHostsOf(PluginManager plugins, InstalledPlugin record) =>
     plugins.sourceFor(record.id)?.supportedHosts ?? const {};
 
-sdk.SwayveMetadataQuery _toSdkQuery(MetadataQuery query) => sdk.SwayveMetadataQuery(
+sdk.SwayveMetadataQuery _toSdkQuery(MetadataQuery query) =>
+    sdk.SwayveMetadataQuery(
       title: query.title,
       artists: query.artists,
       album: query.album,
@@ -152,17 +158,16 @@ sdk.SwayveMetadataQuery _toSdkQuery(MetadataQuery query) => sdk.SwayveMetadataQu
 MetadataCandidate _fromSdkCandidate(
   sdk.SwayveMetadataCandidate candidate, {
   required String sourceId,
-}) =>
-    MetadataCandidate(
-      sourceId: sourceId,
-      providerItemId: candidate.providerItemId,
-      title: candidate.title,
-      artists: candidate.artists,
-      album: candidate.album,
-      year: candidate.year,
-      duration: candidate.duration,
-      artwork: candidate.artwork,
-      isrc: candidate.isrc,
-      sourceUrl: candidate.sourceUrl,
-      providerData: candidate.extra,
-    );
+}) => MetadataCandidate(
+  sourceId: sourceId,
+  providerItemId: candidate.providerItemId,
+  title: candidate.title,
+  artists: candidate.artists,
+  album: candidate.album,
+  year: candidate.year,
+  duration: candidate.duration,
+  artwork: candidate.artwork,
+  isrc: candidate.isrc,
+  sourceUrl: candidate.sourceUrl,
+  providerData: candidate.extra,
+);

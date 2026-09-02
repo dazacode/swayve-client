@@ -47,42 +47,44 @@ void main() {
   /// Rebuilds the "what the database already knows" map from a scan's output,
   /// which is what the controller does between runs.
   Map<String, KnownFile> knownFrom(ScanResult result) => {
-        for (final track in result.upserts)
-          track.sourcePath!: (
-            id: track.id,
-            size: track.fileSize,
-            modifiedMs: track.lastModified.millisecondsSinceEpoch,
-            hash: track.hash,
-            hasSpec: true,
-          ),
-      };
+    for (final track in result.upserts)
+      track.sourcePath!: (
+        id: track.id,
+        size: track.fileSize,
+        modifiedMs: track.lastModified.millisecondsSinceEpoch,
+        hash: track.hash,
+        hasSpec: true,
+      ),
+  };
 
-  test('every file is imported exactly once, however the work is split',
-      () async {
-    // Deliberately uneven sizes: the shards are balanced by bytes, so equal
-    // files would not exercise the balancing at all.
-    for (var i = 0; i < 60; i++) {
-      seed(
-        'Artist ${i % 7}/Album ${i % 3}/track $i.mp3',
-        bytes: 128 + (i * 97) % 4096,
-      );
-    }
+  test(
+    'every file is imported exactly once, however the work is split',
+    () async {
+      // Deliberately uneven sizes: the shards are balanced by bytes, so equal
+      // files would not exercise the balancing at all.
+      for (var i = 0; i < 60; i++) {
+        seed(
+          'Artist ${i % 7}/Album ${i % 3}/track $i.mp3',
+          bytes: 128 + (i * 97) % 4096,
+        );
+      }
 
-    for (final workers in [1, 3, 16]) {
-      final result = await scan(workers: workers);
+      for (final workers in [1, 3, 16]) {
+        final result = await scan(workers: workers);
 
-      expect(result.upserts, hasLength(60), reason: 'workers=$workers');
-      expect(result.seenPaths, hasLength(60), reason: 'workers=$workers');
-      expect(result.issues, isEmpty, reason: 'workers=$workers');
+        expect(result.upserts, hasLength(60), reason: 'workers=$workers');
+        expect(result.seenPaths, hasLength(60), reason: 'workers=$workers');
+        expect(result.issues, isEmpty, reason: 'workers=$workers');
 
-      final paths = result.upserts.map((t) => t.sourcePath).toSet();
-      expect(paths, hasLength(60), reason: 'a shard handled a file twice');
+        final paths = result.upserts.map((t) => t.sourcePath).toSet();
+        expect(paths, hasLength(60), reason: 'a shard handled a file twice');
 
-      final ids = result.upserts.map((t) => t.id).toSet();
-      expect(ids, hasLength(60), reason: 'two files were minted the same id');
-      expect(ids, everyElement(isNotEmpty), reason: 'placeholder id escaped');
-    }
-  });
+        final ids = result.upserts.map((t) => t.id).toSet();
+        expect(ids, hasLength(60), reason: 'two files were minted the same id');
+        expect(ids, everyElement(isNotEmpty), reason: 'placeholder id escaped');
+      }
+    },
+  );
 
   test('the same bytes hash the same whichever worker reads them', () async {
     seed('a/one.mp3');
@@ -91,8 +93,9 @@ void main() {
     final single = await scan(workers: 1);
     final many = await scan(workers: 8);
 
-    Map<String, String> hashByPath(ScanResult r) =>
-        {for (final t in r.upserts) p.basename(t.sourcePath!): t.hash};
+    Map<String, String> hashByPath(ScanResult r) => {
+      for (final t in r.upserts) p.basename(t.sourcePath!): t.hash,
+    };
 
     expect(hashByPath(many), equals(hashByPath(single)));
   });
@@ -113,25 +116,24 @@ void main() {
     expect(second.hasChanges, isFalse);
   });
 
-  test('a renamed file keeps its id rather than arriving as a new track',
-      () async {
-    final original = seed('before.mp3');
-    final first = await scan();
-    final id = first.upserts.single.id;
-    final hash = first.upserts.single.hash;
+  test(
+    'a renamed file keeps its id rather than arriving as a new track',
+    () async {
+      final original = seed('before.mp3');
+      final first = await scan();
+      final id = first.upserts.single.id;
+      final hash = first.upserts.single.hash;
 
-    original.renameSync(p.join(music.path, 'after.mp3'));
+      original.renameSync(p.join(music.path, 'after.mp3'));
 
-    final second = await scan(
-      known: knownFrom(first),
-      idByHash: {hash: id},
-    );
+      final second = await scan(known: knownFrom(first), idByHash: {hash: id});
 
-    expect(second.upserts, hasLength(1));
-    expect(second.upserts.single.id, id, reason: 'identity did not survive');
-    expect(second.upserts.single.sourcePath, endsWith('after.mp3'));
-    expect(second.seenPaths.single, endsWith('after.mp3'));
-  });
+      expect(second.upserts, hasLength(1));
+      expect(second.upserts.single.id, id, reason: 'identity did not survive');
+      expect(second.upserts.single.sourcePath, endsWith('after.mp3'));
+      expect(second.seenPaths.single, endsWith('after.mp3'));
+    },
+  );
 
   test('an empty file is reported and left out of the library', () async {
     seed('good.mp3');
@@ -188,14 +190,13 @@ void main() {
     /// on Windows — and the hint would be silently ignored, which is exactly
     /// the failure these tests exist to catch.
     Future<Map<String, String>> hashesByPath() async => {
-          for (final track in (await scan()).upserts)
-            track.sourcePath!: track.hash,
-        };
+      for (final track in (await scan()).upserts) track.sourcePath!: track.hash,
+    };
 
     Map<String, HashHint> hintsFrom(Map<String, String> hashes) => {
-          for (final entry in hashes.entries)
-            entry.key: (size: File(entry.key).lengthSync(), hash: entry.value),
-        };
+      for (final entry in hashes.entries)
+        entry.key: (size: File(entry.key).lengthSync(), hash: entry.value),
+    };
 
     test('a hint is used instead of re-reading the file', () async {
       seed('album/song.mp3');
@@ -215,9 +216,7 @@ void main() {
       final truth = await hashesByPath();
 
       final result = await scan(
-        hashHints: {
-          truth.keys.single: (size: 999999, hash: 'not-this-file'),
-        },
+        hashHints: {truth.keys.single: (size: 999999, hash: 'not-this-file')},
       );
 
       expect(result.upserts.single.hash, truth.values.single);

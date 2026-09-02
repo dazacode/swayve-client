@@ -155,7 +155,10 @@ class _LyricsStageState extends State<LyricsStage> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _TopBar(onClose: widget.onClose, onBackToRecord: widget.onBackToRecord),
+          _TopBar(
+            onClose: widget.onClose,
+            onBackToRecord: widget.onBackToRecord,
+          ),
           Expanded(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -315,19 +318,21 @@ class _PlaybackStrip extends StatelessWidget {
                   onTapDown: totalMs <= 0
                       ? null
                       : (details) {
-                          final fraction = (details.localPosition.dx /
-                                  constraints.maxWidth)
-                              .clamp(0.0, 1.0);
+                          final fraction =
+                              (details.localPosition.dx / constraints.maxWidth)
+                                  .clamp(0.0, 1.0);
                           // The same confirmation the poster's own scrubber
                           // gives. A two-pixel line has no press state to
                           // show, so the impact is the whole of the feedback
                           // between the tap and the song arriving.
                           Haptics.tap();
-                          unawaited(player.seek(
-                            Duration(
-                              milliseconds: (totalMs * fraction).round(),
+                          unawaited(
+                            player.seek(
+                              Duration(
+                                milliseconds: (totalMs * fraction).round(),
+                              ),
                             ),
-                          ));
+                          );
                         },
                   child: SizedBox(
                     height: AppSizes.minTouchTarget,
@@ -387,7 +392,9 @@ class _TopBar extends StatelessWidget {
             child: Text(
               'LYRICS',
               textAlign: TextAlign.center,
-              style: AppType.utility.copyWith(color: PosterSurface.inkSoftOf(context)),
+              style: AppType.utility.copyWith(
+                color: PosterSurface.inkSoftOf(context),
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -520,7 +527,8 @@ class _NoLyrics extends StatelessWidget {
     if (!lookupAllowed) {
       return EmptyState(
         headline: 'LYRICS LOOKUPS\nARE OFF.',
-        message: 'Turn lyrics lookups on in Settings to search Genius and '
+        message:
+            'Turn lyrics lookups on in Settings to search Genius and '
             'LRCLIB for this song.',
         actionLabel: 'Open Settings',
         onAction: () => AppNavigator.openLyricsSettings(context),
@@ -568,7 +576,12 @@ class _SyncedLyrics extends StatelessWidget {
         children: [
           if (_uncertainMatch(document))
             const Padding(
-              padding: EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, AppSpace.xs),
+              padding: EdgeInsets.fromLTRB(
+                AppSpace.md,
+                0,
+                AppSpace.md,
+                AppSpace.xs,
+              ),
               child: _UncertainMatchNote(),
             ),
           Expanded(
@@ -580,8 +593,16 @@ class _SyncedLyrics extends StatelessWidget {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, AppSpace.sm),
-            child: _LyricsFooter(document: document, lookupAllowed: lookupAllowed),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpace.md,
+              0,
+              AppSpace.md,
+              AppSpace.sm,
+            ),
+            child: _LyricsFooter(
+              document: document,
+              lookupAllowed: lookupAllowed,
+            ),
           ),
         ],
       ),
@@ -617,7 +638,9 @@ class _PlainLyrics extends StatelessWidget {
     // next time this rebuilds for any other reason, which for a full-screen
     // lyrics view that is already streaming playback position is often.
     final db = context.read<AppDatabase>();
-    final showPronunciation = db.getBoolSetting(SettingKeys.lyricsPronunciation);
+    final showPronunciation = db.getBoolSetting(
+      SettingKeys.lyricsPronunciation,
+    );
     final showTranslation = db.getBoolSetting(SettingKeys.translateLyrics);
 
     return Padding(
@@ -740,8 +763,9 @@ class _PlainLineState extends State<_PlainLine> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) {
         setState(() => _hovered = true);
-        widget.onAnnotationHover
-            ?.call([for (final m in widget.annotations) m.annotation]);
+        widget.onAnnotationHover?.call([
+          for (final m in widget.annotations) m.annotation,
+        ]);
       },
       onExit: (_) {
         setState(() => _hovered = false);
@@ -800,7 +824,9 @@ class _LyricsFooter extends StatelessWidget {
         if (source != null)
           Text(
             'Lyrics via $source',
-            style: AppType.caption.copyWith(color: PosterSurface.inkFaintOf(context)),
+            style: AppType.caption.copyWith(
+              color: PosterSurface.inkFaintOf(context),
+            ),
           ),
         if (!lookupAllowed) ...[
           if (source != null) const SizedBox(height: AppSpace.xxs),
@@ -838,7 +864,10 @@ class _LookupsOffPrompt extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       child: Text(
         'Turn on lyrics lookups in Settings for Genius annotations.',
-        style: AppType.caption.copyWith(color: soft, decoration: TextDecoration.underline),
+        style: AppType.caption.copyWith(
+          color: soft,
+          decoration: TextDecoration.underline,
+        ),
       ),
     );
   }

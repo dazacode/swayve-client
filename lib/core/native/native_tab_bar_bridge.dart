@@ -25,8 +25,9 @@ import 'package:flutter/services.dart';
 /// blank out the replacement's handler moments after it registered it,
 /// leaving native tab taps with nowhere to go for the rest of the process.
 abstract final class NativeTabBarBridge {
-  static const MethodChannel _channel =
-      MethodChannel('dev.seanmusic.music_sync/native_tab_bar');
+  static const MethodChannel _channel = MethodChannel(
+    'dev.seanmusic.music_sync/native_tab_bar',
+  );
 
   static bool _handlerInstalled = false;
   static Object? _owner;

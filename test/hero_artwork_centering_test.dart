@@ -43,20 +43,20 @@ void main() {
   const desktop = Size(1400, 900);
 
   Track song(String id, String title) => Track(
-        id: id,
-        hash: 'hash-$id',
-        title: title,
-        artist: 'Lost Frog Productions',
-        albumArtist: 'Lost Frog Productions',
-        album: 'CCS3 LOUNGE',
-        duration: const Duration(minutes: 3),
-        format: 'flac',
-        fileSize: 4096,
-        localPath: '/phone/$id.flac',
-        syncState: SyncState.downloaded,
-        dateAdded: DateTime(2026),
-        lastModified: DateTime(2026),
-      );
+    id: id,
+    hash: 'hash-$id',
+    title: title,
+    artist: 'Lost Frog Productions',
+    albumArtist: 'Lost Frog Productions',
+    album: 'CCS3 LOUNGE',
+    duration: const Duration(minutes: 3),
+    format: 'flac',
+    fileSize: 4096,
+    localPath: '/phone/$id.flac',
+    syncState: SyncState.downloaded,
+    dateAdded: DateTime(2026),
+    lastModified: DateTime(2026),
+  );
 
   setUp(() async {
     sandbox = Directory.systemTemp.createTempSync('musicsync_hero_');
@@ -93,21 +93,21 @@ void main() {
   });
 
   Widget host(Widget child, {required Size size}) => MultiProvider(
-        providers: [
-          Provider<AppRole>.value(value: AppRole.mobile),
-          Provider<AppDatabase>.value(value: db),
-          ChangeNotifierProvider<LibraryStore>.value(value: library),
-          ChangeNotifierProvider<PlayerController>.value(value: player),
-          ChangeNotifierProvider<MobileController>.value(value: mobile),
-          Provider<ArtistWordmarks>(
-            create: (_) => ArtistWordmarks(database: db, paths: paths),
-          ),
-        ],
-        child: MediaQuery(
-          data: MediaQueryData(size: size),
-          child: MaterialApp(theme: AppTheme.dark(), home: child),
-        ),
-      );
+    providers: [
+      Provider<AppRole>.value(value: AppRole.mobile),
+      Provider<AppDatabase>.value(value: db),
+      ChangeNotifierProvider<LibraryStore>.value(value: library),
+      ChangeNotifierProvider<PlayerController>.value(value: player),
+      ChangeNotifierProvider<MobileController>.value(value: mobile),
+      Provider<ArtistWordmarks>(
+        create: (_) => ArtistWordmarks(database: db, paths: paths),
+      ),
+    ],
+    child: MediaQuery(
+      data: MediaQueryData(size: size),
+      child: MaterialApp(theme: AppTheme.dark(), home: child),
+    ),
+  );
 
   /// Where the page's largest image actually sits, horizontally.
   ///
@@ -154,8 +154,9 @@ void main() {
     expect(heroCentre(tester), closeTo(phone.width / 2, 0.5));
   });
 
-  testWidgets('the wide layout still sets its cover beside the text',
-      (tester) async {
+  testWidgets('the wide layout still sets its cover beside the text', (
+    tester,
+  ) async {
     tester.view.physicalSize = desktop * tester.view.devicePixelRatio;
     addTearDown(tester.view.resetPhysicalSize);
 

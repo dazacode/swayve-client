@@ -42,19 +42,19 @@ void main() {
   });
 
   Widget host(Widget child, {required AppRole role}) => MultiProvider(
-        providers: [
-          Provider<AppRole>.value(value: role),
-          ChangeNotifierProvider<LibraryStore>.value(value: library),
-          ChangeNotifierProvider<PlayerController>.value(value: player),
-        ],
-        child: MediaQuery(
-          data: const MediaQueryData(size: Size(900, 800)),
-          child: MaterialApp(
-            theme: AppTheme.dark(),
-            home: Scaffold(body: child),
-          ),
-        ),
-      );
+    providers: [
+      Provider<AppRole>.value(value: role),
+      ChangeNotifierProvider<LibraryStore>.value(value: library),
+      ChangeNotifierProvider<PlayerController>.value(value: player),
+    ],
+    child: MediaQuery(
+      data: const MediaQueryData(size: Size(900, 800)),
+      child: MaterialApp(
+        theme: AppTheme.dark(),
+        home: Scaffold(body: child),
+      ),
+    ),
+  );
 
   group('an empty albums listing', () {
     testWidgets('says why it is empty and offers the way out', (tester) async {
@@ -123,16 +123,16 @@ void main() {
 }
 
 Track _song(String id) => Track(
-      id: id,
-      hash: 'hash-$id',
-      title: 'Squabble Up',
-      artist: 'Kendrick Lamar',
-      albumArtist: 'Kendrick Lamar',
-      album: 'GNX',
-      duration: const Duration(minutes: 3),
-      format: 'flac',
-      fileSize: 4096,
-      sourcePath: '/music/$id.flac',
-      dateAdded: DateTime(2026),
-      lastModified: DateTime(2026),
-    );
+  id: id,
+  hash: 'hash-$id',
+  title: 'Squabble Up',
+  artist: 'Kendrick Lamar',
+  albumArtist: 'Kendrick Lamar',
+  album: 'GNX',
+  duration: const Duration(minutes: 3),
+  format: 'flac',
+  fileSize: 4096,
+  sourcePath: '/music/$id.flac',
+  dateAdded: DateTime(2026),
+  lastModified: DateTime(2026),
+);

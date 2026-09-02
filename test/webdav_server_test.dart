@@ -42,28 +42,30 @@ void main() {
     final music = Directory(p.join(sandbox.path, 'music'))..createSync();
     final file = File(p.join(music.path, 'song.mp3'))..writeAsBytesSync(bytes);
 
-    db.upsertTrack(Track(
-      id: 'track-1',
-      hash: 'hash-1',
-      title: 'A Song',
-      artist: 'An Artist',
-      albumArtist: 'An Artist',
-      album: 'An Album',
-      trackNumber: 3,
-      duration: const Duration(minutes: 3),
-      format: 'mp3',
-      fileSize: bytes.length,
-      sourcePath: file.path,
-      dateAdded: DateTime(2026),
-      lastModified: DateTime(2026),
-      spec: const AudioSpec(
-        codec: AudioCodec.mp3,
-        sampleRate: 44100,
-        bitDepth: 16,
-        bitrate: 320000,
-        channels: 2,
+    db.upsertTrack(
+      Track(
+        id: 'track-1',
+        hash: 'hash-1',
+        title: 'A Song',
+        artist: 'An Artist',
+        albumArtist: 'An Artist',
+        album: 'An Album',
+        trackNumber: 3,
+        duration: const Duration(minutes: 3),
+        format: 'mp3',
+        fileSize: bytes.length,
+        sourcePath: file.path,
+        dateAdded: DateTime(2026),
+        lastModified: DateTime(2026),
+        spec: const AudioSpec(
+          codec: AudioCodec.mp3,
+          sampleRate: 44100,
+          bitDepth: 16,
+          bitrate: 320000,
+          channels: 2,
+        ),
       ),
-    ));
+    );
 
     credentials = (username: 'swayve', password: 'letmein');
     server = LibraryServer(
@@ -96,11 +98,12 @@ void main() {
     }
   });
 
-  Uri davUri([String path = '']) => Uri.parse('http://127.0.0.1:$port/dav/$path');
+  Uri davUri([String path = '']) =>
+      Uri.parse('http://127.0.0.1:$port/dav/$path');
 
   Map<String, String> authHeader({String password = 'letmein'}) => {
-        'authorization': 'Basic ${base64Encode(utf8.encode('swayve:$password'))}',
-      };
+    'authorization': 'Basic ${base64Encode(utf8.encode('swayve:$password'))}',
+  };
 
   test('an unauthenticated request is challenged, not answered', () async {
     final response = await http.get(davUri());
@@ -109,7 +112,10 @@ void main() {
   });
 
   test('the wrong password is refused the same way', () async {
-    final response = await http.get(davUri(), headers: authHeader(password: 'wrong'));
+    final response = await http.get(
+      davUri(),
+      headers: authHeader(password: 'wrong'),
+    );
     expect(response.statusCode, 401);
   });
 
@@ -120,7 +126,8 @@ void main() {
   });
 
   test('OPTIONS advertises WebDAV level 1', () async {
-    final request = http.Request('OPTIONS', davUri())..headers.addAll(authHeader());
+    final request = http.Request('OPTIONS', davUri())
+      ..headers.addAll(authHeader());
     final response = await http.Response.fromStream(await request.send());
     expect(response.headers['dav'], '1');
     expect(response.headers['allow'], contains('PROPFIND'));
@@ -148,19 +155,22 @@ void main() {
     expect(response.body, isNot(contains('An Album')));
   });
 
-  test('walking down to the album finds a numbered file, not a collection', () async {
-    final request = http.Request('PROPFIND', davUri('An Artist/An Album'))
-      ..headers.addAll(authHeader())
-      ..headers['depth'] = '1';
-    final response = await http.Response.fromStream(await request.send());
+  test(
+    'walking down to the album finds a numbered file, not a collection',
+    () async {
+      final request = http.Request('PROPFIND', davUri('An Artist/An Album'))
+        ..headers.addAll(authHeader())
+        ..headers['depth'] = '1';
+      final response = await http.Response.fromStream(await request.send());
 
-    expect(response.statusCode, 207);
-    expect(response.body, contains('03 - A Song.mp3'));
-    expect(
-      response.body,
-      contains('<D:getcontentlength>${bytes.length}</D:getcontentlength>'),
-    );
-  });
+      expect(response.statusCode, 207);
+      expect(response.body, contains('03 - A Song.mp3'));
+      expect(
+        response.body,
+        contains('<D:getcontentlength>${bytes.length}</D:getcontentlength>'),
+      );
+    },
+  );
 
   test('GET streams the real file', () async {
     final response = await http.get(

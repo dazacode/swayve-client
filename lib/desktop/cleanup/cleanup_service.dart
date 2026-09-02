@@ -174,31 +174,31 @@ class QuarantineEntry {
   final String? hash;
 
   Map<String, Object?> toJson() => {
-        'id': id,
-        'originalPath': originalPath,
-        'storedPath': storedPath,
-        'size': size,
-        'issue': issue.name,
-        'reason': reason,
-        'at': at.millisecondsSinceEpoch,
-        'trackId': trackId,
-        'hash': hash,
-      };
+    'id': id,
+    'originalPath': originalPath,
+    'storedPath': storedPath,
+    'size': size,
+    'issue': issue.name,
+    'reason': reason,
+    'at': at.millisecondsSinceEpoch,
+    'trackId': trackId,
+    'hash': hash,
+  };
 
   static QuarantineEntry fromJson(Map<String, Object?> json) => QuarantineEntry(
-        id: json['id'] as String,
-        originalPath: json['originalPath'] as String,
-        storedPath: json['storedPath'] as String,
-        size: (json['size'] as int?) ?? 0,
-        issue: CleanupIssue.values.firstWhere(
-          (value) => value.name == json['issue'],
-          orElse: () => CleanupIssue.exactDuplicate,
-        ),
-        reason: (json['reason'] as String?) ?? '',
-        at: DateTime.fromMillisecondsSinceEpoch((json['at'] as int?) ?? 0),
-        trackId: json['trackId'] as String?,
-        hash: json['hash'] as String?,
-      );
+    id: json['id'] as String,
+    originalPath: json['originalPath'] as String,
+    storedPath: json['storedPath'] as String,
+    size: (json['size'] as int?) ?? 0,
+    issue: CleanupIssue.values.firstWhere(
+      (value) => value.name == json['issue'],
+      orElse: () => CleanupIssue.exactDuplicate,
+    ),
+    reason: (json['reason'] as String?) ?? '',
+    at: DateTime.fromMillisecondsSinceEpoch((json['at'] as int?) ?? 0),
+    trackId: json['trackId'] as String?,
+    hash: json['hash'] as String?,
+  );
 }
 
 /// A file the operation would not or could not touch, and why.
@@ -247,10 +247,8 @@ typedef AudioReadableProbe = bool Function(File file);
 /// paths that came back out of the quarantine's own manifest. That file lives
 /// on disk in a folder the user can open, so it is input like any other.
 class CleanupService {
-  CleanupService({
-    required this.sandbox,
-    AudioReadableProbe? readable,
-  }) : _readable = readable ?? _headerReadable;
+  CleanupService({required this.sandbox, AudioReadableProbe? readable})
+    : _readable = readable ?? _headerReadable;
 
   /// The one folder this app owns. Nothing outside it is ever written, moved or
   /// deleted, and that constraint is what makes cleanup safe enough to offer.
@@ -391,13 +389,15 @@ class CleanupService {
         healthy.add(track);
         continue;
       }
-      groups.add(CleanupGroup(
-        issue: CleanupIssue.broken,
-        keep: null,
-        remove: [track],
-        reason: broken,
-        bytes: sizes[track.id] ?? 0,
-      ));
+      groups.add(
+        CleanupGroup(
+          issue: CleanupIssue.broken,
+          keep: null,
+          remove: [track],
+          reason: broken,
+          bytes: sizes[track.id] ?? 0,
+        ),
+      );
     }
 
     final survivors = <Track>[];
@@ -408,14 +408,16 @@ class CleanupService {
       }
       final ranked = rankCopies(copies);
       survivors.add(ranked.keep);
-      groups.add(CleanupGroup(
-        issue: CleanupIssue.exactDuplicate,
-        keep: ranked.keep,
-        remove: ranked.discard,
-        reason: ranked.reason,
-        rule: ranked.rule,
-        bytes: _sumSizes(ranked.discard, sizes),
-      ));
+      groups.add(
+        CleanupGroup(
+          issue: CleanupIssue.exactDuplicate,
+          keep: ranked.keep,
+          remove: ranked.discard,
+          reason: ranked.reason,
+          rule: ranked.rule,
+          bytes: _sumSizes(ranked.discard, sizes),
+        ),
+      );
     }
 
     if (findNearDuplicates) {
@@ -424,14 +426,16 @@ class CleanupService {
         nearDuplicateTolerance,
       )) {
         final ranked = rankCopies(cluster);
-        groups.add(CleanupGroup(
-          issue: CleanupIssue.nearDuplicate,
-          keep: ranked.keep,
-          remove: ranked.discard,
-          reason: ranked.reason,
-          rule: ranked.rule,
-          bytes: _sumSizes(ranked.discard, sizes),
-        ));
+        groups.add(
+          CleanupGroup(
+            issue: CleanupIssue.nearDuplicate,
+            keep: ranked.keep,
+            remove: ranked.discard,
+            reason: ranked.reason,
+            rule: ranked.rule,
+            bytes: _sumSizes(ranked.discard, sizes),
+          ),
+        );
       }
     }
 
@@ -442,8 +446,9 @@ class CleanupService {
       if (byIssue != 0) return byIssue;
       final byBytes = b.bytes.compareTo(a.bytes);
       if (byBytes != 0) return byBytes;
-      return (a.remove.first.sourcePath ?? a.remove.first.id)
-          .compareTo(b.remove.first.sourcePath ?? b.remove.first.id);
+      return (a.remove.first.sourcePath ?? a.remove.first.id).compareTo(
+        b.remove.first.sourcePath ?? b.remove.first.id,
+      );
     });
 
     return CleanupPlan(
@@ -486,9 +491,9 @@ class CleanupService {
   }
 
   int _sumSizes(List<Track> tracks, Map<String, int> sizes) => tracks.fold(
-        0,
-        (total, track) => total + (sizes[track.id] ?? track.fileSize),
-      );
+    0,
+    (total, track) => total + (sizes[track.id] ?? track.fileSize),
+  );
 
   List<List<Track>> _groupByHash(List<Track> tracks) {
     final byHash = <String, List<Track>>{};
@@ -541,7 +546,8 @@ class CleanupService {
   /// single group, and the two ends of it are plainly not the same recording.
   /// Anchoring costs a few missed matches at the edges and cannot do that.
   List<List<Track>> _clusterByDuration(List<Track> tracks, Duration tolerance) {
-    final ordered = [...tracks]..sort((a, b) => a.duration.compareTo(b.duration));
+    final ordered = [...tracks]
+      ..sort((a, b) => a.duration.compareTo(b.duration));
     final clusters = <List<Track>>[];
     for (final track in ordered) {
       final open = clusters.isEmpty ? null : clusters.last;
@@ -588,28 +594,30 @@ class CleanupService {
 
         final id = nextId.toString().padLeft(6, '0');
         nextId++;
-        planned.add(QuarantineEntry(
-          id: id,
-          originalPath: source,
-          // The stored name ends in `.quarantined` rather than `.mp3`, and that
-          // is load-bearing: the quarantine sits inside the sandbox, and the
-          // scanner walks the sandbox. Under its own extension the next scan
-          // would march every one of these straight back into the library and
-          // the phone would download them again. An extension the scanner does
-          // not recognise costs nothing and cannot be got wrong; hiding the
-          // folder was the alternative, and the scanner only skips files whose
-          // own name starts with a dot, not files inside such a folder.
-          storedPath: p.join(
-            _payloadDir.path,
-            '$id - ${_safeName(p.basename(source))}.quarantined',
+        planned.add(
+          QuarantineEntry(
+            id: id,
+            originalPath: source,
+            // The stored name ends in `.quarantined` rather than `.mp3`, and that
+            // is load-bearing: the quarantine sits inside the sandbox, and the
+            // scanner walks the sandbox. Under its own extension the next scan
+            // would march every one of these straight back into the library and
+            // the phone would download them again. An extension the scanner does
+            // not recognise costs nothing and cannot be got wrong; hiding the
+            // folder was the alternative, and the scanner only skips files whose
+            // own name starts with a dot, not files inside such a folder.
+            storedPath: p.join(
+              _payloadDir.path,
+              '$id - ${_safeName(p.basename(source))}.quarantined',
+            ),
+            size: _sizeOnDisk(source),
+            issue: group.issue,
+            reason: group.reason,
+            at: now,
+            trackId: track.id,
+            hash: track.hash,
           ),
-          size: _sizeOnDisk(source),
-          issue: group.issue,
-          reason: group.reason,
-          at: now,
-          trackId: track.id,
-          hash: track.hash,
-        ));
+        );
       }
     }
 
@@ -622,10 +630,9 @@ class CleanupService {
         if (!source.existsSync()) {
           // A row pointing at nothing. There is no file to hold, and inventing
           // a quarantine entry for it would offer a restore that cannot work.
-          failures.add(CleanupFailure(
-            entry.originalPath,
-            'The file was already gone.',
-          ));
+          failures.add(
+            CleanupFailure(entry.originalPath, 'The file was already gone.'),
+          );
           continue;
         }
         await _moveFile(source, entry.storedPath);
@@ -678,17 +685,21 @@ class CleanupService {
 
         final stored = File(entry.storedPath);
         if (!stored.existsSync()) {
-          failures.add(CleanupFailure(
-            entry.originalPath,
-            'Nothing left in the quarantine to put back.',
-          ));
+          failures.add(
+            CleanupFailure(
+              entry.originalPath,
+              'Nothing left in the quarantine to put back.',
+            ),
+          );
           continue;
         }
         if (File(entry.originalPath).existsSync()) {
-          failures.add(CleanupFailure(
-            entry.originalPath,
-            'Something is at that path again; left in the quarantine.',
-          ));
+          failures.add(
+            CleanupFailure(
+              entry.originalPath,
+              'Something is at that path again; left in the quarantine.',
+            ),
+          );
           remaining.add(entry);
           continue;
         }

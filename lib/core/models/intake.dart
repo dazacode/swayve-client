@@ -35,9 +35,9 @@ enum IntakeMode {
   move;
 
   String get label => switch (this) {
-        IntakeMode.copy => 'Copy',
-        IntakeMode.move => 'Move',
-      };
+    IntakeMode.copy => 'Copy',
+    IntakeMode.move => 'Move',
+  };
 }
 
 /// Which part of a run is happening.
@@ -156,19 +156,18 @@ class IntakeRecord {
     String? hash,
     IntakeOutcome? outcome,
     String? detail,
-  }) =>
-      IntakeRecord(
-        id: id,
-        batch: batch,
-        sourcePath: sourcePath,
-        destPath: destPath ?? this.destPath,
-        hash: hash ?? this.hash,
-        size: size,
-        mode: mode,
-        outcome: outcome ?? this.outcome,
-        detail: detail ?? this.detail,
-        at: at,
-      );
+  }) => IntakeRecord(
+    id: id,
+    batch: batch,
+    sourcePath: sourcePath,
+    destPath: destPath ?? this.destPath,
+    hash: hash ?? this.hash,
+    size: size,
+    mode: mode,
+    outcome: outcome ?? this.outcome,
+    detail: detail ?? this.detail,
+    at: at,
+  );
 }
 
 /// One run of intake: a set of places, a mode, and everything that came of it.

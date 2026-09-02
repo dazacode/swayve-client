@@ -62,34 +62,34 @@ void main() {
   // this repo (`intro_flow_test.dart`, `phone_import_test.dart`) avoids for
   // the same reason.
   Widget host() => MultiProvider(
-        providers: [
-          ChangeNotifierProvider<LibraryStore>.value(value: library),
-          ChangeNotifierProvider<DesktopController>.value(value: desktop),
-        ],
-        child: MaterialApp(
-          theme: AppTheme.dark(),
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => TextButton(
-                // A zero-duration transition rather than the platform
-                // default: this screen's own pairing ticker keeps a real
-                // one-second `Timer.periodic` running once it opens, and a
-                // page-transition `AnimationController` racing that timer is
-                // exactly the kind of flakiness this test has no interest in
-                // — what is under test is the pop, not how it animates.
-                onPressed: () => Navigator.of(context).push<void>(
-                  PageRouteBuilder<void>(
-                    transitionDuration: Duration.zero,
-                    reverseTransitionDuration: Duration.zero,
-                    pageBuilder: (_, _, _) => const DesktopPairingScreen(),
-                  ),
-                ),
-                child: const Text('Open pairing'),
+    providers: [
+      ChangeNotifierProvider<LibraryStore>.value(value: library),
+      ChangeNotifierProvider<DesktopController>.value(value: desktop),
+    ],
+    child: MaterialApp(
+      theme: AppTheme.dark(),
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            // A zero-duration transition rather than the platform
+            // default: this screen's own pairing ticker keeps a real
+            // one-second `Timer.periodic` running once it opens, and a
+            // page-transition `AnimationController` racing that timer is
+            // exactly the kind of flakiness this test has no interest in
+            // — what is under test is the pop, not how it animates.
+            onPressed: () => Navigator.of(context).push<void>(
+              PageRouteBuilder<void>(
+                transitionDuration: Duration.zero,
+                reverseTransitionDuration: Duration.zero,
+                pageBuilder: (_, _, _) => const DesktopPairingScreen(),
               ),
             ),
+            child: const Text('Open pairing'),
           ),
         ),
-      );
+      ),
+    ),
+  );
 
   /// Opens the screen and lets its deferred `beginPairing` call land.
   Future<void> openPairing(WidgetTester tester) async {
@@ -119,8 +119,9 @@ void main() {
     );
   });
 
-  testWidgets('cancelling closes the code and leaves the screen',
-      (tester) async {
+  testWidgets('cancelling closes the code and leaves the screen', (
+    tester,
+  ) async {
     await openPairing(tester);
     expect(desktop.pairingSession, isNotNull);
 
@@ -131,8 +132,9 @@ void main() {
     expect(find.byType(DesktopPairingScreen), findsNothing);
   });
 
-  testWidgets('a phone pairing while the screen is open flips to connected',
-      (tester) async {
+  testWidgets('a phone pairing while the screen is open flips to connected', (
+    tester,
+  ) async {
     await openPairing(tester);
     expect(find.text('OR TYPE THIS CODE'), findsOneWidget);
 
@@ -158,8 +160,9 @@ void main() {
     expect(find.text('OR TYPE THIS CODE'), findsNothing);
   });
 
-  testWidgets('leaving after a phone connects still closes the code',
-      (tester) async {
+  testWidgets('leaving after a phone connects still closes the code', (
+    tester,
+  ) async {
     await openPairing(tester);
     db.upsertDevice(
       PairedDevice(

@@ -25,8 +25,7 @@ Uint8List buildTestPluginBundle({
 }) {
   final files = <String, List<int>>{
     'plugin.json': utf8.encode(jsonEncode(manifest)),
-    for (final entry in extraFiles.entries)
-      entry.key: utf8.encode(entry.value),
+    for (final entry in extraFiles.entries) entry.key: utf8.encode(entry.value),
   };
 
   final hashes = <String, String>{
@@ -45,8 +44,9 @@ Uint8List buildTestPluginBundle({
   }
   var digest = sha256.convert(utf8.encode(digestInput.toString())).toString();
   if (corruptDigest) {
-    digest = digest.startsWith('00') ? digest.replaceRange(0, 2, 'ff')
-                                      : digest.replaceRange(0, 2, '00');
+    digest = digest.startsWith('00')
+        ? digest.replaceRange(0, 2, 'ff')
+        : digest.replaceRange(0, 2, '00');
   }
 
   final archive = Archive();
@@ -59,20 +59,20 @@ Uint8List buildTestPluginBundle({
   if (!omitIntegrity) {
     add(
       'integrity.json',
-      utf8.encode(jsonEncode({
-        'algorithm': 'sha256',
-        'files': hashes,
-        'digest': digest,
-      })),
+      utf8.encode(
+        jsonEncode({'algorithm': 'sha256', 'files': hashes, 'digest': digest}),
+      ),
     );
   }
   if (!omitSignature) {
     add(
       'signature.json',
-      utf8.encode(jsonEncode({
-        'signed': signed,
-        'algorithm': signed ? 'ed25519' : 'none',
-      })),
+      utf8.encode(
+        jsonEncode({
+          'signed': signed,
+          'algorithm': signed ? 'ed25519' : 'none',
+        }),
+      ),
     );
   }
 
@@ -96,21 +96,21 @@ Map<String, Object?> testManifest({
   List<String> capabilities = const [],
   List<String> permissions = const [],
 }) => {
-      'schemaVersion': 1,
-      'id': id,
-      'name': name,
-      'description': 'A manifest built for tests.',
-      'version': version,
-      'author': {'name': 'Test'},
-      'license': 'Apache-2.0',
-      'swayvePluginApi': swayvePluginApi,
-      'minimumSwayveVersion': '0.0.1',
-      'runtime': 'compiled',
-      'platforms': ['android', 'ios', 'windows', 'macos', 'linux'],
-      'capabilities': capabilities,
-      'permissions': permissions,
-      'entrypoint': entrypoint,
-    };
+  'schemaVersion': 1,
+  'id': id,
+  'name': name,
+  'description': 'A manifest built for tests.',
+  'version': version,
+  'author': {'name': 'Test'},
+  'license': 'Apache-2.0',
+  'swayvePluginApi': swayvePluginApi,
+  'minimumSwayveVersion': '0.0.1',
+  'runtime': 'compiled',
+  'platforms': ['android', 'ios', 'windows', 'macos', 'linux'],
+  'capabilities': capabilities,
+  'permissions': permissions,
+  'entrypoint': entrypoint,
+};
 
 int _compareBytewise(String a, String b) {
   final left = utf8.encode(a);

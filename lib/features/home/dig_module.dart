@@ -135,8 +135,7 @@ class _DigModuleState extends State<DigModule> {
         // card narrower than 140 stops reading as a record at all.
         const spacing = AppSpace.sm;
         final available = constraints.maxWidth - spacing * (count - 1);
-        final width =
-            (available / count).clamp(140.0, AppSizes.gridMinTile);
+        final width = (available / count).clamp(140.0, AppSizes.gridMinTile);
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -205,12 +204,16 @@ class DigCard extends StatelessWidget {
     // line here that a sighted reader gets for free from the layout and a
     // screen reader would otherwise lose entirely to the exclusion below.
     final label = switch (pick) {
-      AlbumPick(:final album) =>
-        joinParts([album.displayName, album.artist, pick.provenance], separator: ', '),
-      TrackPick(:final track, :final album) => joinParts(
-          [track.title, album.displayName, pick.provenance],
-          separator: ', ',
-        ),
+      AlbumPick(:final album) => joinParts([
+        album.displayName,
+        album.artist,
+        pick.provenance,
+      ], separator: ', '),
+      TrackPick(:final track, :final album) => joinParts([
+        track.title,
+        album.displayName,
+        pick.provenance,
+      ], separator: ', '),
     };
 
     return Semantics(

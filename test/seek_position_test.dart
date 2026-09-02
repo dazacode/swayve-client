@@ -98,8 +98,11 @@ void main() {
     engine.emit(Duration.zero);
     await pump();
 
-    expect(seen.last, Duration.zero,
-        reason: 'a target from the last song must not pin the next one');
+    expect(
+      seen.last,
+      Duration.zero,
+      reason: 'a target from the last song must not pin the next one',
+    );
   });
 
   test('a fresh controller reports the engine untouched', () async {

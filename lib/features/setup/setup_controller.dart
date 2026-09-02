@@ -46,9 +46,9 @@ class SetupController extends ChangeNotifier {
     required DesktopController desktop,
     required AppDatabase database,
     MusicFinder finder = const MusicFinder(),
-  })  : _desktop = desktop,
-        _db = database,
-        _finder = finder {
+  }) : _desktop = desktop,
+       _db = database,
+       _finder = finder {
     // The subscription that makes the progress screen a progress screen.
     //
     // Nothing this controller owns changes during an intake. [begin] is one
@@ -132,9 +132,9 @@ class SetupController extends ChangeNotifier {
 
   /// The places somebody has actually ticked.
   List<MusicPlace> get chosen => [
-        for (final place in _places)
-          if (!place.alreadyInLibrary && _selected.contains(place.path)) place,
-      ];
+    for (final place in _places)
+      if (!place.alreadyInLibrary && _selected.contains(place.path)) place,
+  ];
 
   /// What the consent screen needs, once [plan] has measured it.
   IntakeFacts? get facts {
@@ -223,7 +223,8 @@ class SetupController extends ChangeNotifier {
       error: error,
       stack: stack,
     );
-    _error = 'The search for music on this computer stopped early. What it '
+    _error =
+        'The search for music on this computer stopped early. What it '
         'found is listed below, and you can add any folder it missed.';
     notifyListeners();
   }
@@ -256,8 +257,7 @@ class SetupController extends ChangeNotifier {
   /// and the cost of guessing wrong is asymmetric, because a place left
   /// unticked is one tap away from being ticked, while a place ticked in error
   /// is somebody's project assets moved into their music library.
-  bool _wantedByDefault(MusicPlace place) =>
-      place.kind != MusicPlaceKind.swept;
+  bool _wantedByDefault(MusicPlace place) => place.kind != MusicPlaceKind.swept;
 
   void toggle(MusicPlace place) {
     if (place.alreadyInLibrary) return;
@@ -297,8 +297,9 @@ class SetupController extends ChangeNotifier {
     var files = 0;
     var bytes = 0;
     try {
-      await for (final entity
-          in Directory(picked).list(recursive: true, followLinks: false)) {
+      await for (final entity in Directory(
+        picked,
+      ).list(recursive: true, followLinks: false)) {
         if (entity is! File) continue;
         if (!_isAudio(entity.path)) continue;
         files++;
@@ -311,7 +312,8 @@ class SetupController extends ChangeNotifier {
         error: error,
         stack: stack,
       );
-      _error = "That folder couldn't be read. Pick another one, or check "
+      _error =
+          "That folder couldn't be read. Pick another one, or check "
           'this computer still has access to it.';
       notifyListeners();
       return;
@@ -362,7 +364,8 @@ class SetupController extends ChangeNotifier {
         error: error,
         stack: stack,
       );
-      _error = "Swayve couldn't work out what bringing these folders in "
+      _error =
+          "Swayve couldn't work out what bringing these folders in "
           'would take. Try again, or leave one of them out.';
     }
     notifyListeners();
@@ -408,7 +411,8 @@ class SetupController extends ChangeNotifier {
         error: error,
         stack: stack,
       );
-      _error = "That folder couldn't be used for your library. Pick another "
+      _error =
+          "That folder couldn't be used for your library. Pick another "
           'one.';
     }
     notifyListeners();
@@ -479,7 +483,8 @@ class SetupController extends ChangeNotifier {
   /// Every other drive keeps its root. `D:\Swayve` is exactly where somebody
   /// with a music drive would put it themselves.
   String _suggestedDestination() {
-    final home = Platform.environment['USERPROFILE'] ??
+    final home =
+        Platform.environment['USERPROFILE'] ??
         Platform.environment['HOME'] ??
         '.';
     final systemRoot = p.rootPrefix(home);

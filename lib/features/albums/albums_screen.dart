@@ -48,7 +48,8 @@ class AlbumsScreen extends StatelessWidget {
       // fact and no way to act on it.
       final empty = NoMusicYet(
         headline: 'NO ALBUMS\nYET.',
-        message: 'Albums group themselves out of your songs, so a record '
+        message:
+            'Albums group themselves out of your songs, so a record '
             'appears here as soon as its music does. None has arrived yet.',
       );
       return embedded ? empty : SafeArea(child: empty);
@@ -75,8 +76,11 @@ class AlbumsScreen extends StatelessWidget {
                 album: album,
                 width: width,
                 onTap: () => AppNavigator.openAlbum(context, album),
-                onPlay: () => playAndShow(context, album.tracks,
-                    queueTitle: album.displayName),
+                onPlay: () => playAndShow(
+                  context,
+                  album.tracks,
+                  queueTitle: album.displayName,
+                ),
                 like: AlbumLikeButton(album: album),
               );
             },
@@ -109,11 +113,7 @@ class AlbumsScreen extends StatelessWidget {
 /// phone would offer something the phone cannot do. So the role picks, exactly
 /// as it does for Home's own empty state.
 class NoMusicYet extends StatelessWidget {
-  const NoMusicYet({
-    required this.headline,
-    required this.message,
-    super.key,
-  });
+  const NoMusicYet({required this.headline, required this.message, super.key});
 
   /// Stacked across lines by the copy itself, house style.
   final String headline;
@@ -179,9 +179,9 @@ class EditorialMasthead extends StatelessWidget {
             child: BleedHeadline(
               title,
               maxLines: 1,
-              style: AppType.heroFor(width * _oversize).copyWith(
-                color: PosterSurface.inkOf(context),
-              ),
+              style: AppType.heroFor(
+                width * _oversize,
+              ).copyWith(color: PosterSurface.inkOf(context)),
             ),
           ),
           const SizedBox(width: AppSpace.xs),
@@ -237,7 +237,7 @@ class EditorialGrid extends StatelessWidget {
   /// Handed the width its artwork should be drawn at, which is a fraction of
   /// the column rather than the whole of it.
   final Widget Function(BuildContext context, int index, double width)
-      itemBuilder;
+  itemBuilder;
 
   /// Where a tile narrower than its column sits in it. Albums hang from the
   /// left like a shelf of records; circles are centred.

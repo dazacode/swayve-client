@@ -77,7 +77,10 @@ class ConfidenceScore {
 /// match (§9: "exact identifiers ... may override ordinary fuzzy scoring") —
 /// two records with the same ISRC are the same recording regardless of how
 /// differently their titles happen to be typed.
-ConfidenceScore scoreCandidate(MetadataQuery query, MetadataCandidate candidate) {
+ConfidenceScore scoreCandidate(
+  MetadataQuery query,
+  MetadataCandidate candidate,
+) {
   if (_exactIdMatch(query, candidate)) {
     const breakdown = ScoreBreakdown(
       title: 1,
@@ -113,7 +116,8 @@ ConfidenceScore scoreCandidate(MetadataQuery query, MetadataCandidate candidate)
     otherIds: otherIds,
   );
 
-  final weighted = title * _titleWeight +
+  final weighted =
+      title * _titleWeight +
       artist * _artistWeight +
       duration * _durationWeight +
       version * _versionWeight +
@@ -197,18 +201,42 @@ double _durationScore(Duration? queryDuration, Duration? candidateDuration) {
   final delta = (queryDuration - candidateDuration).abs();
   if (delta <= const Duration(seconds: 3)) return 1.0;
   if (delta <= const Duration(seconds: 15)) {
-    return _lerp(1.0, 0.7, delta, const Duration(seconds: 3), const Duration(seconds: 15));
+    return _lerp(
+      1.0,
+      0.7,
+      delta,
+      const Duration(seconds: 3),
+      const Duration(seconds: 15),
+    );
   }
   if (delta <= const Duration(minutes: 1)) {
-    return _lerp(0.7, 0.3, delta, const Duration(seconds: 15), const Duration(minutes: 1));
+    return _lerp(
+      0.7,
+      0.3,
+      delta,
+      const Duration(seconds: 15),
+      const Duration(minutes: 1),
+    );
   }
   if (delta <= const Duration(minutes: 3)) {
-    return _lerp(0.3, 0.1, delta, const Duration(minutes: 1), const Duration(minutes: 3));
+    return _lerp(
+      0.3,
+      0.1,
+      delta,
+      const Duration(minutes: 1),
+      const Duration(minutes: 3),
+    );
   }
   return 0.05;
 }
 
-double _lerp(double from, double to, Duration at, Duration start, Duration end) {
+double _lerp(
+  double from,
+  double to,
+  Duration at,
+  Duration start,
+  Duration end,
+) {
   final span = (end - start).inMilliseconds;
   if (span <= 0) return to;
   final progress = (at - start).inMilliseconds / span;

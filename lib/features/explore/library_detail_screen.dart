@@ -2,8 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
-    show SwayveCapability;
+import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart' show SwayveCapability;
 
 import '../../app/router.dart';
 import '../../core/models/collections.dart';
@@ -123,9 +122,9 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
       // the capability, the same guard the artist page's own liked/reposted
       // shelves use.
       if (context.read<PluginManager>().declaresCapability(
-            pluginId,
-            SwayveCapability.personalLibrary,
-          )) {
+        pluginId,
+        SwayveCapability.personalLibrary,
+      )) {
         unawaited(context.read<PluginCatalog>().syncLikedSongs(pluginId));
       }
     }
@@ -159,10 +158,12 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
     // place and leaves each list identical, so starting a song from this page
     // does not rebuild the page that started it.
     final all = context.select<LibraryStore, List<Track>>((s) => s.allTracks);
-    final listedAlbums =
-        context.select<LibraryStore, List<Album>>((s) => s.albums);
-    final listedArtists =
-        context.select<LibraryStore, List<Artist>>((s) => s.artists);
+    final listedAlbums = context.select<LibraryStore, List<Album>>(
+      (s) => s.albums,
+    );
+    final listedArtists = context.select<LibraryStore, List<Artist>>(
+      (s) => s.artists,
+    );
 
     // How the plugin behind this library — if there is one — is getting on
     // with the question this page asked it. Selected on the four facts drawn
@@ -307,8 +308,7 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
                 itemBuilder: (context, index, width) => ArtistTile(
                   artist: artists[index],
                   width: width,
-                  onTap: () =>
-                      AppNavigator.openArtist(context, artists[index]),
+                  onTap: () => AppNavigator.openArtist(context, artists[index]),
                 ),
               ),
             ),
@@ -334,12 +334,7 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
           // somebody to stop reading controls.
           if (_videos.isNotEmpty)
             SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                gutter,
-                0,
-                gutter,
-                AppSpace.md,
-              ),
+              padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.md),
               sliver: SliverToBoxAdapter(
                 child: AdaptiveSegmentedControl(
                   labels: <String>[
@@ -360,17 +355,16 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
                       headline: 'NOTHING\nMIRRORED YET.',
                       message: live.isOnThisDevice
                           ? 'Songs you download are kept here, and play with '
-                              'every library switched off.'
+                                'every library switched off.'
                           : 'This library has not sent its songs to this '
-                              'phone yet. Connect to ${live.name} and they '
-                              'will appear.',
+                                'phone yet. Connect to ${live.name} and they '
+                                'will appear.',
                     )
                   : _PluginStanding(
                       library: live,
                       standing: browse,
-                      onRetry: () => context
-                          .read<PluginCatalog>()
-                          .browse(pluginId!),
+                      onRetry: () =>
+                          context.read<PluginCatalog>().browse(pluginId!),
                     ),
             )
           else ...[
@@ -407,12 +401,7 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
             // time and says so rather than scrolling forever on its own.
             if (browse != null && (browse.loading || browse.hasMore))
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  gutter,
-                  AppSpace.lg,
-                  gutter,
-                  0,
-                ),
+                padding: EdgeInsets.fromLTRB(gutter, AppSpace.lg, gutter, 0),
                 sliver: SliverToBoxAdapter(
                   child: _MoreFromPlugin(
                     library: live,
@@ -479,14 +468,12 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
         // the lists, because it is the lists.
         if (!live.isOnThisDevice)
           AdaptiveAction(
-            label: live.hidden
-                ? 'Show ${live.name}'
-                : 'Hide ${live.name}',
+            label: live.hidden ? 'Show ${live.name}' : 'Hide ${live.name}',
             subtitle: live.hidden
                 ? 'Puts its songs back into the lists you browse.'
                 : 'Takes its songs out of the lists you browse. It stays '
-                    'connected, and anything you downloaded or liked from it '
-                    'stays on this phone.',
+                      'connected, and anything you downloaded or liked from it '
+                      'stays on this phone.',
             icon: live.hidden
                 ? Icons.visibility_rounded
                 : Icons.visibility_off_rounded,
@@ -500,7 +487,8 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
         if (downloads.isNotEmpty)
           AdaptiveAction(
             label: 'Remove downloads from ${live.name}',
-            subtitle: '${pluralize(downloads.length, 'song')} · '
+            subtitle:
+                '${pluralize(downloads.length, 'song')} · '
                 '${formatBytes(mobile.heldBytes(downloads))}',
             icon: Icons.delete_outline_rounded,
             isDestructive: true,
@@ -611,21 +599,17 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
     if (ids.isEmpty) return const [];
 
     final store = context.watch<LibraryStore>();
-    final tracks = [
-      for (final id in ids) ?store.trackById(id),
-    ];
+    final tracks = [for (final id in ids) ?store.trackById(id)];
     if (tracks.isEmpty) return const [];
 
     final hasMore = catalog.hasMoreLikedSongs(pluginId);
     final seeAll = hasMore || tracks.length > _likedPreviewCount
         ? () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => _PluginLikedSongsScreen(
-                  library: library,
-                  pluginId: pluginId,
-                ),
-              ),
-            )
+            MaterialPageRoute<void>(
+              builder: (_) =>
+                  _PluginLikedSongsScreen(library: library, pluginId: pluginId),
+            ),
+          )
         : null;
 
     return [
@@ -707,7 +691,9 @@ class _PluginStanding extends StatelessWidget {
               const SizedBox(height: AppSpace.md),
               Text(
                 'Asking ${library.name} what it has…',
-                style: AppType.body.copyWith(color: context.music.textSecondary),
+                style: AppType.body.copyWith(
+                  color: context.music.textSecondary,
+                ),
                 textAlign: TextAlign.center,
               ),
             ],
@@ -750,10 +736,10 @@ class _PluginStanding extends StatelessWidget {
       headline: standing.publishes ? 'NOTHING\nTO SHOW.' : 'SEARCH\nTO BEGIN.',
       message: standing.publishes
           ? '${library.name} is connected but published nothing to browse just '
-              'now. Search in Explore and what it finds will appear here.'
+                'now. Search in Explore and what it finds will appear here.'
           : '${library.name} is searched rather than browsed. Look for an '
-              'artist, an album or a song in Explore, and whatever it finds '
-              'will be listed here.',
+                'artist, an album or a song in Explore, and whatever it finds '
+                'will be listed here.',
     );
   }
 }
@@ -981,7 +967,7 @@ class _Standing extends StatelessWidget {
     if (!grant.allowDownload) {
       return ends == null
           ? 'Streaming only — songs from here play while it is connected, and '
-              'cannot be kept on this phone.'
+                'cannot be kept on this phone.'
           : 'Streaming only, and access ends ${_remaining(ends)}.';
     }
     if (ends != null) return 'Access ends ${_remaining(ends)}.';
@@ -1010,7 +996,10 @@ class _Standing extends StatelessWidget {
 /// second page into that is not competing for scroll position with Albums,
 /// Artists and Songs above it.
 class _PluginLikedSongsScreen extends StatelessWidget {
-  const _PluginLikedSongsScreen({required this.library, required this.pluginId});
+  const _PluginLikedSongsScreen({
+    required this.library,
+    required this.pluginId,
+  });
 
   final MusicLibrary library;
   final String pluginId;
@@ -1020,9 +1009,7 @@ class _PluginLikedSongsScreen extends StatelessWidget {
     final catalog = context.watch<PluginCatalog>();
     final ids = catalog.likedSongsTrackIds(pluginId);
     final store = context.watch<LibraryStore>();
-    final tracks = [
-      for (final id in ids) ?store.trackById(id),
-    ];
+    final tracks = [for (final id in ids) ?store.trackById(id)];
     final failure = catalog.likedSongsSyncFailure(pluginId);
     final hasMore = catalog.hasMoreLikedSongs(pluginId);
     final loading = catalog.isSyncingLikedSongs(pluginId);
@@ -1047,12 +1034,12 @@ class _PluginLikedSongsScreen extends StatelessWidget {
                   message: failure.message,
                   tone: EmptyTone.warning,
                   actionLabel: 'Try again',
-                  onAction: () =>
-                      unawaited(catalog.resyncLikedSongs(pluginId)),
+                  onAction: () => unawaited(catalog.resyncLikedSongs(pluginId)),
                 )
               : EmptyState(
                   headline: 'NOTHING\nLIKED THERE YET.',
-                  message: '${library.name} hasn\'t heard you like anything '
+                  message:
+                      '${library.name} hasn\'t heard you like anything '
                       'yet. Songs you like there will show up here.',
                 ),
         ),

@@ -55,7 +55,10 @@ Future<void> showAnnotationSheet(
               ),
               for (var i = 0; i < annotations.length; i++) ...[
                 if (i > 0)
-                  Divider(height: AppSpace.md, color: sheetContext.music.divider),
+                  Divider(
+                    height: AppSpace.md,
+                    color: sheetContext.music.divider,
+                  ),
                 AnnotationEntry(annotation: annotations[i]),
               ],
               const SizedBox(height: AppSpace.md),
@@ -105,9 +108,9 @@ class AnnotationEntry extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: AppSpace.sm),
               child: switch (block) {
                 AnnotationTextBlock(:final text) => Text(
-                    text,
-                    style: AppType.body.copyWith(color: music.textPrimary),
-                  ),
+                  text,
+                  style: AppType.body.copyWith(color: music.textPrimary),
+                ),
                 AnnotationImageBlock(:final url) => _AnnotationImage(url: url),
               },
             ),
@@ -117,7 +120,9 @@ class AnnotationEntry extends StatelessWidget {
                 Expanded(
                   child: Text(
                     'Annotated by ${annotation.authorName}',
-                    style: AppType.metadata.copyWith(color: music.textSecondary),
+                    style: AppType.metadata.copyWith(
+                      color: music.textSecondary,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),

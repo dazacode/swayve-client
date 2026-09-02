@@ -83,14 +83,14 @@ bool _sameRecording(MetadataCandidate a, MetadataCandidate b) {
 }
 
 int _fieldCount(MetadataCandidate c) => [
-      c.album,
-      c.year,
-      c.duration,
-      c.artwork,
-      c.isrc,
-      c.sourceUrl,
-      c.artists.isEmpty ? null : c.artists,
-    ].where((v) => v != null).length;
+  c.album,
+  c.year,
+  c.duration,
+  c.artwork,
+  c.isrc,
+  c.sourceUrl,
+  c.artists.isEmpty ? null : c.artists,
+].where((v) => v != null).length;
 
 MetadataCandidate _mostComplete(List<MetadataCandidate> group) {
   var best = group.first;

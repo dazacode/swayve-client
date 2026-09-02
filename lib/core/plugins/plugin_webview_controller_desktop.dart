@@ -98,7 +98,8 @@ Future<void> _logWebviewProcessCount(String label, Stopwatch stopwatch) async {
     // A clean "no tasks" reply from `tasklist` is itself one non-empty line
     // (an INFO message, not a process row), so a real count of zero would
     // otherwise register as one.
-    final count = lines.where((line) => line.contains('msedgewebview2.exe'))
+    final count = lines
+        .where((line) => line.contains('msedgewebview2.exe'))
         .length;
     Log.debug(
       LogSubsystem.plugin,

@@ -12,7 +12,7 @@ import 'package:music_sync/core/metadata/resolver/resolved_metadata.dart';
 class _FakeSource implements MetadataResolverSource {
   _FakeSource(this.sourceId, this.displayName, this._results);
   _FakeSource.failing(this.sourceId, this.displayName, this._error)
-      : _results = const [];
+    : _results = const [];
 
   @override
   final String sourceId;
@@ -69,21 +69,28 @@ void main() {
     expect(resolved.sourceOutcomes, isEmpty);
   });
 
-  test('one failing source does not stop the others from answering (§21)', () async {
-    final broken = _FakeSource.failing('musicbrainz', 'MusicBrainz', Exception('offline'));
-    final working = _FakeSource('local', 'Local library', [
-      const MetadataCandidate(
-        sourceId: 'local',
-        title: 'Bloom (Extended Intro Mix)',
-        artists: ['Sultan + Shepard'],
-        duration: Duration(minutes: 7, seconds: 3),
-      ),
-    ]);
+  test(
+    'one failing source does not stop the others from answering (§21)',
+    () async {
+      final broken = _FakeSource.failing(
+        'musicbrainz',
+        'MusicBrainz',
+        Exception('offline'),
+      );
+      final working = _FakeSource('local', 'Local library', [
+        const MetadataCandidate(
+          sourceId: 'local',
+          title: 'Bloom (Extended Intro Mix)',
+          artists: ['Sultan + Shepard'],
+          duration: Duration(minutes: 7, seconds: 3),
+        ),
+      ]);
 
-    final resolver = MetadataResolver([broken, working]);
-    final resolved = await resolver.resolve(query);
+      final resolver = MetadataResolver([broken, working]);
+      final resolved = await resolver.resolve(query);
 
-    expect(resolved.sourceOutcomes['musicbrainz'], isA<SourceOutcome>());
-    expect(resolved.candidates, isNotEmpty);
-  });
+      expect(resolved.sourceOutcomes['musicbrainz'], isA<SourceOutcome>());
+      expect(resolved.candidates, isNotEmpty);
+    },
+  );
 }

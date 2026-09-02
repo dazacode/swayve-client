@@ -85,7 +85,8 @@ class ManualDownloadIntroCard extends StatelessWidget {
         // same.
         const _Affordance(
           icon: Icons.explore_rounded,
-          text: 'Explore lists every library you are connected to, and '
+          text:
+              'Explore lists every library you are connected to, and '
               'everything on them.',
         ),
         const SizedBox(height: AppSpace.xs),
@@ -96,7 +97,8 @@ class ManualDownloadIntroCard extends StatelessWidget {
         const SizedBox(height: AppSpace.xs),
         const _Affordance(
           icon: Icons.download_rounded,
-          text: 'On an album, "Download album" brings the whole record at '
+          text:
+              'On an album, "Download album" brings the whole record at '
               'once.',
         ),
         const SizedBox(height: AppSpace.sm),

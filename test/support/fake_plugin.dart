@@ -702,13 +702,12 @@ SwayveMetadataCandidate fakePluginMetadataCandidate({
   int? year,
   Duration? duration,
   Uri? sourceUrl,
-}) =>
-    SwayveMetadataCandidate(
-      providerItemId: providerItemId,
-      title: title,
-      artists: artists,
-      album: album,
-      year: year,
-      duration: duration,
-      sourceUrl: sourceUrl,
-    );
+}) => SwayveMetadataCandidate(
+  providerItemId: providerItemId,
+  title: title,
+  artists: artists,
+  album: album,
+  year: year,
+  duration: duration,
+  sourceUrl: sourceUrl,
+);

@@ -75,36 +75,42 @@ void main() {
     expect(
       player.queue.length,
       greaterThan(2),
-      reason: 'more music should have been pulled in rather than the queue '
+      reason:
+          'more music should have been pulled in rather than the queue '
           'just sitting finished',
     );
     expect(
       player.queue.skip(2).every((t) => t.id != 'a' && t.id != 'b'),
       isTrue,
-      reason: 'the songs just heard should not be handed straight back while '
+      reason:
+          'the songs just heard should not be handed straight back while '
           'anything unheard is still available',
     );
   });
 
-  test('starts the library over once everything has already had a turn', () async {
-    db.upsertTracks([song('a'), song('b')]);
-    library.reload();
+  test(
+    'starts the library over once everything has already had a turn',
+    () async {
+      db.upsertTracks([song('a'), song('b')]);
+      library.reload();
 
-    await player.playAll([song('a'), song('b')]);
-    engine.reportIndex(1);
-    await settle();
+      await player.playAll([song('a'), song('b')]);
+      engine.reportIndex(1);
+      await settle();
 
-    engine.reportState(PlayerState(false, ProcessingState.completed));
-    await settle();
-    await settle();
+      engine.reportState(PlayerState(false, ProcessingState.completed));
+      await settle();
+      await settle();
 
-    expect(
-      player.queue.length,
-      greaterThan(2),
-      reason: 'with nothing unheard left, nonstop should loop the library '
-          'rather than give up',
-    );
-  });
+      expect(
+        player.queue.length,
+        greaterThan(2),
+        reason:
+            'with nothing unheard left, nonstop should loop the library '
+            'rather than give up',
+      );
+    },
+  );
 
   test('does nothing while the setting is off', () async {
     await player.setNonstopEnabled(false);
@@ -136,7 +142,8 @@ void main() {
     expect(
       player.queue.length,
       2,
-      reason: 'a repeating queue loops the engine itself and never really '
+      reason:
+          'a repeating queue loops the engine itself and never really '
           'reports completed; this only proves nonstop would stand down if '
           'it somehow did',
     );

@@ -22,10 +22,7 @@ import 'package:music_sync/mobile/mobile_controller.dart';
 void main() {
   const soundCloudId = 'plugin:app.example.soundcloud';
 
-  Track song({
-    String? origin,
-    bool downloaded = false,
-  }) {
+  Track song({String? origin, bool downloaded = false}) {
     return Track(
       id: 'song',
       hash: 'hash',
@@ -47,11 +44,7 @@ void main() {
   /// Everything this phone can currently name — the shape a caller composes
   /// once and passes in. Note that a plugin library is simply in it, and has
   /// been ever since `MobileController.libraries` started appending them.
-  final known = {
-    MusicLibrary.thisDeviceId,
-    'sean-pc',
-    soundCloudId,
-  };
+  final known = {MusicLibrary.thisDeviceId, 'sean-pc', soundCloudId};
 
   group('the bug', () {
     test('a plugin track resolves to the plugin library holding it', () {
@@ -89,10 +82,7 @@ void main() {
     });
 
     test('a row stamped with nothing falls back to the one computer', () {
-      expect(
-        sourceIdFor(song(), known, fallback: (_) => 'sean-pc'),
-        'sean-pc',
-      );
+      expect(sourceIdFor(song(), known, fallback: (_) => 'sean-pc'), 'sean-pc');
     });
 
     test('a fallback naming a library nobody knows is not believed', () {
@@ -174,14 +164,14 @@ void main() {
     /// same list `MobileController.libraries` composes, and the same list
     /// Explore reads once per build and passes around.
     List<MusicLibrary> librariesWithSoundCloud() => [
-          MusicLibrary.onThisDevice(name: 'This iPhone', trackCount: 0),
-          MusicLibrary.forPlugin(
-            pluginId: 'app.example.soundcloud',
-            name: 'SoundCloud',
-            trackCount: 7,
-            grant: LibraryGrant.full,
-          ),
-        ];
+      MusicLibrary.onThisDevice(name: 'This iPhone', trackCount: 0),
+      MusicLibrary.forPlugin(
+        pluginId: 'app.example.soundcloud',
+        name: 'SoundCloud',
+        trackCount: 7,
+        grant: LibraryGrant.full,
+      ),
+    ];
 
     test('a run of plugin results is headed with the service, not with a '
         'sentence about being disconnected', () {
@@ -195,16 +185,18 @@ void main() {
       expect(groups.single.label, isNot('Not connected'));
     });
 
-    test('a song from a computer this phone has forgotten says so honestly',
-        () {
-      final groups = groupTracksBySource(
-        [song(origin: 'a-computer-long-forgotten')],
-        mobile,
-        librariesWithSoundCloud(),
-      );
+    test(
+      'a song from a computer this phone has forgotten says so honestly',
+      () {
+        final groups = groupTracksBySource(
+          [song(origin: 'a-computer-long-forgotten')],
+          mobile,
+          librariesWithSoundCloud(),
+        );
 
-      expect(groups.single.label, unknownSourceLabel);
-    });
+        expect(groups.single.label, unknownSourceLabel);
+      },
+    );
 
     test('a downloaded plugin song is headed with this phone', () {
       final groups = groupTracksBySource(

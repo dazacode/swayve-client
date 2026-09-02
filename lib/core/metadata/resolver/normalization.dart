@@ -78,8 +78,9 @@ NormalizedTitle extractVersion(String rawTitle) {
     final tag = _canonicalVersion(bracket.group(1)!);
     if (tag != null) {
       version = tag;
-      withoutVersion =
-          rawTitle.replaceRange(bracket.start, bracket.end, ' ').trim();
+      withoutVersion = rawTitle
+          .replaceRange(bracket.start, bracket.end, ' ')
+          .trim();
     }
   }
 

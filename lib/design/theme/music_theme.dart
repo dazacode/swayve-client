@@ -219,41 +219,40 @@ class MusicTheme extends ThemeExtension<MusicTheme> {
   factory MusicTheme.of(
     AccentPalette accent, {
     GroundPalette ground = GroundPalette.dark,
-  }) =>
-      MusicTheme(
-        accent: accent.base,
-        accentHover: accent.hover,
-        accentPressed: accent.pressed,
-        accentWash: accent.wash,
-        onAccent: accent.onAccent,
-        accentField: accent.field,
-        onAccentField: accent.onField,
-        canvas: ground.canvas,
-        surface: ground.surface,
-        surfaceRaised: ground.surfaceRaised,
-        divider: ground.divider,
-        dividerStrong: ground.dividerStrong,
-        textPrimary: ground.textPrimary,
-        textSecondary: ground.textSecondary,
-        textDisabled: ground.textDisabled,
-        hoverOverlay: ground.hoverOverlay,
-        pressOverlay: ground.pressOverlay,
-        scrim: ground.scrim,
-        positive: ground.positive,
-        caution: ground.caution,
-        negative: ground.negative,
-        playerSurface: ground.surface,
-        playerBorder: ground.divider,
-        nowPlaying: accent.base,
-        onDevice: ground.positive,
-        syncing: accent.base,
-        offline: ground.textDisabled,
-        lossless: accent.base,
-        rowHover: ground.hoverOverlay,
-        rowSelected: accent.wash,
-        artworkPlaceholder: ground.artworkPlaceholder,
-        artworkPlaceholderMark: ground.artworkPlaceholderMark,
-      );
+  }) => MusicTheme(
+    accent: accent.base,
+    accentHover: accent.hover,
+    accentPressed: accent.pressed,
+    accentWash: accent.wash,
+    onAccent: accent.onAccent,
+    accentField: accent.field,
+    onAccentField: accent.onField,
+    canvas: ground.canvas,
+    surface: ground.surface,
+    surfaceRaised: ground.surfaceRaised,
+    divider: ground.divider,
+    dividerStrong: ground.dividerStrong,
+    textPrimary: ground.textPrimary,
+    textSecondary: ground.textSecondary,
+    textDisabled: ground.textDisabled,
+    hoverOverlay: ground.hoverOverlay,
+    pressOverlay: ground.pressOverlay,
+    scrim: ground.scrim,
+    positive: ground.positive,
+    caution: ground.caution,
+    negative: ground.negative,
+    playerSurface: ground.surface,
+    playerBorder: ground.divider,
+    nowPlaying: accent.base,
+    onDevice: ground.positive,
+    syncing: accent.base,
+    offline: ground.textDisabled,
+    lossless: accent.base,
+    rowHover: ground.hoverOverlay,
+    rowSelected: accent.wash,
+    artworkPlaceholder: ground.artworkPlaceholder,
+    artworkPlaceholderMark: ground.artworkPlaceholderMark,
+  );
 
   /// The dark ground with nothing playing: Signal Blue, the brand colour.
   ///
@@ -388,10 +387,16 @@ class MusicTheme extends ThemeExtension<MusicTheme> {
       lossless: Color.lerp(lossless, other.lossless, t)!,
       rowHover: Color.lerp(rowHover, other.rowHover, t)!,
       rowSelected: Color.lerp(rowSelected, other.rowSelected, t)!,
-      artworkPlaceholder:
-          Color.lerp(artworkPlaceholder, other.artworkPlaceholder, t)!,
-      artworkPlaceholderMark:
-          Color.lerp(artworkPlaceholderMark, other.artworkPlaceholderMark, t)!,
+      artworkPlaceholder: Color.lerp(
+        artworkPlaceholder,
+        other.artworkPlaceholder,
+        t,
+      )!,
+      artworkPlaceholderMark: Color.lerp(
+        artworkPlaceholderMark,
+        other.artworkPlaceholderMark,
+        t,
+      )!,
     );
   }
 }

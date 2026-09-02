@@ -28,7 +28,9 @@ class ArtistsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Only the derived list, so starting a song does not rebuild the grid.
-    final artists = context.select<LibraryStore, List<Artist>>((s) => s.artists);
+    final artists = context.select<LibraryStore, List<Artist>>(
+      (s) => s.artists,
+    );
     final gutter = Layout.gutter(Layout.of(context));
 
     if (artists.isEmpty) {
@@ -36,7 +38,8 @@ class ArtistsScreen extends StatelessWidget {
       // the same offer for the same reason — see [NoMusicYet].
       final empty = NoMusicYet(
         headline: 'NO ARTISTS\nYET.',
-        message: 'Artists group themselves out of your songs, so somebody '
+        message:
+            'Artists group themselves out of your songs, so somebody '
             'appears here as soon as their music does. Nobody has arrived yet.',
       );
       return embedded ? empty : SafeArea(child: empty);

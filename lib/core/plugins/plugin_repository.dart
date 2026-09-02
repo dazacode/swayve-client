@@ -191,14 +191,11 @@ class RepositoryPlugin {
 /// does not exist, and is reported as the latter — which is what GitHub itself
 /// answers.
 class PluginRepositorySource {
-  PluginRepositorySource({
-    http.Client? httpClient,
-    Uri? apiBase,
-    Uri? rawBase,
-  })  : _http = httpClient ?? http.Client(),
-        _ownsClient = httpClient == null,
-        _apiBase = apiBase ?? Uri.https('api.github.com', '/'),
-        _rawBase = rawBase ?? Uri.https('raw.githubusercontent.com', '/');
+  PluginRepositorySource({http.Client? httpClient, Uri? apiBase, Uri? rawBase})
+    : _http = httpClient ?? http.Client(),
+      _ownsClient = httpClient == null,
+      _apiBase = apiBase ?? Uri.https('api.github.com', '/'),
+      _rawBase = rawBase ?? Uri.https('raw.githubusercontent.com', '/');
 
   final http.Client _http;
   final bool _ownsClient;
@@ -342,7 +339,7 @@ class PluginRepositorySource {
     throw PluginRepositoryException(
       repo.path == null
           ? 'No Swayve plugin in ${repo.slug}. A plugin repository has a '
-              'plugin.json, or a .swayveplugin bundle, in it.'
+                'plugin.json, or a .swayveplugin bundle, in it.'
           : 'No Swayve plugin in ${repo.slug} under ${repo.path}.',
     );
   }
@@ -416,9 +413,7 @@ class PluginRepositorySource {
     final http.Response response;
     try {
       response = await _get(
-        _apiBase.resolve(
-          'repos/${repo.owner}/${repo.repo}/releases/latest',
-        ),
+        _apiBase.resolve('repos/${repo.owner}/${repo.repo}/releases/latest'),
         accept: 'application/vnd.github+json',
       );
     } on PluginRepositoryException {
@@ -482,9 +477,8 @@ class PluginRepositorySource {
     }
   }
 
-  Uri _rawUri(GitHubRepoRef repo, String path) => _rawBase.resolve(
-        '${repo.owner}/${repo.repo}/${repo.resolvedRef}/$path',
-      );
+  Uri _rawUri(GitHubRepoRef repo, String path) =>
+      _rawBase.resolve('${repo.owner}/${repo.repo}/${repo.resolvedRef}/$path');
 
   void dispose() {
     if (_ownsClient) _http.close();

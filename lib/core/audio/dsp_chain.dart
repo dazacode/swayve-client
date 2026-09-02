@@ -62,20 +62,20 @@ enum Crossfeed {
   /// A real head shadows high frequencies and lets low ones bend around it, so
   /// the crossed path is low-passed rather than simply quiet.
   double get cutoffHz => switch (this) {
-        Crossfeed.off => 0,
-        Crossfeed.subtle => 750,
-        Crossfeed.natural => 700,
-        Crossfeed.strong => 650,
-      };
+    Crossfeed.off => 0,
+    Crossfeed.subtle => 750,
+    Crossfeed.natural => 700,
+    Crossfeed.strong => 650,
+  };
 
   /// How far the crossed path sits below the direct one at low frequencies, in
   /// decibels. Smaller means more blend.
   double get separationDb => switch (this) {
-        Crossfeed.off => 0,
-        Crossfeed.subtle => 8,
-        Crossfeed.natural => 4.5,
-        Crossfeed.strong => 2.5,
-      };
+    Crossfeed.off => 0,
+    Crossfeed.subtle => 8,
+    Crossfeed.natural => 4.5,
+    Crossfeed.strong => 2.5,
+  };
 
   /// Weight of the crossed path, derived from [separationDb].
   ///
@@ -94,31 +94,31 @@ enum Crossfeed {
   }
 
   String get label => switch (this) {
-        Crossfeed.off => 'Off',
-        Crossfeed.subtle => 'Subtle',
-        Crossfeed.natural => 'Natural',
-        Crossfeed.strong => 'Strong',
-      };
+    Crossfeed.off => 'Off',
+    Crossfeed.subtle => 'Subtle',
+    Crossfeed.natural => 'Natural',
+    Crossfeed.strong => 'Strong',
+  };
 
   /// What it does, in the listener's terms.
   String get description => switch (this) {
-        Crossfeed.off =>
-          'Each channel goes to one ear only, the way headphones do by default.',
-        Crossfeed.subtle =>
-          'A trace of each channel in the other ear. Softens hard panning '
-              'without moving anything else.',
-        Crossfeed.natural =>
-          'What a pair of speakers in front of you would give both ears. '
-              'Pulls the music out of the middle of your head.',
-        Crossfeed.strong =>
-          'A wide blend, for records mixed with the drums in one ear and the '
-              'guitar in the other.',
-      };
+    Crossfeed.off =>
+      'Each channel goes to one ear only, the way headphones do by default.',
+    Crossfeed.subtle =>
+      'A trace of each channel in the other ear. Softens hard panning '
+          'without moving anything else.',
+    Crossfeed.natural =>
+      'What a pair of speakers in front of you would give both ears. '
+          'Pulls the music out of the middle of your head.',
+    Crossfeed.strong =>
+      'A wide blend, for records mixed with the drums in one ear and the '
+          'guitar in the other.',
+  };
 
   static Crossfeed byName(String? name) => Crossfeed.values.firstWhere(
-        (value) => value.name == name,
-        orElse: () => Crossfeed.off,
-      );
+    (value) => value.name == name,
+    orElse: () => Crossfeed.off,
+  );
 }
 
 /// The crossfeed filter, designed for one sample rate.
@@ -163,8 +163,11 @@ class CrossfeedSection {
   });
 
   /// Pass-through: no blend at all.
-  static const CrossfeedSection none =
-      CrossfeedSection(pole: 0, direct: 1, cross: 0);
+  static const CrossfeedSection none = CrossfeedSection(
+    pole: 0,
+    direct: 1,
+    cross: 0,
+  );
 
   /// The lowpass recursion coefficient, `exp(-2π·fc/fs)`.
   final double pole;
@@ -256,8 +259,10 @@ class CrossfeedSection {
 class LimiterSection {
   const LimiterSection({required this.ceiling, required this.releaseCoeff});
 
-  static const LimiterSection none =
-      LimiterSection(ceiling: 1, releaseCoeff: 0);
+  static const LimiterSection none = LimiterSection(
+    ceiling: 1,
+    releaseCoeff: 0,
+  );
 
   /// Highest sample magnitude allowed out, as a linear value.
   final double ceiling;
@@ -342,44 +347,41 @@ class SoundChain {
 
   /// True when no stage would change a single sample.
   bool get isTransparent =>
-      curve.isFlat &&
-      levelDb.abs() < 1e-9 &&
-      crossfeed == Crossfeed.off;
+      curve.isFlat && levelDb.abs() < 1e-9 && crossfeed == Crossfeed.off;
 
   SoundChain copyWith({
     EqCurve? curve,
     Crossfeed? crossfeed,
     double? trimDb,
     bool? limiter,
-  }) =>
-      SoundChain(
-        curve: curve ?? this.curve,
-        crossfeed: crossfeed ?? this.crossfeed,
-        trimDb: trimDb ?? this.trimDb,
-        limiter: limiter ?? this.limiter,
-      );
+  }) => SoundChain(
+    curve: curve ?? this.curve,
+    crossfeed: crossfeed ?? this.crossfeed,
+    trimDb: trimDb ?? this.trimDb,
+    limiter: limiter ?? this.limiter,
+  );
 
   /// Freezes this chain into the numbers a native runner executes.
   ChainProgram design(double sampleRate) => ChainProgram(
-        sampleRate: sampleRate,
-        gain: math.pow(10, levelDb / 20).toDouble(),
-        bands: curve.design(sampleRate),
-        crossfeed: CrossfeedSection.design(crossfeed, sampleRate),
-        // A limiter in front of a chain that cannot raise the level has nothing
-        // to do but add a stage, so it is dropped rather than run at unity.
-        limiter: limiter && !isTransparent
-            ? LimiterSection.design(sampleRate)
-            : LimiterSection.none,
-      );
+    sampleRate: sampleRate,
+    gain: math.pow(10, levelDb / 20).toDouble(),
+    bands: curve.design(sampleRate),
+    crossfeed: CrossfeedSection.design(crossfeed, sampleRate),
+    // A limiter in front of a chain that cannot raise the level has nothing
+    // to do but add a stage, so it is dropped rather than run at unity.
+    limiter: limiter && !isTransparent
+        ? LimiterSection.design(sampleRate)
+        : LimiterSection.none,
+  );
 
   /// Serialised as `curve|crossfeed|trim|limiter`, one short string per output
   /// device — the same reasoning as [EqCurve.encode].
   String encode() => [
-        curve.encode(),
-        crossfeed.name,
-        trimDb.toStringAsFixed(2),
-        limiter ? '1' : '0',
-      ].join('|');
+    curve.encode(),
+    crossfeed.name,
+    trimDb.toStringAsFixed(2),
+    limiter ? '1' : '0',
+  ].join('|');
 
   /// Rebuilds a chain from [encode].
   ///
@@ -474,14 +476,14 @@ class ChainProgram {
   /// Kotlin as a `DoubleArray`; a plain `List<double>` becomes a boxed value
   /// per element, on the platform thread, several times a minute.
   Map<String, Object?> toMap() => {
-        'sampleRate': sampleRate,
-        'bypass': isBypassed,
-        'gain': gain,
-        'coefficients': Float64List.fromList([
-          for (final band in bands) ...band.toList(),
-        ]),
-        'bandCount': bands.length,
-        'crossfeed': Float64List.fromList(crossfeed.toList()),
-        'limiter': Float64List.fromList(limiter.toList()),
-      };
+    'sampleRate': sampleRate,
+    'bypass': isBypassed,
+    'gain': gain,
+    'coefficients': Float64List.fromList([
+      for (final band in bands) ...band.toList(),
+    ]),
+    'bandCount': bands.length,
+    'crossfeed': Float64List.fromList(crossfeed.toList()),
+    'limiter': Float64List.fromList(limiter.toList()),
+  };
 }

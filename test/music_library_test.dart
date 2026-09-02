@@ -51,7 +51,10 @@ void main() {
       // before grants existed sends no key at all, and reading that as
       // "restricted" would take away downloads that worked yesterday.
       expect(LibraryGrant.fromJson(null), LibraryGrant.full);
-      expect(LibraryGrant.fromJson(const <String, Object?>{}), LibraryGrant.full);
+      expect(
+        LibraryGrant.fromJson(const <String, Object?>{}),
+        LibraryGrant.full,
+      );
       expect(LibraryGrant.full.allowStreaming, isTrue);
       expect(LibraryGrant.full.allowDownload, isTrue);
       expect(LibraryGrant.full.isPermanent, isTrue);
@@ -78,7 +81,10 @@ void main() {
 
       expect(LibraryAccessWindow.always.expiryFrom(start), isNull);
       expect(grant.hasExpired(now: start), isFalse);
-      expect(grant.hasExpired(now: start.add(const Duration(days: 6))), isFalse);
+      expect(
+        grant.hasExpired(now: start.add(const Duration(days: 6))),
+        isFalse,
+      );
 
       // Expiry beats permission: the grant still says downloading is allowed,
       // and the answer is still no.
@@ -170,15 +176,17 @@ void main() {
 
     test('remembers whose it is, what it allows, and how big it is', () {
       final ends = DateTime.fromMillisecondsSinceEpoch(1800000000000);
-      db.upsertDevice(PairedDevice(
-        id: 'alex',
-        name: "Alex's Library",
-        token: 'token',
-        pairedAt: DateTime(2026),
-        kind: LibraryKind.sharedLibrary,
-        grant: LibraryGrant(allowDownload: false, expiresAt: ends),
-        trackCount: 1284,
-      ));
+      db.upsertDevice(
+        PairedDevice(
+          id: 'alex',
+          name: "Alex's Library",
+          token: 'token',
+          pairedAt: DateTime(2026),
+          kind: LibraryKind.sharedLibrary,
+          grant: LibraryGrant(allowDownload: false, expiresAt: ends),
+          trackCount: 1284,
+        ),
+      );
 
       final loaded = db.deviceById('alex')!;
       expect(loaded.kind, LibraryKind.sharedLibrary);
@@ -191,19 +199,23 @@ void main() {
     test('re-pairing reissues a token without forgetting the size', () {
       // Re-pairing runs before any sync, so the count it carries is zero. It
       // must not be allowed to overwrite a number the library already gave.
-      db.upsertDevice(PairedDevice(
-        id: 'pc',
-        name: 'Studio PC',
-        token: 'first',
-        pairedAt: DateTime(2026),
-        trackCount: 724,
-      ));
-      db.upsertDevice(PairedDevice(
-        id: 'pc',
-        name: 'Studio PC',
-        token: 'second',
-        pairedAt: DateTime(2026),
-      ));
+      db.upsertDevice(
+        PairedDevice(
+          id: 'pc',
+          name: 'Studio PC',
+          token: 'first',
+          pairedAt: DateTime(2026),
+          trackCount: 724,
+        ),
+      );
+      db.upsertDevice(
+        PairedDevice(
+          id: 'pc',
+          name: 'Studio PC',
+          token: 'second',
+          pairedAt: DateTime(2026),
+        ),
+      );
 
       final loaded = db.deviceById('pc')!;
       expect(loaded.token, 'second');
@@ -211,14 +223,16 @@ void main() {
     });
 
     test('a grant can be narrowed without touching the address', () {
-      db.upsertDevice(PairedDevice(
-        id: 'pc',
-        name: 'Studio PC',
-        token: 'token',
-        host: '192.168.1.20',
-        port: 45777,
-        pairedAt: DateTime(2026),
-      ));
+      db.upsertDevice(
+        PairedDevice(
+          id: 'pc',
+          name: 'Studio PC',
+          token: 'token',
+          host: '192.168.1.20',
+          port: 45777,
+          pairedAt: DateTime(2026),
+        ),
+      );
 
       db.setDeviceGrant('pc', LibraryGrant.streamOnly);
       db.setDeviceTrackCount('pc', 91);
@@ -490,7 +504,8 @@ void main() {
       expect(
         library.tracks.map((t) => t.title),
         contains('On The Studio PC'),
-        reason: 'a heart is a statement that this song is part of a '
+        reason:
+            'a heart is a statement that this song is part of a '
             'collection, and it must survive the machine going to sleep',
       );
     });

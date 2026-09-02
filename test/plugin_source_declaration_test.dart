@@ -38,10 +38,10 @@ void main() {
       expect(manifest.entrypoint, 'fixture');
       expect(manifest.capabilities, const ['search', 'catalog']);
       expect(manifest.permissions, isEmpty);
-      expect(
-        manifest.capabilitySet,
-        {SwayveCapability.search, SwayveCapability.catalog},
-      );
+      expect(manifest.capabilitySet, {
+        SwayveCapability.search,
+        SwayveCapability.catalog,
+      });
       expect(manifest.raw, manifestWithoutSource());
     });
 

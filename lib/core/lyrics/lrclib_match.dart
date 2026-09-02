@@ -36,7 +36,10 @@ List<LrclibMatch> scoreLrclibHits(Track track, List<LrclibSearchResult> hits) {
   final matches = [
     for (final hit in hits)
       if (!hit.instrumental)
-        LrclibMatch(result: hit, score: scoreCandidate(query, _candidateFor(hit))),
+        LrclibMatch(
+          result: hit,
+          score: scoreCandidate(query, _candidateFor(hit)),
+        ),
   ];
 
   matches.sort((a, b) => b.score.value.compareTo(a.score.value));
@@ -50,12 +53,12 @@ List<LrclibMatch> scoreLrclibHits(Track track, List<LrclibSearchResult> hits) {
 /// is exactly what `get`'s exact lookup already trusted for those two
 /// fields.
 MetadataCandidate _candidateFor(LrclibSearchResult hit) => MetadataCandidate(
-      sourceId: 'lrclib',
-      title: hit.trackName,
-      providerItemId: '${hit.id}',
-      artists: [hit.artistName],
-      album: hit.albumName,
-      duration: hit.durationSeconds == null
-          ? null
-          : Duration(seconds: hit.durationSeconds!),
-    );
+  sourceId: 'lrclib',
+  title: hit.trackName,
+  providerItemId: '${hit.id}',
+  artists: [hit.artistName],
+  album: hit.albumName,
+  duration: hit.durationSeconds == null
+      ? null
+      : Duration(seconds: hit.durationSeconds!),
+);

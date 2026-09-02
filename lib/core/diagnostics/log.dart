@@ -120,16 +120,14 @@ abstract final class Log {
     LogSubsystem subsystem,
     String message, {
     Map<String, Object?>? data,
-  }) =>
-      _add(LogLevel.info, subsystem, message, data: data);
+  }) => _add(LogLevel.info, subsystem, message, data: data);
 
   static void warn(
     LogSubsystem subsystem,
     String message, {
     Map<String, Object?>? data,
     Object? error,
-  }) =>
-      _add(LogLevel.warn, subsystem, message, data: data, error: error);
+  }) => _add(LogLevel.warn, subsystem, message, data: data, error: error);
 
   static void error(
     LogSubsystem subsystem,
@@ -137,15 +135,14 @@ abstract final class Log {
     Map<String, Object?>? data,
     Object? error,
     StackTrace? stack,
-  }) =>
-      _add(
-        LogLevel.error,
-        subsystem,
-        message,
-        data: data,
-        error: error,
-        stack: stack,
-      );
+  }) => _add(
+    LogLevel.error,
+    subsystem,
+    message,
+    data: data,
+    error: error,
+    stack: stack,
+  );
 
   static void fatal(
     LogSubsystem subsystem,
@@ -153,15 +150,14 @@ abstract final class Log {
     Map<String, Object?>? data,
     Object? error,
     StackTrace? stack,
-  }) =>
-      _add(
-        LogLevel.fatal,
-        subsystem,
-        message,
-        data: data,
-        error: error,
-        stack: stack,
-      );
+  }) => _add(
+    LogLevel.fatal,
+    subsystem,
+    message,
+    data: data,
+    error: error,
+    stack: stack,
+  );
 
   /// Everything still in memory, oldest first.
   static List<LogEvent> get events {
@@ -221,7 +217,8 @@ abstract final class Log {
   /// is a fact about the run, and it would be a misleading one if it silently
   /// stopped at the ring's capacity. Every level is present, at zero when
   /// nothing has happened, so a caller never has to null-check a lookup.
-  static Map<LogLevel, int> get counts => Map<LogLevel, int>.unmodifiable(_counts);
+  static Map<LogLevel, int> get counts =>
+      Map<LogLevel, int>.unmodifiable(_counts);
 
   /// Where the file sink is writing, if it is.
   ///
@@ -243,8 +240,10 @@ abstract final class Log {
       _directory = directory;
 
       _pending.writeln();
-      _pending.writeln('=== session ${DateTime.now().toIso8601String()} '
-          '· Swayve $kBuildLabel ===');
+      _pending.writeln(
+        '=== session ${DateTime.now().toIso8601String()} '
+        '· Swayve $kBuildLabel ===',
+      );
       for (final event in events) {
         _pending.writeln(event.lineWithStack);
       }

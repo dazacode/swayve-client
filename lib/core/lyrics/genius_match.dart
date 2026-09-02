@@ -30,7 +30,10 @@ class GeniusMatch {
 /// override needs the full ranked list to offer as alternatives. An empty
 /// Genius search answers with an empty list, which is a normal outcome, not
 /// a failure worth throwing over.
-Future<List<GeniusMatch>> matchGeniusSong(Track track, GeniusClient client) async {
+Future<List<GeniusMatch>> matchGeniusSong(
+  Track track,
+  GeniusClient client,
+) async {
   // Genius's search is a text index, not this app's scorer — it ranks on
   // the query's own words, so a query still carrying "(feat. Travis
   // Scott)" or "(Version 1)" is a query about three things instead of one,
@@ -70,9 +73,9 @@ List<GeniusMatch> scoreHits(Track track, List<GeniusSongHit> hits) {
 /// field on either side as neutral (0.5) rather than as a mismatch, which is
 /// exactly the right reading of "Genius simply doesn't say".
 MetadataCandidate _candidateFor(GeniusSongHit hit) => MetadataCandidate(
-      sourceId: 'genius',
-      title: hit.title,
-      providerItemId: hit.id,
-      artists: [hit.primaryArtistName],
-      sourceUrl: hit.url,
-    );
+  sourceId: 'genius',
+  title: hit.title,
+  providerItemId: hit.id,
+  artists: [hit.primaryArtistName],
+  sourceUrl: hit.url,
+);

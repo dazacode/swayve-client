@@ -47,11 +47,11 @@ import '../../design/design.dart';
 /// brand's moment and not any record's, so it asks for the brand by name
 /// instead of borrowing whatever the accent happens to be holding.
 AccentPalette introBrand(BuildContext context) => AccentPalette.signalFor(
-      GroundPalette.of(
-        Theme.of(context).brightness,
-        highContrast: MediaQuery.highContrastOf(context),
-      ),
-    );
+  GroundPalette.of(
+    Theme.of(context).brightness,
+    highContrast: MediaQuery.highContrastOf(context),
+  ),
+);
 
 /// The vertical composition every page in the introduction shares.
 ///

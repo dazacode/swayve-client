@@ -156,7 +156,11 @@ class MiniPlayer extends StatelessWidget {
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        Color.lerp(music.accentField, music.onAccentField, 0.06)!,
+                        Color.lerp(
+                          music.accentField,
+                          music.onAccentField,
+                          0.06,
+                        )!,
                         music.accentField,
                       ],
                       stops: const [0, 0.6],
@@ -263,8 +267,9 @@ class MiniPlayer extends StatelessWidget {
                                       Text(
                                         track.artist,
                                         style: AppType.metadata.copyWith(
-                                          color: music.onAccentField
-                                              .withValues(alpha: _secondaryInk),
+                                          color: music.onAccentField.withValues(
+                                            alpha: _secondaryInk,
+                                          ),
                                         ),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,

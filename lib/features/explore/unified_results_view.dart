@@ -183,7 +183,8 @@ class UnifiedResultsView extends StatelessWidget {
         _fill(
           EmptyState(
             headline: 'NO SOURCES\nSELECTED.',
-            message: 'Every source is switched off in the filters, so there is '
+            message:
+                'Every source is switched off in the filters, so there is '
                 'nothing to search. Turning one back on is enough.',
             actionLabel: 'Search everything',
             onAction: onSelectAllSources,
@@ -263,8 +264,9 @@ class UnifiedResultsView extends StatelessWidget {
         _sourceSections(headerPadding: headerPadding, rowPadding: rowPadding),
       );
     } else {
-      final chosen = _typeSections
-          .firstWhere((section) => section.type == contentType);
+      final chosen = _typeSections.firstWhere(
+        (section) => section.type == contentType,
+      );
 
       // Songs keep their source grouping when there is one, and that is the
       // whole of §1 in one branch: a run headed `SOUNDCLOUD / 12` is one search
@@ -283,7 +285,8 @@ class UnifiedResultsView extends StatelessWidget {
           _fill(
             const EmptyState(
               headline: 'NOT IN\nTHIS FILTER.',
-              message: 'There are matches, but not in this category. Try '
+              message:
+                  'There are matches, but not in this category. Try '
                   '"All".',
             ),
           ),
@@ -317,11 +320,11 @@ class UnifiedResultsView extends StatelessWidget {
   /// songs above would bury the record under them, which is the argument the
   /// videos pill was added for in the first place.
   List<_TypeSection> get _typeSections => [
-        _TypeSection(SearchContentType.songs, results.songs),
-        _TypeSection(SearchContentType.albums, results.albums),
-        _TypeSection(SearchContentType.artists, results.artists),
-        _TypeSection(SearchContentType.videos, results.videos),
-      ];
+    _TypeSection(SearchContentType.songs, results.songs),
+    _TypeSection(SearchContentType.albums, results.albums),
+    _TypeSection(SearchContentType.artists, results.artists),
+    _TypeSection(SearchContentType.videos, results.videos),
+  ];
 
   List<Widget> _typeSection(
     _TypeSection section, {
@@ -345,8 +348,9 @@ class UnifiedResultsView extends StatelessWidget {
             // Offered only when there is something behind it. A *See all* on a
             // section that is already showing all of it is a control that
             // reloads the same five rows.
-            actionLabel:
-                capped && section.results.length > shown.length ? 'See all' : null,
+            actionLabel: capped && section.results.length > shown.length
+                ? 'See all'
+                : null,
             onAction: () => onSeeAll(section.type),
             expressive: false,
           ),
@@ -643,11 +647,8 @@ class _AlternatesLine extends StatelessWidget {
             subtitle: pair.source.availability.canAnswer
                 ? null
                 : pair.source.availability.label,
-            onPressed: () => playAndShow(
-              context,
-              [pair.track],
-              queueTitle: queueTitle,
-            ),
+            onPressed: () =>
+                playAndShow(context, [pair.track], queueTitle: queueTitle),
           ),
       ],
     );

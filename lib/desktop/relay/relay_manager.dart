@@ -152,7 +152,8 @@ class RelayManager extends ChangeNotifier {
         RelayStatus(
           state: RelayState.failed,
           mode: mode,
-          error: 'This computer cannot share outside this Wi‑Fi network. '
+          error:
+              'This computer cannot share outside this Wi‑Fi network. '
               'Everything on this network still works as it did.',
         ),
       );
@@ -185,7 +186,7 @@ class RelayManager extends ChangeNotifier {
           error: error is _RelayFailure
               ? error.message
               : 'Off‑Wi‑Fi sharing did not start. Try again, or leave it off '
-                  'and share on this network.',
+                    'and share on this network.',
         ),
       );
     }
@@ -237,7 +238,8 @@ class RelayManager extends ChangeNotifier {
       RelayStatus(
         state: RelayState.failed,
         mode: _status.mode,
-        error: 'Off‑Wi‑Fi sharing stopped on its own. Turn it back on to keep '
+        error:
+            'Off‑Wi‑Fi sharing stopped on its own. Turn it back on to keep '
             'invites working from anywhere.',
       ),
     );

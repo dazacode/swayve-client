@@ -58,7 +58,9 @@ List<MappedAnnotation> mapAnnotations(
     if (lineIndex == null) continue;
 
     for (final annotation in referent.annotations) {
-      results.add(MappedAnnotation(annotation: annotation, lineIndex: lineIndex));
+      results.add(
+        MappedAnnotation(annotation: annotation, lineIndex: lineIndex),
+      );
     }
   }
 

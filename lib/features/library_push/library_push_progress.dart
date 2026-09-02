@@ -79,7 +79,11 @@ class LibraryPushProgress {
 /// `PhoneImportSkip.reason` follows; [detail] is the underlying failure, kept
 /// for diagnostics and never shown.
 class LibraryPushFailure {
-  const LibraryPushFailure({required this.name, required this.reason, this.detail});
+  const LibraryPushFailure({
+    required this.name,
+    required this.reason,
+    this.detail,
+  });
 
   final String name;
   final String reason;

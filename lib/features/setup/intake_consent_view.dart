@@ -96,8 +96,7 @@ class IntakeFacts {
   /// stays exactly where it was, and a person who regrets this has lost
   /// nothing but disk. Move only when copying genuinely will not fit — at
   /// which point recommending it would be recommending a failure.
-  IntakeMode get recommended =>
-      copyFits ? IntakeMode.copy : IntakeMode.move;
+  IntakeMode get recommended => copyFits ? IntakeMode.copy : IntakeMode.move;
 }
 
 /// The consent screen: move or copy, and nothing happens until this is
@@ -191,7 +190,7 @@ class IntakeConsentView extends StatelessWidget {
                 body: facts.moveIsPossible
                     ? _moveBody(facts)
                     : 'Swayve cannot write to the folder above, so nothing '
-                        'can be brought in until that is sorted out.',
+                          'can be brought in until that is sorted out.',
                 cost: 'Uses no extra disk · can be undone',
                 onSelect: onModeChanged,
               ),
@@ -387,8 +386,11 @@ class _Option extends StatelessWidget {
                     StatusLabel(disabledReason, tone: StatusTone.negative),
                   const Spacer(),
                   if (selected)
-                    Icon(Icons.check_circle_rounded,
-                        size: 20, color: music.accentField),
+                    Icon(
+                      Icons.check_circle_rounded,
+                      size: 20,
+                      color: music.accentField,
+                    ),
                 ],
               ),
               const SizedBox(height: AppSpace.xs),
@@ -451,15 +453,15 @@ class _Promise extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('·',
-                    style:
-                        AppType.metadata.copyWith(color: music.textDisabled)),
+                Text(
+                  '·',
+                  style: AppType.metadata.copyWith(color: music.textDisabled),
+                ),
                 const SizedBox(width: AppSpace.xs),
                 Expanded(
                   child: Text(
                     line,
-                    style:
-                        AppType.metadata.copyWith(color: music.textDisabled),
+                    style: AppType.metadata.copyWith(color: music.textDisabled),
                   ),
                 ),
               ],

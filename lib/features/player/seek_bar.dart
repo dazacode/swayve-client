@@ -109,39 +109,40 @@ class _SeekBarState extends State<SeekBar> {
         return switch (widget.labels) {
           SeekLabels.none => line,
           SeekLabels.inline => Row(
-              children: [
-                _Time(elapsed, align: TextAlign.right),
-                const SizedBox(width: AppSpace.xxs),
-                Expanded(child: line),
-                const SizedBox(width: AppSpace.xxs),
-                _Time(left),
-              ],
-            ),
+            children: [
+              _Time(elapsed, align: TextAlign.right),
+              const SizedBox(width: AppSpace.xxs),
+              Expanded(child: line),
+              const SizedBox(width: AppSpace.xxs),
+              _Time(left),
+            ],
+          ),
           SeekLabels.below => Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                line,
-                Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: AppSpace.xs),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        elapsed,
-                        style: AppType.monoSmall
-                            .copyWith(color: context.music.textSecondary),
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              line,
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      elapsed,
+                      style: AppType.monoSmall.copyWith(
+                        color: context.music.textSecondary,
                       ),
-                      Text(
-                        left,
-                        style: AppType.monoSmall
-                            .copyWith(color: context.music.textSecondary),
+                    ),
+                    Text(
+                      left,
+                      style: AppType.monoSmall.copyWith(
+                        color: context.music.textSecondary,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
+          ),
         };
       },
     );

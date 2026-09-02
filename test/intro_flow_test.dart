@@ -35,24 +35,24 @@ void main() {
   /// leave the flow as the only route in the navigator, and "leaves" is the
   /// behaviour every test here is about.
   Widget host({ThemeData? theme}) => MultiProvider(
-        providers: [Provider<AppDatabase>.value(value: db)],
-        child: MaterialApp(
-          theme: theme ?? AppTheme.dark(),
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => TextButton(
-                onPressed: () => showIntro(
-                  context,
-                  onImportFromPhone: () async => opened = 'phone',
-                  onConnectComputer: () async => opened = 'computer',
-                  onExplorePlugins: () async => opened = 'plugins',
-                ),
-                child: const Text('Open the introduction'),
-              ),
+    providers: [Provider<AppDatabase>.value(value: db)],
+    child: MaterialApp(
+      theme: theme ?? AppTheme.dark(),
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showIntro(
+              context,
+              onImportFromPhone: () async => opened = 'phone',
+              onConnectComputer: () async => opened = 'computer',
+              onExplorePlugins: () async => opened = 'plugins',
             ),
+            child: const Text('Open the introduction'),
           ),
         ),
-      );
+      ),
+    ),
+  );
 
   Future<void> openIntro(WidgetTester tester, {ThemeData? theme}) async {
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
@@ -98,12 +98,15 @@ void main() {
   });
 
   group('what it says', () {
-    testWidgets('it opens on the thesis and reaches the account page',
-        (tester) async {
+    testWidgets('it opens on the thesis and reaches the account page', (
+      tester,
+    ) async {
       await openIntro(tester);
 
-      expect(find.text('YOUR MUSIC.\nYOUR SOURCES.\nONE PLAYER.'),
-          findsOneWidget);
+      expect(
+        find.text('YOUR MUSIC.\nYOUR SOURCES.\nONE PLAYER.'),
+        findsOneWidget,
+      );
 
       await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();
@@ -116,8 +119,7 @@ void main() {
       expect(find.text('No subscription'), findsOneWidget);
     });
 
-    testWidgets('skip is on every page, including the chooser',
-        (tester) async {
+    testWidgets('skip is on every page, including the chooser', (tester) async {
       await openIntro(tester);
       expect(find.text('Skip'), findsOneWidget);
 
@@ -130,13 +132,16 @@ void main() {
       // The app defaults to `ThemeMode.system`, so a page that only works on
       // the dark ground is a page half the testers will see broken.
       await openIntro(tester, theme: AppTheme.light());
-      expect(find.text('YOUR MUSIC.\nYOUR SOURCES.\nONE PLAYER.'),
-          findsOneWidget);
+      expect(
+        find.text('YOUR MUSIC.\nYOUR SOURCES.\nONE PLAYER.'),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('it does not fall over in a desktop-sized window',
-        (tester) async {
+    testWidgets('it does not fall over in a desktop-sized window', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(1600, 1000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -145,8 +150,10 @@ void main() {
       await tester.tap(find.text('Open the introduction'));
       await tester.pumpAndSettle();
 
-      expect(find.text('YOUR MUSIC.\nYOUR SOURCES.\nONE PLAYER.'),
-          findsOneWidget);
+      expect(
+        find.text('YOUR MUSIC.\nYOUR SOURCES.\nONE PLAYER.'),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     });
 
@@ -187,13 +194,16 @@ void main() {
 
       expect(introNeeded(db), isFalse);
       // And it has actually gone, rather than merely recorded itself.
-      expect(find.text('YOUR MUSIC.\nYOUR SOURCES.\nONE PLAYER.'),
-          findsNothing);
+      expect(
+        find.text('YOUR MUSIC.\nYOUR SOURCES.\nONE PLAYER.'),
+        findsNothing,
+      );
       expect(find.text('Open the introduction'), findsOneWidget);
     });
 
-    testWidgets('reaching the end and choosing a source is an answer',
-        (tester) async {
+    testWidgets('reaching the end and choosing a source is an answer', (
+      tester,
+    ) async {
       await openIntro(tester);
       await reachTheChooser(tester);
       expect(introNeeded(db), isTrue, reason: 'not answered yet');
@@ -249,16 +259,18 @@ void main() {
       expect(find.text('Open the introduction'), findsOneWidget);
     });
 
-    testWidgets("I'll do this later goes straight into the app",
-        (tester) async {
+    testWidgets("I'll do this later goes straight into the app", (
+      tester,
+    ) async {
       await choose(tester, "I'll do this later");
       expect(opened, isNull, reason: 'later opens nothing at all');
       expect(introNeeded(db), isFalse);
       expect(find.text('Open the introduction'), findsOneWidget);
     });
 
-    testWidgets('a destination nobody wired up still lets go of the app',
-        (tester) async {
+    testWidgets('a destination nobody wired up still lets go of the app', (
+      tester,
+    ) async {
       // The state this feature ships in until the on-phone import lands. A row
       // whose destination is missing must not be a row that eats the tap and
       // leaves somebody looking at the same screen — it lands in the working
@@ -299,22 +311,22 @@ void main() {
     String? foundMusic;
 
     Widget desktopHost() => MultiProvider(
-          providers: [Provider<AppDatabase>.value(value: db)],
-          child: MaterialApp(
-            theme: AppTheme.dark(),
-            home: Scaffold(
-              body: Builder(
-                builder: (context) => TextButton(
-                  onPressed: () => showDesktopIntro(
-                    context,
-                    onFindMusic: () async => foundMusic = 'found',
-                  ),
-                  child: const Text('Open the introduction'),
-                ),
+      providers: [Provider<AppDatabase>.value(value: db)],
+      child: MaterialApp(
+        theme: AppTheme.dark(),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showDesktopIntro(
+                context,
+                onFindMusic: () async => foundMusic = 'found',
               ),
+              child: const Text('Open the introduction'),
             ),
           ),
-        );
+        ),
+      ),
+    );
 
     setUp(() => foundMusic = null);
 
@@ -328,11 +340,14 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('reaches one answer instead of a three-way chooser',
-        (tester) async {
+    testWidgets('reaches one answer instead of a three-way chooser', (
+      tester,
+    ) async {
       await openDesktopIntro(tester);
-      expect(find.text('YOUR MUSIC.\nYOUR SOURCES.\nONE PLAYER.'),
-          findsOneWidget);
+      expect(
+        find.text('YOUR MUSIC.\nYOUR SOURCES.\nONE PLAYER.'),
+        findsOneWidget,
+      );
 
       await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();
@@ -344,8 +359,9 @@ void main() {
       expect(find.text('On this phone'), findsNothing);
     });
 
-    testWidgets("the one button leaves and opens what it was given",
-        (tester) async {
+    testWidgets("the one button leaves and opens what it was given", (
+      tester,
+    ) async {
       await openDesktopIntro(tester);
       await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();

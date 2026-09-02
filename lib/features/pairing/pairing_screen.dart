@@ -128,8 +128,10 @@ class _PairingScreenState extends State<PairingScreen> {
     if (_handling || _connected != null || _pendingInvite != null) return;
     final raw = capture.barcodes
         .map((barcode) => barcode.rawValue)
-        .firstWhere((value) => value != null && value.isNotEmpty,
-            orElse: () => null);
+        .firstWhere(
+          (value) => value != null && value.isNotEmpty,
+          orElse: () => null,
+        );
     if (raw == null) return;
 
     final now = DateTime.now();
@@ -174,8 +176,10 @@ class _PairingScreenState extends State<PairingScreen> {
 
     final raw = capture?.barcodes
         .map((barcode) => barcode.rawValue)
-        .firstWhere((value) => value != null && value.isNotEmpty,
-            orElse: () => null);
+        .firstWhere(
+          (value) => value != null && value.isNotEmpty,
+          orElse: () => null,
+        );
 
     if (raw == null) {
       setState(() {
@@ -382,25 +386,20 @@ class _PairingScreenState extends State<PairingScreen> {
                   AppSpace.xxl,
                 ),
                 children: connected != null
+                    ? [_ConnectedLibrary(library: connected, onStart: _finish)]
+                    : pending != null
                     ? [
-                        _ConnectedLibrary(
-                          library: connected,
-                          onStart: _finish,
+                        _InvitePreviewPanel(
+                          payload: pending,
+                          preview: _invitePreview,
+                          loading: _loadingPreview,
+                          busy: _handling,
+                          error: _error,
+                          onConnect: _confirmInvite,
+                          onCancel: _cancelInvitePreview,
                         ),
                       ]
-                    : pending != null
-                        ? [
-                            _InvitePreviewPanel(
-                              payload: pending,
-                              preview: _invitePreview,
-                              loading: _loadingPreview,
-                              busy: _handling,
-                              error: _error,
-                              onConnect: _confirmInvite,
-                              onCancel: _cancelInvitePreview,
-                            ),
-                          ]
-                        : [
+                    : [
                         if (_cameraAvailable) ...[
                           _ScannerFrame(
                             controller: _scanner!,
@@ -412,8 +411,8 @@ class _PairingScreenState extends State<PairingScreen> {
                             _handling
                                 ? 'Code read. Connecting…'
                                 : 'Point the camera at the code on the '
-                                    'computer holding the music. In Swayve '
-                                    'there, choose Sync → Pair phone.',
+                                      'computer holding the music. In Swayve '
+                                      'there, choose Sync → Pair phone.',
                             style: AppType.body.copyWith(
                               color: context.music.textSecondary,
                             ),
@@ -659,8 +658,9 @@ class _ConnectedLibrary extends StatelessWidget {
             // nothing to act on here — the terms are the far end's to change.
             Text(
               terms,
-              style:
-                  AppType.metadata.copyWith(color: context.music.textSecondary),
+              style: AppType.metadata.copyWith(
+                color: context.music.textSecondary,
+              ),
             ),
           ],
           const SizedBox(height: AppSpace.xl),
@@ -701,8 +701,9 @@ class _ConnectedLibrary extends StatelessWidget {
     };
 
     final ends = grant.expiresAt;
-    final window =
-        ends == null ? null : 'Access lasts ${_remaining(ends, now)}.';
+    final window = ends == null
+        ? null
+        : 'Access lasts ${_remaining(ends, now)}.';
 
     final said = [permission, window].whereType<String>().join(' ');
     // A grant that differs from `full` in no way this sentence can describe is
@@ -817,11 +818,11 @@ class _InvitePreviewPanel extends StatelessWidget {
   }
 
   static String _reasonLabel(String? reason) => switch (reason) {
-        'revoked' => 'This invite was revoked',
-        'expired' => 'This invite has expired',
-        'exhausted' => 'This invite has already been used',
-        _ => 'This invite is no longer valid',
-      };
+    'revoked' => 'This invite was revoked',
+    'expired' => 'This invite has expired',
+    'exhausted' => 'This invite has already been used',
+    _ => 'This invite is no longer valid',
+  };
 }
 
 class _NoCameraNotice extends StatelessWidget {
@@ -937,8 +938,11 @@ class _LibraryRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
         child: Row(
           children: [
-            Icon(Icons.library_music_rounded,
-                size: 20, color: context.music.textSecondary),
+            Icon(
+              Icons.library_music_rounded,
+              size: 20,
+              color: context.music.textSecondary,
+            ),
             const SizedBox(width: AppSpace.sm),
             Expanded(
               child: Column(
@@ -993,8 +997,9 @@ class _PairingCodeSheet extends StatefulWidget {
 }
 
 class _PairingCodeSheetState extends State<_PairingCodeSheet> {
-  late final TextEditingController _host =
-      TextEditingController(text: widget.initialHost ?? '');
+  late final TextEditingController _host = TextEditingController(
+    text: widget.initialHost ?? '',
+  );
   late final TextEditingController _port = TextEditingController(
     text: '${widget.initialPort ?? kDefaultServerPort}',
   );
@@ -1024,7 +1029,8 @@ class _PairingCodeSheetState extends State<_PairingCodeSheet> {
     if (host.isEmpty) {
       _advanced.currentState?.open();
       setState(() {
-        _error = 'This library has to be told where to look, as well as given '
+        _error =
+            'This library has to be told where to look, as well as given '
             'the code. The address is the field under Advanced.';
       });
       return;

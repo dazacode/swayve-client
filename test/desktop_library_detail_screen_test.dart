@@ -95,7 +95,10 @@ void main() {
     ],
     child: MediaQuery(
       data: const MediaQueryData(size: Size(1280, 800)),
-      child: MaterialApp(theme: AppTheme.dark(), home: LibraryDetailScreen(library: of)),
+      child: MaterialApp(
+        theme: AppTheme.dark(),
+        home: LibraryDetailScreen(library: of),
+      ),
     ),
   );
 
@@ -125,19 +128,16 @@ void main() {
     },
   );
 
-  testWidgets(
-    'opening this computer\'s own library on desktop does not need a '
-    'MobileController',
-    (tester) async {
-      final thisDevice = MusicLibrary.onThisDevice(
-        name: desktop.identity.name,
-        trackCount: library.downloadedCount,
-      );
+  testWidgets('opening this computer\'s own library on desktop does not need a '
+      'MobileController', (tester) async {
+    final thisDevice = MusicLibrary.onThisDevice(
+      name: desktop.identity.name,
+      trackCount: library.downloadedCount,
+    );
 
-      await tester.pumpWidget(host(thisDevice));
-      await tester.pump();
+    await tester.pumpWidget(host(thisDevice));
+    await tester.pump();
 
-      expect(find.text('Test PC'), findsWidgets);
-    },
-  );
+    expect(find.text('Test PC'), findsWidgets);
+  });
 }

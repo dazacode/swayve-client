@@ -60,8 +60,9 @@ abstract final class Haptics {
 /// The native half of [Haptics] — reachable only on iOS, where Flutter's own
 /// `HapticFeedback` has the gap described on that class.
 abstract final class _HapticsBridge {
-  static const MethodChannel _channel =
-      MethodChannel('dev.seanmusic.music_sync/haptics');
+  static const MethodChannel _channel = MethodChannel(
+    'dev.seanmusic.music_sync/haptics',
+  );
 
   static void notification(String type) {
     unawaited(

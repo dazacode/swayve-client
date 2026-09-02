@@ -71,7 +71,8 @@ String get _modeLabel {
 const String kReleaseRepo = 'dazacode/swayve-client';
 
 /// Where a person is sent to get a newer build.
-Uri releasesPage() => Uri.parse('https://github.com/$kReleaseRepo/releases/latest');
+Uri releasesPage() =>
+    Uri.parse('https://github.com/$kReleaseRepo/releases/latest');
 
 /// Compares two dotted version strings.
 ///

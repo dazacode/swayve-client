@@ -48,27 +48,29 @@ void main() {
 
     final music = Directory(p.join(tempRoot.path, 'music'))..createSync();
     final file = File(p.join(music.path, 'song.mp3'))..writeAsBytesSync(bytes);
-    db.upsertTrack(Track(
-      id: 'track-1',
-      hash: 'hash-1',
-      title: 'A Song',
-      artist: 'An Artist',
-      albumArtist: 'An Artist',
-      album: 'An Album',
-      duration: const Duration(minutes: 3),
-      format: 'mp3',
-      fileSize: bytes.length,
-      sourcePath: file.path,
-      dateAdded: DateTime(2026),
-      lastModified: DateTime(2026),
-      spec: const AudioSpec(
-        codec: AudioCodec.mp3,
-        sampleRate: 44100,
-        bitDepth: 16,
-        bitrate: 320000,
-        channels: 2,
+    db.upsertTrack(
+      Track(
+        id: 'track-1',
+        hash: 'hash-1',
+        title: 'A Song',
+        artist: 'An Artist',
+        albumArtist: 'An Artist',
+        album: 'An Album',
+        duration: const Duration(minutes: 3),
+        format: 'mp3',
+        fileSize: bytes.length,
+        sourcePath: file.path,
+        dateAdded: DateTime(2026),
+        lastModified: DateTime(2026),
+        spec: const AudioSpec(
+          codec: AudioCodec.mp3,
+          sampleRate: 44100,
+          bitDepth: 16,
+          bitrate: 320000,
+          channels: 2,
+        ),
       ),
-    ));
+    );
 
     await desktop.init();
   });
@@ -99,21 +101,23 @@ void main() {
     expect(response.statusCode, 404);
   });
 
-  test('turning it on generates credentials that actually authenticate',
-      () async {
-    desktop.setWebdavEnabled(true);
-    final password = desktop.webdavPassword;
-    expect(password, isNotNull);
+  test(
+    'turning it on generates credentials that actually authenticate',
+    () async {
+      desktop.setWebdavEnabled(true);
+      final password = desktop.webdavPassword;
+      expect(password, isNotNull);
 
-    final request = http.Request('PROPFIND', davUri())
-      ..headers['authorization'] =
-          'Basic ${base64Encode(utf8.encode('${desktop.webdavUsername}:$password'))}'
-      ..headers['depth'] = '1';
-    final response = await http.Response.fromStream(await request.send());
+      final request = http.Request('PROPFIND', davUri())
+        ..headers['authorization'] =
+            'Basic ${base64Encode(utf8.encode('${desktop.webdavUsername}:$password'))}'
+        ..headers['depth'] = '1';
+      final response = await http.Response.fromStream(await request.send());
 
-    expect(response.statusCode, 207);
-    expect(response.body, contains('An Artist'));
-  });
+      expect(response.statusCode, 207);
+      expect(response.body, contains('An Artist'));
+    },
+  );
 
   test('turning it off again answers as if the route never existed', () async {
     desktop.setWebdavEnabled(true);
@@ -123,7 +127,8 @@ void main() {
     final response = await http.get(
       davUri(),
       headers: {
-        'authorization': 'Basic '
+        'authorization':
+            'Basic '
             '${base64Encode(utf8.encode('${desktop.webdavUsername}:$password'))}',
       },
     );

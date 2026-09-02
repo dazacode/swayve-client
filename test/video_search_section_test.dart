@@ -76,7 +76,8 @@ void main() {
     expect(
       results.total,
       greaterThanOrEqualTo(3),
-      reason: 'Both halves count. A result set that reported only its songs '
+      reason:
+          'Both halves count. A result set that reported only its songs '
           'would draw "NO MATCHES" over a screen with two matches on it.',
     );
   });
@@ -89,7 +90,8 @@ void main() {
     expect(
       results.isEmpty,
       isFalse,
-      reason: 'This is the case the whole feature exists for: a song that is '
+      reason:
+          'This is the case the whole feature exists for: a song that is '
           'on the service and not in its catalogue. Reporting it as nothing '
           'found would be the app saying a song somebody can hear right now '
           'does not exist.',
@@ -102,12 +104,21 @@ void main() {
       // the uploads that come back mostly carry those words with other words
       // between them — which is what an upload title looks like.
       db.upsertTracks([
-        song('u1', title: '[free] nine vicious type beat - rick n morty',
-            isVideo: true),
-        song('u2', title: '(free) nine vicious sample type beat - "only u"',
-            isVideo: true),
-        song('u3', title: '[free] nine vicious + patrick + emotions type beat',
-            isVideo: true),
+        song(
+          'u1',
+          title: '[free] nine vicious type beat - rick n morty',
+          isVideo: true,
+        ),
+        song(
+          'u2',
+          title: '(free) nine vicious sample type beat - "only u"',
+          isVideo: true,
+        ),
+        song(
+          'u3',
+          title: '[free] nine vicious + patrick + emotions type beat',
+          isVideo: true,
+        ),
       ]);
       library.reload();
     });
@@ -118,7 +129,8 @@ void main() {
       expect(
         results.videos.map((Track t) => t.id),
         containsAll(<String>['u1', 'u2', 'u3']),
-        reason: 'Asking for the four words as one unbroken string matched only '
+        reason:
+            'Asking for the four words as one unbroken string matched only '
             'the one upload that happens to carry them that way. The service '
             'had already judged all three to be answers to this query, and the '
             'app re-judged them with a stricter rule and threw two away — so '
@@ -132,7 +144,8 @@ void main() {
       expect(
         results.videos,
         isEmpty,
-        reason: 'Every word has to appear somewhere. Matching on any one of '
+        reason:
+            'Every word has to appear somewhere. Matching on any one of '
             'them would make each extra word widen the search, which is the '
             'opposite of what typing another word means.',
       );
@@ -144,14 +157,17 @@ void main() {
       expect(
         results.tracks.map((Track t) => t.id),
         ['s1'],
-        reason: 'One word is the title and the other is the artist, and no '
+        reason:
+            'One word is the title and the other is the artist, and no '
             'single field has ever contained both. "Kanye graduation" is the '
             'same shape and is a perfectly ordinary thing to type.',
       );
     });
 
     test('one word behaves exactly as it always did', () {
-      expect(library.search('nightdrive').tracks.map((Track t) => t.id), ['s1']);
+      expect(library.search('nightdrive').tracks.map((Track t) => t.id), [
+        's1',
+      ]);
       expect(library.search('unreleased').videos.single.id, 'v1');
     });
   });
@@ -172,7 +188,8 @@ void main() {
     expect(
       results.tracks,
       hasLength(90),
-      reason: 'The ceiling was defended as the number a phone screen can show '
+      reason:
+          'The ceiling was defended as the number a phone screen can show '
           'before somebody stops reading, which describes a page and was '
           'applied as a limit. The rows are built lazily by the sliver, so it '
           'never saved the work it was defending against — all it did was '
@@ -182,7 +199,8 @@ void main() {
     expect(
       results.albums.length,
       greaterThan(24),
-      reason: 'The album ceiling went with the others, and for the same '
+      reason:
+          'The album ceiling went with the others, and for the same '
           'reason.',
     );
   });
@@ -205,7 +223,8 @@ void main() {
       expect(
         results.albums,
         isEmpty,
-        reason: 'A search result offering to open "the album" of a video '
+        reason:
+            'A search result offering to open "the album" of a video '
             'that named no release is a tap that lands on the exact song '
             'already sitting in the results above it.',
       );
@@ -236,7 +255,8 @@ void main() {
           ['pv1'],
           ['pv2'],
         ]),
-        reason: 'Neither upload named a release, so grouping them by artist '
+        reason:
+            'Neither upload named a release, so grouping them by artist '
             'alone would fold two unrelated uploads into one album, and '
             'opening either would open both.',
       );

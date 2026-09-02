@@ -19,7 +19,9 @@ void main() {
 
     test('allows https', () {
       expect(
-        isAllowedWebviewScheme(Uri.parse('https://oauth.ibroadcast.com/authorize')),
+        isAllowedWebviewScheme(
+          Uri.parse('https://oauth.ibroadcast.com/authorize'),
+        ),
         isTrue,
       );
     });

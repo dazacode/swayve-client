@@ -54,15 +54,15 @@ class LikeButton extends StatelessWidget {
     double? target,
     Key? key,
   }) : this(
-          state: liked ? LikeState.all : LikeState.none,
-          onPressed: onPressed,
-          semanticLabel: semanticLabel,
-          color: color,
-          dimColor: dimColor,
-          iconSize: iconSize,
-          target: target,
-          key: key,
-        );
+         state: liked ? LikeState.all : LikeState.none,
+         onPressed: onPressed,
+         semanticLabel: semanticLabel,
+         color: color,
+         dimColor: dimColor,
+         iconSize: iconSize,
+         target: target,
+         key: key,
+       );
 
   final LikeState state;
   final VoidCallback onPressed;
@@ -147,34 +147,32 @@ class LikeButton extends StatelessWidget {
   }
 
   Widget _glyph(Color on, Color off) => switch (state) {
-        LikeState.none =>
-          Icon(Icons.favorite_border_rounded, size: iconSize, color: off),
-        LikeState.all =>
-          Icon(Icons.favorite_rounded, size: iconSize, color: on),
-        // The outline, with the filled heart clipped to its left half laid over
-        // it. Both glyphs are the same silhouette in this icon set, so the two
-        // register exactly and the result is one heart half filled in — which
-        // is a shape anybody can read as "part of this", and is the only way to
-        // say it without inventing a colour for it.
-        LikeState.some => SizedBox(
-            width: iconSize,
-            height: iconSize,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Icon(Icons.favorite_border_rounded, size: iconSize, color: on),
-                ClipRect(
-                  clipper: const _LeftHalf(),
-                  child: Icon(
-                    Icons.favorite_rounded,
-                    size: iconSize,
-                    color: on,
-                  ),
-                ),
-              ],
-            ),
+    LikeState.none => Icon(
+      Icons.favorite_border_rounded,
+      size: iconSize,
+      color: off,
+    ),
+    LikeState.all => Icon(Icons.favorite_rounded, size: iconSize, color: on),
+    // The outline, with the filled heart clipped to its left half laid over
+    // it. Both glyphs are the same silhouette in this icon set, so the two
+    // register exactly and the result is one heart half filled in — which
+    // is a shape anybody can read as "part of this", and is the only way to
+    // say it without inventing a colour for it.
+    LikeState.some => SizedBox(
+      width: iconSize,
+      height: iconSize,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Icon(Icons.favorite_border_rounded, size: iconSize, color: on),
+          ClipRect(
+            clipper: const _LeftHalf(),
+            child: Icon(Icons.favorite_rounded, size: iconSize, color: on),
           ),
-      };
+        ],
+      ),
+    ),
+  };
 }
 
 class _LeftHalf extends CustomClipper<Rect> {

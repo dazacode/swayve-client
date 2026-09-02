@@ -63,7 +63,11 @@ class _AlbumEditorScreenState extends State<AlbumEditorScreen> {
     _albumArtist.dispose();
     _year.dispose();
     _genre.dispose();
-    for (final c in [..._titles.values, ..._artists.values, ..._numbers.values]) {
+    for (final c in [
+      ..._titles.values,
+      ..._artists.values,
+      ..._numbers.values,
+    ]) {
       c.dispose();
     }
     super.dispose();
@@ -75,7 +79,11 @@ class _AlbumEditorScreenState extends State<AlbumEditorScreen> {
     // Reloaded after a save or a lookup, so the previous set has to go — a
     // controller left behind keeps its listeners and its text alive for as
     // long as the screen is open.
-    for (final c in [..._titles.values, ..._artists.values, ..._numbers.values]) {
+    for (final c in [
+      ..._titles.values,
+      ..._artists.values,
+      ..._numbers.values,
+    ]) {
       c.dispose();
     }
     _titles.clear();
@@ -91,8 +99,9 @@ class _AlbumEditorScreenState extends State<AlbumEditorScreen> {
     for (final track in album.tracks) {
       _titles[track.id] = TextEditingController(text: track.title);
       _artists[track.id] = TextEditingController(text: track.artist);
-      _numbers[track.id] =
-          TextEditingController(text: track.trackNumber?.toString() ?? '');
+      _numbers[track.id] = TextEditingController(
+        text: track.trackNumber?.toString() ?? '',
+      );
     }
     _loaded = true;
   }
@@ -118,7 +127,9 @@ class _AlbumEditorScreenState extends State<AlbumEditorScreen> {
 
     final gutter = Layout.gutter(Layout.of(context));
     final sorted = [...album.tracks]..sort(compareTracksInAlbum);
-    final edited = album.tracks.where((t) => metadata.editFor(t) != null).length;
+    final edited = album.tracks
+        .where((t) => metadata.editFor(t) != null)
+        .length;
 
     return _EditorShell(
       title: 'Edit details',
@@ -234,7 +245,8 @@ class _AlbumEditorScreenState extends State<AlbumEditorScreen> {
     final confirmed = await showAdaptiveConfirm(
       context,
       title: 'Use the files\' own tags?',
-      message: 'Every correction on this album is discarded and the details go '
+      message:
+          'Every correction on this album is discarded and the details go '
           'back to whatever the files say. Your music is not touched.',
       confirmLabel: 'Revert',
       isDestructive: true,
@@ -256,7 +268,8 @@ class _AlbumEditorScreenState extends State<AlbumEditorScreen> {
       final agreed = await showAdaptiveConfirm(
         context,
         title: 'Look this album up online?',
-        message: 'This sends the album and artist name to MusicBrainz, the '
+        message:
+            'This sends the album and artist name to MusicBrainz, the '
             'open music encyclopaedia — nothing else, and nothing about you. '
             'It stays off until you turn it on, and you can turn it back off '
             'in Settings.',
@@ -301,12 +314,13 @@ class _AlbumEditorScreenState extends State<AlbumEditorScreen> {
     final confirmed = await showAdaptiveConfirm(
       context,
       title: 'Use "${match.title}"?',
-      message: '${aligned.summary}\n\n'
+      message:
+          '${aligned.summary}\n\n'
           '${aligned.isTrustworthy ? 'The album name, artist, year and cover '
-              'come from this release, and each song takes the title of the '
-              'one it was matched to.' : 'The album name, artist, year and '
-              'cover will be updated, but no song will be renamed — nothing '
-              'here lines up well enough to write over what you have.'}\n\n'
+                    'come from this release, and each song takes the title of the '
+                    'one it was matched to.' : 'The album name, artist, year and '
+                    'cover will be updated, but no song will be renamed — nothing '
+                    'here lines up well enough to write over what you have.'}\n\n'
           'Nothing is written to your files, and you can revert it.',
       confirmLabel: aligned.isTrustworthy ? 'Apply' : 'Update album details',
     );
@@ -408,8 +422,9 @@ class _EditorShell extends StatelessWidget {
                         if (subtitle != null)
                           Text(
                             subtitle!,
-                            style: AppType.metadata
-                                .copyWith(color: context.music.textSecondary),
+                            style: AppType.metadata.copyWith(
+                              color: context.music.textSecondary,
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -627,16 +642,16 @@ class _AlbumFields extends StatelessWidget {
         Text(
           editedCount == 0
               ? 'Showing what the files themselves say. '
-                  '${pluralize(trackCount, 'song')} on this album.'
+                    '${pluralize(trackCount, 'song')} on this album.'
               : editedCount == trackCount
-                  ? 'All ${pluralize(trackCount, 'song')} here '
-                      '${trackCount == 1 ? 'is' : 'are'} showing a '
-                      'correction rather than ${trackCount == 1 ? 'its' : 'their'} '
-                      'own tags.'
-                  : '$editedCount of ${pluralize(trackCount, 'song')} here '
-                      '${editedCount == 1 ? 'is' : 'are'} showing a '
-                      'correction rather than '
-                      '${editedCount == 1 ? 'its' : 'their'} own tags.',
+              ? 'All ${pluralize(trackCount, 'song')} here '
+                    '${trackCount == 1 ? 'is' : 'are'} showing a '
+                    'correction rather than ${trackCount == 1 ? 'its' : 'their'} '
+                    'own tags.'
+              : '$editedCount of ${pluralize(trackCount, 'song')} here '
+                    '${editedCount == 1 ? 'is' : 'are'} showing a '
+                    'correction rather than '
+                    '${editedCount == 1 ? 'its' : 'their'} own tags.',
           style: AppType.metadata.copyWith(color: music.textSecondary),
         ),
         if (onRevert != null) ...[
@@ -729,7 +744,8 @@ class _LookupSection extends StatelessWidget {
             height: 240,
             child: EmptyState(
               headline: 'NO\nMATCHES.',
-              message: 'The album or artist name here may be too far off to '
+              message:
+                  'The album or artist name here may be too far off to '
                   'search with. Correct them above and try again.',
               tone: EmptyTone.warning,
             ),
@@ -787,7 +803,11 @@ class _MatchRow extends StatelessWidget {
       if (match.title != album.name)
         _ChangeLine(label: 'Album', from: album.name, to: match.title),
       if (match.artist != album.artist)
-        _ChangeLine(label: 'Album artist', from: album.artist, to: match.artist),
+        _ChangeLine(
+          label: 'Album artist',
+          from: album.artist,
+          to: match.artist,
+        ),
       if (match.year != null && '${match.year}' != (currentYear ?? ''))
         _ChangeLine(
           label: 'Year',
@@ -844,8 +864,9 @@ class _MatchRow extends StatelessWidget {
                     const SizedBox(height: AppSpace.xxs),
                     Text(
                       '${match.artist} · ${match.subtitle}',
-                      style: AppType.metadata
-                          .copyWith(color: context.music.textSecondary),
+                      style: AppType.metadata.copyWith(
+                        color: context.music.textSecondary,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -854,8 +875,9 @@ class _MatchRow extends StatelessWidget {
                       Text(
                         'These details already match. Applying it would still '
                         'renumber and retitle the songs from this release.',
-                        style: AppType.metadata
-                            .copyWith(color: context.music.textSecondary),
+                        style: AppType.metadata.copyWith(
+                          color: context.music.textSecondary,
+                        ),
                       )
                     else
                       ...changes,
@@ -863,10 +885,7 @@ class _MatchRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: AppSpace.md),
-              TextButton(
-                onPressed: onApply,
-                child: const Text('Use this'),
-              ),
+              TextButton(onPressed: onApply, child: const Text('Use this')),
             ],
           ),
         ),
@@ -901,8 +920,9 @@ class _ChangeLine extends StatelessWidget {
     // The proposed half is the loud one, so it is stated at primary rather than
     // left to inherit: `AppType.body` inherits primary already, and spelling
     // the mono variant out keeps the two branches saying the same thing.
-    final proposed =
-        mono ? AppType.mono.copyWith(color: music.textPrimary) : AppType.body;
+    final proposed = mono
+        ? AppType.mono.copyWith(color: music.textPrimary)
+        : AppType.body;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpace.xxs),
@@ -1039,8 +1059,7 @@ class _TrackRow extends StatelessWidget {
                 width: _lengthWidth,
                 child: Text(
                   formatDuration(track.duration),
-                  style: AppType.monoSmall
-                      .copyWith(color: music.textSecondary),
+                  style: AppType.monoSmall.copyWith(color: music.textSecondary),
                 ),
               ),
               const SizedBox(width: AppSpace.sm),
@@ -1049,8 +1068,9 @@ class _TrackRow extends StatelessWidget {
                 child: source == null
                     ? Text(
                         'FROM FILE',
-                        style: AppType.utility
-                            .copyWith(color: music.textDisabled),
+                        style: AppType.utility.copyWith(
+                          color: music.textDisabled,
+                        ),
                       )
                     : StatusLabel(
                         EditSource.label(

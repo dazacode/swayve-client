@@ -376,30 +376,32 @@ class SessionCaptureController implements SwayveSessionCaptureController {
           // the line above because it is a JavaScript round trip, not a
           // fact the navigation delegate already has in hand.
           unawaited(
-            webController.runJavaScriptReturningResult('document.title').then(
-              (title) {
-                Log.debug(
-                  LogSubsystem.plugin,
-                  'session_capture: page title',
-                  data: {
-                    'elapsedMs': stopwatch.elapsedMilliseconds,
-                    'url': url,
-                    'title': title,
+            webController
+                .runJavaScriptReturningResult('document.title')
+                .then(
+                  (title) {
+                    Log.debug(
+                      LogSubsystem.plugin,
+                      'session_capture: page title',
+                      data: {
+                        'elapsedMs': stopwatch.elapsedMilliseconds,
+                        'url': url,
+                        'title': title,
+                      },
+                    );
                   },
-                );
-              },
-              onError: (Object error) {
-                Log.debug(
-                  LogSubsystem.plugin,
-                  'session_capture: page title probe failed',
-                  data: {
-                    'elapsedMs': stopwatch.elapsedMilliseconds,
-                    'url': url,
-                    'errorType': error.runtimeType.toString(),
+                  onError: (Object error) {
+                    Log.debug(
+                      LogSubsystem.plugin,
+                      'session_capture: page title probe failed',
+                      data: {
+                        'elapsedMs': stopwatch.elapsedMilliseconds,
+                        'url': url,
+                        'errorType': error.runtimeType.toString(),
+                      },
+                    );
                   },
-                );
-              },
-            ),
+                ),
           );
           if (resultCompleter.isCompleted || !matched) return;
           unawaited(_finishCapture(webController, target, resultCompleter));
@@ -656,7 +658,10 @@ class SessionCaptureController implements SwayveSessionCaptureController {
         Log.info(
           LogSubsystem.plugin,
           'session_capture: found a shell navigator',
-          data: {'attempts': attempts, 'elapsedMs': stopwatch.elapsedMilliseconds},
+          data: {
+            'attempts': attempts,
+            'elapsedMs': stopwatch.elapsedMilliseconds,
+          },
         );
         return navigator;
       }

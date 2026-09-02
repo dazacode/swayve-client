@@ -36,8 +36,8 @@ class EvictionPlan {
   });
 
   const EvictionPlan.nothing(this.usedBefore, this.budget)
-      : tracks = const [],
-        bytes = 0;
+    : tracks = const [],
+      bytes = 0;
 
   /// In the order they would be removed: least recently played first.
   final List<Track> tracks;
@@ -58,9 +58,9 @@ class StorageManager {
     required AppDatabase database,
     required LibraryStore library,
     required AppPaths paths,
-  })  : _db = database,
-        _library = library,
-        _paths = paths;
+  }) : _db = database,
+       _library = library,
+       _paths = paths;
 
   final AppDatabase _db;
   final LibraryStore _library;
@@ -86,9 +86,9 @@ class StorageManager {
   }
 
   set budget(StorageBudget value) => _db.setIntSetting(
-        SettingKeys.storageBudgetBytes,
-        value == null || value <= 0 ? 0 : value,
-      );
+    SettingKeys.storageBudgetBytes,
+    value == null || value <= 0 ? 0 : value,
+  );
 
   /// Whether a sync may remove old downloads to make room for new ones.
   ///
@@ -128,7 +128,10 @@ class StorageManager {
   /// [incomingBytes] is space about to be needed by a sync that hasn't run
   /// yet, so a plan can be made before the download rather than after the
   /// phone is already full.
-  EvictionPlan planEviction({int incomingBytes = 0, Set<String> keep = const {}}) {
+  EvictionPlan planEviction({
+    int incomingBytes = 0,
+    Set<String> keep = const {},
+  }) {
     final cap = budget;
     final used = usedBytes;
     if (cap == null) return EvictionPlan.nothing(used, null);
@@ -255,9 +258,7 @@ class StorageManager {
     // deletes files, so it must reason about the table rather than about the
     // phone's hidden-tracks filter — a set built from what is on screen would
     // be a delete pass driven by a display setting.
-    final known = <String>{
-      for (final track in _library.allTracks) track.id,
-    };
+    final known = <String>{for (final track in _library.allTracks) track.id};
 
     var freed = 0;
     try {

@@ -44,7 +44,8 @@ void main() {
             expect(
               ratio,
               greaterThanOrEqualTo(7),
-              reason: '$slot on the $name $where measures '
+              reason:
+                  '$slot on the $name $where measures '
                   '${ratio.toStringAsFixed(2)}:1',
             );
           }
@@ -66,7 +67,8 @@ void main() {
           expect(
             ratio,
             greaterThanOrEqualTo(4.5),
-            reason: 'textDisabled on the $name $where measures '
+            reason:
+                'textDisabled on the $name $where measures '
                 '${ratio.toStringAsFixed(2)}:1',
           );
         }
@@ -99,7 +101,8 @@ void main() {
             expect(
               ratio,
               greaterThanOrEqualTo(3),
-              reason: '$slot on the $name $where measures '
+              reason:
+                  '$slot on the $name $where measures '
                   '${ratio.toStringAsFixed(2)}:1',
             );
           }
@@ -121,7 +124,8 @@ void main() {
           expect(
             ratio,
             greaterThanOrEqualTo(7),
-            reason: '$slot on the $name canvas measures '
+            reason:
+                '$slot on the $name canvas measures '
                 '${ratio.toStringAsFixed(2)}:1',
           );
         }
@@ -131,12 +135,15 @@ void main() {
         // 1.51:1 and 1.56:1 on the plain grounds. A blank in the grid is
         // supposed to read as a deliberate blank rather than as a hole, and
         // the initials inside it are what say so.
-        final ratio =
-            contrastRatio(hc.artworkPlaceholderMark, hc.artworkPlaceholder);
+        final ratio = contrastRatio(
+          hc.artworkPlaceholderMark,
+          hc.artworkPlaceholder,
+        );
         expect(
           ratio,
           greaterThanOrEqualTo(3),
-          reason: 'the placeholder mark on the $name ground measures '
+          reason:
+              'the placeholder mark on the $name ground measures '
               '${ratio.toStringAsFixed(2)}:1',
         );
       });
@@ -186,14 +193,19 @@ void main() {
         // question "which colours must this survive" has no shorter answer.
         for (var hue = 0; hue < 360; hue += 5) {
           for (final saturation in const [0.2, 0.5, 0.85, 1.0]) {
-            final seed =
-                HSLColor.fromAHSL(1, hue.toDouble(), saturation, 0.5).toColor();
+            final seed = HSLColor.fromAHSL(
+              1,
+              hue.toDouble(),
+              saturation,
+              0.5,
+            ).toColor();
             final accent = AccentPalette.from(seed, ground: hc);
             final ratio = contrastRatio(accent.base, hc.canvas);
             expect(
               ratio,
               greaterThanOrEqualTo(7),
-              reason: 'accent ${accent.base} from $seed measures '
+              reason:
+                  'accent ${accent.base} from $seed measures '
                   '${ratio.toStringAsFixed(2)}:1 on the reinforced $name canvas',
             );
           }
@@ -207,8 +219,9 @@ void main() {
         // stopped following the music.
         for (var hue = 0; hue < 360; hue += 5) {
           final source = HSLColor.fromAHSL(1, hue.toDouble(), 0.85, 0.5);
-          final result =
-              HSLColor.fromColor(AccentPalette.from(source.toColor(), ground: hc).base);
+          final result = HSLColor.fromColor(
+            AccentPalette.from(source.toColor(), ground: hc).base,
+          );
           final delta = (source.hue - result.hue).abs() % 360;
           expect(
             delta > 180 ? 360 - delta : delta,
@@ -274,10 +287,12 @@ void main() {
               data: MediaQuery.of(context).copyWith(highContrast: highContrast),
               child: ReinforcedGround(
                 seed: seed,
-                child: Builder(builder: (context) {
-                  captured = context;
-                  return const SizedBox();
-                }),
+                child: Builder(
+                  builder: (context) {
+                    captured = context;
+                    return const SizedBox();
+                  },
+                ),
               ),
             ),
           ),
@@ -290,8 +305,9 @@ void main() {
       return captured;
     }
 
-    testWidgets('a system asking for high contrast gets the reinforced dark',
-        (tester) async {
+    testWidgets('a system asking for high contrast gets the reinforced dark', (
+      tester,
+    ) async {
       final context = await pump(
         tester,
         theme: AppTheme.dark(),
@@ -319,8 +335,9 @@ void main() {
       );
     });
 
-    testWidgets('and the reinforced light when the lights are on',
-        (tester) async {
+    testWidgets('and the reinforced light when the lights are on', (
+      tester,
+    ) async {
       // Brightness is read from the theme above rather than from an argument,
       // which is what keeps this honest under `ThemeMode.system`. A version
       // that assumed dark would put a near-black page in front of somebody
@@ -332,13 +349,16 @@ void main() {
       );
 
       expect(context.music.canvas, GroundPalette.lightHighContrast.canvas);
-      expect(context.music.textPrimary,
-          GroundPalette.lightHighContrast.textPrimary);
+      expect(
+        context.music.textPrimary,
+        GroundPalette.lightHighContrast.textPrimary,
+      );
       expect(Theme.of(context).brightness, Brightness.light);
     });
 
-    testWidgets('and nothing at all when the system has not asked',
-        (tester) async {
+    testWidgets('and nothing at all when the system has not asked', (
+      tester,
+    ) async {
       // The other half, and the one that matters more: this widget sits above
       // every screen in the product, so a version that reinforced
       // unconditionally would ship high contrast to everybody.
@@ -373,7 +393,10 @@ void main() {
       final accent = context.music.accent;
       expect(
         accent,
-        AccentPalette.from(crimson, ground: GroundPalette.darkHighContrast).base,
+        AccentPalette.from(
+          crimson,
+          ground: GroundPalette.darkHighContrast,
+        ).base,
       );
       expect(
         accent,
@@ -385,8 +408,9 @@ void main() {
       );
     });
 
-    testWidgets('nothing playing is still the brand, walked further',
-        (tester) async {
+    testWidgets('nothing playing is still the brand, walked further', (
+      tester,
+    ) async {
       final context = await pump(
         tester,
         theme: AppTheme.dark(),
@@ -430,10 +454,12 @@ void main() {
                 // seed — a real field, and the same one both times, which is
                 // what makes the two runs comparable.
                 seed: seed,
-                child: Builder(builder: (context) {
-                  resolved = PosterSurface.maybeOf(context)!;
-                  return const SizedBox();
-                }),
+                child: Builder(
+                  builder: (context) {
+                    resolved = PosterSurface.maybeOf(context)!;
+                    return const SizedBox();
+                  },
+                ),
               ),
             ),
           ),
@@ -443,8 +469,9 @@ void main() {
       return resolved;
     }
 
-    testWidgets('a record page reaches 7:1 when the system asks',
-        (tester) async {
+    testWidgets('a record page reaches 7:1 when the system asks', (
+      tester,
+    ) async {
       // This is the gap the poster shipped with. `AccentPalette` has moved its
       // floor from 4.6 to 7 for as long as the light ground has existed, and
       // `PosterPalette` held one constant — so the album page, the artist page
@@ -460,8 +487,9 @@ void main() {
       );
     });
 
-    testWidgets('and stays at the ordinary floor when it does not',
-        (tester) async {
+    testWidgets('and stays at the ordinary floor when it does not', (
+      tester,
+    ) async {
       final poster = await pumpPoster(tester, highContrast: false);
 
       expect(poster.highContrast, isFalse);
@@ -488,8 +516,11 @@ void main() {
       var moved = 0;
       for (final seed in seeds) {
         final plain = await pumpPoster(tester, highContrast: false, seed: seed);
-        final reinforced =
-            await pumpPoster(tester, highContrast: true, seed: seed);
+        final reinforced = await pumpPoster(
+          tester,
+          highContrast: true,
+          seed: seed,
+        );
         // Whatever else is true, the reinforced one must clear the high floor.
         expect(
           contrastRatio(reinforced.ink, reinforced.field),
@@ -499,9 +530,13 @@ void main() {
         if (reinforced.field != plain.field) moved++;
       }
 
-      expect(moved, greaterThan(0),
-          reason: 'the flag reaches the palette but changes no colour, which '
-              'is what a build that threaded it nowhere would also do');
+      expect(
+        moved,
+        greaterThan(0),
+        reason:
+            'the flag reaches the palette but changes no colour, which '
+            'is what a build that threaded it nowhere would also do',
+      );
     });
   });
 }

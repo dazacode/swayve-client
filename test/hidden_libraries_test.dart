@@ -46,12 +46,12 @@ void main() {
     tearDown(() => db.dispose());
 
     PairedDevice pc({bool hidden = false}) => PairedDevice(
-          id: 'alex',
-          name: "Alex's Library",
-          token: 'token',
-          pairedAt: DateTime(2026),
-          hidden: hidden,
-        );
+      id: 'alex',
+      name: "Alex's Library",
+      token: 'token',
+      pairedAt: DateTime(2026),
+      hidden: hidden,
+    );
 
     test('a library arrives visible', () {
       db.upsertDevice(pc());
@@ -111,10 +111,12 @@ void main() {
         song('mine', title: 'Held Here', localPath: '/phone/a.flac'),
         song('alex-1', title: 'On Alex One', origin: 'alex'),
         song('alex-2', title: 'On Alex Two', origin: 'alex'),
-        song('alex-kept',
-            title: 'Downloaded From Alex',
-            origin: 'alex',
-            localPath: '/phone/b.flac'),
+        song(
+          'alex-kept',
+          title: 'Downloaded From Alex',
+          origin: 'alex',
+          localPath: '/phone/b.flac',
+        ),
         song('sean-1', title: 'On Sean', origin: 'sean'),
       ]);
       library = LibraryStore(db)..reload();
@@ -143,18 +145,26 @@ void main() {
       expect(library.hiddenCount, 1, reason: 'only Sean is out of reach');
     });
 
-    test('survives the switch that lists music from libraries that are away',
-        () {
-      // The switch answers a question about availability. It has no business
-      // overruling somebody who said they did not want a whole library in
-      // their lists.
-      apply(hidden: {'alex'}, reachable: {'alex'}, showAway: true);
+    test(
+      'survives the switch that lists music from libraries that are away',
+      () {
+        // The switch answers a question about availability. It has no business
+        // overruling somebody who said they did not want a whole library in
+        // their lists.
+        apply(hidden: {'alex'}, reachable: {'alex'}, showAway: true);
 
-      expect(titles(), contains('On Sean'),
-          reason: 'the away switch is on, so unreachable songs are listed');
-      expect(titles(), isNot(contains('On Alex One')),
-          reason: 'hiding is a choice, and that switch is about something else');
-    });
+        expect(
+          titles(),
+          contains('On Sean'),
+          reason: 'the away switch is on, so unreachable songs are listed',
+        );
+        expect(
+          titles(),
+          isNot(contains('On Alex One')),
+          reason: 'hiding is a choice, and that switch is about something else',
+        );
+      },
+    );
 
     test('un-hiding puts everything straight back', () {
       apply(hidden: {'alex'}, reachable: {'alex', 'sean'});
@@ -176,10 +186,12 @@ void main() {
       db = AppDatabase.openInMemory();
       db.upsertTracks([
         song('alex-liked', title: 'Liked From Alex', origin: 'alex'),
-        song('alex-kept',
-            title: 'Downloaded From Alex',
-            origin: 'alex',
-            localPath: '/phone/b.flac'),
+        song(
+          'alex-kept',
+          title: 'Downloaded From Alex',
+          origin: 'alex',
+          localPath: '/phone/b.flac',
+        ),
         song('alex-plain', title: 'Just Listed', origin: 'alex'),
       ]);
       db.setLiked('hash-alex-liked', true, at: DateTime(2026));
@@ -197,20 +209,14 @@ void main() {
       // browse; it does not reach into what you kept.
       expect(library.likedCount, 1);
       expect(library.likedTracks.single.title, 'Liked From Alex');
-      expect(
-        library.tracks.map((t) => t.title),
-        contains('Liked From Alex'),
-      );
+      expect(library.tracks.map((t) => t.title), contains('Liked From Alex'));
     });
 
     test('a song on this phone is still on this phone', () {
       // The product's one unconditional promise. A file that is here plays
       // with everything switched off, and no browsing preference changes that.
       expect(library.downloadedCount, 1);
-      expect(
-        library.downloadedTracks.single.title,
-        'Downloaded From Alex',
-      );
+      expect(library.downloadedTracks.single.title, 'Downloaded From Alex');
     });
 
     test('the library itself is untouched', () {
@@ -244,8 +250,11 @@ void main() {
       expect(track.syncState, SyncState.remote);
       expect(track.localPath, isNull);
       expect(track.isPlayableOffline, isFalse);
-      expect(track.originDeviceId, 'alex',
-          reason: 'it still belongs to the library it came from');
+      expect(
+        track.originDeviceId,
+        'alex',
+        reason: 'it still belongs to the library it came from',
+      );
       expect(library.allTracks.length, 1, reason: 'the row survives');
       expect(library.downloadedCount, 0);
     });

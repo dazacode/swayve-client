@@ -125,13 +125,13 @@ class PairingPayload {
   final String code;
 
   String encode() => jsonEncode({
-        'v': version,
-        'id': deviceId,
-        'n': deviceName,
-        'h': host,
-        'p': port,
-        'c': code,
-      });
+    'v': version,
+    'id': deviceId,
+    'n': deviceName,
+    'h': host,
+    'p': port,
+    'c': code,
+  });
 
   /// Parses a scanned QR payload. Returns null when the code isn't ours.
   static PairingPayload? tryDecode(String raw) {
@@ -184,27 +184,27 @@ class ServerStatus {
   final int? port;
 
   Map<String, Object?> toJson() => {
-        'deviceId': deviceId,
-        'deviceName': deviceName,
-        'libraryVersion': libraryVersion,
-        'trackCount': trackCount,
-        'protocol': protocolVersion,
-        'minProtocol': minClientProtocol,
-        if (appVersion.isNotEmpty) 'appVersion': appVersion,
-        if (host != null) 'host': host,
-        if (port != null) 'port': port,
-      };
+    'deviceId': deviceId,
+    'deviceName': deviceName,
+    'libraryVersion': libraryVersion,
+    'trackCount': trackCount,
+    'protocol': protocolVersion,
+    'minProtocol': minClientProtocol,
+    if (appVersion.isNotEmpty) 'appVersion': appVersion,
+    if (host != null) 'host': host,
+    if (port != null) 'port': port,
+  };
 
   static ServerStatus fromJson(Map<String, Object?> json) => ServerStatus(
-        deviceId: (json['deviceId'] as String?) ?? '',
-        deviceName: (json['deviceName'] as String?) ?? 'Computer',
-        libraryVersion: (json['libraryVersion'] as num?)?.toInt() ?? 0,
-        trackCount: (json['trackCount'] as num?)?.toInt() ?? 0,
-        protocolVersion: (json['protocol'] as num?)?.toInt() ?? 1,
-        // A build old enough not to publish this served everyone, so 1.
-        minClientProtocol: (json['minProtocol'] as num?)?.toInt() ?? 1,
-        appVersion: (json['appVersion'] as String?) ?? '',
-        host: json['host'] as String?,
-        port: (json['port'] as num?)?.toInt(),
-      );
+    deviceId: (json['deviceId'] as String?) ?? '',
+    deviceName: (json['deviceName'] as String?) ?? 'Computer',
+    libraryVersion: (json['libraryVersion'] as num?)?.toInt() ?? 0,
+    trackCount: (json['trackCount'] as num?)?.toInt() ?? 0,
+    protocolVersion: (json['protocol'] as num?)?.toInt() ?? 1,
+    // A build old enough not to publish this served everyone, so 1.
+    minClientProtocol: (json['minProtocol'] as num?)?.toInt() ?? 1,
+    appVersion: (json['appVersion'] as String?) ?? '',
+    host: json['host'] as String?,
+    port: (json['port'] as num?)?.toInt(),
+  );
 }

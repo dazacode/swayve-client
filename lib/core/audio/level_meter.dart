@@ -71,13 +71,13 @@ Biquad _designBandPass({
 /// The whole bank, designed for one sample rate — rebuilt whenever the output
 /// route changes, exactly like [SoundChain.design].
 List<Biquad> designLevelBands(double sampleRate) => [
-      for (final frequency in kLevelBandFrequencies)
-        _designBandPass(
-          frequency: frequency,
-          q: kLevelBandQ,
-          sampleRate: sampleRate,
-        ),
-    ];
+  for (final frequency in kLevelBandFrequencies)
+    _designBandPass(
+      frequency: frequency,
+      q: kLevelBandQ,
+      sampleRate: sampleRate,
+    ),
+];
 
 /// What crosses the seam so the native side can run the bank.
 ///
@@ -93,17 +93,17 @@ class LevelMeterProgram {
   final List<Biquad> bands;
 
   static LevelMeterProgram design(double sampleRate) => LevelMeterProgram(
-        sampleRate: sampleRate,
-        bands: designLevelBands(sampleRate),
-      );
+    sampleRate: sampleRate,
+    bands: designLevelBands(sampleRate),
+  );
 
   Map<String, Object?> toMap() => {
-        'sampleRate': sampleRate,
-        'bandCount': bands.length,
-        'coefficients': Float64List.fromList([
-          for (final band in bands) ...band.toList(),
-        ]),
-      };
+    'sampleRate': sampleRate,
+    'bandCount': bands.length,
+    'coefficients': Float64List.fromList([
+      for (final band in bands) ...band.toList(),
+    ]),
+  };
 }
 
 /// One reading from the native side: how loud things are right now.

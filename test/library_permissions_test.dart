@@ -86,12 +86,12 @@ void main() {
   });
 
   Uri uri(String path, {Map<String, String>? query}) => Uri(
-        scheme: 'http',
-        host: '127.0.0.1',
-        port: port,
-        path: path,
-        queryParameters: query,
-      );
+    scheme: 'http',
+    host: '127.0.0.1',
+    port: port,
+    path: path,
+    queryParameters: query,
+  );
 
   /// Pairs over the real route and returns the reply.
   ///
@@ -106,11 +106,13 @@ void main() {
     final request = await client.postUrl(uri(ApiRoutes.pair));
     request.headers.contentType = ContentType.json;
     request.headers.set(kProtocolHeader, '$kProtocolVersion');
-    request.write(jsonEncode({
-      'code': session.code,
-      'deviceId': 'phone-1',
-      'deviceName': 'Test Phone',
-    }));
+    request.write(
+      jsonEncode({
+        'code': session.code,
+        'deviceId': 'phone-1',
+        'deviceName': 'Test Phone',
+      }),
+    );
     final response = await request.close();
     final body = await response.transform(utf8.decoder).join();
     expect(response.statusCode, 200);
@@ -151,12 +153,15 @@ void main() {
   }
 
   group('what a computer says when it hands out a token', () {
-    test('states the terms, so silence can keep meaning "everything"', () async {
-      final reply = await pairOverTheWire();
+    test(
+      'states the terms, so silence can keep meaning "everything"',
+      () async {
+        final reply = await pairOverTheWire();
 
-      expect(reply[kGrantKey], isNotNull);
-      expect(LibraryGrant.fromJson(reply[kGrantKey]), LibraryGrant.full);
-    });
+        expect(reply[kGrantKey], isNotNull);
+        expect(LibraryGrant.fromJson(reply[kGrantKey]), LibraryGrant.full);
+      },
+    );
 
     test('a phone reading no grant at all still gets everything', () {
       // The compatibility promise in one line: a computer too old to send this
@@ -174,10 +179,7 @@ void main() {
     test('still streams', () async {
       // The whole point of lending. A refusal here would make "allow
       // streaming, refuse downloading" indistinguishable from no access.
-      final response = await get(
-        ApiRoutes.trackAudio('song-1'),
-        token: token,
-      );
+      final response = await get(ApiRoutes.trackAudio('song-1'), token: token);
 
       expect(response.statusCode, anyOf(200, 206));
     });
@@ -192,29 +194,33 @@ void main() {
       expect(response.statusCode, kForbiddenStatus);
     });
 
-    test('refuses to describe a variant, which only a download asks for',
-        () async {
-      final response = await get(
-        ApiRoutes.trackVariant('song-1'),
-        token: token,
-      );
+    test(
+      'refuses to describe a variant, which only a download asks for',
+      () async {
+        final response = await get(
+          ApiRoutes.trackVariant('song-1'),
+          token: token,
+        );
 
-      expect(response.statusCode, kForbiddenStatus);
-    });
+        expect(response.statusCode, kForbiddenStatus);
+      },
+    );
 
-    test('says no with 403 rather than 401, which means something else',
-        () async {
-      // 401 is what the phone reads as "this pairing is dead", and it responds
-      // by offering to pair again — which cannot help somebody whose library
-      // simply does not lend files. The two have to stay distinguishable.
-      final response = await get(
-        ApiRoutes.trackVariant('song-1'),
-        token: token,
-      );
+    test(
+      'says no with 403 rather than 401, which means something else',
+      () async {
+        // 401 is what the phone reads as "this pairing is dead", and it responds
+        // by offering to pair again — which cannot help somebody whose library
+        // simply does not lend files. The two have to stay distinguishable.
+        final response = await get(
+          ApiRoutes.trackVariant('song-1'),
+          token: token,
+        );
 
-      expect(response.statusCode, isNot(401));
-      expect(response.statusCode, kForbiddenStatus);
-    });
+        expect(response.statusCode, isNot(401));
+        expect(response.statusCode, kForbiddenStatus);
+      },
+    );
 
     test('still serves the library listing', () async {
       final response = await get(ApiRoutes.library, token: token);

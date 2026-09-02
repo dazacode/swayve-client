@@ -87,8 +87,11 @@ void main() {
               type: bandTypeAt(kEqFrequencies.indexOf(frequency)),
             );
             for (final value in biquad.toList()) {
-              expect(value.isFinite, isTrue,
-                  reason: '$frequency Hz, $gain dB at $rate');
+              expect(
+                value.isFinite,
+                isTrue,
+                reason: '$frequency Hz, $gain dB at $rate',
+              );
             }
           }
         }
@@ -201,7 +204,12 @@ void main() {
     });
 
     test('a car system beats the plain Bluetooth classification', () {
-      for (final name in ['CAR MULTIMEDIA', 'Ford SYNC', 'BMW 12345', 'Audi MMI']) {
+      for (final name in [
+        'CAR MULTIMEDIA',
+        'Ford SYNC',
+        'BMW 12345',
+        'Audi MMI',
+      ]) {
         expect(
           classifyOutput(typeHint: 'bluetoothA2dp', name: name),
           OutputKind.car,
@@ -317,8 +325,11 @@ void main() {
     });
 
     test('an unknown extension promises nothing', () {
-      expect(AudioCodec.fromExtension('m4a').isLossless, isFalse,
-          reason: 'm4a could be either codec; never assume the good one');
+      expect(
+        AudioCodec.fromExtension('m4a').isLossless,
+        isFalse,
+        reason: 'm4a could be either codec; never assume the good one',
+      );
       expect(const AudioSpec().tier, QualityTier.unknown);
     });
   });

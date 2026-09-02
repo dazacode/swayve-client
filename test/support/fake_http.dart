@@ -57,9 +57,7 @@ class FakeHttpClient extends http.BaseClient {
     if (thrown != null) throw thrown;
 
     return http.StreamedResponse(
-      Stream<List<int>>.fromIterable(<List<int>>[
-        if (body.isNotEmpty) body,
-      ]),
+      Stream<List<int>>.fromIterable(<List<int>>[if (body.isNotEmpty) body]),
       statusCode,
       contentLength: body.length,
       request: request,

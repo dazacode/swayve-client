@@ -39,11 +39,17 @@ void main() {
       p.joinAll([sandbox.path, ...relative.split('/')]);
 
   /// Writes [count] tiny audio files into [folder], relative to the sandbox.
-  void seed(String folder, int count, {String extension = 'mp3', int bytes = 8}) {
+  void seed(
+    String folder,
+    int count, {
+    String extension = 'mp3',
+    int bytes = 8,
+  }) {
     final directory = Directory(at(folder))..createSync(recursive: true);
     for (var i = 0; i < count; i++) {
-      File(p.join(directory.path, 'track $i.$extension'))
-          .writeAsBytesSync(List<int>.filled(bytes, 7));
+      File(
+        p.join(directory.path, 'track $i.$extension'),
+      ).writeAsBytesSync(List<int>.filled(bytes, 7));
     }
   }
 
@@ -64,29 +70,34 @@ void main() {
     )) {
       events.add(progress);
     }
-    expect(events.last.done, isTrue,
-        reason: 'a sweep must say when it has finished');
+    expect(
+      events.last.done,
+      isTrue,
+      reason: 'a sweep must say when it has finished',
+    );
     return events;
   }
 
-  test('a corridor of single folders rolls up to where the music branches',
-      () async {
-    seed('PC/Media/Music/Radiohead', 6);
-    seed('PC/Media/Music/Aphex Twin', 7);
+  test(
+    'a corridor of single folders rolls up to where the music branches',
+    () async {
+      seed('PC/Media/Music/Radiohead', 6);
+      seed('PC/Media/Music/Aphex Twin', 7);
 
-    final events = await sweep([at('PC')]);
-    final places = events.last.places;
+      final events = await sweep([at('PC')]);
+      final places = events.last.places;
 
-    expect(places, hasLength(1));
-    // Not `PC`, and not one row per artist: the first directory where the
-    // answer stops being obvious.
-    expect(places.single.path, at('PC/Media/Music'));
-    expect(places.single.fileCount, 13);
-    expect(places.single.totalBytes, 13 * 8);
-    expect(places.single.kind, MusicPlaceKind.known);
-    // Biggest first, so the hint names what there is most of.
-    expect(places.single.sampleNames, ['Aphex Twin', 'Radiohead']);
-  });
+      expect(places, hasLength(1));
+      // Not `PC`, and not one row per artist: the first directory where the
+      // answer stops being obvious.
+      expect(places.single.path, at('PC/Media/Music'));
+      expect(places.single.fileCount, 13);
+      expect(places.single.totalBytes, 13 * 8);
+      expect(places.single.kind, MusicPlaceKind.known);
+      // Biggest first, so the hint names what there is most of.
+      expect(places.single.sampleNames, ['Aphex Twin', 'Radiohead']);
+    },
+  );
 
   test('the descent stops where music sits directly', () async {
     seed('Downloads', 12);
@@ -101,18 +112,20 @@ void main() {
     expect(places.single.sampleNames, ['unsorted']);
   });
 
-  test('a branch too small to name is counted inside the place above it',
-      () async {
-    seed('Music/Boards of Canada', 12);
-    seed('Music/bootlegs', 2);
+  test(
+    'a branch too small to name is counted inside the place above it',
+    () async {
+      seed('Music/Boards of Canada', 12);
+      seed('Music/bootlegs', 2);
 
-    final places = (await sweep([at('Music')])).last.places;
+      final places = (await sweep([at('Music')])).last.places;
 
-    expect(places, hasLength(1));
-    expect(places.single.path, at('Music'));
-    // The two bootlegs get no row of their own and are not lost either.
-    expect(places.single.fileCount, 14);
-  });
+      expect(places, hasLength(1));
+      expect(places.single.path, at('Music'));
+      // The two bootlegs get no row of their own and are not lost either.
+      expect(places.single.fileCount, 14);
+    },
+  );
 
   test('a known folder is offered however little music it holds', () async {
     seed('Music', 4);
@@ -163,8 +176,7 @@ void main() {
     expect(events.last.filesSoFar, 33);
   });
 
-  test('a folder holding a known folder is a container, not a place',
-      () async {
+  test('a folder holding a known folder is a container, not a place', () async {
     // The shape a real `C:` has: the sweep descends past the drive root, past
     // `Users`, and comes to rest on the profile — which is the drive again
     // under another name, game audio and all.
@@ -176,15 +188,16 @@ void main() {
       [at('Drive/Users/me/Downloads')],
       drives: [at('Drive')],
     );
-    final byPath = {
-      for (final place in events.last.places) place.path: place,
-    };
+    final byPath = {for (final place in events.last.places) place.path: place};
 
-    expect(byPath.keys, containsAll([
-      at('Drive/Users/me/Downloads'),
-      at('Drive/Users/me/GameAssets/sfx'),
-      at('Drive/Users/me/Rips'),
-    ]));
+    expect(
+      byPath.keys,
+      containsAll([
+        at('Drive/Users/me/Downloads'),
+        at('Drive/Users/me/GameAssets/sfx'),
+        at('Drive/Users/me/Rips'),
+      ]),
+    );
     // The profile itself is never the row. Somebody can leave the game's
     // audio unticked only if it is a row of its own to leave.
     expect(byPath.keys, isNot(contains(at('Drive/Users/me'))));
@@ -193,37 +206,44 @@ void main() {
     expect(events.last.looseSongs, isEmpty);
   });
 
-  test('a drive with one collection on it still rolls up to that folder',
-      () async {
-    seed('Drive/Media/Music/Artist A', 7);
-    seed('Drive/Media/Music/Artist B', 6);
+  test(
+    'a drive with one collection on it still rolls up to that folder',
+    () async {
+      seed('Drive/Media/Music/Artist A', 7);
+      seed('Drive/Media/Music/Artist B', 6);
 
-    final events = await sweep([], drives: [at('Drive')]);
+      final events = await sweep([], drives: [at('Drive')]);
 
-    // The split is for drives whose music genuinely branches. This one has a
-    // corridor leading to a single room, and the room is the answer.
-    expect(events.last.places.single.path, at('Drive/Media/Music'));
-    expect(events.last.places.single.fileCount, 13);
-    expect(events.last.looseSongs, isEmpty);
-  });
+      // The split is for drives whose music genuinely branches. This one has a
+      // corridor leading to a single room, and the room is the answer.
+      expect(events.last.places.single.path, at('Drive/Media/Music'));
+      expect(events.last.places.single.fileCount, 13);
+      expect(events.last.looseSongs, isEmpty);
+    },
+  );
 
-  test('a drive counts every song it found in either a place or the residue',
-      () async {
-    seed('Drive/Big', 40);
-    seed('Drive/Also/Deep/Down', 11);
-    seed('Drive', 6);
-    seed('Drive/one', 1);
-    seed('Drive/two', 2);
-    seed('Drive/three', 3);
+  test(
+    'a drive counts every song it found in either a place or the residue',
+    () async {
+      seed('Drive/Big', 40);
+      seed('Drive/Also/Deep/Down', 11);
+      seed('Drive', 6);
+      seed('Drive/one', 1);
+      seed('Drive/two', 2);
+      seed('Drive/three', 3);
 
-    final events = await sweep([], drives: [at('Drive')]);
-    final counted = events.last.places
-            .fold<int>(0, (sum, place) => sum + place.fileCount) +
-        events.last.looseSongs.values.fold<int>(0, (sum, n) => sum + n);
+      final events = await sweep([], drives: [at('Drive')]);
+      final counted =
+          events.last.places.fold<int>(
+            0,
+            (sum, place) => sum + place.fileCount,
+          ) +
+          events.last.looseSongs.values.fold<int>(0, (sum, n) => sum + n);
 
-    expect(events.last.filesSoFar, 63);
-    expect(counted, 63);
-  });
+      expect(events.last.filesSoFar, 63);
+      expect(counted, 63);
+    },
+  );
 
   test('non-audio files are not music', () async {
     seed('Music/Albums', 11);
@@ -268,17 +288,15 @@ void main() {
 
     // Depth is counted from the root, so at 2 the walk reads `two` and never
     // opens `three`.
-    final shallow = await sweep(
-      [at('Deep')],
-      finder: const MusicFinder(maxDepth: 2),
-    );
+    final shallow = await sweep([
+      at('Deep'),
+    ], finder: const MusicFinder(maxDepth: 2));
     expect(shallow.last.filesSoFar, 0);
     expect(shallow.last.places, isEmpty);
 
-    final deeper = await sweep(
-      [at('Deep')],
-      finder: const MusicFinder(maxDepth: 3),
-    );
+    final deeper = await sweep([
+      at('Deep'),
+    ], finder: const MusicFinder(maxDepth: 3));
     expect(deeper.last.filesSoFar, 12);
     expect(deeper.last.places.single.path, at('Deep/one/two/three'));
   });
@@ -288,23 +306,22 @@ void main() {
     seed('Library/Artist B', 6);
     seed('Elsewhere/Rips', 11);
 
-    final places = (await sweep(
-      [at('Library'), at('Elsewhere')],
-      sandboxPath: at('Library'),
-    ))
-        .last
-        .places;
+    final places = (await sweep([
+      at('Library'),
+      at('Elsewhere'),
+    ], sandboxPath: at('Library'))).last.places;
 
     // Both present. Omitting the folder that holds everything would read as a
     // sweep that failed.
-    expect(places.map((place) => place.path), containsAll([
-      at('Library'),
-      at('Elsewhere/Rips'),
-    ]));
+    expect(
+      places.map((place) => place.path),
+      containsAll([at('Library'), at('Elsewhere/Rips')]),
+    );
 
     final library = places.firstWhere((place) => place.path == at('Library'));
-    final elsewhere =
-        places.firstWhere((place) => place.path == at('Elsewhere/Rips'));
+    final elsewhere = places.firstWhere(
+      (place) => place.path == at('Elsewhere/Rips'),
+    );
     expect(library.alreadyInLibrary, isTrue);
     expect(elsewhere.alreadyInLibrary, isFalse);
   });
@@ -312,12 +329,9 @@ void main() {
   test('a place nested inside the library folder is flagged too', () async {
     seed('Library/Music/Artist', 12);
 
-    final places = (await sweep(
-      [at('Library')],
-      sandboxPath: at('Library'),
-    ))
-        .last
-        .places;
+    final places = (await sweep([
+      at('Library'),
+    ], sandboxPath: at('Library'))).last.places;
 
     expect(places.single.path, at('Library/Music/Artist'));
     expect(places.single.alreadyInLibrary, isTrue);
@@ -328,18 +342,16 @@ void main() {
     seed('Two/Albums', 20);
     seed('Three/Albums', 10);
 
-    final places = (await sweep(
-      [at('Three'), at('One'), at('Two')],
-      finder: const MusicFinder(maxPlaces: 2),
-    ))
-        .last
-        .places;
+    final places = (await sweep([
+      at('Three'),
+      at('One'),
+      at('Two'),
+    ], finder: const MusicFinder(maxPlaces: 2))).last.places;
 
     expect(places.map((place) => place.fileCount), [30, 20]);
   });
 
-  test('places fill in as the sweep goes rather than all at the end',
-      () async {
+  test('places fill in as the sweep goes rather than all at the end', () async {
     seed('One/Albums', 12);
     seed('Two/Albums', 12);
 
@@ -379,18 +391,21 @@ void main() {
     subscription = const MusicFinder()
         .sweep(searchRoots: [at('Huge')], includeDrives: false)
         .listen((event) {
-      events.add(event);
-      if (events.length != 1) return;
-      stopwatch.start();
-      subscription.cancel().then((_) {
-        stopwatch.stop();
-        cancelled.complete();
-      });
-    });
+          events.add(event);
+          if (events.length != 1) return;
+          stopwatch.start();
+          subscription.cancel().then((_) {
+            stopwatch.stop();
+            cancelled.complete();
+          });
+        });
 
     await cancelled.future;
-    expect(stopwatch.elapsedMilliseconds, lessThan(1000),
-        reason: 'a cancel must not wait for the walk to finish');
+    expect(
+      stopwatch.elapsedMilliseconds,
+      lessThan(1000),
+      reason: 'a cancel must not wait for the walk to finish',
+    );
 
     await Future<void>.delayed(const Duration(milliseconds: 500));
 
@@ -401,8 +416,7 @@ void main() {
     expect(events.single.filesSoFar, lessThan(720));
   });
 
-  test('cancelling before the first event is delivered stops it too',
-      () async {
+  test('cancelling before the first event is delivered stops it too', () async {
     for (var i = 0; i < 40; i++) {
       seed('Huge/folder $i', 6);
     }
@@ -434,5 +448,3 @@ void main() {
     expect(events.last.filesSoFar, 0);
   });
 }
-
-

@@ -51,8 +51,7 @@ void main() {
   });
 
   group('Album.displayName', () {
-    test('a lone untagged track shows its own title, not "Unknown Album"',
-        () {
+    test('a lone untagged track shows its own title, not "Unknown Album"', () {
       final albums = groupIntoAlbums([
         track('t1', title: 'Ghost Take', artist: 'Some Artist'),
       ]);
@@ -63,8 +62,7 @@ void main() {
       expect(albums.single.releaseType, ReleaseType.single);
     });
 
-    test(
-        'several untagged tracks sharing an artist show the lead track, '
+    test('several untagged tracks sharing an artist show the lead track, '
         'not the placeholder', () {
       final albums = groupIntoAlbums([
         track('t1', title: 'Song A', artist: 'Some Artist', trackNumber: 1),
@@ -105,7 +103,8 @@ void main() {
       expect(
         artists.map((a) => a.name),
         ['Halo Sun'],
-        reason: 'An empty name is not an artist whose name is blank. Bucketed, '
+        reason:
+            'An empty name is not an artist whose name is blank. Bucketed, '
             'every uncredited song in the library lands in one nameless '
             'artist -- a row with nothing written on it, and a heading that '
             'sorts above the As because the empty string does.',
@@ -114,16 +113,29 @@ void main() {
 
     test('still keeps its place in an album', () {
       final albums = groupIntoAlbums([
-        track('t1', title: 'Nightdrive', artist: '', albumArtist: '',
-            album: 'Long Way Home', trackNumber: 1),
-        track('t2', title: 'Harbour', artist: '', albumArtist: '',
-            album: 'Long Way Home', trackNumber: 2),
+        track(
+          't1',
+          title: 'Nightdrive',
+          artist: '',
+          albumArtist: '',
+          album: 'Long Way Home',
+          trackNumber: 1,
+        ),
+        track(
+          't2',
+          title: 'Harbour',
+          artist: '',
+          albumArtist: '',
+          album: 'Long Way Home',
+          trackNumber: 2,
+        ),
       ]);
 
       expect(
         albums.single.tracks,
         hasLength(2),
-        reason: 'Having no artist page is not the same as being dropped from '
+        reason:
+            'Having no artist page is not the same as being dropped from '
             'the library.',
       );
       expect(albums.single.name, 'Long Way Home');
@@ -131,8 +143,13 @@ void main() {
 
     test('and an album it named borrows the lead track, not a placeholder', () {
       final albums = groupIntoAlbums([
-        track('t1', title: 'Nightdrive', artist: '', albumArtist: '',
-            album: ''),
+        track(
+          't1',
+          title: 'Nightdrive',
+          artist: '',
+          albumArtist: '',
+          album: '',
+        ),
       ]);
 
       expect(albums.single.isUnnamed, isTrue);
@@ -152,17 +169,15 @@ void main() {
       String album = '',
       String? albumId,
       int? trackNumber,
-    }) =>
-        track(
-          id,
-          title: title,
-          artist: artist,
-          album: album,
-          trackNumber: trackNumber,
-        ).copyWith(mediaId: 'media-$id', albumId: albumId);
+    }) => track(
+      id,
+      title: title,
+      artist: artist,
+      album: album,
+      trackNumber: trackNumber,
+    ).copyWith(mediaId: 'media-$id', albumId: albumId);
 
-    test(
-        'one search result naming an album is not called a "Single" on that '
+    test('one search result naming an album is not called a "Single" on that '
         'evidence', () {
       final albums = groupIntoAlbums([
         pluginTrack('t1', title: 'Lead Single', album: 'Long Way Home'),
@@ -172,7 +187,8 @@ void main() {
       expect(
         albums.single.releaseType,
         isNull,
-        reason: 'One track fetched from a named album says nothing about '
+        reason:
+            'One track fetched from a named album says nothing about '
             'how many songs that album actually has.',
       );
     });
@@ -188,24 +204,33 @@ void main() {
       expect(
         albums.single.releaseType,
         isNull,
-        reason: 'Grouped is not the same as complete — a service can still '
+        reason:
+            'Grouped is not the same as complete — a service can still '
             'hold songs of this record this app has never asked about.',
       );
     });
 
-    test('a release opened by its confirmed id is trusted like a local scan',
-        () {
-      final albums = groupIntoAlbums([
-        pluginTrack('t1', title: 'Only Track', album: 'An EP', albumId: 'rel-1'),
-      ]);
+    test(
+      'a release opened by its confirmed id is trusted like a local scan',
+      () {
+        final albums = groupIntoAlbums([
+          pluginTrack(
+            't1',
+            title: 'Only Track',
+            album: 'An EP',
+            albumId: 'rel-1',
+          ),
+        ]);
 
-      expect(
-        albums.single.releaseType,
-        ReleaseType.single,
-        reason: 'A release fetched whole by its own id really did answer '
-            'with everything it has — the count means what it says.',
-      );
-    });
+        expect(
+          albums.single.releaseType,
+          ReleaseType.single,
+          reason:
+              'A release fetched whole by its own id really did answer '
+              'with everything it has — the count means what it says.',
+        );
+      },
+    );
 
     test('a track naming no album at all keeps its plain single reading', () {
       final albums = groupIntoAlbums([
@@ -215,7 +240,8 @@ void main() {
       expect(
         albums.single.releaseType,
         ReleaseType.single,
-        reason: 'Nothing was undercounted here — this track named no '
+        reason:
+            'Nothing was undercounted here — this track named no '
             'record for there to be more songs of.',
       );
     });

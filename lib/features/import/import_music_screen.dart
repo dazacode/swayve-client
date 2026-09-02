@@ -207,7 +207,12 @@ class _ImportMusicScreenState extends State<ImportMusicScreen> {
       backgroundColor: music.canvas,
       body: SafeArea(
         child: Padding(
-          padding: EdgeInsets.fromLTRB(gutter, AppSpace.xs, gutter, AppSpace.lg),
+          padding: EdgeInsets.fromLTRB(
+            gutter,
+            AppSpace.xs,
+            gutter,
+            AppSpace.lg,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -234,21 +239,18 @@ class _ImportMusicScreenState extends State<ImportMusicScreen> {
   }
 
   Widget _stageView() => switch (_stage) {
-        _Stage.explain => _Explain(
-            problem: _pickerProblem,
-            onChoose: _choose,
-          ),
-        _Stage.working => _Working(
-            progress: _progress,
-            onStop: () => setState(() => _cancel?.cancel()),
-            stopping: _cancel?.isCancelled ?? false,
-          ),
-        _Stage.done => _Done(
-            result: _result!,
-            onFinish: () => Navigator.of(context).maybePop(),
-            onMore: _choose,
-          ),
-      };
+    _Stage.explain => _Explain(problem: _pickerProblem, onChoose: _choose),
+    _Stage.working => _Working(
+      progress: _progress,
+      onStop: () => setState(() => _cancel?.cancel()),
+      stopping: _cancel?.isCancelled ?? false,
+    ),
+    _Stage.done => _Done(
+      result: _result!,
+      onFinish: () => Navigator.of(context).maybePop(),
+      onMore: _choose,
+    ),
+  };
 }
 
 /// The page that comes before the picker.
@@ -323,10 +325,7 @@ class _Points extends StatelessWidget {
         'Swayve takes its own copy, so these songs keep playing even if you '
             'move or delete the originals. Nothing you have now is changed.',
       ),
-      (
-        'What it can play',
-        'MP3, M4A, AAC, FLAC and WAV.',
-      ),
+      ('What it can play', 'MP3, M4A, AAC, FLAC and WAV.'),
     ];
 
     return Column(
@@ -393,12 +392,15 @@ class _Working extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Expanded(child: Text(_caption(phase), style: AppType.section)),
+                  Expanded(
+                    child: Text(_caption(phase), style: AppType.section),
+                  ),
                   if (progress != null && progress!.total > 0)
                     Text(
                       '${progress!.done} of ${progress!.total}',
-                      style:
-                          AppType.metadata.copyWith(color: music.textSecondary),
+                      style: AppType.metadata.copyWith(
+                        color: music.textSecondary,
+                      ),
                     ),
                 ],
               ),
@@ -447,31 +449,31 @@ class _Working extends StatelessWidget {
   /// between copying and reading tags. What changes is which part is under way,
   /// and that is a caption rather than a title.
   static String _step(PhoneImportPhase phase) => switch (phase) {
-        PhoneImportPhase.copying => 'Copying',
-        PhoneImportPhase.reading => 'Reading',
-        PhoneImportPhase.artwork => 'Cover art',
-        PhoneImportPhase.indexing => 'Nearly there',
-      };
+    PhoneImportPhase.copying => 'Copying',
+    PhoneImportPhase.reading => 'Reading',
+    PhoneImportPhase.artwork => 'Cover art',
+    PhoneImportPhase.indexing => 'Nearly there',
+  };
 
   static String _caption(PhoneImportPhase phase) => switch (phase) {
-        PhoneImportPhase.copying => 'Copying your files.',
-        PhoneImportPhase.reading => 'Reading the tags.',
-        PhoneImportPhase.artwork => 'Looking for cover art.',
-        PhoneImportPhase.indexing => 'Adding them to your library.',
-      };
+    PhoneImportPhase.copying => 'Copying your files.',
+    PhoneImportPhase.reading => 'Reading the tags.',
+    PhoneImportPhase.artwork => 'Looking for cover art.',
+    PhoneImportPhase.indexing => 'Adding them to your library.',
+  };
 
   static String _note(PhoneImportPhase phase) => switch (phase) {
-        PhoneImportPhase.copying =>
-          'Swayve is taking its own copy of each one. The files you chose are '
-              'not being changed, moved or deleted.',
-        PhoneImportPhase.reading =>
-          'Titles, artists and albums, read out of the files themselves. A '
-              'file with no tags is named after its filename.',
-        PhoneImportPhase.artwork =>
-          'One picture per album, saved once and shared by every song on it.',
-        PhoneImportPhase.indexing =>
-          'Writing everything down. This is the quick part.',
-      };
+    PhoneImportPhase.copying =>
+      'Swayve is taking its own copy of each one. The files you chose are '
+          'not being changed, moved or deleted.',
+    PhoneImportPhase.reading =>
+      'Titles, artists and albums, read out of the files themselves. A '
+          'file with no tags is named after its filename.',
+    PhoneImportPhase.artwork =>
+      'One picture per album, saved once and shared by every song on it.',
+    PhoneImportPhase.indexing =>
+      'Writing everything down. This is the quick part.',
+  };
 }
 
 /// The account of what happened, and the way out.
@@ -524,7 +526,9 @@ class _Done extends StatelessWidget {
                   const SizedBox(height: AppSpace.xs),
                   Text(
                     facts,
-                    style: AppType.metadata.copyWith(color: music.textSecondary),
+                    style: AppType.metadata.copyWith(
+                      color: music.textSecondary,
+                    ),
                   ),
                 ],
                 const SizedBox(height: AppSpace.xs),
@@ -576,8 +580,7 @@ class _Done extends StatelessWidget {
     final parts = <String>[
       '${pluralize(result.added, 'song')} added',
       if (result.alreadyHad > 0) '${result.alreadyHad} already had',
-      if (result.skipped.isNotEmpty)
-        '${result.skipped.length} skipped',
+      if (result.skipped.isNotEmpty) '${result.skipped.length} skipped',
     ];
     return parts.join(' · ');
   }

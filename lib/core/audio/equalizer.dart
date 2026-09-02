@@ -58,10 +58,10 @@ enum BandType {
 
 /// The shape used at each band position.
 BandType bandTypeAt(int index) => switch (index) {
-      0 => BandType.lowShelf,
-      const (kEqBandCount - 1) => BandType.highShelf,
-      _ => BandType.peaking,
-    };
+  0 => BandType.lowShelf,
+  const (kEqBandCount - 1) => BandType.highShelf,
+  _ => BandType.peaking,
+};
 
 /// Q for the bell bands.
 ///
@@ -91,8 +91,7 @@ class Biquad {
   });
 
   /// The filter that changes nothing, used for bands sitting at 0 dB.
-  static const Biquad identity =
-      Biquad(b0: 1, b1: 0, b2: 0, a1: 0, a2: 0);
+  static const Biquad identity = Biquad(b0: 1, b1: 0, b2: 0, a1: 0, a2: 0);
 
   final double b0;
   final double b1;
@@ -102,8 +101,7 @@ class Biquad {
 
   /// True when this section passes the signal through untouched, so the native
   /// side can skip it entirely.
-  bool get isIdentity =>
-      b0 == 1 && b1 == 0 && b2 == 0 && a1 == 0 && a2 == 0;
+  bool get isIdentity => b0 == 1 && b1 == 0 && b2 == 0 && a1 == 0 && a2 == 0;
 
   /// Gain applied at [frequency], as a linear multiplier.
   ///
@@ -217,9 +215,7 @@ class EqCurve {
   const EqCurve({required this.gainsDb, this.preampDb = 0});
 
   /// Every band at unity.
-  static const EqCurve flat = EqCurve(
-    gainsDb: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-  );
+  static const EqCurve flat = EqCurve(gainsDb: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 
   /// One entry per band in [kEqFrequencies], in decibels.
   final List<double> gainsDb;
@@ -241,8 +237,10 @@ class EqCurve {
     return EqCurve(gainsDb: updated, preampDb: preampDb);
   }
 
-  EqCurve withPreamp(double db) =>
-      EqCurve(gainsDb: gainsDb, preampDb: db.clamp(kEqMinPreampDb, 0).toDouble());
+  EqCurve withPreamp(double db) => EqCurve(
+    gainsDb: gainsDb,
+    preampDb: db.clamp(kEqMinPreampDb, 0).toDouble(),
+  );
 
   /// The preamp this curve needs so boosted material doesn't clip.
   ///
@@ -273,14 +271,14 @@ class EqCurve {
 
   /// The filters for this curve at a given output rate.
   List<Biquad> design(double sampleRate) => [
-        for (var i = 0; i < gainsDb.length && i < kEqFrequencies.length; i++)
-          designBand(
-            frequency: kEqFrequencies[i],
-            gainDb: gainsDb[i],
-            sampleRate: sampleRate,
-            type: bandTypeAt(i),
-          ),
-      ];
+    for (var i = 0; i < gainsDb.length && i < kEqFrequencies.length; i++)
+      designBand(
+        frequency: kEqFrequencies[i],
+        gainDb: gainsDb[i],
+        sampleRate: sampleRate,
+        type: bandTypeAt(i),
+      ),
+  ];
 
   /// Total response at [frequency], in decibels — the curve drawn in settings.
   ///
@@ -300,9 +298,9 @@ class EqCurve {
   /// Serialised as `preamp:g1,g2,…` — one short string per profile, which keeps
   /// the settings table free of a JSON blob per output device.
   String encode() => [
-        preampDb.toStringAsFixed(2),
-        gainsDb.map((g) => g.toStringAsFixed(2)).join(','),
-      ].join(':');
+    preampDb.toStringAsFixed(2),
+    gainsDb.map((g) => g.toStringAsFixed(2)).join(','),
+  ].join(':');
 
   /// Rebuilds a curve from [encode]. Anything malformed yields null so the
   /// caller can fall back to a preset rather than applying half a curve.
@@ -428,6 +426,6 @@ EqPreset? presetMatching(EqCurve curve) {
 }
 
 EqPreset presetById(String? id) => kEqPresets.firstWhere(
-      (preset) => preset.id == id,
-      orElse: () => kEqPresets.first,
-    );
+  (preset) => preset.id == id,
+  orElse: () => kEqPresets.first,
+);

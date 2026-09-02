@@ -49,63 +49,57 @@ enum OutputKind {
 
   /// True when the link itself re-encodes the audio, whatever we send it.
   bool get isLossyLink => switch (this) {
-        OutputKind.airPods ||
-        OutputKind.bluetooth ||
-        OutputKind.wireless ||
-        OutputKind.car =>
-          true,
-        OutputKind.speaker ||
-        OutputKind.wired ||
-        OutputKind.usbDac ||
-        OutputKind.unknown =>
-          false,
-      };
+    OutputKind.airPods ||
+    OutputKind.bluetooth ||
+    OutputKind.wireless ||
+    OutputKind.car => true,
+    OutputKind.speaker ||
+    OutputKind.wired ||
+    OutputKind.usbDac ||
+    OutputKind.unknown => false,
+  };
 
   /// True when audio reaches the drivers exactly as it left the decoder.
   bool get canBeBitPerfect =>
       this == OutputKind.wired || this == OutputKind.usbDac;
 
   String get label => switch (this) {
-        OutputKind.speaker => 'Speaker',
-        OutputKind.wired => 'Wired',
-        OutputKind.airPods => 'AirPods',
-        OutputKind.bluetooth => 'Bluetooth',
-        OutputKind.usbDac => 'USB DAC',
-        OutputKind.wireless => 'AirPlay',
-        OutputKind.car => 'Car',
-        OutputKind.unknown => 'Output',
-      };
+    OutputKind.speaker => 'Speaker',
+    OutputKind.wired => 'Wired',
+    OutputKind.airPods => 'AirPods',
+    OutputKind.bluetooth => 'Bluetooth',
+    OutputKind.usbDac => 'USB DAC',
+    OutputKind.wireless => 'AirPlay',
+    OutputKind.car => 'Car',
+    OutputKind.unknown => 'Output',
+  };
 
   /// One line on what this connection does to the music, in plain words.
   String get linkDescription => switch (this) {
-        OutputKind.wired =>
-          'A wire carries the decoded file untouched. Nothing is re-encoded.',
-        OutputKind.usbDac =>
-          'A USB DAC takes the decoded file untouched and converts it itself.',
-        OutputKind.airPods =>
-          'Bluetooth re-encodes to AAC. Unavoidable — but it happens once here, '
-              'not twice like a streaming app.',
-        OutputKind.bluetooth =>
-          'Bluetooth re-encodes everything it carries. That happens once here, '
-              'not twice like a streaming app.',
-        OutputKind.car =>
-          'Car systems re-encode over Bluetooth and often add their own tone '
-              'controls on top.',
-        OutputKind.wireless =>
-          'AirPlay compresses the stream to survive the network.',
-        OutputKind.speaker =>
-          'Small built-in drivers. Physics sets the limit here, not the file.',
-        OutputKind.unknown => 'Output not identified yet.',
-      };
+    OutputKind.wired =>
+      'A wire carries the decoded file untouched. Nothing is re-encoded.',
+    OutputKind.usbDac =>
+      'A USB DAC takes the decoded file untouched and converts it itself.',
+    OutputKind.airPods =>
+      'Bluetooth re-encodes to AAC. Unavoidable — but it happens once here, '
+          'not twice like a streaming app.',
+    OutputKind.bluetooth =>
+      'Bluetooth re-encodes everything it carries. That happens once here, '
+          'not twice like a streaming app.',
+    OutputKind.car =>
+      'Car systems re-encode over Bluetooth and often add their own tone '
+          'controls on top.',
+    OutputKind.wireless =>
+      'AirPlay compresses the stream to survive the network.',
+    OutputKind.speaker =>
+      'Small built-in drivers. Physics sets the limit here, not the file.',
+    OutputKind.unknown => 'Output not identified yet.',
+  };
 }
 
 /// The output currently in use.
 class OutputRoute {
-  const OutputRoute({
-    required this.kind,
-    required this.name,
-    this.sampleRate,
-  });
+  const OutputRoute({required this.kind, required this.name, this.sampleRate});
 
   /// Before anything has reported in.
   static const OutputRoute unknown = OutputRoute(
@@ -242,25 +236,29 @@ EqCurve defaultCurveFor(OutputKind kind) {
     case OutputKind.airPods:
       // Apple already voices these and applies its own correction. All that's
       // left worth doing is a little sub-bass they roll off in hardware.
-      return const EqCurve(gainsDb: [2, 1, 0, 0, 0, 0, 0, 0, 0, 0.5])
-          .withAutoPreamp();
+      return const EqCurve(
+        gainsDb: [2, 1, 0, 0, 0, 0, 0, 0, 0, 0.5],
+      ).withAutoPreamp();
 
     case OutputKind.bluetooth:
       // Generic earbuds usually arrive with a mid-bass hump and a dip where
       // vocals live: pull the hump down rather than boosting everything else.
-      return const EqCurve(gainsDb: [1, 0, -1.5, -1, 0.5, 1.5, 1, 0.5, 1, 1])
-          .withAutoPreamp();
+      return const EqCurve(
+        gainsDb: [1, 0, -1.5, -1, 0.5, 1.5, 1, 0.5, 1, 1],
+      ).withAutoPreamp();
 
     case OutputKind.car:
       // Road noise buries the extremes, and cabins boom around 100–200 Hz.
-      return const EqCurve(gainsDb: [3, 1, -2, -1, 0, 1, 1, 1.5, 2, 2])
-          .withAutoPreamp();
+      return const EqCurve(
+        gainsDb: [3, 1, -2, -1, 0, 1, 1, 1.5, 2, 2],
+      ).withAutoPreamp();
 
     case OutputKind.speaker:
       // A phone or laptop speaker has no bass to give. Asking for some only
       // makes the driver distort, so clear the mud and lift presence instead.
-      return const EqCurve(gainsDb: [-6, -4, -1, 0, 1.5, 2, 2, 1.5, 0.5, 0])
-          .withAutoPreamp();
+      return const EqCurve(
+        gainsDb: [-6, -4, -1, 0, 1.5, 2, 2, 1.5, 0.5, 0],
+      ).withAutoPreamp();
 
     case OutputKind.wireless:
     case OutputKind.unknown:
@@ -287,14 +285,12 @@ SoundChain defaultChainFor(OutputKind kind) =>
 /// more convincingly than a filter can — would be an option that can only make
 /// things worse.
 bool crossfeedApplies(OutputKind kind) => switch (kind) {
-      OutputKind.wired ||
-      OutputKind.airPods ||
-      OutputKind.bluetooth ||
-      OutputKind.usbDac =>
-        true,
-      OutputKind.speaker ||
-      OutputKind.car ||
-      OutputKind.wireless ||
-      OutputKind.unknown =>
-        false,
-    };
+  OutputKind.wired ||
+  OutputKind.airPods ||
+  OutputKind.bluetooth ||
+  OutputKind.usbDac => true,
+  OutputKind.speaker ||
+  OutputKind.car ||
+  OutputKind.wireless ||
+  OutputKind.unknown => false,
+};

@@ -33,7 +33,9 @@ class AboutSettingsScreen extends StatelessWidget {
               icon: AppIcons.back,
               onPressed: () => Navigator.of(context).maybePop(),
             ),
-      slivers: [SettingsList.sliver(children: const [_AboutSection()])],
+      slivers: [
+        SettingsList.sliver(children: const [_AboutSection()]),
+      ],
     );
 
     if (embedded) return page;
@@ -112,7 +114,8 @@ class _AboutSectionState extends State<_AboutSection> {
           ),
         SettingsSwitchRow(
           title: 'Check GitHub for updates',
-          subtitle: 'The only thing here that reaches the internet on its '
+          subtitle:
+              'The only thing here that reaches the internet on its '
               'own. Off by default. It sends nothing about you or your music — '
               'just asks what the newest release is.',
           value: _autoCheck,

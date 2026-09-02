@@ -290,7 +290,8 @@ class ErrorFacts {
   final List<LogEvent> recent;
 
   int get warnings => counts[LogLevel.warn] ?? 0;
-  int get errors => (counts[LogLevel.error] ?? 0) + (counts[LogLevel.fatal] ?? 0);
+  int get errors =>
+      (counts[LogLevel.error] ?? 0) + (counts[LogLevel.fatal] ?? 0);
   bool get isClean => warnings == 0 && errors == 0;
 }
 
@@ -441,10 +442,7 @@ class DiagnosticReport {
         desktop: desktop,
       ),
       playback: _gatherPlayback(player, sound),
-      errors: ErrorFacts(
-        counts: Log.counts,
-        recent: Log.recent(limit: 5),
-      ),
+      errors: ErrorFacts(counts: Log.counts, recent: Log.recent(limit: 5)),
       crashes: crashes,
       tail: _tail(log, tailLines),
     );
@@ -453,13 +451,13 @@ class DiagnosticReport {
   /// `iOS`, `Android`, `Windows` — spelled the way the platform spells itself
   /// rather than the way `Platform.operatingSystem` does.
   static String describePlatform() => switch (Platform.operatingSystem) {
-        'ios' => 'iOS',
-        'android' => 'Android',
-        'windows' => 'Windows',
-        'macos' => 'macOS',
-        'linux' => 'Linux',
-        final other => other,
-      };
+    'ios' => 'iOS',
+    'android' => 'Android',
+    'windows' => 'Windows',
+    'macos' => 'macOS',
+    'linux' => 'Linux',
+    final other => other,
+  };
 
   static List<LogEvent> _tail(List<LogEvent> events, int lines) {
     if (lines <= 0 || events.isEmpty) return const [];
@@ -475,8 +473,10 @@ class DiagnosticReport {
     // Counted off `allTracks` rather than off the derived `albums`/`artists`
     // lists, which are filtered by whatever the browsing UI is hiding. A
     // diagnostic wants the whole library, not the view of it.
-    final artistCount =
-        library.allTracks.map((track) => track.artistKey).toSet().length;
+    final artistCount = library.allTracks
+        .map((track) => track.artistKey)
+        .toSet()
+        .length;
 
     return LibraryFacts(
       trackCount: library.trackCount,
@@ -598,20 +598,20 @@ class DiagnosticReport {
   }
 
   static String _describeLink(LinkState link) => switch (link) {
-        LinkState.unpaired => 'Not paired',
-        LinkState.offline => 'Offline',
-        LinkState.searching => 'Searching',
-        LinkState.incompatible => 'Version mismatch',
-        LinkState.connected => 'Connected',
-      };
+    LinkState.unpaired => 'Not paired',
+    LinkState.offline => 'Offline',
+    LinkState.searching => 'Searching',
+    LinkState.incompatible => 'Version mismatch',
+    LinkState.connected => 'Connected',
+  };
 
   /// Whose library a paired device holds, in the words the app already uses.
   static String describeLibraryKind(LibraryKind kind) => switch (kind) {
-        LibraryKind.thisDevice => 'this device',
-        LibraryKind.myComputer => 'my computer',
-        LibraryKind.sharedLibrary => 'shared library',
-        LibraryKind.pluginSource => 'plugin service',
-      };
+    LibraryKind.thisDevice => 'this device',
+    LibraryKind.myComputer => 'my computer',
+    LibraryKind.sharedLibrary => 'shared library',
+    LibraryKind.pluginSource => 'plugin service',
+  };
 
   static PlaybackFacts _gatherPlayback(
     PlayerController player,
@@ -877,9 +877,8 @@ class DiagnosticReport {
   /// running into its own value: a plugin id is longer than any label this
   /// document was laid out for, and `com.example.sourceEnabled` is not a line
   /// anybody can read.
-  static String _pad(String label) => label.length >= _labelWidth
-      ? '$label  '
-      : label.padRight(_labelWidth);
+  static String _pad(String label) =>
+      label.length >= _labelWidth ? '$label  ' : label.padRight(_labelWidth);
 
   /// Writes a possibly multi-line block indented under its section.
   static void _indented(StringBuffer buffer, String block) {

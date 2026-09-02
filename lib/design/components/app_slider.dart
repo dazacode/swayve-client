@@ -141,8 +141,9 @@ class _AppSliderState extends State<AppSlider> {
       );
     }
 
-    final fraction =
-        _range == 0 ? 0.0 : (_clamped(widget.value) - widget.min) / _range;
+    final fraction = _range == 0
+        ? 0.0
+        : (_clamped(widget.value) - widget.min) / _range;
     final percent = (fraction * 100).round();
     final thumbDiameter = widget.thumbRadius * 2;
     final overlayDiameter = _hovered || _dragging
@@ -163,8 +164,7 @@ class _AppSliderState extends State<AppSlider> {
           ? () => widget.onChanged!(_clamped(widget.value - _step))
           : null,
       child: MouseRegion(
-        cursor:
-            _enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        cursor: _enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
         child: SizedBox(
@@ -181,8 +181,8 @@ class _AppSliderState extends State<AppSlider> {
                 // lands and lifts in place, which is most seek-bar taps.
                 onTapUp: _enabled
                     ? (_) => widget.onChangeEnd?.call(
-                          _lastMoved ?? _clamped(widget.value),
-                        )
+                        _lastMoved ?? _clamped(widget.value),
+                      )
                     : null,
                 onHorizontalDragStart: _enabled
                     ? (details) {
@@ -207,8 +207,9 @@ class _AppSliderState extends State<AppSlider> {
                       height: widget.trackHeight,
                       decoration: BoxDecoration(
                         color: inactive,
-                        borderRadius:
-                            BorderRadius.circular(widget.trackHeight / 2),
+                        borderRadius: BorderRadius.circular(
+                          widget.trackHeight / 2,
+                        ),
                       ),
                     ),
                     Container(
@@ -216,8 +217,9 @@ class _AppSliderState extends State<AppSlider> {
                       height: widget.trackHeight,
                       decoration: BoxDecoration(
                         color: _enabled ? active : music.textDisabled,
-                        borderRadius:
-                            BorderRadius.circular(widget.trackHeight / 2),
+                        borderRadius: BorderRadius.circular(
+                          widget.trackHeight / 2,
+                        ),
                       ),
                     ),
                     Positioned(

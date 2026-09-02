@@ -19,12 +19,14 @@ void main() {
       );
     });
 
-    test('the home directory name never survives, even as the last segment',
-        () {
-      expect(redact(r'root=C:\Users\vie4e'), 'root=…/«user»');
-      expect(redact('root=/Users/vie4e'), 'root=…/«user»');
-      expect(redact('root=/home/vie4e'), 'root=…/«user»');
-    });
+    test(
+      'the home directory name never survives, even as the last segment',
+      () {
+        expect(redact(r'root=C:\Users\vie4e'), 'root=…/«user»');
+        expect(redact('root=/Users/vie4e'), 'root=…/«user»');
+        expect(redact('root=/home/vie4e'), 'root=…/«user»');
+      },
+    );
 
     test('an iOS container path keeps only its filename', () {
       expect(
@@ -71,8 +73,10 @@ void main() {
       expect(redact('api_key=abc123def'), 'api_key=«redacted»');
       expect(redact('secret = s3cr3t'), 'secret = «redacted»');
       expect(redact('credential: abc'), 'credential: «redacted»');
-      expect(redact('authorization: Bearer eyJhbGciOi.J9.xyz'),
-          'authorization: «redacted»');
+      expect(
+        redact('authorization: Bearer eyJhbGciOi.J9.xyz'),
+        'authorization: «redacted»',
+      );
     });
 
     test('a quoted value goes whole, not up to its first space', () {
@@ -151,9 +155,12 @@ void main() {
 
     test('a URL loses its host and its entire query string', () {
       expect(
-        redact('GET https://cdn.example.com:8443/stream/4821?sig=deadbeef&e=99'),
+        redact(
+          'GET https://cdn.example.com:8443/stream/4821?sig=deadbeef&e=99',
+        ),
         'GET https://«host»/stream/4821',
-        reason: 'A stream signature lives in the query, and the path is the '
+        reason:
+            'A stream signature lives in the query, and the path is the '
             'half worth keeping.',
       );
     });
@@ -172,7 +179,8 @@ void main() {
 
   group('what must survive', () {
     test('the facts a Swayve bug is diagnosed from are untouched', () {
-      const line = 'Playback failed track=4821 format=flac ms=1500 '
+      const line =
+          'Playback failed track=4821 format=flac ms=1500 '
           'plugin=com.example.tidal error=SocketException';
       expect(redact(line), line);
     });

@@ -50,7 +50,7 @@ enum ClientErrorKind {
 
 class LibraryClientException implements Exception {
   LibraryClientException(this.kind, this.message, {this.status, String? shown})
-      : _shown = shown;
+    : _shown = shown;
 
   final ClientErrorKind kind;
   final String message;
@@ -79,7 +79,9 @@ class LibraryClientException implements Exception {
   final int? status;
 
   /// A sentence suitable for showing directly in the interface.
-  String get userMessage => _shown ?? switch (kind) {
+  String get userMessage =>
+      _shown ??
+      switch (kind) {
         // "Library", not "your computer". These sentences are shown on the
         // phone about a machine that is not necessarily the phone owner's — it
         // may be a home server or somebody else's library — and the caller
@@ -196,7 +198,8 @@ class RemoteVariant {
     if (hash == null || size == null || size <= 0) return null;
 
     return RemoteVariant(
-      profileId: (json['profileId'] ?? json['profile']) as String? ??
+      profileId:
+          (json['profileId'] ?? json['profile']) as String? ??
           SyncProfile.original.id,
       hash: hash,
       size: size,
@@ -273,9 +276,9 @@ class LibraryClient {
   }
 
   Uri _uri(String path, {Map<String, String>? query}) => baseUri.replace(
-        path: path,
-        queryParameters: query == null || query.isEmpty ? null : query,
-      );
+    path: path,
+    queryParameters: query == null || query.isEmpty ? null : query,
+  );
 
   /// Stamps every outgoing request with what this build speaks, so the desktop
   /// can turn it away with an explanation instead of failing obscurely.
@@ -348,43 +351,44 @@ class LibraryClient {
 
     return switch (status) {
       401 => LibraryClientException(
-          ClientErrorKind.unauthorized,
-          served ?? 'The library did not accept this phone.',
-          status: status,
-        ),
+        ClientErrorKind.unauthorized,
+        served ?? 'The library did not accept this phone.',
+        status: status,
+      ),
       403 => LibraryClientException(
-          ClientErrorKind.notPermitted,
-          served ?? 'That library does not allow this.',
-          status: status,
-        ),
+        ClientErrorKind.notPermitted,
+        served ?? 'That library does not allow this.',
+        status: status,
+      ),
       408 || 504 => LibraryClientException(
-          ClientErrorKind.server,
-          'That library took too long to answer. Try again in a moment.',
-          status: status,
-        ),
+        ClientErrorKind.server,
+        'That library took too long to answer. Try again in a moment.',
+        status: status,
+      ),
       429 => LibraryClientException(
-          ClientErrorKind.server,
-          'That library is busy right now. Give it a minute and try again.',
-          status: status,
-        ),
+        ClientErrorKind.server,
+        'That library is busy right now. Give it a minute and try again.',
+        status: status,
+      ),
       >= 500 => LibraryClientException(
-          ClientErrorKind.server,
-          served ??
-              'That library is having trouble of its own. Try again in a '
-                  'moment.',
-          status: status,
-        ),
+        ClientErrorKind.server,
+        served ??
+            'That library is having trouble of its own. Try again in a '
+                'moment.',
+        status: status,
+      ),
       _ => LibraryClientException(
-          ClientErrorKind.server,
-          served ?? refusal,
-          status: status,
-        ),
+        ClientErrorKind.server,
+        served ?? refusal,
+        status: status,
+      ),
     };
   }
 
   /// Reads a 426 body into an exception carrying the server's own wording.
   static LibraryClientException _upgradeRequired(String body) {
-    var message = 'The app on that library needs a newer version of this '
+    var message =
+        'The app on that library needs a newer version of this '
         'phone app. Update this phone to keep syncing.';
     try {
       final json = jsonDecode(body);
@@ -408,7 +412,7 @@ class LibraryClient {
   /// [kGrantsProtocol] sends nothing and [LibraryGrant.fromJson] reads that as
   /// unrestricted — which is exactly what such a computer does.
   static Future<({String token, ServerStatus server, LibraryGrant grant})>
-      pair({
+  pair({
     required Uri baseUri,
     required String code,
     required String deviceId,
@@ -416,14 +420,18 @@ class LibraryClient {
   }) async {
     final client = _defaultClient();
     try {
-      final request = await client.postUrl(baseUri.replace(path: ApiRoutes.pair));
+      final request = await client.postUrl(
+        baseUri.replace(path: ApiRoutes.pair),
+      );
       request.headers.contentType = ContentType.json;
       _stampVersion(request);
-      request.write(jsonEncode({
-        'code': code,
-        'deviceId': deviceId,
-        'deviceName': deviceName,
-      }));
+      request.write(
+        jsonEncode({
+          'code': code,
+          'deviceId': deviceId,
+          'deviceName': deviceName,
+        }),
+      );
 
       final response = await request.close();
       final body = await response.transform(utf8.decoder).join();
@@ -439,7 +447,8 @@ class LibraryClient {
           ClientErrorKind.unauthorized,
           'The library rejected the pairing code.',
           status: 401,
-          shown: 'That code is wrong or has expired. Ask the computer for a '
+          shown:
+              'That code is wrong or has expired. Ask the computer for a '
               'fresh one.',
         );
       }
@@ -448,7 +457,8 @@ class LibraryClient {
           response.statusCode,
           attempt: 'pair',
           body: body,
-          refusal: 'That library would not pair with this phone. Ask it for a '
+          refusal:
+              'That library would not pair with this phone. Ask it for a '
               'fresh code and try again.',
         );
       }
@@ -481,8 +491,9 @@ class LibraryClient {
   }) async {
     final client = _defaultClient();
     try {
-      final request = await client
-          .getUrl(baseUri.replace(path: ApiRoutes.invite(inviteId)));
+      final request = await client.getUrl(
+        baseUri.replace(path: ApiRoutes.invite(inviteId)),
+      );
       _stampVersion(request);
 
       final response = await request.close();
@@ -516,7 +527,7 @@ class LibraryClient {
   /// Exchanges an invite for a long-lived token, once a person has seen the
   /// preview and chosen Connect. Same reply shape as [pair].
   static Future<({String token, ServerStatus server, LibraryGrant grant})>
-      redeemInvite({
+  redeemInvite({
     required Uri baseUri,
     required String inviteId,
     required String deviceId,
@@ -529,10 +540,9 @@ class LibraryClient {
       );
       request.headers.contentType = ContentType.json;
       _stampVersion(request);
-      request.write(jsonEncode({
-        'deviceId': deviceId,
-        'deviceName': deviceName,
-      }));
+      request.write(
+        jsonEncode({'deviceId': deviceId, 'deviceName': deviceName}),
+      );
 
       final response = await request.close();
       final body = await response.transform(utf8.decoder).join();
@@ -548,7 +558,8 @@ class LibraryClient {
           ClientErrorKind.unauthorized,
           'The library rejected the invite.',
           status: 401,
-          shown: 'That invite has already been used or has expired. Ask for a '
+          shown:
+              'That invite has already been used or has expired. Ask for a '
               'new one.',
         );
       }
@@ -641,11 +652,13 @@ class LibraryClient {
       if (key == null || key.isEmpty || imageKey == null || imageKey.isEmpty) {
         continue;
       }
-      profiles.add(RemoteArtistProfile(
-        profile: ArtistProfile.fromWireJson(entry),
-        imageKey: imageKey,
-        hasImage: entry['hasImage'] == true,
-      ));
+      profiles.add(
+        RemoteArtistProfile(
+          profile: ArtistProfile.fromWireJson(entry),
+          imageKey: imageKey,
+          hasImage: entry['hasImage'] == true,
+        ),
+      );
     }
     return profiles;
   }
@@ -721,11 +734,13 @@ class LibraryClient {
       request.headers.contentType = ContentType.json;
       _stampVersion(request, deviceName: deviceName);
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      request.write(jsonEncode({
-        'hash': hash,
-        'liked': liked,
-        'likedAt': (likedAt ?? DateTime.now()).millisecondsSinceEpoch,
-      }));
+      request.write(
+        jsonEncode({
+          'hash': hash,
+          'liked': liked,
+          'likedAt': (likedAt ?? DateTime.now()).millisecondsSinceEpoch,
+        }),
+      );
 
       final response = await request.close();
       final body = await response.transform(utf8.decoder).join();
@@ -752,7 +767,8 @@ class LibraryClient {
             response.statusCode,
             attempt: 'like',
             body: body,
-            refusal: 'That library did not keep the change. Your phone still '
+            refusal:
+                'That library did not keep the change. Your phone still '
                 'has it.',
           );
       }
@@ -934,9 +950,7 @@ class LibraryClient {
         case 206:
           break;
         case kUpgradeRequiredStatus:
-          throw _upgradeRequired(
-            await response.transform(utf8.decoder).join(),
-          );
+          throw _upgradeRequired(await response.transform(utf8.decoder).join());
         case 401:
           await response.drain<void>();
           throw _statusFailure(
@@ -964,12 +978,14 @@ class LibraryClient {
             response.statusCode,
             attempt: 'download',
             body: body,
-            refusal: "That library wouldn't send this song. Try again, or "
+            refusal:
+                "That library wouldn't send this song. Try again, or "
                 'try another song from it.',
           );
       }
 
-      final total = existing +
+      final total =
+          existing +
           (response.contentLength > 0 ? response.contentLength : expectedSize);
 
       // Read before the body: this is what the received bytes get checked
@@ -1005,7 +1021,8 @@ class LibraryClient {
         cancelOnError: true,
       );
 
-      stopWatching = cancel?.whenCancelled(() {
+      stopWatching =
+          cancel?.whenCancelled(() {
             stopped = true;
             unawaited(subscription.cancel());
             if (!finished.isCompleted) {
@@ -1043,7 +1060,8 @@ class LibraryClient {
       throw LibraryClientException(ClientErrorKind.unreachable, error.message);
     } on FileSystemException catch (error) {
       final message = error.osError?.message ?? error.message;
-      final isFull = message.toLowerCase().contains('space') ||
+      final isFull =
+          message.toLowerCase().contains('space') ||
           error.osError?.errorCode == 28 ||
           error.osError?.errorCode == 112;
       throw LibraryClientException(
@@ -1133,7 +1151,8 @@ class LibraryClient {
           response.statusCode,
           attempt: 'request',
           body: body,
-          refusal: 'That library could not do that just now. Try again in a '
+          refusal:
+              'That library could not do that just now. Try again in a '
               'moment.',
         );
       }

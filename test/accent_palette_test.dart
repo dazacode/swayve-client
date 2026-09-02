@@ -20,8 +20,12 @@ Iterable<Color> _wheel() sync* {
   for (var hue = 0; hue < 360; hue += 5) {
     for (final saturation in const [0.2, 0.5, 0.85, 1.0]) {
       for (final lightness in const [0.15, 0.3, 0.5, 0.7, 0.85]) {
-        yield HSLColor.fromAHSL(1, hue.toDouble(), saturation, lightness)
-            .toColor();
+        yield HSLColor.fromAHSL(
+          1,
+          hue.toDouble(),
+          saturation,
+          lightness,
+        ).toColor();
       }
     }
   }
@@ -58,7 +62,8 @@ void main() {
           expect(
             ratio,
             greaterThanOrEqualTo(4.5),
-            reason: 'accent ${accent.base} from $seed measures '
+            reason:
+                'accent ${accent.base} from $seed measures '
                 '${ratio.toStringAsFixed(2)}:1 on the $name canvas',
           );
         }
@@ -71,7 +76,8 @@ void main() {
           expect(
             ratio,
             greaterThanOrEqualTo(4.5),
-            reason: '${accent.onAccent} on ${accent.base} measures '
+            reason:
+                '${accent.onAccent} on ${accent.base} measures '
                 '${ratio.toStringAsFixed(2)}:1',
           );
         }
@@ -89,8 +95,9 @@ void main() {
           final source = HSLColor.fromColor(seed);
           if (source.saturation < 0.12) continue;
 
-          final result =
-              HSLColor.fromColor(AccentPalette.from(seed, ground: ground).base);
+          final result = HSLColor.fromColor(
+            AccentPalette.from(seed, ground: ground).base,
+          );
           final delta = (source.hue - result.hue).abs() % 360;
           final distance = delta > 180 ? 360 - delta : delta;
           expect(
@@ -101,23 +108,25 @@ void main() {
         }
       });
 
-      test('a monochrome cover keeps the brand colour rather than inventing one',
-          () {
-        // The extractor answers a near-grey for a genuinely black-and-white
-        // sleeve. Enlarging that would put a grey play button on screen, which
-        // signals nothing at all.
-        for (final grey in const [
-          Color(0xFF000000),
-          Color(0xFF808080),
-          Color(0xFFFFFFFF),
-          Color(0xFF2E2E33),
-        ]) {
-          expect(
-            AccentPalette.from(grey, ground: ground),
-            AccentPalette.signalFor(ground),
-          );
-        }
-      });
+      test(
+        'a monochrome cover keeps the brand colour rather than inventing one',
+        () {
+          // The extractor answers a near-grey for a genuinely black-and-white
+          // sleeve. Enlarging that would put a grey play button on screen, which
+          // signals nothing at all.
+          for (final grey in const [
+            Color(0xFF000000),
+            Color(0xFF808080),
+            Color(0xFFFFFFFF),
+            Color(0xFF2E2E33),
+          ]) {
+            expect(
+              AccentPalette.from(grey, ground: ground),
+              AccentPalette.signalFor(ground),
+            );
+          }
+        },
+      );
 
       test('hover lifts off the page and pressed sinks into it', () {
         // Stated as distance from the ground rather than as "hover is
@@ -143,22 +152,25 @@ void main() {
         );
       });
 
-      test('the brand colour itself clears the bar it sets for everyone else',
-          () {
-        // Signal Blue is `#4D6BFF`, which measures 4.61:1 on the dark canvas —
-        // it was chosen to sit a hundredth over the line — and 3.96:1 on the
-        // light one. The brand colour fails its own rule the moment the lights
-        // come on, so the light ground gets the same hue walked down until it
-        // clears rather than a second blue picked by eye.
-        final signal = AccentPalette.signalFor(ground);
-        final ratio = contrastRatio(signal.base, ground.canvas);
-        expect(
-          ratio,
-          greaterThanOrEqualTo(4.6),
-          reason: 'Signal Blue on the $name ground is ${signal.base} at '
-              '${ratio.toStringAsFixed(2)}:1',
-        );
-      });
+      test(
+        'the brand colour itself clears the bar it sets for everyone else',
+        () {
+          // Signal Blue is `#4D6BFF`, which measures 4.61:1 on the dark canvas —
+          // it was chosen to sit a hundredth over the line — and 3.96:1 on the
+          // light one. The brand colour fails its own rule the moment the lights
+          // come on, so the light ground gets the same hue walked down until it
+          // clears rather than a second blue picked by eye.
+          final signal = AccentPalette.signalFor(ground);
+          final ratio = contrastRatio(signal.base, ground.canvas);
+          expect(
+            ratio,
+            greaterThanOrEqualTo(4.6),
+            reason:
+                'Signal Blue on the $name ground is ${signal.base} at '
+                '${ratio.toStringAsFixed(2)}:1',
+          );
+        },
+      );
     });
   }
 
@@ -195,7 +207,8 @@ void main() {
         expect(
           ratio,
           greaterThanOrEqualTo(4.5),
-          reason: '${accent.onField} on ${accent.field} measures '
+          reason:
+              '${accent.onField} on ${accent.field} measures '
               '${ratio.toStringAsFixed(2)}:1',
         );
       }
@@ -247,8 +260,7 @@ void main() {
       // shipped with, or every one of them silently changes colour.
       expect(
         AccentPalette.from(const Color(0xFFE5484D)),
-        AccentPalette.from(const Color(0xFFE5484D),
-            ground: GroundPalette.dark),
+        AccentPalette.from(const Color(0xFFE5484D), ground: GroundPalette.dark),
       );
       expect(AccentPalette.fromTint(null), AccentPalette.signal);
     });
@@ -294,8 +306,11 @@ void main() {
       expect(accent.seed, const Color(0xFFE5484D));
 
       accent.setSource(AccentSource.artwork);
-      expect(accent.chosenColor, const Color(0xFFE5484D),
-          reason: 'the chosen colour survives switching away from it');
+      expect(
+        accent.chosenColor,
+        const Color(0xFFE5484D),
+        reason: 'the chosen colour survives switching away from it',
+      );
     });
 
     test('the choice outlives the process', () {

@@ -50,9 +50,7 @@ List<SourceGroup> groupTracksBySource(
   if (tracks.isEmpty) return const [];
 
   final names = {for (final library in libraries) library.id: library.name};
-  final order = {
-    for (var i = 0; i < libraries.length; i++) libraries[i].id: i,
-  };
+  final order = {for (var i = 0; i < libraries.length; i++) libraries[i].id: i};
   // Built once, out of the loop. The whole reason [libraries] is handed in is
   // that composing it is expensive, and rebuilding a key set per track would
   // hand that saving straight back.

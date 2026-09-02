@@ -62,12 +62,13 @@ class CloudflaredLookup {
     CloudflaredProblem.notFound =>
       'Sharing outside this Wi-Fi network needs cloudflared, which has '
           "not been fetched. Run $_fetchScript.",
-    CloudflaredProblem.unusable => Platform.isWindows
-        ? 'cloudflared is present but would not run — Windows may have '
-              'blocked it. Fetch it again with $_fetchScript, or allow it '
-              'through Windows Security.'
-        : 'cloudflared is present but would not run. Fetch it again with '
-              '$_fetchScript.',
+    CloudflaredProblem.unusable =>
+      Platform.isWindows
+          ? 'cloudflared is present but would not run — Windows may have '
+                'blocked it. Fetch it again with $_fetchScript, or allow it '
+                'through Windows Security.'
+          : 'cloudflared is present but would not run. Fetch it again with '
+                '$_fetchScript.',
   };
 }
 

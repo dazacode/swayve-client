@@ -44,7 +44,14 @@ void main() {
   /// Stands in for a photograph: a PNG magic number and some noise, so the
   /// bytes that arrive can be told apart from the bytes that did not.
   final photo = <int>[
-    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+    0x89,
+    0x50,
+    0x4E,
+    0x47,
+    0x0D,
+    0x0A,
+    0x1A,
+    0x0A,
     ...List<int>.generate(2048, (i) => (i * 13) & 0xff),
   ];
 
@@ -55,7 +62,9 @@ void main() {
       Directory(p.join(sandbox.path, 'pc')),
       makeCurrent: false,
     );
-    phonePaths = await AppPaths.forRoot(Directory(p.join(sandbox.path, 'phone')));
+    phonePaths = await AppPaths.forRoot(
+      Directory(p.join(sandbox.path, 'phone')),
+    );
 
     desktopDb = AppDatabase.open(desktopPaths.databaseFile);
     phoneDb = AppDatabase.open(phonePaths.databaseFile);
@@ -94,11 +103,13 @@ void main() {
     final localCopy = File(phonePaths.audioFile(track.id, 'flac'))
       ..createSync(recursive: true)
       ..writeAsBytesSync(file.readAsBytesSync());
-    phoneDb.upsertTrack(track.copyWith(
-      sourcePath: '',
-      localPath: localCopy.path,
-      syncState: SyncState.downloaded,
-    ));
+    phoneDb.upsertTrack(
+      track.copyWith(
+        sourcePath: '',
+        localPath: localCopy.path,
+        syncState: SyncState.downloaded,
+      ),
+    );
     phoneLibrary.reload();
 
     final pairing = PairingManager(desktopDb);
@@ -148,24 +159,29 @@ void main() {
       ..createSync(recursive: true)
       ..writeAsBytesSync(photo);
 
-    desktopDb.saveArtistProfile(ArtistProfile(
-      key: 'the band',
-      name: 'The Band',
-      biography: 'A group that recorded four albums between 1979 and 1984.',
-      source: ArtistProfileSource.wikipedia,
-      sourceUrl: 'https://en.wikipedia.org/wiki/The_Band_(example)',
-      imagePath: image.path,
-      imageCredit: 'Photograph by A. Photographer',
-      imageLicence: 'CC BY-SA 4.0',
-      imageSourceUrl: 'https://commons.wikimedia.org/wiki/File:Example.png',
-      fetchedAt: DateTime(2026, 3, 1),
-    ));
+    desktopDb.saveArtistProfile(
+      ArtistProfile(
+        key: 'the band',
+        name: 'The Band',
+        biography: 'A group that recorded four albums between 1979 and 1984.',
+        source: ArtistProfileSource.wikipedia,
+        sourceUrl: 'https://en.wikipedia.org/wiki/The_Band_(example)',
+        imagePath: image.path,
+        imageCredit: 'Photograph by A. Photographer',
+        imageLicence: 'CC BY-SA 4.0',
+        imageSourceUrl: 'https://commons.wikimedia.org/wiki/File:Example.png',
+        fetchedAt: DateTime(2026, 3, 1),
+      ),
+    );
   }
 
   test('a profile written on the computer arrives on the phone', () async {
     storeProfileOnComputer();
 
-    final plan = await engine.refreshMetadata(client, profile: SyncProfile.original);
+    final plan = await engine.refreshMetadata(
+      client,
+      profile: SyncProfile.original,
+    );
     phoneLibrary.reload();
 
     final onPhone = phoneDb.artistProfile('the band');
@@ -173,8 +189,11 @@ void main() {
     expect(onPhone!.biography, contains('four albums'));
     expect(onPhone.name, 'The Band');
 
-    expect(plan.missing, isEmpty,
-        reason: 'a biography is not a reason to re-download any music');
+    expect(
+      plan.missing,
+      isEmpty,
+      reason: 'a biography is not a reason to re-download any music',
+    );
   });
 
   test('the credit and the licence travel with what they describe', () async {
@@ -184,8 +203,11 @@ void main() {
     final onPhone = phoneDb.artistProfile('the band')!;
     expect(onPhone.source, ArtistProfileSource.wikipedia);
     expect(onPhone.sourceUrl, contains('en.wikipedia.org'));
-    expect(onPhone.textAttribution, isNotNull,
-        reason: 'CC BY-SA text without a line saying so is a licence breach');
+    expect(
+      onPhone.textAttribution,
+      isNotNull,
+      reason: 'CC BY-SA text without a line saying so is a licence breach',
+    );
     expect(onPhone.imageCredit, 'Photograph by A. Photographer');
     expect(onPhone.imageLicence, 'CC BY-SA 4.0');
     expect(onPhone.imageSourceUrl, contains('commons.wikimedia.org'));
@@ -207,10 +229,9 @@ void main() {
   });
 
   test('the artist screen reads the corrected name, not the tag', () async {
-    desktopDb.saveArtistProfile(ArtistProfile(
-      key: 'the band',
-      name: 'The Band (Proper Spelling)',
-    ));
+    desktopDb.saveArtistProfile(
+      ArtistProfile(key: 'the band', name: 'The Band (Proper Spelling)'),
+    );
     await engine.refreshMetadata(client, profile: SyncProfile.original);
     phoneLibrary.reload();
 
@@ -222,27 +243,37 @@ void main() {
     expect(artist.tracks, hasLength(1));
   });
 
-  test('a profile removed on the computer stops being shown on the phone',
-      () async {
-    storeProfileOnComputer();
-    await engine.refreshMetadata(client, profile: SyncProfile.original);
-    expect(phoneDb.artistProfile('the band'), isNotNull);
+  test(
+    'a profile removed on the computer stops being shown on the phone',
+    () async {
+      storeProfileOnComputer();
+      await engine.refreshMetadata(client, profile: SyncProfile.original);
+      expect(phoneDb.artistProfile('the band'), isNotNull);
 
-    desktopDb.deleteArtistProfile('the band');
-    await engine.refreshMetadata(client, profile: SyncProfile.original);
-    phoneLibrary.reload();
+      desktopDb.deleteArtistProfile('the band');
+      await engine.refreshMetadata(client, profile: SyncProfile.original);
+      phoneLibrary.reload();
 
-    expect(phoneDb.artistProfile('the band'), isNull,
-        reason: 'a biography deleted on the computer is deleted everywhere');
-  });
+      expect(
+        phoneDb.artistProfile('the band'),
+        isNull,
+        reason: 'a biography deleted on the computer is deleted everywhere',
+      );
+    },
+  );
 
-  test('a computer with nothing to say about its artists syncs anyway',
-      () async {
-    // No profiles at all: the ordinary state of a library nobody has looked
-    // anything up for, and the one that must not fail.
-    final plan = await engine.refreshMetadata(client, profile: SyncProfile.original);
-    expect(plan.missing, isEmpty);
-    expect(phoneDb.artistProfile('the band'), isNull);
-    expect(phoneLibrary.artistByKey('the band')!.name, 'The Band');
-  });
+  test(
+    'a computer with nothing to say about its artists syncs anyway',
+    () async {
+      // No profiles at all: the ordinary state of a library nobody has looked
+      // anything up for, and the one that must not fail.
+      final plan = await engine.refreshMetadata(
+        client,
+        profile: SyncProfile.original,
+      );
+      expect(plan.missing, isEmpty);
+      expect(phoneDb.artistProfile('the band'), isNull);
+      expect(phoneLibrary.artistByKey('the band')!.name, 'The Band');
+    },
+  );
 }

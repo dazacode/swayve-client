@@ -104,10 +104,10 @@ void main() {
     test('drops it when no song was named', () async {
       // A position with no index is a caller asking to begin part-way through
       // "whatever comes first", which is not a thing anybody means.
-      await player.playAll(
-        <Track>[song('a'), song('b')],
-        startAt: const Duration(seconds: 45),
-      );
+      await player.playAll(<Track>[
+        song('a'),
+        song('b'),
+      ], startAt: const Duration(seconds: 45));
 
       expect(engine.openedAt, Duration.zero);
     });

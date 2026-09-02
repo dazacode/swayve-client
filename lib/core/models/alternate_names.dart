@@ -125,17 +125,17 @@ class AlternateNames {
   /// compares and two names differing only in punctuation are one entry to it
   /// and two to this.
   List<String> get allNames => [
-        for (final name in [
-          romanizedTitle,
-          translatedTitle,
-          romanizedArtist,
-          translatedArtist,
-          romanizedAlbum,
-          translatedAlbum,
-          ...aliases,
-        ])
-          if (name != null && name.trim().isNotEmpty) name,
-      ];
+    for (final name in [
+      romanizedTitle,
+      translatedTitle,
+      romanizedArtist,
+      translatedArtist,
+      romanizedAlbum,
+      translatedAlbum,
+      ...aliases,
+    ])
+      if (name != null && name.trim().isNotEmpty) name,
+  ];
 
   /// This, with anything [other] knows that this does not.
   ///
@@ -192,18 +192,18 @@ class AlternateNames {
   /// should not carry six nulls and an empty list into every row of the
   /// database, and the reader below treats absence and null identically.
   Map<String, Object?> toJson() => {
-        if (romanizedTitle != null) 'romanizedTitle': romanizedTitle,
-        if (translatedTitle != null) 'translatedTitle': translatedTitle,
-        if (romanizedArtist != null) 'romanizedArtist': romanizedArtist,
-        if (translatedArtist != null) 'translatedArtist': translatedArtist,
-        if (romanizedAlbum != null) 'romanizedAlbum': romanizedAlbum,
-        if (translatedAlbum != null) 'translatedAlbum': translatedAlbum,
-        if (aliases.isNotEmpty) 'aliases': aliases,
-        if (origins.isNotEmpty)
-          'origins': {
-            for (final entry in origins.entries) entry.key: entry.value.wireName,
-          },
-      };
+    if (romanizedTitle != null) 'romanizedTitle': romanizedTitle,
+    if (translatedTitle != null) 'translatedTitle': translatedTitle,
+    if (romanizedArtist != null) 'romanizedArtist': romanizedArtist,
+    if (translatedArtist != null) 'translatedArtist': translatedArtist,
+    if (romanizedAlbum != null) 'romanizedAlbum': romanizedAlbum,
+    if (translatedAlbum != null) 'translatedAlbum': translatedAlbum,
+    if (aliases.isNotEmpty) 'aliases': aliases,
+    if (origins.isNotEmpty)
+      'origins': {
+        for (final entry in origins.entries) entry.key: entry.value.wireName,
+      },
+  };
 
   static AlternateNames fromJson(Map<String, Object?> json) {
     String? text(String key) {
@@ -278,12 +278,12 @@ class AlternateNames {
 
   @override
   int get hashCode => Object.hash(
-        romanizedTitle,
-        translatedTitle,
-        romanizedArtist,
-        translatedArtist,
-        romanizedAlbum,
-        translatedAlbum,
-        Object.hashAll(aliases),
-      );
+    romanizedTitle,
+    translatedTitle,
+    romanizedArtist,
+    translatedArtist,
+    romanizedAlbum,
+    translatedAlbum,
+    Object.hashAll(aliases),
+  );
 }

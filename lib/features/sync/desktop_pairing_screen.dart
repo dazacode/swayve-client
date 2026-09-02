@@ -131,7 +131,10 @@ class _Code extends StatelessWidget {
             children: [
               const UtilityLabel('Pair your phone'),
               const SizedBox(height: AppSpace.xs),
-              Text('OPEN SWAYVE\nON YOUR PHONE.', style: AppType.heroFor(width)),
+              Text(
+                'OPEN SWAYVE\nON YOUR PHONE.',
+                style: AppType.heroFor(width),
+              ),
               const SizedBox(height: AppSpace.md),
               Text(
                 'Point its camera at this code, or type it in by hand.',
@@ -190,8 +193,9 @@ class _Code extends StatelessWidget {
                       const SizedBox(height: AppSpace.sm),
                       Text(
                         'Expires in ${formatDuration(session.remaining)}',
-                        style: AppType.caption
-                            .copyWith(color: music.textDisabled),
+                        style: AppType.caption.copyWith(
+                          color: music.textDisabled,
+                        ),
                       ),
                     ],
                   ),

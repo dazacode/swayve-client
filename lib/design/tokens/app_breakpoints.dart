@@ -76,12 +76,12 @@ abstract final class Layout {
 
   /// The horizontal gutter for a page at this size.
   static double gutter(Breakpoint breakpoint) => switch (breakpoint) {
-        Breakpoint.compact => AppSpace.md,
-        Breakpoint.medium => AppSpace.lg,
-        Breakpoint.expanded => AppSpace.xl,
-        Breakpoint.wide => AppSpace.xl,
-        Breakpoint.ultrawide => AppSpace.xxl,
-      };
+    Breakpoint.compact => AppSpace.md,
+    Breakpoint.medium => AppSpace.lg,
+    Breakpoint.expanded => AppSpace.xl,
+    Breakpoint.wide => AppSpace.xl,
+    Breakpoint.ultrawide => AppSpace.xxl,
+  };
 
   /// How many columns an artwork grid gets for a given content width.
   ///
@@ -106,10 +106,10 @@ abstract final class Layout {
   /// and [Breakpoint.ultrawide] each get their own ceiling rather than sharing
   /// one, so the step between them still reads as *more room*, not a wall.
   static double maxContentWidth(Breakpoint breakpoint) => switch (breakpoint) {
-        Breakpoint.ultrawide => 1600.0,
-        Breakpoint.wide => 1400.0,
-        _ => double.infinity,
-      };
+    Breakpoint.ultrawide => 1600.0,
+    Breakpoint.wide => 1400.0,
+    _ => double.infinity,
+  };
 
   const Layout._();
 }

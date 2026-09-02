@@ -98,8 +98,9 @@ class _WebDavSection extends StatelessWidget {
     final enabled = desktop.webdavEnabled;
     final address = desktop.primaryAddress;
     final port = desktop.serverPort;
-    final url =
-        address != null && port != null ? 'http://$address:$port/dav/' : null;
+    final url = address != null && port != null
+        ? 'http://$address:$port/dav/'
+        : null;
     final password = desktop.webdavPassword;
 
     return SettingsSection(
@@ -107,7 +108,8 @@ class _WebDavSection extends StatelessWidget {
       rows: [
         SettingsSwitchRow(
           title: 'Share as a WebDAV folder',
-          subtitle: 'Lets other apps — Symfonium, a NAS client, "connect to '
+          subtitle:
+              'Lets other apps — Symfonium, a NAS client, "connect to '
               'server" on a desktop — browse and stream this library as a '
               'plain folder of music.',
           value: enabled,
@@ -124,7 +126,9 @@ class _WebDavSection extends StatelessWidget {
                   value: url ?? 'Waiting for the network…',
                   mono: url != null,
                   chevron: false,
-                  onTap: url == null ? null : () => _copy(context, url, 'Address'),
+                  onTap: url == null
+                      ? null
+                      : () => _copy(context, url, 'Address'),
                 ),
                 SettingsRow(
                   label: 'Username',

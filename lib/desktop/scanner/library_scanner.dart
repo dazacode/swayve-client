@@ -126,9 +126,7 @@ class LibraryScanner {
     Set<String> excludePaths = const {},
     void Function(ScanProgress progress)? onProgress,
   }) async {
-    final found = await Isolate.run(
-      () => _enumerate(folderPath, excludePaths),
-    );
+    final found = await Isolate.run(() => _enumerate(folderPath, excludePaths));
 
     final issues = <ScanIssue>[...found.issues];
     final seenPaths = <String>{};
@@ -198,7 +196,8 @@ class LibraryScanner {
     final upserts = <Track>[
       for (final track in read.tracks)
         track.copyWith(
-          id: knownByPath[track.sourcePath]?.id ??
+          id:
+              knownByPath[track.sourcePath]?.id ??
               idByHash[track.hash] ??
               uuid.v4(),
         ),
@@ -233,11 +232,13 @@ class LibraryScanner {
     port.listen((message) {
       if (message is _Tick) {
         processed++;
-        onProgress?.call(ScanProgress(
-          processed: processed,
-          total: todo.length,
-          currentFile: message.name,
-        ));
+        onProgress?.call(
+          ScanProgress(
+            processed: processed,
+            total: todo.length,
+            currentFile: message.name,
+          ),
+        );
       } else if (message is _WorkerResult) {
         tracks.addAll(message.tracks);
         issues.addAll(message.issues);
@@ -271,20 +272,22 @@ class LibraryScanner {
 
     try {
       for (final shard in shards) {
-        spawned.add(await Isolate.spawn(
-          _workerEntryPoint,
-          _WorkerRequest(
-            files: shard,
-            folderPath: folderPath,
-            artworkDirPath: artworkDirPath,
-            hashHints: hashHints,
-            nowMs: nowMs,
-            sendPort: port.sendPort,
+        spawned.add(
+          await Isolate.spawn(
+            _workerEntryPoint,
+            _WorkerRequest(
+              files: shard,
+              folderPath: folderPath,
+              artworkDirPath: artworkDirPath,
+              hashHints: hashHints,
+              nowMs: nowMs,
+              sendPort: port.sendPort,
+            ),
+            onError: port.sendPort,
+            onExit: port.sendPort,
+            errorsAreFatal: true,
           ),
-          onError: port.sendPort,
-          onExit: port.sendPort,
-          errorsAreFatal: true,
-        ));
+        );
       }
       return await completer.future;
     } finally {
@@ -324,8 +327,8 @@ class LibraryScanner {
   }
 
   int _workerCountFor(int fileCount) {
-    final ceiling = maxWorkers ??
-        Platform.numberOfProcessors.clamp(1, _workerCeiling);
+    final ceiling =
+        maxWorkers ?? Platform.numberOfProcessors.clamp(1, _workerCeiling);
     final worthwhile = (fileCount / _filesPerWorker).ceil();
     return math.max(1, math.min(ceiling, worthwhile));
   }
@@ -380,18 +383,19 @@ Future<_Enumeration> _enumerate(
   final files = <_Candidate>[];
   final issues = <ScanIssue>[];
 
-  final entities = root.list(recursive: true, followLinks: false).handleError(
-    (Object error) {
-      final path = error is FileSystemException ? error.path : null;
-      issues.add(ScanIssue(
+  final entities = root.list(recursive: true, followLinks: false).handleError((
+    Object error,
+  ) {
+    final path = error is FileSystemException ? error.path : null;
+    issues.add(
+      ScanIssue(
         path ?? folderPath,
         error is FileSystemException
             ? (error.osError?.message ?? error.message)
             : error.toString(),
-      ));
-    },
-    test: (error) => error is FileSystemException,
-  );
+      ),
+    );
+  }, test: (error) => error is FileSystemException);
 
   await for (final entity in entities) {
     if (entity is! File) continue;
@@ -485,29 +489,36 @@ Future<void> _workerEntryPoint(_WorkerRequest request) async {
         bytes: metadata.artwork,
       );
 
-      tracks.add(Track(
-        // The coordinator replaces this once it can match hashes against the
-        // whole library.
-        id: '',
-        hash: hash,
-        title: metadata.title,
-        artist: metadata.artist,
-        albumArtist: metadata.albumArtist,
-        album: metadata.album,
-        trackNumber: metadata.trackNumber,
-        discNumber: metadata.discNumber,
-        year: metadata.year,
-        genre: metadata.genre,
-        duration: metadata.duration,
-        format: p.extension(candidate.path).replaceFirst('.', '').toLowerCase(),
-        fileSize: candidate.size,
-        sourcePath: candidate.path,
-        artworkPath: artworkPath,
-        dateAdded: dateAdded,
-        lastModified: DateTime.fromMillisecondsSinceEpoch(candidate.modifiedMs),
-        syncState: SyncState.downloaded,
-        spec: metadata.spec,
-      ));
+      tracks.add(
+        Track(
+          // The coordinator replaces this once it can match hashes against the
+          // whole library.
+          id: '',
+          hash: hash,
+          title: metadata.title,
+          artist: metadata.artist,
+          albumArtist: metadata.albumArtist,
+          album: metadata.album,
+          trackNumber: metadata.trackNumber,
+          discNumber: metadata.discNumber,
+          year: metadata.year,
+          genre: metadata.genre,
+          duration: metadata.duration,
+          format: p
+              .extension(candidate.path)
+              .replaceFirst('.', '')
+              .toLowerCase(),
+          fileSize: candidate.size,
+          sourcePath: candidate.path,
+          artworkPath: artworkPath,
+          dateAdded: dateAdded,
+          lastModified: DateTime.fromMillisecondsSinceEpoch(
+            candidate.modifiedMs,
+          ),
+          syncState: SyncState.downloaded,
+          spec: metadata.spec,
+        ),
+      );
     } catch (error) {
       issues.add(ScanIssue(candidate.path, _describeError(error)));
     }

@@ -80,11 +80,11 @@ class MetadataService extends ChangeNotifier {
     required AppPaths paths,
     required PluginManager plugins,
     MusicBrainzClient? client,
-  })  : _db = database,
-        _library = library,
-        _paths = paths,
-        _plugins = plugins,
-        _client = client ?? MusicBrainzClient();
+  }) : _db = database,
+       _library = library,
+       _paths = paths,
+       _plugins = plugins,
+       _client = client ?? MusicBrainzClient();
 
   final AppDatabase _db;
   final LibraryStore _library;
@@ -201,10 +201,12 @@ class MetadataService extends ChangeNotifier {
       if (!matchesArtist && !matchesAlbumArtist) continue;
 
       final existing = _db.editFor(track.hash) ?? TrackEdit(hash: track.hash);
-      edits.add(existing.copyWith(
-        artist: matchesArtist ? target : null,
-        albumArtist: matchesAlbumArtist ? target : null,
-      ));
+      edits.add(
+        existing.copyWith(
+          artist: matchesArtist ? target : null,
+          albumArtist: matchesAlbumArtist ? target : null,
+        ),
+      );
     }
     if (edits.isEmpty) return;
     _db.saveEdits(edits);
@@ -325,13 +327,15 @@ class MetadataService extends ChangeNotifier {
   void applyRecording({required Track track, required RecordingMatch match}) {
     if (_isPlugin(track)) return;
     final existing = _db.editFor(track.hash) ?? TrackEdit(hash: track.hash);
-    _db.saveEdit(existing.copyWith(
-      title: match.title,
-      artist: match.artist.isEmpty ? null : match.artist,
-      album: match.album,
-      year: match.year,
-      source: EditSource.musicBrainz,
-    ));
+    _db.saveEdit(
+      existing.copyWith(
+        title: match.title,
+        artist: match.artist.isEmpty ? null : match.artist,
+        album: match.album,
+        year: match.year,
+        source: EditSource.musicBrainz,
+      ),
+    );
     _refresh();
   }
 
@@ -378,20 +382,25 @@ class MetadataService extends ChangeNotifier {
   /// Takes the bare [candidate] rather than a [ScoredCandidate] — nothing
   /// here reads a confidence score, and a candidate resolved from a pasted
   /// URL (spec §15) never had one to begin with.
-  void applyResolved({required Track track, required MetadataCandidate candidate}) {
+  void applyResolved({
+    required Track track,
+    required MetadataCandidate candidate,
+  }) {
     if (_isPlugin(track)) return;
     final existing = _db.editFor(track.hash) ?? TrackEdit(hash: track.hash);
-    _db.saveEdit(existing.copyWith(
-      title: candidate.title,
-      artist: candidate.artists.isEmpty ? null : candidate.artists.join(', '),
-      album: candidate.album,
-      year: candidate.year,
-      source: switch (candidate.sourceId) {
-        'musicbrainz' => EditSource.musicBrainz,
-        'local' => EditSource.local,
-        final pluginId => EditSource.plugin(pluginId),
-      },
-    ));
+    _db.saveEdit(
+      existing.copyWith(
+        title: candidate.title,
+        artist: candidate.artists.isEmpty ? null : candidate.artists.join(', '),
+        album: candidate.album,
+        year: candidate.year,
+        source: switch (candidate.sourceId) {
+          'musicbrainz' => EditSource.musicBrainz,
+          'local' => EditSource.local,
+          final pluginId => EditSource.plugin(pluginId),
+        },
+      ),
+    );
     _refresh();
   }
 
@@ -422,8 +431,9 @@ class MetadataService extends ChangeNotifier {
     ReleaseMatch release,
   ) async {
     if (_albumIsPlugin(album)) return alignTracks(const [], const []);
-    final full =
-        release.tracks.isEmpty ? await _client.release(release.id) : release;
+    final full = release.tracks.isEmpty
+        ? await _client.release(release.id)
+        : release;
     return alignTracks([...album.tracks]..sort(_byPosition), full.tracks);
   }
 
@@ -457,7 +467,8 @@ class MetadataService extends ChangeNotifier {
       return (
         tracksChanged: 0,
         artworkChanged: false,
-        note: 'This album belongs to a plugin, and the plugin is the authority '
+        note:
+            'This album belongs to a plugin, and the plugin is the authority '
             'for it.',
         alignment: null,
       );
@@ -467,8 +478,9 @@ class MetadataService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final full =
-          release.tracks.isEmpty ? await _client.release(release.id) : release;
+      final full = release.tracks.isEmpty
+          ? await _client.release(release.id)
+          : release;
 
       final ours = [...album.tracks]..sort(_byPosition);
 
@@ -498,20 +510,22 @@ class MetadataService extends ChangeNotifier {
         final match = trustTitles ? byId[track.id]?.match : null;
         if (match != null) renamed++;
 
-        edits.add(existing.copyWith(
-          // Album-level facts apply to every track, including any this
-          // release does not account for — they are still on this album.
-          album: full.title,
-          albumArtist: full.artist,
-          year: full.year,
-          artworkPath: artworkPath,
-          // Track-level facts only where there is a song we can name.
-          title: match?.title,
-          artist: match?.artist.isNotEmpty == true ? match!.artist : null,
-          trackNumber: match?.position,
-          discNumber: match?.discNumber,
-          source: EditSource.musicBrainz,
-        ));
+        edits.add(
+          existing.copyWith(
+            // Album-level facts apply to every track, including any this
+            // release does not account for — they are still on this album.
+            album: full.title,
+            albumArtist: full.artist,
+            year: full.year,
+            artworkPath: artworkPath,
+            // Track-level facts only where there is a song we can name.
+            title: match?.title,
+            artist: match?.artist.isNotEmpty == true ? match!.artist : null,
+            trackNumber: match?.position,
+            discNumber: match?.discNumber,
+            source: EditSource.musicBrainz,
+          ),
+        );
       }
 
       _db.saveEdits(edits);

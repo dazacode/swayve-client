@@ -680,8 +680,11 @@ class IntakeService extends ChangeNotifier {
 
       for (final row in rows) {
         if (_cancelled) {
-          _settle(row, IntakeOutcome.skipped,
-              detail: 'The run was stopped before this file was reached.');
+          _settle(
+            row,
+            IntakeOutcome.skipped,
+            detail: 'The run was stopped before this file was reached.',
+          );
           continue;
         }
 
@@ -789,8 +792,9 @@ class IntakeService extends ChangeNotifier {
           // Claimed, and nothing matching arrived. The bytes did not reach the
           // sandbox and are not at their source either — a provable loss,
           // recorded as one, rather than the guess this used to have to be.
-          (true, _) => 'The transfer did not finish, and the file is no '
-              'longer where it was.',
+          (true, _) =>
+            'The transfer did not finish, and the file is no '
+                'longer where it was.',
           // No claim to check against, because the row predates one. The file
           // was almost certainly renamed into the sandbox in the instant
           // between the rename and the row being updated, but the hash that
@@ -858,8 +862,12 @@ class IntakeService extends ChangeNotifier {
       // be worked out after all — an occupant of exactly the right length has
       // to be compared properly — so take whichever of the two is known.
       final known = destination.hash ?? hash;
-      _settle(row, IntakeOutcome.duplicate,
-          hash: known, detail: destination.duplicateOf);
+      _settle(
+        row,
+        IntakeOutcome.duplicate,
+        hash: known,
+        detail: destination.duplicateOf,
+      );
       if (known != null) {
         held.remember(destination.duplicateOf!, row.size, known);
       }
@@ -881,7 +889,8 @@ class IntakeService extends ChangeNotifier {
     // remove. [_reconcileClaim] knows how to make good on a claim either way.
     _db.claimIntakeFile(row.id, destPath: dest, hash: hash);
 
-    final byRename = row.mode == IntakeMode.move &&
+    final byRename =
+        row.mode == IntakeMode.move &&
         !alwaysTransferBytes &&
         _sameVolume(row.sourcePath, sandbox.path);
 
@@ -912,8 +921,11 @@ class IntakeService extends ChangeNotifier {
 
       if (_cancelled) {
         await _deleteQuietly(temp);
-        _settle(row, IntakeOutcome.skipped,
-            detail: 'The run was stopped part way through this file.');
+        _settle(
+          row,
+          IntakeOutcome.skipped,
+          detail: 'The run was stopped part way through this file.',
+        );
         return;
       }
 
@@ -926,7 +938,8 @@ class IntakeService extends ChangeNotifier {
         _settle(
           row,
           IntakeOutcome.failed,
-          detail: 'The file changed while it was being read, so nothing was '
+          detail:
+              'The file changed while it was being read, so nothing was '
               'moved.',
         );
         return;
@@ -968,7 +981,8 @@ class IntakeService extends ChangeNotifier {
           IntakeOutcome.done,
           destPath: dest,
           hash: hash,
-          detail: 'Copied in, but the original could not be removed: '
+          detail:
+              'Copied in, but the original could not be removed: '
               '${_describe(error)}',
         );
         held.remember(dest, row.size, hash);
@@ -1395,12 +1409,14 @@ class IntakeService extends ChangeNotifier {
       }
 
       files.sort((a, b) => a.path.compareTo(b.path));
-      hauls.add(_Haul(
-        place: place,
-        files: files,
-        knownFiles: knownFiles,
-        knownBytes: knownBytes,
-      ));
+      hauls.add(
+        _Haul(
+          place: place,
+          files: files,
+          knownFiles: knownFiles,
+          knownBytes: knownBytes,
+        ),
+      );
     }
 
     return hauls;
@@ -1456,7 +1472,8 @@ class IntakeService extends ChangeNotifier {
       try {
         final stat = file.statSync();
         final row = indexed[file.path];
-        final fresh = row != null &&
+        final fresh =
+            row != null &&
             row.size == stat.size &&
             row.modifiedMs == stat.modified.millisecondsSinceEpoch;
         held.remember(file.path, stat.size, fresh ? row.hash : null);
@@ -1519,13 +1536,15 @@ class IntakeService extends ChangeNotifier {
         break;
     }
 
-    _record(IntakeEvent(
-      at: DateTime.now(),
-      outcome: outcome,
-      sourcePath: row.sourcePath,
-      destPath: destPath,
-      detail: detail,
-    ));
+    _record(
+      IntakeEvent(
+        at: DateTime.now(),
+        outcome: outcome,
+        sourcePath: row.sourcePath,
+        destPath: destPath,
+        detail: detail,
+      ),
+    );
 
     _settledBytes += row.size;
     _currentBytes = 0;
@@ -1803,10 +1822,11 @@ Future<SandboxRoom> measureSandboxRoom(String path) async {
 Future<int?> freeSpaceOn(String path) async {
   try {
     if (Platform.isWindows) {
-      final result = await Process.run(
-        'fsutil',
-        ['volume', 'diskfree', p.rootPrefix(p.absolute(path))],
-      ).timeout(const Duration(seconds: 5));
+      final result = await Process.run('fsutil', [
+        'volume',
+        'diskfree',
+        p.rootPrefix(p.absolute(path)),
+      ]).timeout(const Duration(seconds: 5));
       if (result.exitCode != 0) return null;
 
       // The first line carries the free bytes on every Windows this runs on,
@@ -1815,16 +1835,17 @@ Future<int?> freeSpaceOn(String path) async {
       // stripping punctuation from the whole line would splice those digits on
       // to the end of the answer.
       for (final line in '${result.stdout}'.split('\n')) {
-        final digits =
-            line.split('(').first.replaceAll(RegExp(r'[^0-9]'), '');
+        final digits = line.split('(').first.replaceAll(RegExp(r'[^0-9]'), '');
         if (digits.isEmpty) continue;
         return int.tryParse(digits);
       }
       return null;
     }
 
-    final result = await Process.run('df', ['-Pk', path])
-        .timeout(const Duration(seconds: 5));
+    final result = await Process.run('df', [
+      '-Pk',
+      path,
+    ]).timeout(const Duration(seconds: 5));
     if (result.exitCode != 0) return null;
     final lines = '${result.stdout}'.trim().split('\n');
     if (lines.length < 2) return null;

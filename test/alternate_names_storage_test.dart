@@ -191,13 +191,15 @@ void main() {
     tearDown(() => db.dispose());
 
     test('a fresh library has the column', () {
-      db.upsertTrack(_track(
-        alternates: const AlternateNames(
-          romanizedTitle: 'Yoru ni Kakeru',
-          translatedTitle: 'Racing into the Night',
-          aliases: <String>['Into the Night'],
+      db.upsertTrack(
+        _track(
+          alternates: const AlternateNames(
+            romanizedTitle: 'Yoru ni Kakeru',
+            translatedTitle: 'Racing into the Night',
+            aliases: <String>['Into the Night'],
+          ),
         ),
-      ));
+      );
 
       final stored = db.trackById('t1')!.alternates;
       expect(stored.romanizedTitle, 'Yoru ni Kakeru');
@@ -219,9 +221,13 @@ void main() {
     tearDown(() => db.dispose());
 
     test('a rescan that says nothing keeps the names already fetched', () {
-      db.upsertTrack(_track(
-        alternates: const AlternateNames(translatedTitle: 'Racing into the Night'),
-      ));
+      db.upsertTrack(
+        _track(
+          alternates: const AlternateNames(
+            translatedTitle: 'Racing into the Night',
+          ),
+        ),
+      );
 
       // What a scanner, a download landing or a wire payload being mirrored all
       // look like: a `Track` rebuilt from a file, carrying no alternate names.
@@ -235,17 +241,21 @@ void main() {
     });
 
     test('a source with better names may correct the ones stored', () {
-      db.upsertTrack(_track(
-        alternates: const AlternateNames(romanizedTitle: 'Yoru ni kakeru'),
-      ));
+      db.upsertTrack(
+        _track(
+          alternates: const AlternateNames(romanizedTitle: 'Yoru ni kakeru'),
+        ),
+      );
 
       // A plugin re-filing the song with what its service publishes now.
-      db.upsertTrack(_track(
-        alternates: const AlternateNames(
-          romanizedTitle: 'Yoru ni Kakeru',
-          translatedTitle: 'Racing into the Night',
+      db.upsertTrack(
+        _track(
+          alternates: const AlternateNames(
+            romanizedTitle: 'Yoru ni Kakeru',
+            translatedTitle: 'Racing into the Night',
+          ),
         ),
-      ));
+      );
 
       final stored = db.trackById('t1')!.alternates;
       expect(stored.romanizedTitle, 'Yoru ni Kakeru');
@@ -257,9 +267,9 @@ void main() {
       // must not have let anything through with it.
       db.upsertTrack(_track());
       db.markPlayed('t1', DateTime.fromMillisecondsSinceEpoch(9000));
-      db.upsertTrack(_track(
-        alternates: const AlternateNames(romanizedTitle: 'Uta'),
-      ));
+      db.upsertTrack(
+        _track(alternates: const AlternateNames(romanizedTitle: 'Uta')),
+      );
       expect(db.trackById('t1')!.playCount, 1);
     });
   });
@@ -271,9 +281,11 @@ void main() {
     tearDown(() => db.dispose());
 
     test('it fills holes', () {
-      db.upsertTrack(_track(
-        alternates: const AlternateNames(romanizedTitle: 'Yoru ni Kakeru'),
-      ));
+      db.upsertTrack(
+        _track(
+          alternates: const AlternateNames(romanizedTitle: 'Yoru ni Kakeru'),
+        ),
+      );
 
       db.mergeAlternates(<String, AlternateNames>{
         't1': const AlternateNames(
@@ -291,12 +303,14 @@ void main() {
     });
 
     test('what is already stored wins every contested field', () {
-      db.upsertTrack(_track(
-        alternates: const AlternateNames(
-          translatedTitle: 'Racing into the Night',
-          origins: <String, NameOrigin>{'translatedTitle': NameOrigin.source},
+      db.upsertTrack(
+        _track(
+          alternates: const AlternateNames(
+            translatedTitle: 'Racing into the Night',
+            origins: <String, NameOrigin>{'translatedTitle': NameOrigin.source},
+          ),
         ),
-      ));
+      );
 
       // A machine translation arriving late with an opinion about a title the
       // service itself already published.
@@ -322,9 +336,9 @@ void main() {
     });
 
     test('an empty set is not a write', () {
-      db.upsertTrack(_track(
-        alternates: const AlternateNames(romanizedTitle: 'Uta'),
-      ));
+      db.upsertTrack(
+        _track(alternates: const AlternateNames(romanizedTitle: 'Uta')),
+      );
       db.mergeAlternates(<String, AlternateNames>{'t1': AlternateNames.empty});
       expect(db.alternatesFor('t1').romanizedTitle, 'Uta');
     });
@@ -350,18 +364,24 @@ void main() {
     });
 
     test('a peer on an older build says nothing, and that is not an error', () {
-      final wire = _track().toWireJson(hasArtwork: false)
-        ..remove('alternates');
+      final wire = _track().toWireJson(hasArtwork: false)..remove('alternates');
       expect(Track.fromWireJson(wire).alternates, AlternateNames.empty);
     });
 
-    test('a peer sending nonsense degrades to nothing rather than throwing',
-        () {
-      for (final rubbish in <Object?>['', 'not json', 42, <int>[1, 2]]) {
-        final wire = _track().toWireJson(hasArtwork: false)
-          ..['alternates'] = rubbish;
-        expect(Track.fromWireJson(wire).alternates, AlternateNames.empty);
-      }
-    });
+    test(
+      'a peer sending nonsense degrades to nothing rather than throwing',
+      () {
+        for (final rubbish in <Object?>[
+          '',
+          'not json',
+          42,
+          <int>[1, 2],
+        ]) {
+          final wire = _track().toWireJson(hasArtwork: false)
+            ..['alternates'] = rubbish;
+          expect(Track.fromWireJson(wire).alternates, AlternateNames.empty);
+        }
+      },
+    );
   });
 }

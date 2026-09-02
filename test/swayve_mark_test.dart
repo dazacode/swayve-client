@@ -25,10 +25,10 @@ void main() {
   /// mistaken for path data.
   List<String> pathsIn(String file) {
     final source = File(file).readAsStringSync();
-    return RegExp(r'(?:^|\s)d="([^"]*)"', multiLine: true)
-        .allMatches(source)
-        .map((match) => match[1]!)
-        .toList();
+    return RegExp(
+      r'(?:^|\s)d="([^"]*)"',
+      multiLine: true,
+    ).allMatches(source).map((match) => match[1]!).toList();
   }
 
   group('the embedded copy matches the brand files', () {
@@ -82,39 +82,52 @@ void main() {
     return Rect.fromLTRB(left, top, right, bottom);
   }
 
-  group('the parsed geometry matches the constants the splash lays out with', () {
-    test('the S ends where glyphRight says it does', () {
-      final bounds = tightBounds(SwayveMark.glyph);
-      expect(bounds.left, closeTo(0, 1));
-      expect(bounds.right, closeTo(SwayveMark.glyphRight, 1));
-      // Within the artboard, top and bottom.
-      expect(bounds.top, greaterThanOrEqualTo(0));
-      expect(bounds.bottom, lessThanOrEqualTo(SwayveMark.viewBox.height));
-    });
+  group(
+    'the parsed geometry matches the constants the splash lays out with',
+    () {
+      test('the S ends where glyphRight says it does', () {
+        final bounds = tightBounds(SwayveMark.glyph);
+        expect(bounds.left, closeTo(0, 1));
+        expect(bounds.right, closeTo(SwayveMark.glyphRight, 1));
+        // Within the artboard, top and bottom.
+        expect(bounds.top, greaterThanOrEqualTo(0));
+        expect(bounds.bottom, lessThanOrEqualTo(SwayveMark.viewBox.height));
+      });
 
-    test('each bar rests where barLeft and barWidth say it does', () {
-      expect(SwayveMark.bars, hasLength(SwayveMark.barLeft.length));
-      for (var i = 0; i < SwayveMark.bars.length; i++) {
-        final bounds = tightBounds(SwayveMark.bars[i]);
-        expect(bounds.left, closeTo(SwayveMark.barLeft[i], 1), reason: 'bar $i');
-        expect(bounds.width, closeTo(SwayveMark.barWidth[i], 1), reason: 'bar $i');
-      }
-    });
+      test('each bar rests where barLeft and barWidth say it does', () {
+        expect(SwayveMark.bars, hasLength(SwayveMark.barLeft.length));
+        for (var i = 0; i < SwayveMark.bars.length; i++) {
+          final bounds = tightBounds(SwayveMark.bars[i]);
+          expect(
+            bounds.left,
+            closeTo(SwayveMark.barLeft[i], 1),
+            reason: 'bar $i',
+          );
+          expect(
+            bounds.width,
+            closeTo(SwayveMark.barWidth[i], 1),
+            reason: 'bar $i',
+          );
+        }
+      });
 
-    test('the bars are ordered left to right', () {
-      final lefts = [for (final path in SwayveMark.bars) tightBounds(path).left];
-      expect(lefts, orderedEquals([...lefts]..sort()));
-    });
+      test('the bars are ordered left to right', () {
+        final lefts = [
+          for (final path in SwayveMark.bars) tightBounds(path).left,
+        ];
+        expect(lefts, orderedEquals([...lefts]..sort()));
+      });
 
-    test('every bar starts clear of the S', () {
-      // The animation's premise: a bar begins with its right edge on the S's,
-      // which is only hidden if the bar is genuinely to the right of the
-      // letterform when it comes to rest.
-      for (final left in SwayveMark.barLeft) {
-        expect(left, greaterThan(SwayveMark.glyphRight));
-      }
-    });
-  });
+      test('every bar starts clear of the S', () {
+        // The animation's premise: a bar begins with its right edge on the S's,
+        // which is only hidden if the bar is genuinely to the right of the
+        // letterform when it comes to rest.
+        for (final left in SwayveMark.barLeft) {
+          expect(left, greaterThan(SwayveMark.glyphRight));
+        }
+      });
+    },
+  );
 
   group('the parser', () {
     test('reads a run of numbers with no separators', () {

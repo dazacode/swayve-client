@@ -44,8 +44,9 @@ class TrackLikeButton extends StatelessWidget {
     // By hash, and through the store's index rather than over its liked list.
     // The same recording filed twice under different names is one like, and
     // both copies of it wear a filled heart.
-    final liked =
-        context.select<LibraryStore, bool>((s) => s.isLikedHash(track.hash));
+    final liked = context.select<LibraryStore, bool>(
+      (s) => s.isLikedHash(track.hash),
+    );
 
     return LikeButton.track(
       liked: liked,

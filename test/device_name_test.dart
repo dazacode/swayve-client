@@ -96,8 +96,11 @@ void main() {
 
     final paired = pairing.pairedDevices().single;
     expect(paired.id, 'phone-under-test');
-    expect(paired.token, device.token,
-        reason: 'a name is cosmetic; the token is the identity');
+    expect(
+      paired.token,
+      device.token,
+      reason: 'a name is cosmetic; the token is the identity',
+    );
   });
 
   test('a phone that sends no name keeps the one it paired with', () async {

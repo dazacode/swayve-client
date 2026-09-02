@@ -23,10 +23,10 @@ abstract final class ArtistProfileSource {
   static const wikipedia = 'wikipedia';
 
   static String label(String? source) => switch (source) {
-        wikipedia => 'From Wikipedia',
-        manual => 'Written here',
-        _ => 'Written here',
-      };
+    wikipedia => 'From Wikipedia',
+    manual => 'Written here',
+    _ => 'Written here',
+  };
 
   const ArtistProfileSource._();
 }
@@ -172,30 +172,32 @@ class ArtistProfile {
       imagePath: clearImage ? null : (imagePath ?? this.imagePath),
       imageCredit: clearImage ? null : (imageCredit ?? this.imageCredit),
       imageLicence: clearImage ? null : (imageLicence ?? this.imageLicence),
-      imageSourceUrl:
-          clearImage ? null : (imageSourceUrl ?? this.imageSourceUrl),
+      imageSourceUrl: clearImage
+          ? null
+          : (imageSourceUrl ?? this.imageSourceUrl),
       manualFields: manualFields ?? this.manualFields,
       fetchedAt: clearFetchedAt ? null : (fetchedAt ?? this.fetchedAt),
     );
   }
 
   static ArtistProfile fromRow(Row row) => ArtistProfile(
-        key: row['key'] as String,
-        name: row['name'] as String?,
-        biography: row['biography'] as String?,
-        source: (row['source'] as String?) ?? ArtistProfileSource.manual,
-        sourceUrl: row['source_url'] as String?,
-        imagePath: row['image_path'] as String?,
-        imageCredit: row['image_credit'] as String?,
-        imageLicence: row['image_licence'] as String?,
-        imageSourceUrl: row['image_source_url'] as String?,
-        manualFields: _splitFields(row['manual_fields'] as String?),
-        fetchedAt: row['fetched_at'] == null
-            ? null
-            : DateTime.fromMillisecondsSinceEpoch(row['fetched_at'] as int),
-        editedAt:
-            DateTime.fromMillisecondsSinceEpoch(row['edited_at'] as int? ?? 0),
-      );
+    key: row['key'] as String,
+    name: row['name'] as String?,
+    biography: row['biography'] as String?,
+    source: (row['source'] as String?) ?? ArtistProfileSource.manual,
+    sourceUrl: row['source_url'] as String?,
+    imagePath: row['image_path'] as String?,
+    imageCredit: row['image_credit'] as String?,
+    imageLicence: row['image_licence'] as String?,
+    imageSourceUrl: row['image_source_url'] as String?,
+    manualFields: _splitFields(row['manual_fields'] as String?),
+    fetchedAt: row['fetched_at'] == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(row['fetched_at'] as int),
+    editedAt: DateTime.fromMillisecondsSinceEpoch(
+      row['edited_at'] as int? ?? 0,
+    ),
+  );
 
   /// What the computer sends to a paired phone.
   ///
@@ -209,21 +211,20 @@ class ArtistProfile {
   Map<String, Object?> toWireJson({
     required String imageKey,
     required bool imageAvailable,
-  }) =>
-      {
-        'key': key,
-        'name': name,
-        'biography': biography,
-        'source': source,
-        'sourceUrl': sourceUrl,
-        'imageKey': imageKey,
-        'hasImage': imageAvailable,
-        'imageCredit': imageCredit,
-        'imageLicence': imageLicence,
-        'imageSourceUrl': imageSourceUrl,
-        'fetchedAt': fetchedAt?.millisecondsSinceEpoch,
-        'editedAt': editedAt.millisecondsSinceEpoch,
-      };
+  }) => {
+    'key': key,
+    'name': name,
+    'biography': biography,
+    'source': source,
+    'sourceUrl': sourceUrl,
+    'imageKey': imageKey,
+    'hasImage': imageAvailable,
+    'imageCredit': imageCredit,
+    'imageLicence': imageLicence,
+    'imageSourceUrl': imageSourceUrl,
+    'fetchedAt': fetchedAt?.millisecondsSinceEpoch,
+    'editedAt': editedAt.millisecondsSinceEpoch,
+  };
 
   /// Rebuilds a profile from the wire. [imagePath] is whatever the receiving
   /// device cached for itself, which is the one field it knows better than the
@@ -231,30 +232,28 @@ class ArtistProfile {
   static ArtistProfile fromWireJson(
     Map<String, Object?> json, {
     String? imagePath,
-  }) =>
-      ArtistProfile(
-        key: (json['key'] as String?) ?? '',
-        name: json['name'] as String?,
-        biography: json['biography'] as String?,
-        source: (json['source'] as String?) ?? ArtistProfileSource.manual,
-        sourceUrl: json['sourceUrl'] as String?,
-        imagePath: imagePath,
-        imageCredit: json['imageCredit'] as String?,
-        imageLicence: json['imageLicence'] as String?,
-        imageSourceUrl: json['imageSourceUrl'] as String?,
-        fetchedAt: switch (json['fetchedAt']) {
-          final int at => DateTime.fromMillisecondsSinceEpoch(at),
-          _ => null,
-        },
-        editedAt: switch (json['editedAt']) {
-          final int at => DateTime.fromMillisecondsSinceEpoch(at),
-          _ => null,
-        },
-      );
+  }) => ArtistProfile(
+    key: (json['key'] as String?) ?? '',
+    name: json['name'] as String?,
+    biography: json['biography'] as String?,
+    source: (json['source'] as String?) ?? ArtistProfileSource.manual,
+    sourceUrl: json['sourceUrl'] as String?,
+    imagePath: imagePath,
+    imageCredit: json['imageCredit'] as String?,
+    imageLicence: json['imageLicence'] as String?,
+    imageSourceUrl: json['imageSourceUrl'] as String?,
+    fetchedAt: switch (json['fetchedAt']) {
+      final int at => DateTime.fromMillisecondsSinceEpoch(at),
+      _ => null,
+    },
+    editedAt: switch (json['editedAt']) {
+      final int at => DateTime.fromMillisecondsSinceEpoch(at),
+      _ => null,
+    },
+  );
 
-  String get manualFieldsColumn => manualFields.isEmpty
-      ? ''
-      : (manualFields.toList()..sort()).join(',');
+  String get manualFieldsColumn =>
+      manualFields.isEmpty ? '' : (manualFields.toList()..sort()).join(',');
 
   static Set<String> _splitFields(String? raw) {
     if (raw == null || raw.trim().isEmpty) return const {};

@@ -87,7 +87,10 @@ abstract final class ArtworkPalette {
 
   static Color seedColor(String seed) => placeholderColors(seed).first;
 
-  static const _placeholderStops = <Color>[Color(0xFF2A2A38), Color(0xFF17171F)];
+  static const _placeholderStops = <Color>[
+    Color(0xFF2A2A38),
+    Color(0xFF17171F),
+  ];
 }
 
 /// Decoding happens on the engine's own worker threads and the histogram walks

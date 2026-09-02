@@ -35,20 +35,20 @@ void main() {
   late _SilentPlayer engine;
 
   Track song(String id, {bool held = false}) => Track(
-        id: id,
-        hash: 'hash-$id',
-        title: 'Song $id',
-        artist: 'Artist',
-        albumArtist: 'Artist',
-        album: 'Album',
-        duration: const Duration(minutes: 3),
-        format: 'm4a',
-        fileSize: 1024,
-        localPath: held ? '/audio/$id.m4a' : null,
-        syncState: held ? SyncState.downloaded : SyncState.remote,
-        dateAdded: DateTime(2026),
-        lastModified: DateTime(2026),
-      );
+    id: id,
+    hash: 'hash-$id',
+    title: 'Song $id',
+    artist: 'Artist',
+    albumArtist: 'Artist',
+    album: 'Album',
+    duration: const Duration(minutes: 3),
+    format: 'm4a',
+    fileSize: 1024,
+    localPath: held ? '/audio/$id.m4a' : null,
+    syncState: held ? SyncState.downloaded : SyncState.remote,
+    dateAdded: DateTime(2026),
+    lastModified: DateTime(2026),
+  );
 
   setUp(() {
     // The documented test seam: an empty ring, and no console echo, so a test
@@ -75,32 +75,30 @@ void main() {
   /// provides what both paths need, exactly as `app.dart` does, and the
   /// assertions look for the words rather than for the container.
   Widget host(List<Track> tracks) => MultiProvider(
-        providers: [
-          Provider<AppRole>.value(value: AppRole.mobile),
-          ChangeNotifierProvider<PlayerController>.value(value: player),
-        ],
-        child: MaterialApp(
-          theme: AppTheme.dark(),
-          // WinUI's InfoBar reads its own strings, so the delegate has to be
-          // here for the Windows branch of `showAppMessage` to build at all.
-          localizationsDelegates: const [fluent.FluentLocalizations.delegate],
-          // Above the navigator, exactly where `app.dart` puts it: a WinUI
-          // InfoBar is drawn in the overlay, so a FluentTheme below the
-          // navigator is a FluentTheme the message cannot see.
-          builder: (context, child) => fluent.FluentTheme(
-            data: fluent.FluentThemeData(),
-            child: child!,
-          ),
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => TextButton(
-                onPressed: () => playAndShow(context, tracks),
-                child: const Text('Play'),
-              ),
-            ),
+    providers: [
+      Provider<AppRole>.value(value: AppRole.mobile),
+      ChangeNotifierProvider<PlayerController>.value(value: player),
+    ],
+    child: MaterialApp(
+      theme: AppTheme.dark(),
+      // WinUI's InfoBar reads its own strings, so the delegate has to be
+      // here for the Windows branch of `showAppMessage` to build at all.
+      localizationsDelegates: const [fluent.FluentLocalizations.delegate],
+      // Above the navigator, exactly where `app.dart` puts it: a WinUI
+      // InfoBar is drawn in the overlay, so a FluentTheme below the
+      // navigator is a FluentTheme the message cannot see.
+      builder: (context, child) =>
+          fluent.FluentTheme(data: fluent.FluentThemeData(), child: child!),
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => playAndShow(context, tracks),
+            child: const Text('Play'),
           ),
         ),
-      );
+      ),
+    ),
+  );
 
   /// Pumps until whichever transient message this platform draws is on screen.
   ///
@@ -148,8 +146,9 @@ void main() {
       await dismissMessage(tester);
     });
 
-    testWidgets('says something when there was nothing to play',
-        (tester) async {
+    testWidgets('says something when there was nothing to play', (
+      tester,
+    ) async {
       await tester.pumpWidget(host(const <Track>[]));
       await tester.tap(find.text('Play'));
       await showMessage(tester);
@@ -236,7 +235,8 @@ void main() {
       expect(
         player.lastFailure,
         PlaybackFailure.unreachable,
-        reason: 'A 403 on a stream is the address having expired, which is a '
+        reason:
+            'A 403 on a stream is the address having expired, which is a '
             'reach failure rather than a broken file.',
       );
     });

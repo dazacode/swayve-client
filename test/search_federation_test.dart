@@ -68,7 +68,10 @@ void main() {
     library.reload();
   }
 
-  final thisPhone = MusicLibrary.onThisDevice(name: 'This iPhone', trackCount: 0);
+  final thisPhone = MusicLibrary.onThisDevice(
+    name: 'This iPhone',
+    trackCount: 0,
+  );
   final seansPc = MusicLibrary(
     id: 'sean-pc',
     name: "Sean's PC",
@@ -115,10 +118,12 @@ void main() {
 
   group('the sources a query can go to', () {
     test('every library becomes one, this phone first', () {
-      expect(
-        coordinator.sources.map((s) => s.name),
-        ['This iPhone', "Sean's PC", 'Attic Server', 'SoundCloud'],
-      );
+      expect(coordinator.sources.map((s) => s.name), [
+        'This iPhone',
+        "Sean's PC",
+        'Attic Server',
+        'SoundCloud',
+      ]);
       expect(coordinator.sources.first.isThisDevice, isTrue);
     });
 
@@ -206,25 +211,28 @@ void main() {
       expect(gateway.asked, isEmpty);
     });
 
-    test('a source that cannot answer this kind is never dispatched to', () async {
-      gateway.abilities = [
-        const PluginSearchAbility(
-          pluginId: soundCloud,
-          name: 'SoundCloud',
-          canSearch: true,
-          contentTypes: {SearchContentType.videos},
-          availability: SourceAvailability.ready,
-        ),
-      ];
-      coordinator.updateSources([thisPhone, soundCloudLibrary]);
+    test(
+      'a source that cannot answer this kind is never dispatched to',
+      () async {
+        gateway.abilities = [
+          const PluginSearchAbility(
+            pluginId: soundCloud,
+            name: 'SoundCloud',
+            canSearch: true,
+            contentTypes: {SearchContentType.videos},
+            availability: SourceAvailability.ready,
+          ),
+        ];
+        coordinator.updateSources([thisPhone, soundCloudLibrary]);
 
-      await coordinator.run(
-        'aurora',
-        const SearchFilters(contentTypes: {SearchContentType.songs}),
-      );
+        await coordinator.run(
+          'aurora',
+          const SearchFilters(contentTypes: {SearchContentType.songs}),
+        );
 
-      expect(gateway.asked, isEmpty);
-    });
+        expect(gateway.asked, isEmpty);
+      },
+    );
 
     test('a plugin that publishes but cannot search is never asked', () async {
       gateway.abilities = [
@@ -249,28 +257,30 @@ void main() {
       give([song('local', title: 'Aurora', downloaded: true)]);
     });
 
-    test('the local results are published before the service answers', () async {
-      gateway.autoAnswer = false;
-      final notifications = <UnifiedSearchResults>[];
-      coordinator.addListener(() => notifications.add(coordinator.results));
+    test(
+      'the local results are published before the service answers',
+      () async {
+        gateway.autoAnswer = false;
+        final notifications = <UnifiedSearchResults>[];
+        coordinator.addListener(() => notifications.add(coordinator.results));
 
-      final running = coordinator.run('aurora', SearchFilters.none);
+        final running = coordinator.run('aurora', SearchFilters.none);
 
-      // Published already, without a single await having happened.
-      expect(coordinator.results.songs.map((r) => r.best.id), ['local']);
-      expect(coordinator.results.isSettled, isFalse);
-      expect(
-        coordinator.results.stillAnswering.map((s) => s.name),
-        ['SoundCloud'],
-      );
+        // Published already, without a single await having happened.
+        expect(coordinator.results.songs.map((r) => r.best.id), ['local']);
+        expect(coordinator.results.isSettled, isFalse);
+        expect(coordinator.results.stillAnswering.map((s) => s.name), [
+          'SoundCloud',
+        ]);
 
-      gateway.answer(soundCloud);
-      await running;
+        gateway.answer(soundCloud);
+        await running;
 
-      expect(coordinator.results.isSettled, isTrue);
-      expect(coordinator.results.stillAnswering, isEmpty);
-      expect(notifications, hasLength(2));
-    });
+        expect(coordinator.results.isSettled, isTrue);
+        expect(coordinator.results.stillAnswering, isEmpty);
+        expect(notifications, hasLength(2));
+      },
+    );
 
     test("a service's results join the list when it answers", () async {
       gateway.autoAnswer = false;
@@ -302,31 +312,32 @@ void main() {
       await running;
 
       expect(coordinator.results.isSettled, isTrue);
-      expect(
-        coordinator.results.failures,
-        {soundCloudSourceId: 'SoundCloud could not be reached.'},
-      );
+      expect(coordinator.results.failures, {
+        soundCloudSourceId: 'SoundCloud could not be reached.',
+      });
       // The local half is still there. A failing service must not empty a
       // result list that was already correct.
       expect(coordinator.results.songs, hasLength(1));
     });
 
-    test('an answer to a superseded query cannot publish over a newer one',
-        () async {
-      gateway.autoAnswer = false;
-      final stale = coordinator.run('aurora', SearchFilters.none);
-      give([song('other', title: 'Beacon', downloaded: true)]);
-      final current = coordinator.run('beacon', SearchFilters.none);
+    test(
+      'an answer to a superseded query cannot publish over a newer one',
+      () async {
+        gateway.autoAnswer = false;
+        final stale = coordinator.run('aurora', SearchFilters.none);
+        give([song('other', title: 'Beacon', downloaded: true)]);
+        final current = coordinator.run('beacon', SearchFilters.none);
 
-      // The first search's service answers late, and with a failure — the
-      // loudest thing it could possibly publish.
-      gateway.answer(soundCloud, failure: 'too late', generation: 0);
-      gateway.answer(soundCloud, generation: 1);
-      await Future.wait([stale, current]);
+        // The first search's service answers late, and with a failure — the
+        // loudest thing it could possibly publish.
+        gateway.answer(soundCloud, failure: 'too late', generation: 0);
+        gateway.answer(soundCloud, generation: 1);
+        await Future.wait([stale, current]);
 
-      expect(coordinator.results.songs.map((r) => r.best.id), ['other']);
-      expect(coordinator.results.failures, isEmpty);
-    });
+        expect(coordinator.results.songs.map((r) => r.best.id), ['other']);
+        expect(coordinator.results.failures, isEmpty);
+      },
+    );
 
     test('clearing drops what is still in flight', () async {
       gateway.autoAnswer = false;
@@ -342,27 +353,38 @@ void main() {
   });
 
   group('ranking', () {
-    test('a copy on this phone beats an equally good one on a service', () async {
-      give([
-        song('streamed', title: 'Aurora', artist: 'Two', origin: soundCloudSourceId),
-        song('local', title: 'Aurora', artist: 'One', downloaded: true),
-      ]);
+    test(
+      'a copy on this phone beats an equally good one on a service',
+      () async {
+        give([
+          song(
+            'streamed',
+            title: 'Aurora',
+            artist: 'Two',
+            origin: soundCloudSourceId,
+          ),
+          song('local', title: 'Aurora', artist: 'One', downloaded: true),
+        ]);
 
-      await coordinator.run('aurora', SearchFilters.none);
+        await coordinator.run('aurora', SearchFilters.none);
 
-      expect(coordinator.results.songs.first.best.id, 'local');
-    });
+        expect(coordinator.results.songs.first.best.id, 'local');
+      },
+    );
 
-    test('but a significantly better match beats being close at hand', () async {
-      give([
-        song('local', title: 'Midnight Aurora Sessions', downloaded: true),
-        song('streamed', title: 'Aurora', origin: soundCloudSourceId),
-      ]);
+    test(
+      'but a significantly better match beats being close at hand',
+      () async {
+        give([
+          song('local', title: 'Midnight Aurora Sessions', downloaded: true),
+          song('streamed', title: 'Aurora', origin: soundCloudSourceId),
+        ]);
 
-      await coordinator.run('aurora', SearchFilters.none);
+        await coordinator.run('aurora', SearchFilters.none);
 
-      expect(coordinator.results.songs.first.best.id, 'streamed');
-    });
+        expect(coordinator.results.songs.first.best.id, 'streamed');
+      },
+    );
 
     test('a leading match outranks one buried mid-word', () async {
       give([
@@ -384,7 +406,12 @@ void main() {
       expect(coordinator.results.topResult?.best.id, 'only');
 
       give([
-        song('rival', title: 'Aurora', artist: 'Someone Else', downloaded: true),
+        song(
+          'rival',
+          title: 'Aurora',
+          artist: 'Someone Else',
+          downloaded: true,
+        ),
       ]);
       await coordinator.run('aurora', SearchFilters.none);
       expect(
@@ -407,7 +434,12 @@ void main() {
   group('the words themselves', () {
     test('every word has to appear somewhere, across every field', () async {
       give([
-        song('yes', title: 'Graduation Day', artist: 'Kanye West', album: 'Late'),
+        song(
+          'yes',
+          title: 'Graduation Day',
+          artist: 'Kanye West',
+          album: 'Late',
+        ),
         song('no', title: 'Graduation Day', artist: 'Someone', album: 'Late'),
       ]);
 
@@ -459,32 +491,34 @@ void main() {
       expect(coordinator.results.songs.map((r) => r.best.id), ['jp']);
     });
 
-    test('the names stored against a song are searched without any wiring',
-        () async {
-      // No [installSearchText] here, and that is the point: the alternate
-      // names on the row are what the real `searchableNames` reads, so a build
-      // that calls nothing at startup still finds this song.
-      give([
-        song(
-          'jp',
-          title: 'おやすみがこわい',
-          artist: 'ヨルシカ',
-          alternates: const AlternateNames(
-            romanizedTitle: 'Oyasumi ga Kowai',
-            translatedTitle: "I'm Afraid to Sleep",
+    test(
+      'the names stored against a song are searched without any wiring',
+      () async {
+        // No [installSearchText] here, and that is the point: the alternate
+        // names on the row are what the real `searchableNames` reads, so a build
+        // that calls nothing at startup still finds this song.
+        give([
+          song(
+            'jp',
+            title: 'おやすみがこわい',
+            artist: 'ヨルシカ',
+            alternates: const AlternateNames(
+              romanizedTitle: 'Oyasumi ga Kowai',
+              translatedTitle: "I'm Afraid to Sleep",
+            ),
           ),
-        ),
-      ]);
+        ]);
 
-      await coordinator.run('oyasumi ga kowai', SearchFilters.none);
-      expect(coordinator.results.songs.map((r) => r.best.id), ['jp']);
+        await coordinator.run('oyasumi ga kowai', SearchFilters.none);
+        expect(coordinator.results.songs.map((r) => r.best.id), ['jp']);
 
-      await coordinator.run('afraid to sleep', SearchFilters.none);
-      expect(coordinator.results.songs.map((r) => r.best.id), ['jp']);
+        await coordinator.run('afraid to sleep', SearchFilters.none);
+        expect(coordinator.results.songs.map((r) => r.best.id), ['jp']);
 
-      await coordinator.run('おやすみ', SearchFilters.none);
-      expect(coordinator.results.songs.map((r) => r.best.id), ['jp']);
-    });
+        await coordinator.run('おやすみ', SearchFilters.none);
+        expect(coordinator.results.songs.map((r) => r.best.id), ['jp']);
+      },
+    );
 
     test('an accent is not something somebody has to type', () async {
       give([song('b', title: 'Halo', artist: 'Beyoncé')]);
@@ -501,7 +535,12 @@ void main() {
         song('here', title: 'Aurora One', downloaded: true),
         song('away', title: 'Aurora Two', origin: 'attic'),
         song('rude', title: 'Aurora Three', origin: 'sean-pc', explicit: true),
-        song('clip', title: 'Aurora Four', origin: soundCloudSourceId, isVideo: true),
+        song(
+          'clip',
+          title: 'Aurora Four',
+          origin: soundCloudSourceId,
+          isVideo: true,
+        ),
       ]);
     });
 
@@ -555,10 +594,12 @@ void main() {
     test('results group under the source holding them', () async {
       await coordinator.run('aurora', SearchFilters.none);
 
-      expect(
-        coordinator.results.bySource.map((s) => s.source.name),
-        ['This iPhone', "Sean's PC", 'Attic Server', 'SoundCloud'],
-      );
+      expect(coordinator.results.bySource.map((s) => s.source.name), [
+        'This iPhone',
+        "Sean's PC",
+        'Attic Server',
+        'SoundCloud',
+      ]);
     });
   });
 }
@@ -597,18 +638,14 @@ class _FakeGateway implements PluginSearchGateway {
   @override
   Map<String, Future<String?>> ask(String text, Set<String> pluginIds) {
     asked.addAll(pluginIds);
-    final round = {
-      for (final id in pluginIds) id: Completer<String?>(),
-    };
+    final round = {for (final id in pluginIds) id: Completer<String?>()};
     rounds.add(round);
     if (autoAnswer) {
       for (final completer in round.values) {
         completer.complete(null);
       }
     }
-    return {
-      for (final entry in round.entries) entry.key: entry.value.future,
-    };
+    return {for (final entry in round.entries) entry.key: entry.value.future};
   }
 
   /// Lets [pluginId] finish, with [failure] or without one.

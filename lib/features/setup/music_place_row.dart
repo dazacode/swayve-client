@@ -41,7 +41,8 @@ class MusicPlaceRow extends StatelessWidget {
       checked: selected,
       enabled: enabled,
       label: place.shortName,
-      value: '${pluralize(place.fileCount, 'song')}, '
+      value:
+          '${pluralize(place.fileCount, 'song')}, '
           '${formatBytes(place.totalBytes)}${note == null ? '' : '. $note'}',
       excludeSemantics: true,
       child: InkWell(
@@ -58,7 +59,9 @@ class MusicPlaceRow extends StatelessWidget {
             children: [
               _Tick(selected: selected, enabled: enabled),
               const SizedBox(width: AppSpace.md),
-              Expanded(child: _Details(place: place, note: note)),
+              Expanded(
+                child: _Details(place: place, note: note),
+              ),
               const SizedBox(width: AppSpace.md),
               _Amount(place: place),
             ],
@@ -100,8 +103,8 @@ class _Tick extends StatelessWidget {
           color: selected
               ? music.accentField
               : enabled
-                  ? music.dividerStrong
-                  : music.divider,
+              ? music.dividerStrong
+              : music.divider,
           width: 1.5,
         ),
       ),
@@ -174,10 +177,7 @@ class _Amount extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        Text(
-          '${place.fileCount}',
-          style: AppType.title,
-        ),
+        Text('${place.fileCount}', style: AppType.title),
         const SizedBox(height: AppSpace.xxs),
         Text(
           place.fileCount == 1 ? 'song' : 'songs',

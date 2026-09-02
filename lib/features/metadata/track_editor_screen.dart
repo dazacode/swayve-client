@@ -163,18 +163,18 @@ class _TrackEditorScreenState extends State<TrackEditorScreen> {
 
   void _save(Track track) {
     context.read<MetadataService>().editTrack(
-          track,
-          MetadataDraft(
-            title: _title.text,
-            artist: _artist.text,
-            albumArtist: _albumArtist.text,
-            album: _album.text,
-            trackNumber: int.tryParse(_trackNumber.text.trim()),
-            discNumber: int.tryParse(_discNumber.text.trim()),
-            year: int.tryParse(_year.text.trim()),
-            genre: _genre.text,
-          ),
-        );
+      track,
+      MetadataDraft(
+        title: _title.text,
+        artist: _artist.text,
+        albumArtist: _albumArtist.text,
+        album: _album.text,
+        trackNumber: int.tryParse(_trackNumber.text.trim()),
+        discNumber: int.tryParse(_discNumber.text.trim()),
+        year: int.tryParse(_year.text.trim()),
+        genre: _genre.text,
+      ),
+    );
 
     setState(() {
       _dirty = false;
@@ -187,7 +187,8 @@ class _TrackEditorScreenState extends State<TrackEditorScreen> {
     final confirmed = await showAdaptiveConfirm(
       context,
       title: 'Use the file\'s own tags?',
-      message: 'Every correction on this song is discarded and the details go '
+      message:
+          'Every correction on this song is discarded and the details go '
           'back to whatever the file says. Your music is not touched.',
       confirmLabel: 'Revert',
       isDestructive: true,
@@ -209,7 +210,8 @@ class _TrackEditorScreenState extends State<TrackEditorScreen> {
       final agreed = await showAdaptiveConfirm(
         context,
         title: 'Look this song up online?',
-        message: 'This sends the song, artist and album name to MusicBrainz '
+        message:
+            'This sends the song, artist and album name to MusicBrainz '
             'and to any installed plugin able to look up metadata. It is the '
             'only part of this app that reaches the internet for your '
             'library on its own, it sends nothing else, and it stays off '
@@ -242,7 +244,8 @@ class _TrackEditorScreenState extends State<TrackEditorScreen> {
     final confirmed = await showAdaptiveConfirm(
       context,
       title: 'Use "${candidate.title}"?',
-      message: 'The title, the artist'
+      message:
+          'The title, the artist'
           '${candidate.album == null ? '' : ', the album "${candidate.album}"'}'
           '${candidate.year == null ? '' : ' and the year ${candidate.year}'}'
           ' are taken from this match. The track and disc numbers are left '
@@ -253,9 +256,10 @@ class _TrackEditorScreenState extends State<TrackEditorScreen> {
     );
     if (!confirmed || !mounted) return false;
 
-    context
-        .read<MetadataService>()
-        .applyResolved(track: track, candidate: candidate);
+    context.read<MetadataService>().applyResolved(
+      track: track,
+      candidate: candidate,
+    );
     if (!mounted) return false;
 
     setState(() {
@@ -290,11 +294,12 @@ class _TrackEditorScreenState extends State<TrackEditorScreen> {
         if (applied) _pasteUrl.clear();
       case MetadataUrlEmpty():
         setState(() {
-          _urlError =
-              'That link was recognised, but nothing was found for it.';
+          _urlError = 'That link was recognised, but nothing was found for it.';
         });
       case MetadataUrlNeedsPlugin(:final pluginName):
-        setState(() => _urlError = 'This link requires the $pluginName plugin.');
+        setState(
+          () => _urlError = 'This link requires the $pluginName plugin.',
+        );
       case MetadataUrlNotRecognized():
         setState(() => _urlError = 'No installed source recognises that link.');
     }
@@ -359,8 +364,9 @@ class _EditorShell extends StatelessWidget {
                         if (subtitle != null)
                           Text(
                             subtitle!,
-                            style: AppType.metadata
-                                .copyWith(color: context.music.textSecondary),
+                            style: AppType.metadata.copyWith(
+                              color: context.music.textSecondary,
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -694,7 +700,8 @@ class _Fact extends StatelessWidget {
 
 /// What a person calls a resolver source id — `local`, `musicbrainz`, or a
 /// plugin id resolved through [PluginManager.nameFor].
-String sourceDisplayName(String sourceId, PluginManager plugins) => switch (sourceId) {
+String sourceDisplayName(String sourceId, PluginManager plugins) =>
+    switch (sourceId) {
       'local' => 'Local library',
       'musicbrainz' => 'MusicBrainz',
       final pluginId => plugins.nameFor(pluginId),
@@ -788,7 +795,8 @@ class _LookupSection extends StatelessWidget {
             height: 240,
             child: EmptyState(
               headline: 'NO\nMATCHES.',
-              message: 'No source recognised this one. Correct the title or '
+              message:
+                  'No source recognised this one. Correct the title or '
                   'artist above and try again, or paste a link below.',
               tone: EmptyTone.warning,
             ),
@@ -859,16 +867,13 @@ class _SourceOutcomeRow extends StatelessWidget {
                 },
               ),
               const SizedBox(width: AppSpace.xxs),
-              Text(
-                switch (entry.value) {
-                  SourceAnswered(:final matchCount) =>
-                    '${sourceDisplayName(entry.key, plugins)} · $matchCount',
-                  SourceNoMatch() => sourceDisplayName(entry.key, plugins),
-                  SourceFailed(:final reason) =>
-                    '${sourceDisplayName(entry.key, plugins)} — $reason',
-                },
-                style: AppType.metadata.copyWith(color: music.textSecondary),
-              ),
+              Text(switch (entry.value) {
+                SourceAnswered(:final matchCount) =>
+                  '${sourceDisplayName(entry.key, plugins)} · $matchCount',
+                SourceNoMatch() => sourceDisplayName(entry.key, plugins),
+                SourceFailed(:final reason) =>
+                  '${sourceDisplayName(entry.key, plugins)} — $reason',
+              }, style: AppType.metadata.copyWith(color: music.textSecondary)),
             ],
           ),
       ],
@@ -973,8 +978,9 @@ class _CandidateRow extends StatelessWidget {
                         candidate.sourceId,
                         context.watch<PluginManager>(),
                       ),
-                      style: AppType.metadata
-                          .copyWith(color: context.music.textSecondary),
+                      style: AppType.metadata.copyWith(
+                        color: context.music.textSecondary,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -982,8 +988,9 @@ class _CandidateRow extends StatelessWidget {
                     if (changes.isEmpty)
                       Text(
                         'These details already match what is on screen.',
-                        style: AppType.metadata
-                            .copyWith(color: context.music.textSecondary),
+                        style: AppType.metadata.copyWith(
+                          color: context.music.textSecondary,
+                        ),
                       )
                     else
                       ...changes,
@@ -991,10 +998,7 @@ class _CandidateRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: AppSpace.md),
-              TextButton(
-                onPressed: onApply,
-                child: const Text('Use this'),
-              ),
+              TextButton(onPressed: onApply, child: const Text('Use this')),
             ],
           ),
         ),
@@ -1066,10 +1070,7 @@ class _PasteLinkSection extends StatelessWidget {
         ),
         if (error != null) ...[
           const SizedBox(height: AppSpace.xs),
-          Text(
-            error!,
-            style: AppType.metadata.copyWith(color: music.negative),
-          ),
+          Text(error!, style: AppType.metadata.copyWith(color: music.negative)),
         ],
       ],
     );
@@ -1101,8 +1102,9 @@ class _ChangeLine extends StatelessWidget {
     // The proposed half is the loud one, so it is stated at primary rather than
     // left to inherit: `AppType.body` inherits primary already, and spelling
     // the mono variant out keeps the two branches saying the same thing.
-    final proposed =
-        mono ? AppType.mono.copyWith(color: music.textPrimary) : AppType.body;
+    final proposed = mono
+        ? AppType.mono.copyWith(color: music.textPrimary)
+        : AppType.body;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpace.xxs),
@@ -1121,8 +1123,7 @@ class _ChangeLine extends StatelessWidget {
                   ),
                   TextSpan(
                     text: '  →  ',
-                    style:
-                        AppType.metadata.copyWith(color: music.textDisabled),
+                    style: AppType.metadata.copyWith(color: music.textDisabled),
                   ),
                   TextSpan(text: to, style: proposed),
                 ],

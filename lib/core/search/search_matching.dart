@@ -165,9 +165,9 @@ double _phraseQuality(String name, String phrase) {
 /// all are not comparable mistakes.
 class _NamedTrack {
   _NamedTrack(this.track)
-      : titles = <String>[],
-        artists = <String>[],
-        albums = <String>[] {
+    : titles = <String>[],
+      artists = <String>[],
+      albums = <String>[] {
     final artist = normalizeForMatching(track.artist);
     final albumArtist = normalizeForMatching(track.albumArtist);
     final album = normalizeForMatching(track.album);

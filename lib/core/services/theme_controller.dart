@@ -77,8 +77,8 @@ class ThemeController extends ChangeNotifier {
   /// Anything unrecognised, including a null from a fresh install, falls back
   /// to following the system.
   static ThemeMode _decode(String? value) => switch (value) {
-        'light' => ThemeMode.light,
-        'dark' => ThemeMode.dark,
-        _ => ThemeMode.system,
-      };
+    'light' => ThemeMode.light,
+    'dark' => ThemeMode.dark,
+    _ => ThemeMode.system,
+  };
 }

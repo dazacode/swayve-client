@@ -60,11 +60,11 @@ void main() {
   }
 
   MusicPlace placeOf(Directory directory) => MusicPlace(
-        path: directory.path,
-        fileCount: 0,
-        totalBytes: 0,
-        kind: MusicPlaceKind.chosen,
-      );
+    path: directory.path,
+    fileCount: 0,
+    totalBytes: 0,
+    kind: MusicPlaceKind.chosen,
+  );
 
   List<File> audioIn(Directory directory) => directory
       .listSync(recursive: true)
@@ -73,10 +73,10 @@ void main() {
       .toList();
 
   Future<IntakeBatch?> run(IntakeMode mode) => service.start(
-        places: [placeOf(music)],
-        mode: mode,
-        sandboxPath: sandbox.path,
-      );
+    places: [placeOf(music)],
+    mode: mode,
+    sandboxPath: sandbox.path,
+  );
 
   group('what a run costs', () {
     test('a copy reads each file exactly once', () async {
@@ -113,8 +113,7 @@ void main() {
       expect(audioIn(sandbox), hasLength(5));
     });
 
-    test('a move that has to cross a drive reads twice, and says why',
-        () async {
+    test('a move that has to cross a drive reads twice, and says why', () async {
       song('travelling.mp3');
       service.alwaysTransferBytes = true;
 
@@ -126,24 +125,26 @@ void main() {
       expect(service.wholeFileReads, 2);
     });
 
-    test('a library it has already seen is not re-read to find that out',
-        () async {
-      // Music already in the sandbox, of lengths nothing arriving shares.
-      for (var i = 0; i < 4; i++) {
-        File(p.join(sandbox.path, 'Held', 'held $i.mp3'))
-          ..parent.createSync(recursive: true)
-          ..writeAsBytesSync(List<int>.filled(9000 + i, 7));
-      }
-      song('new.mp3', bytes: 4096);
+    test(
+      'a library it has already seen is not re-read to find that out',
+      () async {
+        // Music already in the sandbox, of lengths nothing arriving shares.
+        for (var i = 0; i < 4; i++) {
+          File(p.join(sandbox.path, 'Held', 'held $i.mp3'))
+            ..parent.createSync(recursive: true)
+            ..writeAsBytesSync(List<int>.filled(9000 + i, 7));
+        }
+        song('new.mp3', bytes: 4096);
 
-      await run(IntakeMode.copy);
+        await run(IntakeMode.copy);
 
-      // The old index hashed every file in the sandbox before a byte moved, so
-      // bringing one song in to a 40 GB library began by reading all 40 GB.
-      // Identical bytes have identical lengths, so a `stat` rules each of those
-      // four out, and the only read is the one that does the work.
-      expect(service.wholeFileReads, 1);
-    });
+        // The old index hashed every file in the sandbox before a byte moved, so
+        // bringing one song in to a 40 GB library began by reading all 40 GB.
+        // Identical bytes have identical lengths, so a `stat` rules each of those
+        // four out, and the only read is the one that does the work.
+        expect(service.wholeFileReads, 1);
+      },
+    );
   });
 
   group('and it still gets the answers right', () {
@@ -164,26 +165,27 @@ void main() {
       expect(service.wholeFileReads, 2);
     });
 
-    test('two different songs of exactly the same length are both kept',
-        () async {
-      // The case that would break a size check used as an answer rather than
-      // as a filter. Same length, different bytes, and they must not collapse
-      // into one another.
-      File(p.join(sandbox.path, 'Held', 'held.mp3'))
-        ..parent.createSync(recursive: true)
-        ..writeAsBytesSync(List<int>.filled(2048, 1));
-      final incoming = song('different.mp3', bytes: 2048, fill: 2);
+    test(
+      'two different songs of exactly the same length are both kept',
+      () async {
+        // The case that would break a size check used as an answer rather than
+        // as a filter. Same length, different bytes, and they must not collapse
+        // into one another.
+        File(p.join(sandbox.path, 'Held', 'held.mp3'))
+          ..parent.createSync(recursive: true)
+          ..writeAsBytesSync(List<int>.filled(2048, 1));
+        final incoming = song('different.mp3', bytes: 2048, fill: 2);
 
-      final batch = await run(IntakeMode.copy);
+        final batch = await run(IntakeMode.copy);
 
-      expect(batch!.doneFiles, 1);
-      expect(batch.duplicateFiles, 0);
-      expect(audioIn(sandbox), hasLength(2));
-      expect(incoming.existsSync(), isTrue);
-    });
+        expect(batch!.doneFiles, 1);
+        expect(batch.duplicateFiles, 0);
+        expect(audioIn(sandbox), hasLength(2));
+        expect(incoming.existsSync(), isTrue);
+      },
+    );
 
-    test('the hash it writes down is the hash of the file that landed',
-        () async {
+    test('the hash it writes down is the hash of the file that landed', () async {
       // The copy computes this from the bytes as they go past rather than from
       // a pass of its own, and everything downstream trusts it — the scanner
       // takes it as a hint and skips reading the file, and the phone decides
@@ -205,8 +207,8 @@ void main() {
       // share that drops is a short file, and a short file cannot get past a
       // length check.
       final original = song('fragile.mp3', bytes: 4096, fill: 4);
-      service.afterCopy =
-          (landed) => landed.writeAsBytesSync(utf8.encode('cut short'));
+      service.afterCopy = (landed) =>
+          landed.writeAsBytesSync(utf8.encode('cut short'));
 
       final batch = await run(IntakeMode.copy);
 
@@ -235,8 +237,7 @@ void main() {
   });
 
   group('a run that died is still picked up', () {
-    test('a claim with no hash on it is made good rather than mourned',
-        () async {
+    test('a claim with no hash on it is made good rather than mourned', () async {
       // What a same-drive move leaves behind. It never reads the file, so the
       // claim it stakes carries a destination and nothing else — and a resume
       // that insisted on a hash would find the source gone, find no hash to
@@ -267,59 +268,67 @@ void main() {
       expect(db.intakeBatch('interrupted')!.canUndo, isTrue);
     });
 
-    test('a claim with no hash and nothing at the end of it is still a loss',
-        () async {
-      // The other half, and the one that must not become forgiving. The claim
-      // was staked, the file left its source, and nothing arrived — no length
-      // to match, because there is no file to measure.
-      final only = song('only.mp3', bytes: 3000, fill: 5);
+    test(
+      'a claim with no hash and nothing at the end of it is still a loss',
+      () async {
+        // The other half, and the one that must not become forgiving. The claim
+        // was staked, the file left its source, and nothing arrived — no length
+        // to match, because there is no file to measure.
+        final only = song('only.mp3', bytes: 3000, fill: 5);
 
-      db.beginIntake(
-        batch: 'interrupted',
-        mode: IntakeMode.move,
-        roots: [music.path],
-        files: [(path: only.path, size: only.lengthSync())],
-      );
-      db.claimIntakeFile(
-        db.pendingIntakeFiles('interrupted').single.id,
-        destPath: p.join(sandbox.path, 'A Band', 'A Record', '01 A.mp3'),
-      );
-      only.deleteSync();
+        db.beginIntake(
+          batch: 'interrupted',
+          mode: IntakeMode.move,
+          roots: [music.path],
+          files: [(path: only.path, size: only.lengthSync())],
+        );
+        db.claimIntakeFile(
+          db.pendingIntakeFiles('interrupted').single.id,
+          destPath: p.join(sandbox.path, 'A Band', 'A Record', '01 A.mp3'),
+        );
+        only.deleteSync();
 
-      await service.resume('interrupted', sandboxPath: sandbox.path);
+        await service.resume('interrupted', sandboxPath: sandbox.path);
 
-      final settled = db.intakeFiles('interrupted').single;
-      expect(settled.outcome, IntakeOutcome.failed);
-      expect(settled.detail, contains('did not finish'));
-    });
+        final settled = db.intakeFiles('interrupted').single;
+        expect(settled.outcome, IntakeOutcome.failed);
+        expect(settled.detail, contains('did not finish'));
+      },
+    );
 
-    test('a stump of the wrong length is cleared rather than adopted',
-        () async {
-      // A hashless claim with a file at the end of it that is not the right
-      // size is not this row's work, whatever it is. It goes, and the row is
-      // done properly.
-      final only = song('only.mp3', bytes: 3000, fill: 5);
+    test(
+      'a stump of the wrong length is cleared rather than adopted',
+      () async {
+        // A hashless claim with a file at the end of it that is not the right
+        // size is not this row's work, whatever it is. It goes, and the row is
+        // done properly.
+        final only = song('only.mp3', bytes: 3000, fill: 5);
 
-      db.beginIntake(
-        batch: 'interrupted',
-        mode: IntakeMode.copy,
-        roots: [music.path],
-        files: [(path: only.path, size: only.lengthSync())],
-      );
-      final dest = File(p.join(sandbox.path, 'A Band', 'A Record', '01 A.mp3'))
-        ..parent.createSync(recursive: true)
-        ..writeAsBytesSync(List<int>.filled(11, 5));
-      db.claimIntakeFile(
-        db.pendingIntakeFiles('interrupted').single.id,
-        destPath: dest.path,
-      );
+        db.beginIntake(
+          batch: 'interrupted',
+          mode: IntakeMode.copy,
+          roots: [music.path],
+          files: [(path: only.path, size: only.lengthSync())],
+        );
+        final dest =
+            File(p.join(sandbox.path, 'A Band', 'A Record', '01 A.mp3'))
+              ..parent.createSync(recursive: true)
+              ..writeAsBytesSync(List<int>.filled(11, 5));
+        db.claimIntakeFile(
+          db.pendingIntakeFiles('interrupted').single.id,
+          destPath: dest.path,
+        );
 
-      await service.resume('interrupted', sandboxPath: sandbox.path);
+        await service.resume('interrupted', sandboxPath: sandbox.path);
 
-      final landed = audioIn(sandbox).single;
-      expect(landed.lengthSync(), 3000);
-      expect(p.basename(landed.path), isNot(contains('(2)')));
-      expect(db.intakeFiles('interrupted').single.outcome, IntakeOutcome.done);
-    });
+        final landed = audioIn(sandbox).single;
+        expect(landed.lengthSync(), 3000);
+        expect(p.basename(landed.path), isNot(contains('(2)')));
+        expect(
+          db.intakeFiles('interrupted').single.outcome,
+          IntakeOutcome.done,
+        );
+      },
+    );
   });
 }

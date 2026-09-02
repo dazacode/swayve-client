@@ -49,15 +49,15 @@ enum VisualizerStyle {
   spool;
 
   String get label => switch (this) {
-        VisualizerStyle.runout => 'RUNOUT',
-        VisualizerStyle.impression => 'IMPRESSION',
-        VisualizerStyle.tonearm => 'TONEARM',
-        VisualizerStyle.matrixEtch => 'MATRIX',
-        VisualizerStyle.vu => 'VU',
-        VisualizerStyle.contours => 'CONTOURS',
-        VisualizerStyle.orbit => 'ORBIT',
-        VisualizerStyle.spool => 'SPOOL',
-      };
+    VisualizerStyle.runout => 'RUNOUT',
+    VisualizerStyle.impression => 'IMPRESSION',
+    VisualizerStyle.tonearm => 'TONEARM',
+    VisualizerStyle.matrixEtch => 'MATRIX',
+    VisualizerStyle.vu => 'VU',
+    VisualizerStyle.contours => 'CONTOURS',
+    VisualizerStyle.orbit => 'ORBIT',
+    VisualizerStyle.spool => 'SPOOL',
+  };
 }
 
 /// A continuous clock, shared by whichever style page is actually mounted.
@@ -70,7 +70,8 @@ enum VisualizerStyle {
 /// a game makes, and it is bounded the same way theirs is — stopped dead the
 /// moment this widget leaves the tree, and never started at all under reduce
 /// motion.
-mixin VisualizerClock<T extends StatefulWidget> on State<T>, SingleTickerProviderStateMixin<T> {
+mixin VisualizerClock<T extends StatefulWidget>
+    on State<T>, SingleTickerProviderStateMixin<T> {
   Ticker? _ticker;
   Duration _elapsed = Duration.zero;
 
@@ -156,7 +157,8 @@ class VisualizerFrame {
   /// [levels] normalised to roughly 0–1 and wrapped, so a style that wants
   /// more points than there are bands (a dozen etch marks from five bands)
   /// can ask for any index.
-  double levelAt(int index) => (levels[index % levels.length] / 1.4).clamp(0, 1);
+  double levelAt(int index) =>
+      (levels[index % levels.length] / 1.4).clamp(0, 1);
 
   double get o => (overall / 1.4).clamp(0, 1);
 }
@@ -180,33 +182,71 @@ Widget visualizerViewFor(
 }) {
   switch (style) {
     case VisualizerStyle.runout:
-      return _TimedView(ink: ink, overall: overall, bands: bands, painter: _RunoutPainter.new);
+      return _TimedView(
+        ink: ink,
+        overall: overall,
+        bands: bands,
+        painter: _RunoutPainter.new,
+      );
     case VisualizerStyle.orbit:
-      return _TimedView(ink: ink, overall: overall, bands: bands, painter: _OrbitPainter.new);
+      return _TimedView(
+        ink: ink,
+        overall: overall,
+        bands: bands,
+        painter: _OrbitPainter.new,
+      );
     case VisualizerStyle.spool:
-      return _TimedView(ink: ink, overall: overall, bands: bands, painter: _SpoolPainter.new);
+      return _TimedView(
+        ink: ink,
+        overall: overall,
+        bands: bands,
+        painter: _SpoolPainter.new,
+      );
     case VisualizerStyle.tonearm:
       return _TonearmView(ink: ink, overall: overall, bands: bands);
     case VisualizerStyle.impression:
-      return _ImpressionView(ink: ink, overall: overall, bands: bands, title: trackTitle);
+      return _ImpressionView(
+        ink: ink,
+        overall: overall,
+        bands: bands,
+        title: trackTitle,
+      );
     case VisualizerStyle.matrixEtch:
       return CustomPaint(
         painter: _MatrixEtchPainter(
-          VisualizerFrame(ink: ink, overall: overall, bands: bands, time: 0, reduceMotion: false),
+          VisualizerFrame(
+            ink: ink,
+            overall: overall,
+            bands: bands,
+            time: 0,
+            reduceMotion: false,
+          ),
         ),
         size: Size.infinite,
       );
     case VisualizerStyle.vu:
       return CustomPaint(
         painter: _VuPainter(
-          VisualizerFrame(ink: ink, overall: overall, bands: bands, time: 0, reduceMotion: false),
+          VisualizerFrame(
+            ink: ink,
+            overall: overall,
+            bands: bands,
+            time: 0,
+            reduceMotion: false,
+          ),
         ),
         size: Size.infinite,
       );
     case VisualizerStyle.contours:
       return CustomPaint(
         painter: _ContoursPainter(
-          VisualizerFrame(ink: ink, overall: overall, bands: bands, time: 0, reduceMotion: false),
+          VisualizerFrame(
+            ink: ink,
+            overall: overall,
+            bands: bands,
+            time: 0,
+            reduceMotion: false,
+          ),
         ),
         size: Size.infinite,
       );
@@ -337,7 +377,9 @@ class _MatrixEtchPainter extends CustomPainter {
         Offset(x, centreY + height / 2),
         Paint()
           ..strokeWidth = 1.4
-          ..color = frame.ink.withValues(alpha: (0.22 + level * 0.55).clamp(0.0, 1.0)),
+          ..color = frame.ink.withValues(
+            alpha: (0.22 + level * 0.55).clamp(0.0, 1.0),
+          ),
       );
     }
 
@@ -402,7 +444,9 @@ class _VuPainter extends CustomPainter {
     }
 
     final needleAngle = start + _sweep * frame.o;
-    final needleTip = centre + Offset(math.cos(needleAngle), math.sin(needleAngle)) * radius * 0.88;
+    final needleTip =
+        centre +
+        Offset(math.cos(needleAngle), math.sin(needleAngle)) * radius * 0.88;
     canvas.drawLine(
       centre,
       needleTip,
@@ -411,7 +455,11 @@ class _VuPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round
         ..color = frame.ink.withValues(alpha: 0.85),
     );
-    canvas.drawCircle(centre, 4, Paint()..color = frame.ink.withValues(alpha: 0.7));
+    canvas.drawCircle(
+      centre,
+      4,
+      Paint()..color = frame.ink.withValues(alpha: 0.7),
+    );
   }
 
   @override
@@ -431,7 +479,11 @@ class _VuPainter extends CustomPainter {
 /// would make the trail's own pacing depend on the audio rather than on
 /// time, which is what actually makes a motion trail read as motion.
 class _TonearmView extends StatefulWidget {
-  const _TonearmView({required this.ink, required this.overall, required this.bands});
+  const _TonearmView({
+    required this.ink,
+    required this.overall,
+    required this.bands,
+  });
 
   final Color ink;
   final double overall;
@@ -525,7 +577,11 @@ class _TonearmPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round
         ..color = frame.ink.withValues(alpha: 0.85),
     );
-    canvas.drawCircle(pivot, 5, Paint()..color = frame.ink.withValues(alpha: 0.6));
+    canvas.drawCircle(
+      pivot,
+      5,
+      Paint()..color = frame.ink.withValues(alpha: 0.6),
+    );
 
     // The record it's tracking — a single rim, quiet, so the arm reads
     // against something rather than floating in empty field.
@@ -591,7 +647,8 @@ class _ImpressionView extends StatelessWidget {
           color: ink,
         );
 
-        Widget ghost(Offset offset, double level, {double weight = 1}) => Transform.translate(
+        Widget ghost(Offset offset, double level, {double weight = 1}) =>
+            Transform.translate(
               offset: offset * (0.4 + level * weight),
               child: Opacity(
                 opacity: (0.08 + level * 0.22).clamp(0.0, 1.0),
@@ -670,7 +727,9 @@ class _ContoursPainter extends CustomPainter {
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1
-            ..color = frame.ink.withValues(alpha: 0.10 + (1 - t) * 0.18 + level * 0.12),
+            ..color = frame.ink.withValues(
+              alpha: 0.10 + (1 - t) * 0.18 + level * 0.12,
+            ),
         );
       }
     }
@@ -727,7 +786,10 @@ class _OrbitPainter extends CustomPainter {
       canvas.drawCircle(
         body,
         2.5 + level * 5,
-        Paint()..color = frame.ink.withValues(alpha: (0.35 + level * 0.55).clamp(0.0, 1.0)),
+        Paint()
+          ..color = frame.ink.withValues(
+            alpha: (0.35 + level * 0.55).clamp(0.0, 1.0),
+          ),
       );
     }
   }
@@ -765,13 +827,20 @@ class _SpoolPainter extends CustomPainter {
           ..strokeWidth = 1.5
           ..color = frame.ink.withValues(alpha: 0.22),
       );
-      canvas.drawCircle(hub, radius * 0.16, Paint()..color = frame.ink.withValues(alpha: 0.5));
+      canvas.drawCircle(
+        hub,
+        radius * 0.16,
+        Paint()..color = frame.ink.withValues(alpha: 0.5),
+      );
 
       for (var spoke = 0; spoke < 4; spoke++) {
         final spokeAngle = angle + spoke * math.pi / 2;
         canvas.drawLine(
           hub,
-          hub + Offset(math.cos(spokeAngle), math.sin(spokeAngle)) * radius * 0.85,
+          hub +
+              Offset(math.cos(spokeAngle), math.sin(spokeAngle)) *
+                  radius *
+                  0.85,
           Paint()
             ..strokeWidth = 1
             ..color = frame.ink.withValues(alpha: 0.30),
@@ -789,7 +858,9 @@ class _SpoolPainter extends CustomPainter {
     for (var i = 1; i <= segments; i++) {
       final t = i / segments;
       final x = left.dx + radius + (right.dx - radius - (left.dx + radius)) * t;
-      final sag = math.sin(t * math.pi) * (6 + frame.levelAt((t * levels.length).floor()) * 14);
+      final sag =
+          math.sin(t * math.pi) *
+          (6 + frame.levelAt((t * levels.length).floor()) * 14);
       path.lineTo(x, left.dy + sag);
     }
     canvas.drawPath(

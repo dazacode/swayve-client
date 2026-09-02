@@ -16,7 +16,11 @@ void main() {
   test('seed music folder setting', () {
     expect(_db, isNotEmpty, reason: 'pass --dart-define=SEED_DB=...');
     expect(_folder, isNotEmpty, reason: 'pass --dart-define=SEED_FOLDER=...');
-    expect(File(_db).existsSync(), isTrue, reason: 'database not found at $_db');
+    expect(
+      File(_db).existsSync(),
+      isTrue,
+      reason: 'database not found at $_db',
+    );
 
     final database = AppDatabase.open(_db);
     addTearDown(database.dispose);

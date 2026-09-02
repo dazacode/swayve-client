@@ -45,20 +45,20 @@ class ExtractedMetadata {
   final AudioSpec spec;
 
   ExtractedMetadata withSpec(AudioSpec spec) => ExtractedMetadata(
-        title: title,
-        artist: artist,
-        albumArtist: albumArtist,
-        album: album,
-        duration: duration,
-        trackNumber: trackNumber,
-        discNumber: discNumber,
-        year: year,
-        genre: genre,
-        artwork: artwork,
-        artworkMimeType: artworkMimeType,
-        usedFallback: usedFallback,
-        spec: spec,
-      );
+    title: title,
+    artist: artist,
+    albumArtist: albumArtist,
+    album: album,
+    duration: duration,
+    trackNumber: trackNumber,
+    discNumber: discNumber,
+    year: year,
+    genre: genre,
+    artwork: artwork,
+    artworkMimeType: artworkMimeType,
+    usedFallback: usedFallback,
+    spec: spec,
+  );
 }
 
 const _unknownArtist = 'Unknown Artist';
@@ -170,11 +170,11 @@ class _RawTag {
 /// Containers disagree about how to store a release date: an integer, a full
 /// `DateTime`, or a list of them. All anyone wants back is the year.
 int? _yearOf(Object? value) => switch (value) {
-      final int year => year >= 1 && year <= 9999 ? year : null,
-      final DateTime date => date.year,
-      final List<DateTime> dates => dates.isEmpty ? null : dates.first.year,
-      _ => null,
-    };
+  final int year => year >= 1 && year <= 9999 ? year : null,
+  final DateTime date => date.year,
+  final List<DateTime> dates => dates.isEmpty ? null : dates.first.year,
+  _ => null,
+};
 
 /// Maps each container's tag model onto the fields this app cares about.
 ///
@@ -331,7 +331,8 @@ ExtractedMetadata _fromPath(String path, String? libraryRoot) {
     }
   }
 
-  final resolvedArtist = artist ?? _plausibleName(folderArtist) ?? _unknownArtist;
+  final resolvedArtist =
+      artist ?? _plausibleName(folderArtist) ?? _unknownArtist;
 
   return ExtractedMetadata(
     title: title.isEmpty ? basename : title,

@@ -24,12 +24,8 @@ import 'webdav_handler.dart';
 
 /// Result of trying to bring the LAN server up.
 class ServerStartResult {
-  const ServerStartResult.success(this.port)
-      : error = null,
-        isRunning = true;
-  const ServerStartResult.failure(this.error)
-      : port = null,
-        isRunning = false;
+  const ServerStartResult.success(this.port) : error = null, isRunning = true;
+  const ServerStartResult.failure(this.error) : port = null, isRunning = false;
 
   final int? port;
   final String? error;
@@ -50,14 +46,14 @@ class LibraryServer {
     TranscodeService? transcoder,
     void Function()? onLikeChanged,
     WebDavCredentials? Function()? webdavCredentials,
-  })  : _db = database,
-        _pairing = pairing,
-        _invites = invites ?? InviteManager(database),
-        _statusProvider = statusProvider,
-        _transcoder = transcoder,
-        _onLikeChanged = onLikeChanged,
-        _webdavCredentials = webdavCredentials,
-        _webdav = WebDavHandler(database);
+  }) : _db = database,
+       _pairing = pairing,
+       _invites = invites ?? InviteManager(database),
+       _statusProvider = statusProvider,
+       _transcoder = transcoder,
+       _onLikeChanged = onLikeChanged,
+       _webdavCredentials = webdavCredentials,
+       _webdav = WebDavHandler(database);
 
   final AppDatabase _db;
   final PairingManager _pairing;
@@ -100,7 +96,9 @@ class LibraryServer {
 
   /// Binds to all interfaces, walking up the port range if the preferred port
   /// is taken (a second instance, or a leftover process).
-  Future<ServerStartResult> start({int preferredPort = kDefaultServerPort}) async {
+  Future<ServerStartResult> start({
+    int preferredPort = kDefaultServerPort,
+  }) async {
     if (_server != null) return ServerStartResult.success(_server!.port);
 
     final handler = const Pipeline()
@@ -127,7 +125,7 @@ class LibraryServer {
 
     return ServerStartResult.failure(
       'Could not open a network port between $preferredPort and $lastPort. '
-      '${lastError is SocketException ? lastError.osError?.message ?? '' : ''}'
+              '${lastError is SocketException ? lastError.osError?.message ?? '' : ''}'
           .trim(),
     );
   }
@@ -193,27 +191,26 @@ class LibraryServer {
 
         // A build old enough not to send the header predates the gate, so it
         // is treated as the oldest protocol there has ever been.
-        final claimed = int.tryParse(request.headers[kProtocolHeader] ?? '') ?? 1;
+        final claimed =
+            int.tryParse(request.headers[kProtocolHeader] ?? '') ?? 1;
         if (claimed >= kMinCompatibleProtocol) return inner(request);
 
         final status = _statusProvider();
-        return _json(
-          {
-            'error': 'upgrade_required',
-            // Written here and read on the phone, which is why it names
-            // itself rather than saying "this computer": on the other end this
-            // is one library among several, and "this computer" there means
-            // whichever one the reader happens to be thinking of.
-            'message': '${status.deviceName} is running Swayve '
-                '${status.appVersion} and needs a newer version of the phone '
-                'app to connect.',
-            'minProtocol': kMinCompatibleProtocol,
-            'protocol': kProtocolVersion,
-            'appVersion': status.appVersion,
-            'releases': releasesPage().toString(),
-          },
-          status: kUpgradeRequiredStatus,
-        );
+        return _json({
+          'error': 'upgrade_required',
+          // Written here and read on the phone, which is why it names
+          // itself rather than saying "this computer": on the other end this
+          // is one library among several, and "this computer" there means
+          // whichever one the reader happens to be thinking of.
+          'message':
+              '${status.deviceName} is running Swayve '
+              '${status.appVersion} and needs a newer version of the phone '
+              'app to connect.',
+          'minProtocol': kMinCompatibleProtocol,
+          'protocol': kProtocolVersion,
+          'appVersion': status.appVersion,
+          'releases': releasesPage().toString(),
+        }, status: kUpgradeRequiredStatus);
       };
     };
   }
@@ -233,10 +230,7 @@ class LibraryServer {
       // pairing is intact, the terms have lapsed, and the fix is to be given
       // access again rather than to start over.
       if (device.grant.hasExpired()) {
-        return _json(
-          {'error': 'access_expired'},
-          status: kForbiddenStatus,
-        );
+        return _json({'error': 'access_expired'}, status: kForbiddenStatus);
       }
 
       // A phone renamed in its own settings says so on every request, so the
@@ -253,9 +247,7 @@ class LibraryServer {
   /// second gate rather than a reuse of [_authed] — and a distinct one from
   /// the pairing/device model entirely, since a WebDAV share has no concept
   /// of "this phone" to remember or expire.
-  Handler _webdavAuthed(
-    FutureOr<Response> Function(Request) inner,
-  ) {
+  Handler _webdavAuthed(FutureOr<Response> Function(Request) inner) {
     return (Request request) async {
       final credentials = _webdavCredentials?.call();
       if (credentials == null) return Response.notFound(null);
@@ -310,13 +302,10 @@ class LibraryServer {
   /// the bytes, so that streaming from a lend-only library still works.
   Response? _refuseDownload(PairedDevice device) {
     if (device.grant.allowDownload) return null;
-    return _json(
-      {
-        'error': 'download_not_permitted',
-        'message': 'This library allows listening but not downloading.',
-      },
-      status: kForbiddenStatus,
-    );
+    return _json({
+      'error': 'download_not_permitted',
+      'message': 'This library allows listening but not downloading.',
+    }, status: kForbiddenStatus);
   }
 
   String? _tokenFrom(Request request) {
@@ -357,7 +346,8 @@ class LibraryServer {
     // open. Only a code it doesn't recognise is worth asking the invites
     // table about, which is how "Enter Code" ends up accepting either kind of
     // code without the phone ever having to say which one it typed.
-    final device = _pairing.redeem(
+    final device =
+        _pairing.redeem(
           code: code,
           deviceId: deviceId,
           deviceName: resolvedName,
@@ -521,7 +511,8 @@ class LibraryServer {
     final id = request.params['id'];
     final byId = id == null ? null : _db.trackById(id);
     final claimed = (json['hash'] as String?)?.trim();
-    final hash = byId?.hash ??
+    final hash =
+        byId?.hash ??
         (claimed != null && _db.trackByHash(claimed) != null ? claimed : null);
     if (hash == null) return _json({'error': 'not_found'}, status: 404);
 
@@ -697,7 +688,9 @@ class LibraryServer {
   /// no name of its own, and "3f9c1e…m4a" in a download list helps nobody.
   String _safeFilename(Track track) {
     final raw = '${track.artist} - ${track.title}';
-    final cleaned = raw.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_').trim();
+    final cleaned = raw
+        .replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_')
+        .trim();
     if (cleaned.isEmpty) return track.id;
     return cleaned.length > 96 ? cleaned.substring(0, 96) : cleaned;
   }
@@ -741,7 +734,8 @@ class LibraryServer {
             // Asked of the disk rather than of the row. A picture whose file
             // has been deleted underneath us would otherwise have every phone
             // requesting it once per sync, forever.
-            imageAvailable: profile.imagePath != null &&
+            imageAvailable:
+                profile.imagePath != null &&
                 File(profile.imagePath!).existsSync(),
           ),
       ],
@@ -807,10 +801,10 @@ class LibraryServer {
   }
 
   Response _json(Map<String, Object?> body, {int status = 200}) => Response(
-        status,
-        body: jsonEncode(body),
-        headers: {'content-type': 'application/json; charset=utf-8'},
-      );
+    status,
+    body: jsonEncode(body),
+    headers: {'content-type': 'application/json; charset=utf-8'},
+  );
 
   /// The last thing between an unhandled failure here and a phone somewhere
   /// else.
@@ -828,31 +822,29 @@ class LibraryServer {
   /// the response, because the phone already knows what it asked for and this
   /// computer is the only place the answer lives.
   Middleware _errorMiddleware() => (Handler inner) {
-        return (Request request) async {
-          try {
-            return await inner(request);
-          } catch (error, stack) {
-            Log.error(
-              LogSubsystem.network,
-              'Request failed on this computer',
-              data: {
-                'method': request.method,
-                'route': '/${request.url.path}',
-              },
-              error: error,
-              stack: stack,
-            );
-            return Response.internalServerError(
-              body: jsonEncode({
-                'error': 'server_error',
-                'detail': 'This computer could not finish that request. It is '
-                    'still running, so trying again usually works.',
-              }),
-              headers: {'content-type': 'application/json; charset=utf-8'},
-            );
-          }
-        };
-      };
+    return (Request request) async {
+      try {
+        return await inner(request);
+      } catch (error, stack) {
+        Log.error(
+          LogSubsystem.network,
+          'Request failed on this computer',
+          data: {'method': request.method, 'route': '/${request.url.path}'},
+          error: error,
+          stack: stack,
+        );
+        return Response.internalServerError(
+          body: jsonEncode({
+            'error': 'server_error',
+            'detail':
+                'This computer could not finish that request. It is '
+                'still running, so trying again usually works.',
+          }),
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+    };
+  };
 }
 
 /// Artwork is stored without an extension, so the type is sniffed from the

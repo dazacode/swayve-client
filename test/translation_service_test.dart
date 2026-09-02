@@ -75,13 +75,13 @@ void main() {
   tearDown(() => db.dispose());
 
   TranslationService service(TranslationSource source) => TranslationService(
-        database: db,
-        source: source,
-        // The politeness gap is real behaviour and is exercised by its own test
-        // below; everything else would otherwise spend a second per request
-        // proving something it is not about.
-        requestGap: Duration.zero,
-      );
+    database: db,
+    source: source,
+    // The politeness gap is real behaviour and is exercised by its own test
+    // below; everything else would otherwise spend a second per request
+    // proving something it is not about.
+    requestGap: Duration.zero,
+  );
 
   group('the switch', () {
     test('it is off until somebody uses it', () {
@@ -162,13 +162,15 @@ void main() {
       addTearDown(subject.dispose);
       await subject.setEnabled(true);
 
-      db.upsertTrack(_track(
-        id: 'latin',
-        hash: 'h-latin',
-        title: 'Blinding Lights',
-        artist: 'The Weeknd',
-        album: 'After Hours',
-      ));
+      db.upsertTrack(
+        _track(
+          id: 'latin',
+          hash: 'h-latin',
+          title: 'Blinding Lights',
+          artist: 'The Weeknd',
+          album: 'After Hours',
+        ),
+      );
       await subject.enrich(<Track>[db.trackById('latin')!]);
 
       // Asking what *Blinding Lights* means in English is a request spent to be
@@ -197,20 +199,25 @@ void main() {
       addTearDown(subject.dispose);
       await subject.setEnabled(true);
 
-      db.upsertTrack(_track(
-        title: '夜に駆ける',
-        alternates: const AlternateNames(
-          translatedTitle: 'Racing into the Night',
-          origins: <String, NameOrigin>{'translatedTitle': NameOrigin.source},
+      db.upsertTrack(
+        _track(
+          title: '夜に駆ける',
+          alternates: const AlternateNames(
+            translatedTitle: 'Racing into the Night',
+            origins: <String, NameOrigin>{'translatedTitle': NameOrigin.source},
+          ),
         ),
-      ));
+      );
       await subject.enrich(<Track>[db.trackById('t1')!]);
 
       // Already answered, so nothing was even asked — and had it been, the
       // merge direction would have kept the published name anyway.
       expect(source.asked, isEmpty);
       expect(db.alternatesFor('t1').translatedTitle, 'Racing into the Night');
-      expect(db.alternatesFor('t1').origins['translatedTitle'], NameOrigin.source);
+      expect(
+        db.alternatesFor('t1').origins['translatedTitle'],
+        NameOrigin.source,
+      );
     });
 
     test('it fills a hole beside a name it must not touch', () async {
@@ -219,15 +226,17 @@ void main() {
       addTearDown(subject.dispose);
       await subject.setEnabled(true);
 
-      db.upsertTrack(_track(
-        title: 'こんにちは',
-        artist: 'サザン',
-        album: 'Album',
-        alternates: const AlternateNames(
-          translatedTitle: 'Hello',
-          origins: <String, NameOrigin>{'translatedTitle': NameOrigin.source},
+      db.upsertTrack(
+        _track(
+          title: 'こんにちは',
+          artist: 'サザン',
+          album: 'Album',
+          alternates: const AlternateNames(
+            translatedTitle: 'Hello',
+            origins: <String, NameOrigin>{'translatedTitle': NameOrigin.source},
+          ),
         ),
-      ));
+      );
       await subject.enrich(<Track>[db.trackById('t1')!]);
 
       final stored = db.alternatesFor('t1');

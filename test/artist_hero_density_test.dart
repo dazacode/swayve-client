@@ -25,20 +25,20 @@ import 'package:provider/provider.dart';
 /// no album shelf is ever drawn, which is what makes the first [MusicArtwork]
 /// in the tree the portrait itself.
 Track song(int i) => Track(
-      id: 't$i',
-      hash: 'hash-t$i',
-      title: 'song $i',
-      artist: 'Lost Frog Productions',
-      albumArtist: 'Lost Frog Productions',
-      album: 'CCS3 LOUNGE',
-      duration: const Duration(minutes: 3),
-      format: 'flac',
-      fileSize: 4096,
-      localPath: '/phone/t$i.flac',
-      syncState: SyncState.downloaded,
-      dateAdded: DateTime(2026),
-      lastModified: DateTime(2026),
-    );
+  id: 't$i',
+  hash: 'hash-t$i',
+  title: 'song $i',
+  artist: 'Lost Frog Productions',
+  albumArtist: 'Lost Frog Productions',
+  album: 'CCS3 LOUNGE',
+  duration: const Duration(minutes: 3),
+  format: 'flac',
+  fileSize: 4096,
+  localPath: '/phone/t$i.flac',
+  syncState: SyncState.downloaded,
+  dateAdded: DateTime(2026),
+  lastModified: DateTime(2026),
+);
 
 /// One artist's library, on disk, ready to be put on screen.
 ///
@@ -150,10 +150,7 @@ void main() {
   /// drains it: a widget test draws with a stand-in font whose glyphs are wider
   /// than the app's, and a one-line control under the portrait overflows its
   /// row by a few points under it.
-  Future<double> portraitDiameter(
-    WidgetTester tester,
-    _Fixture fixture,
-  ) async {
+  Future<double> portraitDiameter(WidgetTester tester, _Fixture fixture) async {
     tester.view.physicalSize = phone * tester.view.devicePixelRatio;
     addTearDown(tester.view.resetPhysicalSize);
 
@@ -166,10 +163,8 @@ void main() {
           ChangeNotifierProvider<PlayerController>.value(value: fixture.player),
           ChangeNotifierProvider<MobileController>.value(value: fixture.mobile),
           Provider<ArtistWordmarks>(
-            create: (_) => ArtistWordmarks(
-              database: fixture.db,
-              paths: fixture.paths,
-            ),
+            create: (_) =>
+                ArtistWordmarks(database: fixture.db, paths: fixture.paths),
           ),
         ],
         child: MediaQuery(
@@ -191,8 +186,9 @@ void main() {
     return diameter;
   }
 
-  testWidgets('a thin discography gets a smaller portrait than a deep one',
-      (tester) async {
+  testWidgets('a thin discography gets a smaller portrait than a deep one', (
+    tester,
+  ) async {
     final small = await portraitDiameter(tester, thin);
     final large = await portraitDiameter(tester, deep);
 
@@ -211,8 +207,9 @@ void main() {
     expect(small, lessThan(HeroArtwork.portrait.ceiling));
   });
 
-  testWidgets('the portrait does not resize while the page is being read',
-      (tester) async {
+  testWidgets('the portrait does not resize while the page is being read', (
+    tester,
+  ) async {
     final before = await portraitDiameter(tester, thin);
 
     // The library grows under the open page, which is what a plugin's reposts

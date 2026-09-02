@@ -32,14 +32,16 @@ void main() {
       expect(joinParts([null, '', '  ']), '');
     });
 
-    test('the separator is the caller\'s, because a label is not a subtitle',
-        () {
-      expect(
-        joinParts(['Nightdrive', 'Halo Sun'], separator: ', '),
-        'Nightdrive, Halo Sun',
-      );
-      expect(joinParts(['Nightdrive', ''], separator: ', '), 'Nightdrive');
-    });
+    test(
+      'the separator is the caller\'s, because a label is not a subtitle',
+      () {
+        expect(
+          joinParts(['Nightdrive', 'Halo Sun'], separator: ', '),
+          'Nightdrive, Halo Sun',
+        );
+        expect(joinParts(['Nightdrive', ''], separator: ', '), 'Nightdrive');
+      },
+    );
 
     test('a present fact is untouched, down to the byte', () {
       // The whole change is invisible when nothing is missing, which is the

@@ -104,9 +104,9 @@ class _ScrollingTextState extends State<ScrollingText>
 
     final travel = Duration(
       milliseconds: (overflow / _pixelsPerSecond * 1000).round().clamp(
-            900,
-            14000,
-          ),
+        900,
+        14000,
+      ),
     );
     // The return leg is quicker than the outward one. Going back is not
     // reading — the words have been read by then — and matching the two speeds
@@ -124,8 +124,10 @@ class _ScrollingTextState extends State<ScrollingText>
         weight: weight(_restAtStart),
       ),
       TweenSequenceItem(
-        tween: Tween<double>(begin: 0, end: -overflow)
-            .chain(CurveTween(curve: Curves.easeInOutCubic)),
+        tween: Tween<double>(
+          begin: 0,
+          end: -overflow,
+        ).chain(CurveTween(curve: Curves.easeInOutCubic)),
         weight: weight(travel),
       ),
       TweenSequenceItem(
@@ -133,8 +135,10 @@ class _ScrollingTextState extends State<ScrollingText>
         weight: weight(_restAtEnd),
       ),
       TweenSequenceItem(
-        tween: Tween<double>(begin: -overflow, end: 0)
-            .chain(CurveTween(curve: Curves.easeInOutCubic)),
+        tween: Tween<double>(
+          begin: -overflow,
+          end: 0,
+        ).chain(CurveTween(curve: Curves.easeInOutCubic)),
         weight: weight(back),
       ),
     ]).animate(controller);
@@ -159,7 +163,8 @@ class _ScrollingTextState extends State<ScrollingText>
       overflow: TextOverflow.ellipsis,
     );
 
-    if (!widget.active || MediaQuery.maybeDisableAnimationsOf(context) == true) {
+    if (!widget.active ||
+        MediaQuery.maybeDisableAnimationsOf(context) == true) {
       _retune(0);
       return still;
     }

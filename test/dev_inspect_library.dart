@@ -13,7 +13,11 @@ const _db = String.fromEnvironment('SEED_DB');
 void main() {
   test('inspect library database', () {
     expect(_db, isNotEmpty, reason: 'pass --dart-define=SEED_DB=...');
-    expect(File(_db).existsSync(), isTrue, reason: 'database not found at $_db');
+    expect(
+      File(_db).existsSync(),
+      isTrue,
+      reason: 'database not found at $_db',
+    );
 
     final database = AppDatabase.open(_db);
     addTearDown(database.dispose);

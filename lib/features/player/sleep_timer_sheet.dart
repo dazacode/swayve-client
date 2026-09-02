@@ -54,7 +54,8 @@ void showSleepTimerSheet(BuildContext context, PlayerController player) {
       // way both platforms say the same thing.
       if (active)
         AdaptiveAction(
-          label: 'Turn off timer — stops in '
+          label:
+              'Turn off timer — stops in '
               '${formatDuration(player.sleepRemaining!)}',
           isDestructive: true,
           onPressed: () => choose(null),

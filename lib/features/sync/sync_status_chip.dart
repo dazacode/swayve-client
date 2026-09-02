@@ -35,12 +35,8 @@ class SyncStatusChip extends StatelessWidget {
         onTap: () => AppNavigator.openSync(context),
         padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
         child: ConstrainedBox(
-          constraints:
-              const BoxConstraints(minHeight: AppSizes.minTouchTarget),
-          child: Center(
-            widthFactor: 1,
-            child: StatusLabel(label, tone: tone),
-          ),
+          constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
+          child: Center(widthFactor: 1, child: StatusLabel(label, tone: tone)),
         ),
       ),
     );
@@ -69,9 +65,10 @@ class SyncStatusChip extends StatelessWidget {
       LinkState.offline => (Availability.offline, StatusTone.neutral),
       LinkState.unpaired => (LibraryWords.connectShort, StatusTone.active),
       LinkState.incompatible => ('Update needed', StatusTone.caution),
-      LinkState.connected => mobile.pendingCount > 0
-          ? ('${mobile.pendingCount} new', StatusTone.active)
-          : ('Up to date', StatusTone.positive),
+      LinkState.connected =>
+        mobile.pendingCount > 0
+            ? ('${mobile.pendingCount} new', StatusTone.active)
+            : ('Up to date', StatusTone.positive),
     };
   }
 }

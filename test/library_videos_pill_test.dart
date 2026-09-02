@@ -39,11 +39,7 @@ void main() {
 
   const deviceId = 'studio-pc';
 
-  Track song(
-    String id, {
-    required String title,
-    required bool isVideo,
-  }) {
+  Track song(String id, {required String title, required bool isVideo}) {
     return Track(
       id: id,
       hash: 'hash-$id',
@@ -129,8 +125,9 @@ void main() {
     );
   }
 
-  testWidgets('a library with uploads in it offers the two separately',
-      (tester) async {
+  testWidgets('a library with uploads in it offers the two separately', (
+    tester,
+  ) async {
     await tester.pumpWidget(host(theLibrary));
     await tester.pump();
 
@@ -146,14 +143,16 @@ void main() {
     expect(
       find.text('Nightdrive (live at the pier)'),
       findsNothing,
-      reason: 'The catalogue is what somebody came for. An upload of the same '
+      reason:
+          'The catalogue is what somebody came for. An upload of the same '
           'recording listed beside it reads as a duplicate, which is the thing '
           'this separation exists to stop.',
     );
   });
 
-  testWidgets('the other pill shows the uploads and nothing else',
-      (tester) async {
+  testWidgets('the other pill shows the uploads and nothing else', (
+    tester,
+  ) async {
     await tester.pumpWidget(host(theLibrary));
     await tester.pump();
 
@@ -181,14 +180,16 @@ void main() {
     expect(
       find.textContaining('VIDEOS', findRichText: true),
       findsOneWidget,
-      reason: 'A header saying "Songs" over a list of videos is the half of '
+      reason:
+          'A header saying "Songs" over a list of videos is the half of '
           'the disagreement nobody would think to doubt.',
     );
     expect(find.textContaining('SONGS', findRichText: true), findsNothing);
   });
 
-  testWidgets('a library with no uploads is not asked to choose',
-      (tester) async {
+  testWidgets('a library with no uploads is not asked to choose', (
+    tester,
+  ) async {
     db.deleteTracks(['v1']);
     library.reload();
 
@@ -198,7 +199,8 @@ void main() {
     expect(
       find.textContaining('Videos ('),
       findsNothing,
-      reason: 'A paired computer holds a music folder and nothing else. A '
+      reason:
+          'A paired computer holds a music folder and nothing else. A '
           'control with one real answer in it teaches somebody to stop reading '
           'controls.',
     );

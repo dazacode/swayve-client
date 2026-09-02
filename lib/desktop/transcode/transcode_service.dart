@@ -85,8 +85,10 @@ class TranscodeService extends ChangeNotifier {
   static const _encodeTimeout = Duration(minutes: 10);
 
   Encoder? _encoder;
-  EncoderLookup _lookup =
-      const EncoderLookup.missing(EncoderProblem.notFound, null);
+  EncoderLookup _lookup = const EncoderLookup.missing(
+    EncoderProblem.notFound,
+    null,
+  );
 
   /// Conversions already running, so that two phones — or one phone reading
   /// ahead of itself — asking for the same song produce one encode and share
@@ -182,7 +184,9 @@ class TranscodeService extends ChangeNotifier {
     }
     final source = File(sourcePath);
     if (!source.existsSync()) {
-      throw TranscodeException('The source file is no longer on this computer.');
+      throw TranscodeException(
+        'The source file is no longer on this computer.',
+      );
     }
 
     if (!profile.shouldConvert(track.spec) || !isAvailable) {
@@ -548,9 +552,11 @@ class TranscodeService extends ChangeNotifier {
           final stat = await entity.stat();
           total += stat.size;
           if (entity.path.endsWith('.m4a')) {
-            entries.add(
-              (audio: entity, size: stat.size, touched: stat.modified),
-            );
+            entries.add((
+              audio: entity,
+              size: stat.size,
+              touched: stat.modified,
+            ));
           }
         } catch (_) {
           continue;

@@ -140,7 +140,8 @@ class Pressable extends StatefulWidget {
   /// widgets rather than to work — this runs on hover-enter, hover-exit,
   /// tap-down and tap-up.
   const Pressable.builder({
-    required Widget Function(BuildContext context, PressState state) this.builder,
+    required Widget Function(BuildContext context, PressState state)
+    this.builder,
     this.onTap,
     this.onLongPress,
     this.onSecondaryTap,
@@ -280,8 +281,8 @@ class _PressableState extends State<Pressable> {
           color: state.pressed
               ? (widget.pressColor ?? music.pressOverlay)
               : state.hovered
-                  ? (widget.hoverColor ?? music.hoverOverlay)
-                  : Colors.transparent,
+              ? (widget.hoverColor ?? music.hoverOverlay)
+              : Colors.transparent,
           borderRadius: widget.borderRadius,
         ),
         child: child,
@@ -300,7 +301,8 @@ class _PressableState extends State<Pressable> {
     }
 
     return MouseRegion(
-      cursor: widget.cursor ??
+      cursor:
+          widget.cursor ??
           (_enabled ? SystemMouseCursors.click : SystemMouseCursors.basic),
       onEnter: (_) => _setHovered(true),
       onExit: (_) => _setHovered(false),

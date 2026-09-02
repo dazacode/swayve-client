@@ -32,8 +32,9 @@ class _ConnectionDropsOnceClient extends http.BaseClient {
     requests.add(request);
     final firstAttemptAtThisOffset =
         requests.where((r) => r.url == request.url).length == 1;
-    final delivered =
-        firstAttemptAtThisOffset ? fullBody.sublist(0, 4) : fullBody;
+    final delivered = firstAttemptAtThisOffset
+        ? fullBody.sublist(0, 4)
+        : fullBody;
     return http.StreamedResponse(
       Stream<List<int>>.fromIterable(<List<int>>[delivered]),
       206,
@@ -108,7 +109,10 @@ void main() {
   /// A source that grants offline rights, pointing at [uri].
   SwayvePlayableSource keepable(String uri) => SwayvePlayableSource.directUrl(
     Uri.parse(uri),
-    availability: const SwayveAvailability(streamable: true, downloadable: true),
+    availability: const SwayveAvailability(
+      streamable: true,
+      downloadable: true,
+    ),
     mimeType: 'audio/mp4',
   );
 
@@ -130,39 +134,43 @@ void main() {
   });
 
   group('the permission is checked twice', () {
-    test('a manifest that forbids copies stops it before any request',
-        () async {
-      final track = await start(
-        manifestAllows: false,
-        source: keepable('https://media.example/a.m4a'),
-      );
+    test(
+      'a manifest that forbids copies stops it before any request',
+      () async {
+        final track = await start(
+          manifestAllows: false,
+          source: keepable('https://media.example/a.m4a'),
+        );
 
-      final kept = await downloader.download(<Track>[track]);
+        final kept = await downloader.download(<Track>[track]);
 
-      expect(kept, 0);
-      expect(http.requests, isEmpty);
-      expect(downloader.lastError, contains('listening but not downloading'));
-    });
+        expect(kept, 0);
+        expect(http.requests, isEmpty);
+        expect(downloader.lastError, contains('listening but not downloading'));
+      },
+    );
 
-    test('a source that forbids copies stops it even when the manifest allows',
-        () async {
-      final track = await start(
-        manifestAllows: true,
-        source: SwayvePlayableSource.directUrl(
-          Uri.parse('https://media.example/a.m4a'),
-          // The manifest said yes and this resolution says no. The SDK
-          // requires the two to agree and the host to read both, so the
-          // stricter answer wins — trusting the manifest alone is how a
-          // service's terms get exceeded by a typo.
-        ),
-      );
+    test(
+      'a source that forbids copies stops it even when the manifest allows',
+      () async {
+        final track = await start(
+          manifestAllows: true,
+          source: SwayvePlayableSource.directUrl(
+            Uri.parse('https://media.example/a.m4a'),
+            // The manifest said yes and this resolution says no. The SDK
+            // requires the two to agree and the host to read both, so the
+            // stricter answer wins — trusting the manifest alone is how a
+            // service's terms get exceeded by a typo.
+          ),
+        );
 
-      final kept = await downloader.download(<Track>[track]);
+        final kept = await downloader.download(<Track>[track]);
 
-      expect(kept, 0);
-      expect(http.requests, isEmpty);
-      expect(downloader.lastError, contains('will not allow'));
-    });
+        expect(kept, 0);
+        expect(http.requests, isEmpty);
+        expect(downloader.lastError, contains('will not allow'));
+      },
+    );
 
     test('a web embed cannot be kept, whatever anybody claims', () async {
       final track = await start(
@@ -185,7 +193,8 @@ void main() {
       expect(
         downloader.lastError,
         contains('embedded player'),
-        reason: 'A page is not bytes to keep. A plugin whose declarations '
+        reason:
+            'A page is not bytes to keep. A plugin whose declarations '
             'disagree with themselves must not produce half a file.',
       );
     });
@@ -221,7 +230,8 @@ void main() {
       expect(
         held.isPlayableOffline,
         isTrue,
-        reason: 'From this moment it is a file on this phone like any other: '
+        reason:
+            'From this moment it is a file on this phone like any other: '
             'it plays with the network off and it counts against the storage '
             'budget.',
       );
@@ -259,7 +269,8 @@ void main() {
       expect(
         http.requests.single.headers['range'],
         'bytes=0-8388607',
-        reason: 'Services routinely throttle one large response to a little '
+        reason:
+            'Services routinely throttle one large response to a little '
             'above real-time while serving the same bytes at full speed in '
             'bounded ranges. Asking for the whole file at once turns a '
             'four-second download into a four-minute one.',
@@ -285,29 +296,31 @@ void main() {
       expect(http.requests.single.headers['x-from-plugin'], 'yes');
     });
 
-    test('a refusal from the service marks the row rather than throwing',
-        () async {
-      final track = await start(
-        manifestAllows: true,
-        source: keepable('https://media.example/a.m4a'),
-      );
-      http.statusCode = 403;
-
-      final kept = await downloader.download(<Track>[track]);
-
-      expect(kept, 0);
-      final row = library.allTracks.firstWhere((Track t) => t.isPluginTrack);
-      expect(
-        row.syncState,
-        SyncState.failed,
-        reason: 'Recoverable, so the row carries the durable half of the news '
-            'and the list offers a retry.',
-      );
-      expect(downloader.lastError, contains('403'));
-    });
-
     test(
-        'a connection that drops mid-range is retried rather than treated '
+      'a refusal from the service marks the row rather than throwing',
+      () async {
+        final track = await start(
+          manifestAllows: true,
+          source: keepable('https://media.example/a.m4a'),
+        );
+        http.statusCode = 403;
+
+        final kept = await downloader.download(<Track>[track]);
+
+        expect(kept, 0);
+        final row = library.allTracks.firstWhere((Track t) => t.isPluginTrack);
+        expect(
+          row.syncState,
+          SyncState.failed,
+          reason:
+              'Recoverable, so the row carries the durable half of the news '
+              'and the list offers a retry.',
+        );
+        expect(downloader.lastError, contains('403'));
+      },
+    );
+
+    test('a connection that drops mid-range is retried rather than treated '
         'as the end of the file', () async {
       final track = await start(
         manifestAllows: true,
@@ -329,7 +342,8 @@ void main() {
       expect(
         kept,
         1,
-        reason: 'The first answer under-delivered what its own '
+        reason:
+            'The first answer under-delivered what its own '
             'Content-Length promised — a dropped connection, not a short '
             'file — so it must have been asked for again rather than '
             'accepted as complete.',
@@ -338,14 +352,14 @@ void main() {
       expect(
         File(held.localPath!).readAsBytesSync(),
         fullBody,
-        reason: 'A file accepted as truncated plays back as audio followed '
+        reason:
+            'A file accepted as truncated plays back as audio followed '
             'by silence for the rest of the stated song duration.',
       );
       expect(flaky.requests.length, 2);
     });
 
-    test(
-        'a resolved source that disagrees with the catalog corrects the '
+    test('a resolved source that disagrees with the catalog corrects the '
         'stored duration', () async {
       final track = await start(
         manifestAllows: true,
@@ -371,7 +385,8 @@ void main() {
       expect(
         held.duration,
         const Duration(minutes: 9, seconds: 9),
-        reason: 'Once bytes have actually landed, the resolved source is '
+        reason:
+            'Once bytes have actually landed, the resolved source is '
             'the truer answer — leaving the catalog figure in place would '
             'have the seek bar promise three minutes of song a nine-minute '
             'file does not end at.',

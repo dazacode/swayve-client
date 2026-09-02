@@ -44,33 +44,36 @@ class PluginCatalogGateway implements PluginSearchGateway {
     final outcome = _catalog.search(text, within: pluginIds);
     return {
       for (final id in pluginIds)
-        id: outcome.then<String?>((result) {
-          for (final failure in result.failures) {
-            if (failure.pluginId == id) return failure.message;
-          }
-          return null;
-        }, onError: (Object error, StackTrace stack) {
-          // Every plugin's own failure is already inside the outcome; this is
-          // the host itself falling over, which is not something to hand a
-          // reader a stack trace for.
-          //
-          // Logged rather than only replaced, and that is the half this was
-          // missing. A plugin that fails says so through `PluginFailure`, and
-          // that path records itself; this branch is the catalogue *as a
-          // whole* throwing, which is both rarer and more serious — and it was
-          // reaching the reader as one calm sentence and reaching nobody else
-          // at all. One search showing "That source could not be reached" for
-          // every installed plugin at once is a host fault wearing a plugin's
-          // clothes, and this line is what tells the difference afterwards.
-          Log.error(
-            LogSubsystem.search,
-            'Catalogue search failed for every source at once',
-            data: {'sources': pluginIds.length},
-            error: error,
-            stack: stack,
-          );
-          return 'That source could not be reached.';
-        }),
+        id: outcome.then<String?>(
+          (result) {
+            for (final failure in result.failures) {
+              if (failure.pluginId == id) return failure.message;
+            }
+            return null;
+          },
+          onError: (Object error, StackTrace stack) {
+            // Every plugin's own failure is already inside the outcome; this is
+            // the host itself falling over, which is not something to hand a
+            // reader a stack trace for.
+            //
+            // Logged rather than only replaced, and that is the half this was
+            // missing. A plugin that fails says so through `PluginFailure`, and
+            // that path records itself; this branch is the catalogue *as a
+            // whole* throwing, which is both rarer and more serious — and it was
+            // reaching the reader as one calm sentence and reaching nobody else
+            // at all. One search showing "That source could not be reached" for
+            // every installed plugin at once is a host fault wearing a plugin's
+            // clothes, and this line is what tells the difference afterwards.
+            Log.error(
+              LogSubsystem.search,
+              'Catalogue search failed for every source at once',
+              data: {'sources': pluginIds.length},
+              error: error,
+              stack: stack,
+            );
+            return 'That source could not be reached.';
+          },
+        ),
     };
   }
 }

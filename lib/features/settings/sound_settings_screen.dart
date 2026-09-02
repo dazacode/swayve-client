@@ -121,7 +121,8 @@ class _QualitySection extends StatelessWidget {
           ),
         SettingsSwitchRow(
           title: 'Match output to the recording',
-          subtitle: "Runs the hardware at the file's own sample rate, so a CD "
+          subtitle:
+              "Runs the hardware at the file's own sample rate, so a CD "
               'rip is not quietly converted to 48 kHz on the way out.',
           value: sound.matchSampleRate,
           onChanged: sound.setMatchSampleRate,
@@ -205,7 +206,8 @@ class _EqualizerSection extends StatelessWidget {
         else
           _LockedSwitchRow(
             title: 'Equaliser',
-            reason: 'There is no audio effect for ${_platformName()} in this '
+            reason:
+                'There is no audio effect for ${_platformName()} in this '
                 'build, so there is nothing for this to switch on.',
           ),
       ],
@@ -279,7 +281,8 @@ class _EqualizerSection extends StatelessWidget {
           const Divider(),
           SettingsSwitchRow(
             title: 'A setting per output',
-            subtitle: 'Keeps a separate setting for headphones, AirPods, the '
+            subtitle:
+                'Keeps a separate setting for headphones, AirPods, the '
                 'car and the speaker, and switches as you do.',
             value: sound.adaptive,
             onChanged: sound.setAdaptive,
@@ -293,16 +296,16 @@ class _EqualizerSection extends StatelessWidget {
               ),
               const SizedBox(width: AppSpace.md),
               Expanded(
-                child: SettingsNote(
-                  switch ((sound.adaptive, sound.activeSlot)) {
-                    (false, _) => 'One setting, used everywhere.',
-                    (true, OutputKind.unknown) =>
-                      'Editing the default setting, until an output is known.',
-                    (true, final slot) =>
-                      'Editing the ${slot.label.toLowerCase()} setting.',
-                  },
-                  quiet: true,
-                ),
+                child: SettingsNote(switch ((
+                  sound.adaptive,
+                  sound.activeSlot,
+                )) {
+                  (false, _) => 'One setting, used everywhere.',
+                  (true, OutputKind.unknown) =>
+                    'Editing the default setting, until an output is known.',
+                  (true, final slot) =>
+                    'Editing the ${slot.label.toLowerCase()} setting.',
+                }, quiet: true),
               ),
             ],
           ),
@@ -316,7 +319,6 @@ class _EqualizerSection extends StatelessWidget {
       ),
     );
   }
-
 }
 
 /// What to call the machine this is running on, in a sentence about a missing
@@ -445,9 +447,9 @@ class _ChainSection extends StatelessWidget {
             // switch away from working.
             reason: sound.hasEngine
                 ? 'The equaliser above is off, so nothing in the chain is in '
-                    'the path — including this.'
+                      'the path — including this.'
                 : 'There is no audio effect for ${_platformName()} in this '
-                    'build, so nothing in the chain is in the path.',
+                      'build, so nothing in the chain is in the path.',
           ),
         SettingsRow(
           label: 'What reaches the hardware',
@@ -471,12 +473,12 @@ class _ChainSection extends StatelessWidget {
           SettingsNote(
             untouched
                 ? 'Nothing above would change a single sample, so the engine '
-                    'hands the buffer straight back rather than multiplying it '
-                    'by one. The row reads the same flag the engine does, so '
-                    'this can be checked rather than believed.'
+                      'hands the buffer straight back rather than multiplying it '
+                      'by one. The row reads the same flag the engine does, so '
+                      'this can be checked rather than believed.'
                 : 'Something above is moving the samples. The row reads the '
-                    'same flag the engine uses to decide whether to skip its '
-                    'work, so it changes the moment the chain does.',
+                      'same flag the engine uses to decide whether to skip its '
+                      'work, so it changes the moment the chain does.',
             quiet: true,
           ),
         ],
@@ -552,13 +554,13 @@ class _CrossfeedControl extends StatelessWidget {
           SettingsNote(
             sound.route.kind == OutputKind.unknown
                 ? 'Waiting until the output has been identified. Crossfeed '
-                    'corrects for the wall headphones put between the '
-                    'channels, so it only means anything on something worn on '
-                    'the head.'
+                      'corrects for the wall headphones put between the '
+                      'channels, so it only means anything on something worn on '
+                      'the head.'
                 : 'Crossfeed puts back the path around your head that '
-                    'headphones remove. A room does that already, and far more '
-                    'convincingly than a filter can, so offering it for a '
-                    'speaker or a car could only make things worse.',
+                      'headphones remove. A room does that already, and far more '
+                      'convincingly than a filter can, so offering it for a '
+                      'speaker or a car could only make things worse.',
             quiet: true,
           ),
         ],
@@ -622,12 +624,12 @@ class _ListeningTestSection extends StatelessWidget {
           SettingsNote(
             sound.isTuned
                 ? 'A few short comparisons, played through whatever is '
-                    'connected now, ending in a setting for this output. Worth '
-                    'taking again when the headphones change: the answer is as '
-                    'much about them as about you.'
+                      'connected now, ending in a setting for this output. Worth '
+                      'taking again when the headphones change: the answer is as '
+                      'much about them as about you.'
                 : 'A few short comparisons, played through whatever is '
-                    'connected now, ending in a setting for this output. It '
-                    'has not been taken on this device yet.',
+                      'connected now, ending in a setting for this output. It '
+                      'has not been taken on this device yet.',
           ),
           const SizedBox(height: AppSpace.xs),
           const SettingsNote(
@@ -739,7 +741,8 @@ class _CrossfadeSection extends StatelessWidget {
         // [PlayerController.crossfadeLength].
         SettingsSwitchRow(
           title: 'Crossfade between songs',
-          subtitle: 'Overlaps the end of one song with the start of the next '
+          subtitle:
+              'Overlaps the end of one song with the start of the next '
               'by $seconds seconds, rather than cutting between them.',
           value: player.crossfadeEnabled,
           onChanged: (value) => player.setCrossfadeEnabled(value),
@@ -762,7 +765,8 @@ class _NonstopSection extends StatelessWidget {
       rows: [
         SettingsSwitchRow(
           title: 'Keep playing after the queue ends',
-          subtitle: 'Pulls more music from what you already have, instead of '
+          subtitle:
+              'Pulls more music from what you already have, instead of '
               'stopping cold. Off, the queue plays out and stops the way it '
               'always has.',
           value: player.nonstopEnabled,
@@ -796,7 +800,8 @@ class _LaunchSection extends StatelessWidget {
           // statement about the next launch — and a switch that appeared to do
           // nothing would be reported as broken by somebody who turned it off
           // and then never launched the app again to find out.
-          subtitle: 'Plays the Swayve mark as it draws itself, from the next '
+          subtitle:
+              'Plays the Swayve mark as it draws itself, from the next '
               'time you open the app. Never over music that is already '
               'playing, and never louder than the silent switch allows.',
           value: sound.launchSound,

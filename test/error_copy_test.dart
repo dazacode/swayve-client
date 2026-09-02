@@ -47,7 +47,8 @@ void expectReadableCopy(String sentence) {
   expect(
     sentence,
     isNot(contains('HTTP')),
-    reason: 'A status number is for the log; see LibraryClientException.status.',
+    reason:
+        'A status number is for the log; see LibraryClientException.status.',
   );
   expect(
     sentence,
@@ -126,59 +127,64 @@ void main() {
       if (tempRoot.existsSync()) tempRoot.deleteSync(recursive: true);
     });
 
-    test('each SDK code gets its own sentence, and none of them is the SDK\'s',
-        () async {
-      // One case per code the SDK ships, so that adding a subtype upstream
-      // without giving it copy here shows up as a test that has to be
-      // extended rather than as developer prose on somebody's phone.
-      final cases = <SwayvePluginException, String>{
-        const SwayvePluginUnavailableException(developerProse):
-            "Alpha isn't answering right now. Try again in a moment.",
-        const SwayvePluginTimeoutException(developerProse):
-            'Alpha took too long to answer. Try again in a moment.',
-        const SwayvePluginCancelledException(developerProse):
-            'Alpha was still looking when this stopped.',
-        const SwayvePluginAuthRequiredException(developerProse):
-            'Sign in to Alpha to see what it has.',
-        const SwayvePluginRateLimitedException(developerProse):
-            'Alpha is asking Swayve to slow down. Give it a minute and try '
-                'again.',
-        const SwayvePluginUnsupportedException(developerProse):
-            "Alpha doesn't offer this.",
-        const SwayvePluginMalformedResponseException(developerProse):
-            'Alpha sent something Swayve could not read.',
-        const SwayveIncompatibleApiException(requiredApi: 9, actualApi: 1):
-            'Alpha needs a newer version of Swayve.',
-      };
+    test(
+      'each SDK code gets its own sentence, and none of them is the SDK\'s',
+      () async {
+        // One case per code the SDK ships, so that adding a subtype upstream
+        // without giving it copy here shows up as a test that has to be
+        // extended rather than as developer prose on somebody's phone.
+        final cases = <SwayvePluginException, String>{
+          const SwayvePluginUnavailableException(developerProse):
+              "Alpha isn't answering right now. Try again in a moment.",
+          const SwayvePluginTimeoutException(developerProse):
+              'Alpha took too long to answer. Try again in a moment.',
+          const SwayvePluginCancelledException(developerProse):
+              'Alpha was still looking when this stopped.',
+          const SwayvePluginAuthRequiredException(developerProse):
+              'Sign in to Alpha to see what it has.',
+          const SwayvePluginRateLimitedException(developerProse):
+              'Alpha is asking Swayve to slow down. Give it a minute and try '
+              'again.',
+          const SwayvePluginUnsupportedException(developerProse):
+              "Alpha doesn't offer this.",
+          const SwayvePluginMalformedResponseException(developerProse):
+              'Alpha sent something Swayve could not read.',
+          const SwayveIncompatibleApiException(requiredApi: 9, actualApi: 1):
+              'Alpha needs a newer version of Swayve.',
+        };
 
-      for (final entry in cases.entries) {
-        Log.resetForTest();
-        final failure = await failWith(entry.key);
+        for (final entry in cases.entries) {
+          Log.resetForTest();
+          final failure = await failWith(entry.key);
 
-        expect(failure.message, entry.value, reason: entry.key.code);
-        expectReadableCopy(failure.message);
-        expect(
-          failure.message,
-          isNot(contains('SwayveTrack')),
-          reason: 'The SDK documents its own message as developer-facing, and '
-              'this one reached Explore at hero scale.',
-        );
-      }
-    });
+          expect(failure.message, entry.value, reason: entry.key.code);
+          expectReadableCopy(failure.message);
+          expect(
+            failure.message,
+            isNot(contains('SwayveTrack')),
+            reason:
+                'The SDK documents its own message as developer-facing, and '
+                'this one reached Explore at hero scale.',
+          );
+        }
+      },
+    );
 
     test('the developer sentence is on the record even so', () async {
-      final failure =
-          await failWith(const SwayvePluginRateLimitedException(developerProse));
+      final failure = await failWith(
+        const SwayvePluginRateLimitedException(developerProse),
+      );
 
       expectReadableCopy(failure.message);
 
-      final logged = Log.recent(minimum: LogLevel.warn).where(
-        (event) => event.subsystem == LogSubsystem.plugin,
-      );
+      final logged = Log.recent(
+        minimum: LogLevel.warn,
+      ).where((event) => event.subsystem == LogSubsystem.plugin);
       expect(
         logged,
         isNotEmpty,
-        reason: 'A sentence taken off the screen and not written down is '
+        reason:
+            'A sentence taken off the screen and not written down is '
             'information destroyed.',
       );
       final event = logged.first;
@@ -188,24 +194,26 @@ void main() {
       expect(event.data?['operation'], 'search');
     });
 
-    test('a plugin that throws outside the SDK still gets a sentence',
-        () async {
-      // Not an SDK subtype at all, so there is no code to switch on — the one
-      // arm that has to guess. `StateError('boom')` used to reach the screen
-      // as `Bad state: boom`.
-      final failure = await failWith(StateError('boom'));
+    test(
+      'a plugin that throws outside the SDK still gets a sentence',
+      () async {
+        // Not an SDK subtype at all, so there is no code to switch on — the one
+        // arm that has to guess. `StateError('boom')` used to reach the screen
+        // as `Bad state: boom`.
+        final failure = await failWith(StateError('boom'));
 
-      expectReadableCopy(failure.message);
-      expect(failure.message, 'Alpha could not be reached.');
-      expect(failure.message, isNot(contains('boom')));
-      expect(
-        Log.recent(minimum: LogLevel.warn)
-            .where((event) => event.subsystem == LogSubsystem.plugin)
-            .single
-            .error,
-        contains('boom'),
-      );
-    });
+        expectReadableCopy(failure.message);
+        expect(failure.message, 'Alpha could not be reached.');
+        expect(failure.message, isNot(contains('boom')));
+        expect(
+          Log.recent(minimum: LogLevel.warn)
+              .where((event) => event.subsystem == LogSubsystem.plugin)
+              .single
+              .error,
+          contains('boom'),
+        );
+      },
+    );
   });
 
   group('a library that answers badly is described, not quoted', () {
@@ -245,44 +253,49 @@ void main() {
       fail('Pairing against a $status was expected to fail.');
     }
 
-    test('a library falling over says so in words, and logs the number',
-        () async {
-      status = 502;
-      final error = await pairAndFail();
+    test(
+      'a library falling over says so in words, and logs the number',
+      () async {
+        status = 502;
+        final error = await pairAndFail();
 
-      expect(
-        error.userMessage,
-        'That library is having trouble of its own. Try again in a moment.',
-      );
-      expectReadableCopy(error.userMessage);
+        expect(
+          error.userMessage,
+          'That library is having trouble of its own. Try again in a moment.',
+        );
+        expectReadableCopy(error.userMessage);
 
-      expect(
-        error.status,
-        502,
-        reason: 'The number is kept for diagnostics, just not for the screen.',
-      );
-      final event = Log.recent(minimum: LogLevel.warn).firstWhere(
-        (event) => event.subsystem == LogSubsystem.network,
-      );
-      expect(event.data?['status'], 502);
-      expect(event.data?['attempt'], 'pair');
-    });
+        expect(
+          error.status,
+          502,
+          reason:
+              'The number is kept for diagnostics, just not for the screen.',
+        );
+        final event = Log.recent(
+          minimum: LogLevel.warn,
+        ).firstWhere((event) => event.subsystem == LogSubsystem.network);
+        expect(event.data?['status'], 502);
+        expect(event.data?['attempt'], 'pair');
+      },
+    );
 
-    test('a slow library and a busy one are different things to be told',
-        () async {
-      status = 504;
-      expect(
-        (await pairAndFail()).userMessage,
-        'That library took too long to answer. Try again in a moment.',
-      );
+    test(
+      'a slow library and a busy one are different things to be told',
+      () async {
+        status = 504;
+        expect(
+          (await pairAndFail()).userMessage,
+          'That library took too long to answer. Try again in a moment.',
+        );
 
-      Log.resetForTest();
-      status = 429;
-      expect(
-        (await pairAndFail()).userMessage,
-        'That library is busy right now. Give it a minute and try again.',
-      );
-    });
+        Log.resetForTest();
+        status = 429;
+        expect(
+          (await pairAndFail()).userMessage,
+          'That library is busy right now. Give it a minute and try again.',
+        );
+      },
+    );
 
     test('a rejected pairing code does not offer to connect again', () async {
       status = 401;
@@ -296,7 +309,8 @@ void main() {
       expect(
         error.userMessage,
         isNot(contains('no longer recognises')),
-        reason: 'Nothing has been connected yet, so there is nothing to '
+        reason:
+            'Nothing has been connected yet, so there is nothing to '
             'reconnect — the kind\'s standing sentence is for a pairing that '
             'used to work.',
       );
@@ -313,7 +327,8 @@ void main() {
       expect(
         error.userMessage,
         'This library is rebuilding its index. Try again shortly.',
-        reason: 'The desktop half of this protocol writes its refusals for a '
+        reason:
+            'The desktop half of this protocol writes its refusals for a '
             'person to read, and knows more about them than this side does.',
       );
       expectReadableCopy(error.userMessage);

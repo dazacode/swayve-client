@@ -126,10 +126,11 @@ class _TrackLabel extends StatelessWidget {
         Flexible(
           child: Semantics(
             button: true,
-            label: joinParts(
-              ['Now playing', track.title, track.artist],
-              separator: ', ',
-            ),
+            label: joinParts([
+              'Now playing',
+              track.title,
+              track.artist,
+            ], separator: ', '),
             // The node carries the tap itself. Excluding the children is what
             // makes this read as one control — "Now playing, title, artist" —
             // rather than as an album cover, a line of title and a line of
@@ -178,8 +179,9 @@ class _TrackLabel extends StatelessWidget {
                           ),
                           Text(
                             track.artist,
-                            style: AppType.metadata
-                                .copyWith(color: context.music.textSecondary),
+                            style: AppType.metadata.copyWith(
+                              color: context.music.textSecondary,
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -243,8 +245,9 @@ class _LikeButton extends StatelessWidget {
     // made on. Answered from the store's own index, so the selector is one
     // lookup and returns a bool — it rebuilds when this song's like moves and
     // on no other notification.
-    final liked =
-        context.select<LibraryStore, bool>((s) => s.isLikedHash(track.hash));
+    final liked = context.select<LibraryStore, bool>(
+      (s) => s.isLikedHash(track.hash),
+    );
 
     return _Tip(
       message: liked ? 'Remove like' : 'Like',
@@ -578,7 +581,9 @@ class _RightControls extends StatelessWidget {
               semanticLabel: 'Up next',
               size: 32,
               iconSize: 19,
-              onPressed: hasTrack ? () => showQueueSheet(context, player) : null,
+              onPressed: hasTrack
+                  ? () => showQueueSheet(context, player)
+                  : null,
             ),
           ),
         if (onToggleNowPlaying != null && roomForSecondary)
@@ -605,8 +610,9 @@ class _RightControls extends StatelessWidget {
             semanticLabel: 'Open the player',
             size: 32,
             iconSize: 17,
-            onPressed:
-                hasTrack ? () => AppNavigator.openNowPlaying(context) : null,
+            onPressed: hasTrack
+                ? () => AppNavigator.openNowPlaying(context)
+                : null,
           ),
         ),
       ],
@@ -649,13 +655,10 @@ class _VolumeControl extends StatefulWidget {
   /// to 56 was the alternative, and it spends a visibly stingy slider on the
   /// 600-to-900pt range, which has ample room for a middle size.
   static double sliderWidthFor(Breakpoint breakpoint) => switch (breakpoint) {
-        Breakpoint.ultrawide ||
-        Breakpoint.wide ||
-        Breakpoint.expanded =>
-          96.0,
-        Breakpoint.medium => 72.0,
-        Breakpoint.compact => 56.0,
-      };
+    Breakpoint.ultrawide || Breakpoint.wide || Breakpoint.expanded => 96.0,
+    Breakpoint.medium => 72.0,
+    Breakpoint.compact => 56.0,
+  };
 
   @override
   State<_VolumeControl> createState() => _VolumeControlState();
@@ -685,8 +688,8 @@ class _VolumeControlState extends State<_VolumeControl> {
             icon: muted
                 ? Icons.volume_off_rounded
                 : (_volume < 0.5
-                    ? Icons.volume_down_rounded
-                    : Icons.volume_up_rounded),
+                      ? Icons.volume_down_rounded
+                      : Icons.volume_up_rounded),
             semanticLabel: muted ? 'Unmute' : 'Mute',
             size: 32,
             iconSize: 19,

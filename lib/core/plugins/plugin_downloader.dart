@@ -258,7 +258,9 @@ class PluginDownloader {
       await fixed.rename(destination.path);
       return destination.lengthSync();
     } catch (error) {
-      debugPrint('PluginDownloader: audio fixup failed, keeping original ($error)');
+      debugPrint(
+        'PluginDownloader: audio fixup failed, keeping original ($error)',
+      );
       return null;
     } finally {
       final leftover = File(fixedPath);

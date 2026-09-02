@@ -40,7 +40,9 @@ class LookupSettingsScreen extends StatelessWidget {
               icon: AppIcons.back,
               onPressed: () => Navigator.of(context).maybePop(),
             ),
-      slivers: [SettingsList.sliver(children: const [_LookupSection()])],
+      slivers: [
+        SettingsList.sliver(children: const [_LookupSection()]),
+      ],
     );
 
     if (embedded) return page;
@@ -79,7 +81,8 @@ class _LookupSectionState extends State<_LookupSection> {
       rows: [
         SettingsSwitchRow(
           title: 'Album and track details',
-          subtitle: 'Sends an album and artist name to MusicBrainz, the open '
+          subtitle:
+              'Sends an album and artist name to MusicBrainz, the open '
               'music encyclopaedia, to fill in titles, track numbers and '
               'years. Nothing is changed without you seeing it first.',
           value: db.getBoolSetting(SettingKeys.metadataLookup),
@@ -87,7 +90,8 @@ class _LookupSectionState extends State<_LookupSection> {
         ),
         SettingsSwitchRow(
           title: 'Artist biographies and pictures',
-          subtitle: 'Sends an artist name to Wikipedia and Wikimedia Commons. '
+          subtitle:
+              'Sends an artist name to Wikipedia and Wikimedia Commons. '
               'What comes back is stored on this computer so it still reads '
               'with no connection, and it keeps its credit and licence.',
           value: db.getBoolSetting(SettingKeys.artistLookup),
@@ -95,7 +99,8 @@ class _LookupSectionState extends State<_LookupSection> {
         ),
         SettingsSwitchRow(
           title: 'Artist wordmarks',
-          subtitle: 'Sends an artist name to MusicBrainz, to find their id, '
+          subtitle:
+              'Sends an artist name to MusicBrainz, to find their id, '
               'and then to TheAudioDB, to find the logo their name is set in. '
               'The picture is saved here so the page draws it with no '
               'connection. Turning this off stops new lookups and keeps the '

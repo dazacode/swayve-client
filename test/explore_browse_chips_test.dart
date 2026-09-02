@@ -41,21 +41,21 @@ void main() {
   late TitleDisplayController titles;
 
   Track song(String id, {required String title, String? genre}) => Track(
-        id: id,
-        hash: 'hash-$id',
-        title: title,
-        artist: 'Aster Vale',
-        albumArtist: 'Aster Vale',
-        album: 'Longwave',
-        genre: genre,
-        duration: const Duration(minutes: 3),
-        format: 'flac',
-        fileSize: 4096,
-        localPath: '/phone/$id.flac',
-        syncState: SyncState.downloaded,
-        dateAdded: DateTime(2026),
-        lastModified: DateTime(2026),
-      );
+    id: id,
+    hash: 'hash-$id',
+    title: title,
+    artist: 'Aster Vale',
+    albumArtist: 'Aster Vale',
+    album: 'Longwave',
+    genre: genre,
+    duration: const Duration(minutes: 3),
+    format: 'flac',
+    fileSize: 4096,
+    localPath: '/phone/$id.flac',
+    syncState: SyncState.downloaded,
+    dateAdded: DateTime(2026),
+    lastModified: DateTime(2026),
+  );
 
   setUp(() async {
     tempRoot = Directory.systemTemp.createTempSync('swayve_browse_chips_');
@@ -93,28 +93,29 @@ void main() {
   });
 
   Widget host() => MultiProvider(
-        providers: [
-          Provider<AppRole>.value(value: AppRole.mobile),
-          Provider<AppDatabase>.value(value: db),
-          ChangeNotifierProvider<LibraryStore>.value(value: library),
-          ChangeNotifierProvider<PlayerController>.value(value: player),
-          ChangeNotifierProvider<SearchCoordinator>.value(value: search),
-          ChangeNotifierProvider<MobileController>.value(value: mobile),
-          ChangeNotifierProvider<PluginManager>.value(value: plugins),
-          ChangeNotifierProvider<PluginCatalog>.value(value: catalog),
-          ChangeNotifierProvider<TitleDisplayController>.value(value: titles),
-        ],
-        child: MediaQuery(
-          data: const MediaQueryData(size: Size(390, 844)),
-          child: MaterialApp(
-            theme: AppTheme.dark(),
-            home: const Scaffold(body: ExploreScreen()),
-          ),
-        ),
-      );
+    providers: [
+      Provider<AppRole>.value(value: AppRole.mobile),
+      Provider<AppDatabase>.value(value: db),
+      ChangeNotifierProvider<LibraryStore>.value(value: library),
+      ChangeNotifierProvider<PlayerController>.value(value: player),
+      ChangeNotifierProvider<SearchCoordinator>.value(value: search),
+      ChangeNotifierProvider<MobileController>.value(value: mobile),
+      ChangeNotifierProvider<PluginManager>.value(value: plugins),
+      ChangeNotifierProvider<PluginCatalog>.value(value: catalog),
+      ChangeNotifierProvider<TitleDisplayController>.value(value: titles),
+    ],
+    child: MediaQuery(
+      data: const MediaQueryData(size: Size(390, 844)),
+      child: MaterialApp(
+        theme: AppTheme.dark(),
+        home: const Scaffold(body: ExploreScreen()),
+      ),
+    ),
+  );
 
-  testWidgets('a library nobody tagged is not offered a genre chip',
-      (tester) async {
+  testWidgets('a library nobody tagged is not offered a genre chip', (
+    tester,
+  ) async {
     db.upsertTracks([
       song('t1', title: 'Longwave'),
       song('t2', title: 'Nightline'),
@@ -130,8 +131,9 @@ void main() {
     expect(find.text('Genres'), findsNothing);
   });
 
-  testWidgets('one tagged song is enough to earn the chip back',
-      (tester) async {
+  testWidgets('one tagged song is enough to earn the chip back', (
+    tester,
+  ) async {
     db.upsertTracks([
       song('t1', title: 'Longwave', genre: 'Shoegaze'),
       song('t2', title: 'Nightline'),

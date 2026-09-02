@@ -152,16 +152,18 @@ class _SoundTunerScreenState extends State<SoundTunerScreen> {
   /// differs in exactly one thing. Two variables moving at once is how a
   /// listening test produces an answer nobody can act on.
   SoundChain _candidateAt(int index) => switch (_stage) {
-        _Stage.space =>
-          SoundChain(curve: _tone!.curve, crossfeed: _spaceOptions[index]),
-        _ => SoundChain(curve: _round[index].curve),
-      };
+    _Stage.space => SoundChain(
+      curve: _tone!.curve,
+      crossfeed: _spaceOptions[index],
+    ),
+    _ => SoundChain(curve: _round[index].curve),
+  };
 
   /// Everything the test has decided, as one chain.
   SoundChain get _result => SoundChain(
-        curve: (_tone ?? presetById('flat')).curve,
-        crossfeed: _space ?? Crossfeed.off,
-      );
+    curve: (_tone ?? presetById('flat')).curve,
+    crossfeed: _space ?? Crossfeed.off,
+  );
 
   /// Plays a candidate. Free, instant and repeatable — switching back and forth
   /// is the mechanism of the whole screen, not a vote being cast, so nothing
@@ -275,10 +277,10 @@ class _SoundTunerScreenState extends State<SoundTunerScreen> {
   }
 
   int get _candidateCount => switch (_stage) {
-        _Stage.tone => _round.length,
-        _Stage.space => _spaceOptions.length,
-        _ => 0,
-      };
+    _Stage.tone => _round.length,
+    _Stage.space => _spaceOptions.length,
+    _ => 0,
+  };
 
   // ------------------------------------------------------------------ progress
 
@@ -286,12 +288,12 @@ class _SoundTunerScreenState extends State<SoundTunerScreen> {
   int get _totalSteps => _sound.crossfeedApplicable ? 4 : 3;
 
   int get _stepNumber => switch (_stage) {
-        _Stage.opening => 0,
-        _Stage.tone => _secondRound ? 2 : 1,
-        _Stage.toneReveal => 2,
-        _Stage.space || _Stage.spaceReveal => 3,
-        _Stage.result => _totalSteps,
-      };
+    _Stage.opening => 0,
+    _Stage.tone => _secondRound ? 2 : 1,
+    _Stage.toneReveal => 2,
+    _Stage.space || _Stage.spaceReveal => 3,
+    _Stage.result => _totalSteps,
+  };
 
   // -------------------------------------------------------------------- layout
 
@@ -403,7 +405,8 @@ class _SoundTunerScreenState extends State<SoundTunerScreen> {
         wide: wide,
         label: 'Listening test',
         headline: 'Not on this device.',
-        prose: 'This build has no audio effect for ${_platformName()}, so '
+        prose:
+            'This build has no audio effect for ${_platformName()}, so '
             'every option in the test would sound exactly the same. Rather '
             'than walk you through a comparison of nothing with nothing, it '
             'stops here.',
@@ -417,23 +420,24 @@ class _SoundTunerScreenState extends State<SoundTunerScreen> {
       _Stage.opening => _opening(sound, width: width, wide: wide),
       _Stage.tone => _toneStep(width: width, wide: wide),
       _Stage.toneReveal => _reveal(
-          width: width,
-          wide: wide,
-          label: 'You chose',
-          headline: _tone!.name,
-          prose: '${_tone!.description} All six settings are in Sound '
-              'settings, so this is a starting point rather than a verdict.',
-          onContinue: _afterTone,
-        ),
+        width: width,
+        wide: wide,
+        label: 'You chose',
+        headline: _tone!.name,
+        prose:
+            '${_tone!.description} All six settings are in Sound '
+            'settings, so this is a starting point rather than a verdict.',
+        onContinue: _afterTone,
+      ),
       _Stage.space => _spaceStep(width: width, wide: wide),
       _Stage.spaceReveal => _reveal(
-          width: width,
-          wide: wide,
-          label: 'You chose',
-          headline: _space!.label,
-          prose: _space!.description,
-          onContinue: _showResult,
-        ),
+        width: width,
+        wide: wide,
+        label: 'You chose',
+        headline: _space!.label,
+        prose: _space!.description,
+        onContinue: _showResult,
+      ),
       _Stage.result => _resultStep(sound, width: width, wide: wide),
     };
   }
@@ -451,7 +455,8 @@ class _SoundTunerScreenState extends State<SoundTunerScreen> {
       wide: wide,
       label: 'Listening test',
       headline: 'Let your ears decide.',
-      prose: 'A few short comparisons, about a minute in all. The same passage '
+      prose:
+          'A few short comparisons, about a minute in all. The same passage '
           'plays each way and you pick the one you would rather hear; nothing '
           'is named until after you have chosen, so you are judging the sound '
           'rather than the label on it.\n\n'
@@ -468,15 +473,15 @@ class _SoundTunerScreenState extends State<SoundTunerScreen> {
             _Note(
               hasTrack
                   ? 'Nothing is playing at the moment. Start the song again '
-                      'and the test can begin.'
+                        'and the test can begin.'
                   // Deliberately not "so here is a song". Picking the music
                   // would mean judging these settings on a record they do not
                   // know, and recognising what changed is the whole mechanism.
                   // Resuming what was already queued is a different act: that
                   // is their music, chosen by them, merely paused.
                   : 'Nothing is playing, and nothing is queued. Close this, '
-                      'put on a record you know well, and the comparison will '
-                      'mean something.',
+                        'put on a record you know well, and the comparison will '
+                        'mean something.',
             ),
           ],
         ],
@@ -501,14 +506,16 @@ class _SoundTunerScreenState extends State<SoundTunerScreen> {
       width: width,
       wide: wide,
       label: 'Tone',
-      headline: _secondRound ? 'And against nothing?' : 'Which one sounds right?',
+      headline: _secondRound
+          ? 'And against nothing?'
+          : 'Which one sounds right?',
       prose: _secondRound
           ? 'One of these is what you just picked. The other is the file with '
-              'nothing in its way at all. There is no right answer, and on good '
-              'headphones plenty of people prefer the second one.'
+                'nothing in its way at all. There is no right answer, and on good '
+                'headphones plenty of people prefer the second one.'
           : 'Three ways of shaping the same song. Tap between them as often as '
-              'you like — the change is immediate and the music keeps playing. '
-              'Pick the one you would rather hear a whole album on.',
+                'you like — the change is immediate and the music keeps playing. '
+                'Pick the one you would rather hear a whole album on.',
       diagram: const ToneDiagram(),
       content: _Candidates(
         count: _round.length,
@@ -533,7 +540,8 @@ class _SoundTunerScreenState extends State<SoundTunerScreen> {
       wide: wide,
       label: 'Space',
       headline: 'Where does it sit?',
-      prose: 'The same setting, two ways of handling the two channels. One '
+      prose:
+          'The same setting, two ways of handling the two channels. One '
           'sends each channel to one ear and nothing else; the other lets a '
           'little of each cross to the far ear, the way a pair of speakers in '
           'a room would. A record with the drums hard in one ear is where the '
@@ -588,7 +596,8 @@ class _SoundTunerScreenState extends State<SoundTunerScreen> {
       wide: wide,
       label: 'The result',
       headline: tone.name,
-      prose: 'This is what the comparisons landed on, and it is playing now. '
+      prose:
+          'This is what the comparisons landed on, and it is playing now. '
           'Nothing has been written down yet — keep it and it becomes your '
           'setting, or leave and the last few minutes change nothing at all.',
       content: _ResultSummary(
@@ -632,8 +641,9 @@ class _SoundTunerScreenState extends State<SoundTunerScreen> {
         'switched back in whenever you are listening on one.';
   }
 
-  String _platformName() =>
-      defaultTargetPlatform == TargetPlatform.windows ? 'Windows' : 'this device';
+  String _platformName() => defaultTargetPlatform == TargetPlatform.windows
+      ? 'Windows'
+      : 'this device';
 }
 
 /// The running head: a way out, where you are, and how far there is to go.
@@ -762,15 +772,15 @@ class _StepBody extends StatelessWidget {
     );
 
     Widget staggered(Widget child, Animation<double> curve) => FadeTransition(
-          opacity: curve,
-          child: SlideTransition(
-            position: Tween(
-              begin: const Offset(0.03, 0),
-              end: Offset.zero,
-            ).animate(curve),
-            child: child,
-          ),
-        );
+      opacity: curve,
+      child: SlideTransition(
+        position: Tween(
+          begin: const Offset(0.03, 0),
+          end: Offset.zero,
+        ).animate(curve),
+        child: child,
+      ),
+    );
 
     final narrative = staggered(
       Column(
@@ -849,8 +859,8 @@ class _StageTransition extends InheritedWidget {
   /// offset — so a [_StepBody] built outside this scope (or reduce-motion's
   /// zero-duration transition) needs no special-casing to render correctly.
   static Animation<double> of(BuildContext context) {
-    final scope =
-        context.dependOnInheritedWidgetOfExactType<_StageTransition>();
+    final scope = context
+        .dependOnInheritedWidgetOfExactType<_StageTransition>();
     return scope?.animation ?? kAlwaysCompleteAnimation;
   }
 
@@ -884,11 +894,11 @@ class _Candidates extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     _CandidateCard card(int index) => _CandidateCard(
-          letter: _optionLetter(index),
-          playing: playing == index,
-          stacked: stacked,
-          onTap: () => onSelect(index),
-        );
+      letter: _optionLetter(index),
+      playing: playing == index,
+      stacked: stacked,
+      onTap: () => onSelect(index),
+    );
 
     if (stacked) {
       return Column(
@@ -944,13 +954,17 @@ class _CandidateCardState extends State<_CandidateCard>
   static final Animatable<double> _pulse = TweenSequence<double>([
     TweenSequenceItem(
       weight: 45,
-      tween: Tween(begin: 1.0, end: 1.04)
-          .chain(CurveTween(curve: Curves.easeOutCubic)),
+      tween: Tween(
+        begin: 1.0,
+        end: 1.04,
+      ).chain(CurveTween(curve: Curves.easeOutCubic)),
     ),
     TweenSequenceItem(
       weight: 55,
-      tween: Tween(begin: 1.04, end: 1.0)
-          .chain(CurveTween(curve: Curves.easeOutBack)),
+      tween: Tween(
+        begin: 1.04,
+        end: 1.0,
+      ).chain(CurveTween(curve: Curves.easeOutBack)),
     ),
   ]);
 
@@ -1097,8 +1111,8 @@ class _OutputPanel extends StatelessWidget {
           identified
               ? route.kind.linkDescription
               : 'This device has not said what is connected. The test still '
-                  'works — the answer is simply kept as your general setting '
-                  'rather than against one pair of headphones.',
+                    'works — the answer is simply kept as your general setting '
+                    'rather than against one pair of headphones.',
         ),
       ],
     );
@@ -1174,8 +1188,10 @@ class _ResultSummaryState extends State<_ResultSummary>
     return FadeTransition(
       opacity: curve,
       child: SlideTransition(
-        position: Tween(begin: const Offset(0, 0.08), end: Offset.zero)
-            .animate(curve),
+        position: Tween(
+          begin: const Offset(0, 0.08),
+          end: Offset.zero,
+        ).animate(curve),
         child: child,
       ),
     );

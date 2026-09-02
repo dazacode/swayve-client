@@ -5,7 +5,8 @@ import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
 void main() {
   group('parsing LRC text', () {
     test('reads timestamped lines in order, in hundredths of a second', () {
-      const raw = '[00:12.50]First line\n'
+      const raw =
+          '[00:12.50]First line\n'
           '[00:17.00]Second line\n'
           '[01:03.25]Third line\n';
 
@@ -16,10 +17,7 @@ void main() {
           at: Duration(seconds: 12, milliseconds: 500),
           text: 'First line',
         ),
-        const SwayveLyricLine(
-          at: Duration(seconds: 17),
-          text: 'Second line',
-        ),
+        const SwayveLyricLine(at: Duration(seconds: 17), text: 'Second line'),
         const SwayveLyricLine(
           at: Duration(minutes: 1, seconds: 3, milliseconds: 250),
           text: 'Third line',
@@ -55,7 +53,8 @@ void main() {
     });
 
     test('skips metadata tags without throwing', () {
-      const raw = '[ar:Some Artist]\n'
+      const raw =
+          '[ar:Some Artist]\n'
           '[ti:Some Title]\n'
           '[offset:-40]\n'
           '[00:01.00]Only real lyric\n';
@@ -77,13 +76,22 @@ void main() {
       expect(parseLrc('[ar:X]\n[ti:Y]\n'), isEmpty);
     });
 
-    test('a line with two timestamps produces two entries sharing the text', () {
-      const raw = '[00:01.00][00:05.00]Double-tracked line\n';
-      final lines = parseLrc(raw);
-      expect(lines, [
-        const SwayveLyricLine(at: Duration(seconds: 1), text: 'Double-tracked line'),
-        const SwayveLyricLine(at: Duration(seconds: 5), text: 'Double-tracked line'),
-      ]);
-    });
+    test(
+      'a line with two timestamps produces two entries sharing the text',
+      () {
+        const raw = '[00:01.00][00:05.00]Double-tracked line\n';
+        final lines = parseLrc(raw);
+        expect(lines, [
+          const SwayveLyricLine(
+            at: Duration(seconds: 1),
+            text: 'Double-tracked line',
+          ),
+          const SwayveLyricLine(
+            at: Duration(seconds: 5),
+            text: 'Double-tracked line',
+          ),
+        ]);
+      },
+    );
   });
 }

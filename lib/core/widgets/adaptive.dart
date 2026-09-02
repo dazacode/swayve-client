@@ -122,9 +122,12 @@ Future<void> showAdaptiveMenu(
                 ),
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text(title,
-                      style: AppType.title
-                          .copyWith(color: sheetContext.music.textPrimary)),
+                  child: Text(
+                    title,
+                    style: AppType.title.copyWith(
+                      color: sheetContext.music.textPrimary,
+                    ),
+                  ),
                 ),
               ),
             // Drawn here as well as on iOS, which it was not until now. Every
@@ -146,8 +149,9 @@ Future<void> showAdaptiveMenu(
                   alignment: Alignment.centerLeft,
                   child: Text(
                     message,
-                    style: AppType.caption
-                        .copyWith(color: sheetContext.music.textSecondary),
+                    style: AppType.caption.copyWith(
+                      color: sheetContext.music.textSecondary,
+                    ),
                   ),
                 ),
               ),
@@ -164,15 +168,21 @@ Future<void> showAdaptiveMenu(
                 title: Text(
                   action.label,
                   style: action.isDestructive
-                      ? AppType.body.copyWith(color: sheetContext.music.negative)
-                      : AppType.body
-                          .copyWith(color: sheetContext.music.textPrimary),
+                      ? AppType.body.copyWith(
+                          color: sheetContext.music.negative,
+                        )
+                      : AppType.body.copyWith(
+                          color: sheetContext.music.textPrimary,
+                        ),
                 ),
                 subtitle: action.subtitle == null
                     ? null
-                    : Text(action.subtitle!,
+                    : Text(
+                        action.subtitle!,
                         style: AppType.caption.copyWith(
-                            color: sheetContext.music.textDisabled)),
+                          color: sheetContext.music.textDisabled,
+                        ),
+                      ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   action.onPressed();
@@ -224,12 +234,16 @@ Future<bool> showAdaptiveConfirm(
     final result = await fluent.showDialog<bool>(
       context: context,
       builder: (dialogContext) => fluent.ContentDialog(
-        title: Text(title,
-            style: AppType.title
-                .copyWith(color: dialogContext.music.textPrimary)),
-        content: Text(message,
-            style: AppType.metadata
-                .copyWith(color: dialogContext.music.textSecondary)),
+        title: Text(
+          title,
+          style: AppType.title.copyWith(color: dialogContext.music.textPrimary),
+        ),
+        content: Text(
+          message,
+          style: AppType.metadata.copyWith(
+            color: dialogContext.music.textSecondary,
+          ),
+        ),
         actions: [
           fluent.Button(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -360,16 +374,22 @@ Future<String?> showAdaptivePrompt(
       builder: (dialogContext) => _PromptOwner(
         initialValue: initialValue,
         builder: (controller, submit) => fluent.ContentDialog(
-          title: Text(title,
-              style: AppType.title
-                  .copyWith(color: dialogContext.music.textPrimary)),
+          title: Text(
+            title,
+            style: AppType.title.copyWith(
+              color: dialogContext.music.textPrimary,
+            ),
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(message,
-                  style: AppType.metadata
-                      .copyWith(color: dialogContext.music.textSecondary)),
+              Text(
+                message,
+                style: AppType.metadata.copyWith(
+                  color: dialogContext.music.textSecondary,
+                ),
+              ),
               const SizedBox(height: AppSpace.sm),
               // Same reason as the Cupertino branch above: `AppTextField` is
               // always a `material_ui.TextField`, and `fluent.ContentDialog`
@@ -460,7 +480,8 @@ class _PromptOwner extends StatefulWidget {
   final Widget Function(
     TextEditingController controller,
     void Function(BuildContext dialogContext) submit,
-  ) builder;
+  )
+  builder;
 
   @override
   State<_PromptOwner> createState() => _PromptOwnerState();
@@ -608,7 +629,8 @@ class AdaptiveSpinner extends StatelessWidget {
       child: CircularProgressIndicator(
         strokeWidth: size <= 20 ? 2 : 2.5,
         valueColor: AlwaysStoppedAnimation(
-            color ?? Theme.of(context).colorScheme.primary),
+          color ?? Theme.of(context).colorScheme.primary,
+        ),
       ),
     );
   }
@@ -616,7 +638,11 @@ class AdaptiveSpinner extends StatelessWidget {
 
 /// A switch that is Apple's capsule on iOS and Material's track elsewhere.
 class AdaptiveSwitch extends StatelessWidget {
-  const AdaptiveSwitch({required this.value, required this.onChanged, super.key});
+  const AdaptiveSwitch({
+    required this.value,
+    required this.onChanged,
+    super.key,
+  });
 
   final bool value;
   final ValueChanged<bool> onChanged;
@@ -672,14 +698,18 @@ class AdaptiveSwitchRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(title,
-                  style: AppType.title
-                      .copyWith(color: context.music.textPrimary)),
+              Text(
+                title,
+                style: AppType.title.copyWith(color: context.music.textPrimary),
+              ),
               if (subtitle != null) ...[
                 const SizedBox(height: AppSpace.xxs),
-                Text(subtitle!,
-                    style: AppType.caption
-                        .copyWith(color: context.music.textDisabled)),
+                Text(
+                  subtitle!,
+                  style: AppType.caption.copyWith(
+                    color: context.music.textDisabled,
+                  ),
+                ),
               ],
             ],
           ),
@@ -815,7 +845,11 @@ class AdaptiveSegmentedControl extends StatelessWidget {
         for (var i = 0; i < labels.length; i++)
           ButtonSegment<int>(
             value: i,
-            label: Text(labels[i], maxLines: 1, overflow: TextOverflow.ellipsis),
+            label: Text(
+              labels[i],
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
       ],
       selected: {index},
@@ -825,8 +859,7 @@ class AdaptiveSegmentedControl extends StatelessWidget {
       onSelectionChanged: (selection) => handle(selection.first),
       style: ButtonStyle(
         textStyle: const WidgetStatePropertyAll(AppType.control),
-        minimumSize:
-            WidgetStatePropertyAll(Size(0, AppTouch.minTarget)),
+        minimumSize: WidgetStatePropertyAll(Size(0, AppTouch.minTarget)),
         side: WidgetStatePropertyAll(BorderSide(color: music.divider)),
         backgroundColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)
@@ -903,8 +936,7 @@ class _SegmentPill extends StatelessWidget {
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
             decoration: BoxDecoration(
-              color:
-                  selected ? music.surfaceRaised : const Color(0x00000000),
+              color: selected ? music.surfaceRaised : const Color(0x00000000),
               borderRadius: AppRadii.allPill,
               border: Border.all(
                 color: selected ? music.dividerStrong : music.divider,
@@ -930,9 +962,8 @@ class _SegmentPill extends StatelessWidget {
 /// drawing, is different.
 abstract final class AppIcons {
   /// iOS never uses a left-pointing arrow to go back — it is always a chevron.
-  static IconData get back => AppPlatform.isCupertino
-      ? CupertinoIcons.back
-      : Icons.arrow_back_rounded;
+  static IconData get back =>
+      AppPlatform.isCupertino ? CupertinoIcons.back : Icons.arrow_back_rounded;
 
   static IconData get forward => AppPlatform.isCupertino
       ? CupertinoIcons.forward
@@ -942,10 +973,8 @@ abstract final class AppIcons {
       ? CupertinoIcons.ellipsis
       : Icons.more_horiz_rounded;
 
-  static IconData get share => AppPlatform.isCupertino
-      ? CupertinoIcons.share
-      : Icons.share_rounded;
+  static IconData get share =>
+      AppPlatform.isCupertino ? CupertinoIcons.share : Icons.share_rounded;
 
   const AppIcons._();
 }
-

@@ -41,8 +41,8 @@ enum AccentSource {
 ///   songs from one album costs one decode, not three.
 class AccentController extends ChangeNotifier {
   AccentController({required PlayerController player, AppDatabase? database})
-      : _player = player,
-        _db = database {
+    : _player = player,
+      _db = database {
     _restore();
     _player.addListener(_playerChanged);
     _playerChanged();
@@ -96,9 +96,9 @@ class AccentController extends ChangeNotifier {
   /// The colour the accent should be derived from, or null for the product's
   /// own Signal Blue.
   Color? get seed => switch (_source) {
-        AccentSource.fixed => _chosen,
-        AccentSource.artwork => _artwork,
-      };
+    AccentSource.fixed => _chosen,
+    AccentSource.artwork => _artwork,
+  };
 
   /// Switches between following the music and holding one colour.
   ///
@@ -178,7 +178,10 @@ class AccentController extends ChangeNotifier {
   }
 
   Future<void> _resolve(int generation, String path, Track? track) async {
-    final tint = await ArtworkPalette.resolve(path, seed: track?.albumKey ?? '');
+    final tint = await ArtworkPalette.resolve(
+      path,
+      seed: track?.albumKey ?? '',
+    );
     if (_disposed || generation != _generation) return;
     if (_artwork == tint) return;
     _artwork = tint;

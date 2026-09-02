@@ -39,11 +39,12 @@ void main() {
   Future<void> sendInset(double value) {
     return TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .handlePlatformMessage(
-      channel.name,
-      const StandardMethodCodec()
-          .encodeMethodCall(MethodCall('chromeInset', value)),
-      (_) {},
-    );
+          channel.name,
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall('chromeInset', value),
+          ),
+          (_) {},
+        );
   }
 
   test('an inset from native reaches the notifier', () async {
@@ -52,23 +53,26 @@ void main() {
     expect(ChromeBridge.chromeInset.value, 147.5);
   });
 
-  test('the notifier does not fire when the measurement has not moved', () async {
-    await sendInset(147.5);
-    var notifications = 0;
-    void count() => notifications++;
-    ChromeBridge.chromeInset.addListener(count);
-    addTearDown(() => ChromeBridge.chromeInset.removeListener(count));
+  test(
+    'the notifier does not fire when the measurement has not moved',
+    () async {
+      await sendInset(147.5);
+      var notifications = 0;
+      void count() => notifications++;
+      ChromeBridge.chromeInset.addListener(count);
+      addTearDown(() => ChromeBridge.chromeInset.removeListener(count));
 
-    // Native re-publishes on every layout pass, and a rotation produces
-    // several in a row. Each one that reported the same number and rebuilt the
-    // whole app underneath it would be a scroll position lost for nothing.
-    await sendInset(147.5);
-    await sendInset(147.5);
-    expect(notifications, 0);
+      // Native re-publishes on every layout pass, and a rotation produces
+      // several in a row. Each one that reported the same number and rebuilt the
+      // whole app underneath it would be a scroll position lost for nothing.
+      await sendInset(147.5);
+      await sendInset(147.5);
+      expect(notifications, 0);
 
-    await sendInset(0);
-    expect(notifications, 1);
-  });
+      await sendInset(0);
+      expect(notifications, 1);
+    },
+  );
 
   testWidgets('the reported inset becomes the bottom padding, but only when it '
       'is the larger of the two', (tester) async {
@@ -80,28 +84,26 @@ void main() {
     late double observed;
 
     Widget harness(double deviceInset) => MediaQuery(
-          data: MediaQueryData(
-            padding: EdgeInsets.only(bottom: deviceInset),
-          ),
-          child: ValueListenableBuilder<double>(
-            valueListenable: ChromeBridge.chromeInset,
-            builder: (context, chromeInset, _) => MediaQuery(
-              data: MediaQuery.of(context).copyWith(
-                padding: MediaQuery.of(context).padding.copyWith(
-                      bottom: chromeInset > MediaQuery.of(context).padding.bottom
-                          ? chromeInset
-                          : MediaQuery.of(context).padding.bottom,
-                    ),
-              ),
-              child: Builder(
-                builder: (context) {
-                  observed = MediaQuery.paddingOf(context).bottom;
-                  return const SizedBox.shrink();
-                },
-              ),
+      data: MediaQueryData(padding: EdgeInsets.only(bottom: deviceInset)),
+      child: ValueListenableBuilder<double>(
+        valueListenable: ChromeBridge.chromeInset,
+        builder: (context, chromeInset, _) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            padding: MediaQuery.of(context).padding.copyWith(
+              bottom: chromeInset > MediaQuery.of(context).padding.bottom
+                  ? chromeInset
+                  : MediaQuery.of(context).padding.bottom,
             ),
           ),
-        );
+          child: Builder(
+            builder: (context) {
+              observed = MediaQuery.paddingOf(context).bottom;
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      ),
+    );
 
     // Nothing reported: the device's own home-indicator strip survives.
     await tester.pumpWidget(harness(34));

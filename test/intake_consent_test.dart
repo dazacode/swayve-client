@@ -21,16 +21,15 @@ IntakeFacts facts({
   int alreadyKnown = 0,
   bool writable = true,
   String destination = r'D:\Swayve',
-}) =>
-    IntakeFacts(
-      songs: songs,
-      bytes: bytes,
-      destination: destination,
-      freeBytesAtDestination: free,
-      bytesOnSameVolume: sameVolume,
-      alreadyKnown: alreadyKnown,
-      destinationWritable: writable,
-    );
+}) => IntakeFacts(
+  songs: songs,
+  bytes: bytes,
+  destination: destination,
+  freeBytesAtDestination: free,
+  bytesOnSameVolume: sameVolume,
+  alreadyKnown: alreadyKnown,
+  destinationWritable: writable,
+);
 
 void main() {
   group('what the numbers say', () {
@@ -51,15 +50,21 @@ void main() {
       // Filling a Windows system drive to the last byte breaks things that
       // outlive this app, so the margin is deliberate rather than decorative.
       final justOver = facts(bytes: 41 * _gb, free: 42 * _gb);
-      expect(justOver.copyFits, isFalse,
-          reason: 'one spare gigabyte is not room');
+      expect(
+        justOver.copyFits,
+        isFalse,
+        reason: 'one spare gigabyte is not room',
+      );
 
       final clear = facts(bytes: 41 * _gb, free: 44 * _gb);
       expect(clear.copyFits, isTrue);
     });
 
     test('a move entirely within one drive is instant', () {
-      expect(facts(bytes: 41 * _gb, sameVolume: 41 * _gb).moveIsInstant, isTrue);
+      expect(
+        facts(bytes: 41 * _gb, sameVolume: 41 * _gb).moveIsInstant,
+        isTrue,
+      );
       expect(
         facts(bytes: 41 * _gb, sameVolume: 20 * _gb).moveIsInstant,
         isFalse,
@@ -95,14 +100,11 @@ void main() {
 
   group('the screen', () {
     Widget host(Widget child) => MaterialApp(
-          theme: AppTheme.dark(),
-          home: Scaffold(
-            body: Padding(
-              padding: const EdgeInsets.all(24),
-              child: child,
-            ),
-          ),
-        );
+      theme: AppTheme.dark(),
+      home: Scaffold(
+        body: Padding(padding: const EdgeInsets.all(24), child: child),
+      ),
+    );
 
     /// Lays the page out tall enough to exist in one piece.
     ///
@@ -124,15 +126,14 @@ void main() {
       IntakeMode? mode,
       ValueChanged<IntakeMode>? onModeChanged,
       VoidCallback? onConfirm,
-    }) =>
-        IntakeConsentView(
-          facts: data,
-          mode: mode,
-          onModeChanged: onModeChanged ?? (_) {},
-          onChangeDestination: () {},
-          onConfirm: onConfirm,
-          onBack: () {},
-        );
+    }) => IntakeConsentView(
+      facts: data,
+      mode: mode,
+      onModeChanged: onModeChanged ?? (_) {},
+      onChangeDestination: () {},
+      onConfirm: onConfirm,
+      onBack: () {},
+    );
 
     testWidgets('nothing is chosen for you', (tester) async {
       await pump(tester, (view(facts())));
@@ -158,14 +159,12 @@ void main() {
     testWidgets('an instant move says so', (tester) async {
       await pump(tester, view(facts(bytes: 41 * _gb, sameVolume: 41 * _gb)));
 
-      expect(
-        find.textContaining('instant', findRichText: true),
-        findsWidgets,
-      );
+      expect(find.textContaining('instant', findRichText: true), findsWidgets);
     });
 
-    testWidgets('a split across drives reports the honest fraction',
-        (tester) async {
+    testWidgets('a split across drives reports the honest fraction', (
+      tester,
+    ) async {
       await pump(tester, view(facts(bytes: 100 * _gb, sameVolume: 60 * _gb)));
 
       // Somebody with music on two drives should know half of this is a
@@ -174,8 +173,9 @@ void main() {
       expect(find.textContaining('60%'), findsOneWidget);
     });
 
-    testWidgets('a copy that will not fit is disabled and says why',
-        (tester) async {
+    testWidgets('a copy that will not fit is disabled and says why', (
+      tester,
+    ) async {
       var chosen = 0;
       await pump(
         tester,
@@ -187,8 +187,10 @@ void main() {
 
       // `StatusLabel` sets its own case — these read as utility labels.
       expect(find.text('NOT ENOUGH ROOM'), findsOneWidget);
-      expect(find.textContaining('Choose somewhere with more space'),
-          findsOneWidget);
+      expect(
+        find.textContaining('Choose somewhere with more space'),
+        findsOneWidget,
+      );
 
       await tester.tap(find.text('Leave your files where they are'));
       await tester.pump();
@@ -206,8 +208,9 @@ void main() {
       expect(find.textContaining('Undo puts everything back'), findsNothing);
     });
 
-    testWidgets('an unwritable destination says so and offers nothing',
-        (tester) async {
+    testWidgets('an unwritable destination says so and offers nothing', (
+      tester,
+    ) async {
       var chosen = 0;
       await pump(
         tester,
@@ -225,22 +228,29 @@ void main() {
       expect(chosen, 0);
     });
 
-    testWidgets('unmeasurable free space is admitted, not invented',
-        (tester) async {
+    testWidgets('unmeasurable free space is admitted, not invented', (
+      tester,
+    ) async {
       await pump(tester, view(facts(free: null)));
 
       expect(find.text("Couldn't check free space"), findsOneWidget);
-      expect(find.textContaining('could not check how much there is'),
-          findsOneWidget);
+      expect(
+        find.textContaining('could not check how much there is'),
+        findsOneWidget,
+      );
     });
 
-    testWidgets('files already in the library are accounted for', (tester) async {
+    testWidgets('files already in the library are accounted for', (
+      tester,
+    ) async {
       await pump(tester, (view(facts(alreadyKnown: 214))));
 
       // A count that shrinks between two screens needs a reason attached, or
       // it reads as songs having gone missing.
-      expect(find.textContaining('214 songs already in your library'),
-          findsOneWidget);
+      expect(
+        find.textContaining('214 songs already in your library'),
+        findsOneWidget,
+      );
     });
   });
 }

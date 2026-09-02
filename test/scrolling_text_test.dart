@@ -90,8 +90,9 @@ void main() {
       expect(walked(tester), 0);
     });
 
-    testWidgets('it walks far enough to show the end of the title',
-        (tester) async {
+    testWidgets('it walks far enough to show the end of the title', (
+      tester,
+    ) async {
       await tester.pumpWidget(host(const ScrollingText(long, style: style)));
 
       await tester.pump(
@@ -129,8 +130,9 @@ void main() {
       expect(walked(tester), closeTo(0, 0.5));
     });
 
-    testWidgets('a long line is exactly as tall as a short one',
-        (tester) async {
+    testWidgets('a long line is exactly as tall as a short one', (
+      tester,
+    ) async {
       await tester.pumpWidget(host(const ScrollingText(short, style: style)));
       final still = tester.getSize(find.byType(ScrollingText)).height;
 
@@ -142,8 +144,9 @@ void main() {
   });
 
   group('movement can be declined', () {
-    testWidgets('reduced motion falls back to the ellipsis it replaced',
-        (tester) async {
+    testWidgets('reduced motion falls back to the ellipsis it replaced', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         host(const ScrollingText(long, style: style), reduceMotion: true),
       );
@@ -242,9 +245,9 @@ void main() {
     );
 
     Widget screen(Widget child) => MaterialApp(
-          theme: AppTheme.dark(),
-          home: Scaffold(body: child),
-        );
+      theme: AppTheme.dark(),
+      home: Scaffold(body: child),
+    );
 
     testWidgets('a tile in a shelf walks', (tester) async {
       await tester.pumpWidget(

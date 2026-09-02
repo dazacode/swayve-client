@@ -74,7 +74,10 @@ void main() {
     );
   }
 
-  Future<void> openTuner(WidgetTester tester, [SoundController? controller]) async {
+  Future<void> openTuner(
+    WidgetTester tester, [
+    SoundController? controller,
+  ]) async {
     await tester.pumpWidget(host(controller ?? sound));
     await tester.tap(find.text('Open the test'));
     await tester.pumpAndSettle();
@@ -92,8 +95,9 @@ void main() {
     expect(find.text('Start listening'), findsOneWidget);
   });
 
-  testWidgets('closing it puts the engine back and drops the audition',
-      (tester) async {
+  testWidgets('closing it puts the engine back and drops the audition', (
+    tester,
+  ) async {
     await openTuner(tester);
 
     // Stands in for being part way through the comparison: something is in the
@@ -134,8 +138,9 @@ void main() {
     expect(sound.enabled, isFalse);
   });
 
-  testWidgets('an engine that is not there is said so, not simulated',
-      (tester) async {
+  testWidgets('an engine that is not there is said so, not simulated', (
+    tester,
+  ) async {
     final quiet = SoundController(
       database: db,
       bridge: const _StubBridge(available: false),
@@ -181,17 +186,20 @@ class _StubBridge extends SoundBridge {
   Future<void> setEnabled(bool enabled) async {}
 
   @override
-  Future<void> applyChain(SoundChain chain, {required double sampleRate}) async {}
+  Future<void> applyChain(
+    SoundChain chain, {
+    required double sampleRate,
+  }) async {}
 
   @override
   Future<double?> matchSampleRate(int hertz) async => hertz.toDouble();
 
   @override
   Future<OutputRoute?> currentRoute() async => const OutputRoute(
-        kind: OutputKind.wired,
-        name: 'Headphones',
-        sampleRate: 48000,
-      );
+    kind: OutputKind.wired,
+    name: 'Headphones',
+    sampleRate: 48000,
+  );
 
   @override
   Stream<OutputRoute> routeChanges() => const Stream<OutputRoute>.empty();

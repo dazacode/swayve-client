@@ -25,9 +25,9 @@ class SyncEngine {
     required AppDatabase database,
     required LibraryStore library,
     required AppPaths paths,
-  })  : _db = database,
-        _library = library,
-        _paths = paths;
+  }) : _db = database,
+       _library = library,
+       _paths = paths;
 
   final AppDatabase _db;
   final LibraryStore _library;
@@ -138,28 +138,30 @@ class SyncEngine {
       final held = downloadedByHash[incoming.hash];
       final existing = _db.trackById(incoming.id);
 
-      merged.add(incoming.copyWith(
-        likedAt: likedAt,
-        clearLiked: likedAt == null,
-        // Whose music this is. Stamped on every merge rather than only on the
-        // first, so a song that moved from one paired computer to another
-        // follows the machine that is actually advertising it now.
-        originDeviceId: deviceId,
-        // Keep whatever this device already has for the same audio.
-        localPath: held?.localPath,
-        syncState: held != null ? SyncState.downloaded : SyncState.remote,
-        artworkPath: existing?.artworkPath ?? held?.artworkPath,
-        dateAdded: existing?.dateAdded ?? incoming.dateAdded,
-        lastPlayed: existing?.lastPlayed ?? held?.lastPlayed,
-        playCount: existing?.playCount ?? held?.playCount ?? 0,
-        // And what that copy actually is. The incoming row describes the file
-        // on the computer; without this, re-reading the library would every
-        // time overwrite a converted phone copy with the source's numbers and
-        // the storage screen would start counting FLAC it does not hold.
-        localSpec: held?.localSpec,
-        localProfile: held?.localProfile,
-        localSize: held?.localSize,
-      ));
+      merged.add(
+        incoming.copyWith(
+          likedAt: likedAt,
+          clearLiked: likedAt == null,
+          // Whose music this is. Stamped on every merge rather than only on the
+          // first, so a song that moved from one paired computer to another
+          // follows the machine that is actually advertising it now.
+          originDeviceId: deviceId,
+          // Keep whatever this device already has for the same audio.
+          localPath: held?.localPath,
+          syncState: held != null ? SyncState.downloaded : SyncState.remote,
+          artworkPath: existing?.artworkPath ?? held?.artworkPath,
+          dateAdded: existing?.dateAdded ?? incoming.dateAdded,
+          lastPlayed: existing?.lastPlayed ?? held?.lastPlayed,
+          playCount: existing?.playCount ?? held?.playCount ?? 0,
+          // And what that copy actually is. The incoming row describes the file
+          // on the computer; without this, re-reading the library would every
+          // time overwrite a converted phone copy with the source's numbers and
+          // the storage screen would start counting FLAC it does not hold.
+          localSpec: held?.localSpec,
+          localProfile: held?.localProfile,
+          localSize: held?.localSize,
+        ),
+      );
     }
 
     _db.upsertTracks(merged);
@@ -212,16 +214,17 @@ class SyncEngine {
     // computer, so it cannot be part of a run that talks to one — and a plan
     // that counted it would tell somebody their library was 200 songs behind
     // and then fetch 180.
-    final missing = _db
-        .allTracks()
-        .where((t) => !t.isPluginTrack)
-        .where((t) => t.syncState != SyncState.downloaded)
-        .toList()
-      ..sort((a, b) {
-        final byAlbum = a.albumKey.compareTo(b.albumKey);
-        if (byAlbum != 0) return byAlbum;
-        return (a.trackNumber ?? 0).compareTo(b.trackNumber ?? 0);
-      });
+    final missing =
+        _db
+            .allTracks()
+            .where((t) => !t.isPluginTrack)
+            .where((t) => t.syncState != SyncState.downloaded)
+            .toList()
+          ..sort((a, b) {
+            final byAlbum = a.albumKey.compareTo(b.albumKey);
+            if (byAlbum != 0) return byAlbum;
+            return (a.trackNumber ?? 0).compareTo(b.trackNumber ?? 0);
+          });
 
     return SyncPlan(
       missing: missing,
@@ -255,7 +258,8 @@ class SyncEngine {
       );
       if (stored.id == profile.id) return false;
       // What each profile would do with this source. Same answer, same file.
-      return stored.deliveredSpec(track.spec) != profile.deliveredSpec(track.spec);
+      return stored.deliveredSpec(track.spec) !=
+          profile.deliveredSpec(track.spec);
     }).toList();
   }
 
@@ -363,10 +367,12 @@ class SyncEngine {
         await _safeDelete(target);
       }
 
-      _db.saveArtistProfile(entry.profile.copyWith(
-        imagePath: imagePath,
-        clearImage: imagePath == null,
-      ));
+      _db.saveArtistProfile(
+        entry.profile.copyWith(
+          imagePath: imagePath,
+          clearImage: imagePath == null,
+        ),
+      );
     }
 
     // Profiles the computer no longer has. Unlike downloaded audio, there is
@@ -632,15 +638,16 @@ class SyncEngine {
       phase: failures > 0 && completed == 0
           ? SyncPhase.failed
           : tail.isEmpty
-              ? SyncPhase.done
-              : SyncPhase.downloading,
+          ? SyncPhase.done
+          : SyncPhase.downloading,
       completed: completed,
       total: total,
       failures: failures,
       message: failures == 0
           ? null
           : '$failures ${failures == 1 ? 'song' : 'songs'} could not be '
-              'transferred. ${lastError ?? ''}'.trim(),
+                    'transferred. ${lastError ?? ''}'
+                .trim(),
     );
     onStatus(status);
     return status;
@@ -658,7 +665,10 @@ class SyncEngine {
   }
 
   /// Deletes downloaded audio for tracks the computer no longer has.
-  Future<int> removeDownloads(List<Track> tracks, {bool deleteRows = false}) async {
+  Future<int> removeDownloads(
+    List<Track> tracks, {
+    bool deleteRows = false,
+  }) async {
     var freed = 0;
     for (final track in tracks) {
       final path = track.localPath;
@@ -685,7 +695,10 @@ class SyncEngine {
   /// `<id>.flac` that was there before. Only one of them is ever played, and
   /// the one that isn't would sit on the phone forever — precisely the space
   /// this whole feature exists to reclaim.
-  Future<void> _removeOtherFormats(String trackId, {required String keep}) async {
+  Future<void> _removeOtherFormats(
+    String trackId, {
+    required String keep,
+  }) async {
     final dir = _paths.audioDir;
     if (!dir.existsSync()) return;
     try {
@@ -725,10 +738,10 @@ class _VariantLookahead {
     required SyncProfile profile,
     required List<Track> tracks,
     required CancelSignal cancel,
-  })  : _client = client,
-        _profile = profile,
-        _tracks = tracks,
-        _cancel = cancel;
+  }) : _client = client,
+       _profile = profile,
+       _tracks = tracks,
+       _cancel = cancel;
 
   final LibraryClient _client;
   final SyncProfile _profile;

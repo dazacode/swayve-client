@@ -271,7 +271,10 @@ void main() {
       // absorb the bisection's own resolution.
       for (final palette in everywhere) {
         expect(
-          contrastRatio(palette.ink, worstGround(palette, palette.backdropVeil)),
+          contrastRatio(
+            palette.ink,
+            worstGround(palette, palette.backdropVeil),
+          ),
           greaterThanOrEqualTo(2.99),
           reason: 'field ${palette.field} left its ink on the video',
         );
@@ -308,9 +311,10 @@ void main() {
         );
       final tightest = ranked.first;
       final roomiest = ranked.last;
-      expect(contrastRatio(roomiest.ink, roomiest.field), greaterThan(
-        contrastRatio(tightest.ink, tightest.field),
-      ));
+      expect(
+        contrastRatio(roomiest.ink, roomiest.field),
+        greaterThan(contrastRatio(tightest.ink, tightest.field)),
+      );
       expect(roomiest.backdropVeil, lessThan(tightest.backdropVeil));
     });
 

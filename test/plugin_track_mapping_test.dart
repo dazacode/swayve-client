@@ -51,7 +51,8 @@ void main() {
       expect(
         first.hash,
         isNotEmpty,
-        reason: 'The like overlay is keyed by hash. An empty one would file '
+        reason:
+            'The like overlay is keyed by hash. An empty one would file '
             'every plugin track in the library under the same like.',
       );
     });
@@ -69,7 +70,8 @@ void main() {
       expect(
         a.hash,
         isNot(elsewhere.hash),
-        reason: 'Two services can use the same opaque id for different songs. '
+        reason:
+            'Two services can use the same opaque id for different songs. '
             'The plugin is part of the identity, which is why the hash is '
             'taken over the whole media-id uri.',
       );
@@ -105,14 +107,13 @@ void main() {
 
   group('what the plugin is not allowed to erase', () {
     test('a downloaded copy survives being seen again', () {
-      final held = map(
-        fakePluginTrack(pluginId: pluginId, value: 'abc123'),
-      ).copyWith(
-        syncState: SyncState.downloaded,
-        localPath: '/audio/abc123.m4a',
-        localSize: 3449447,
-        format: 'm4a',
-      );
+      final held = map(fakePluginTrack(pluginId: pluginId, value: 'abc123'))
+          .copyWith(
+            syncState: SyncState.downloaded,
+            localPath: '/audio/abc123.m4a',
+            localSize: 3449447,
+            format: 'm4a',
+          );
 
       final again = map(
         fakePluginTrack(pluginId: pluginId, value: 'abc123', title: 'A Song'),
@@ -125,19 +126,19 @@ void main() {
       expect(
         again.isPlayableOffline,
         isTrue,
-        reason: 'Re-running a search must not describe a song you have '
+        reason:
+            'Re-running a search must not describe a song you have '
             'downloaded as one you have not.',
       );
     });
 
     test('the cached cover and the play history survive too', () {
-      final held = map(
-        fakePluginTrack(pluginId: pluginId, value: 'abc123'),
-      ).copyWith(
-        artworkPath: '/artwork/plugin-abc.img',
-        playCount: 7,
-        lastPlayed: DateTime(2026, 8, 1),
-      );
+      final held = map(fakePluginTrack(pluginId: pluginId, value: 'abc123'))
+          .copyWith(
+            artworkPath: '/artwork/plugin-abc.img',
+            playCount: 7,
+            lastPlayed: DateTime(2026, 8, 1),
+          );
 
       final again = map(
         fakePluginTrack(pluginId: pluginId, value: 'abc123'),
@@ -161,7 +162,8 @@ void main() {
       expect(
         later.dateAdded,
         first.dateAdded,
-        reason: '"Recently added" would otherwise reshuffle itself every time '
+        reason:
+            '"Recently added" would otherwise reshuffle itself every time '
             'somebody searched.',
       );
       expect(later.lastModified, DateTime(2026, 9, 1));
@@ -185,22 +187,25 @@ void main() {
       expect(track.albumArtist, 'First, Second');
     });
 
-    test('a track the source credited to nobody says so, and invents nothing',
-        () {
-      final track = map(
-        SwayveTrack(id: SwayveMediaId(pluginId, 'abc123'), title: 'Untitled'),
-      );
+    test(
+      'a track the source credited to nobody says so, and invents nothing',
+      () {
+        final track = map(
+          SwayveTrack(id: SwayveMediaId(pluginId, 'abc123'), title: 'Untitled'),
+        );
 
-      expect(
-        track.artist,
-        isEmpty,
-        reason: '"Unknown artist" is an answer, and it is one the service '
-            'never gave. Stored, it stops being a gap and becomes what the '
-            'row is filed under and what every screen repeats back.',
-      );
-      expect(track.albumArtist, isEmpty);
-      expect(track.album, isEmpty);
-    });
+        expect(
+          track.artist,
+          isEmpty,
+          reason:
+              '"Unknown artist" is an answer, and it is one the service '
+              'never gave. Stored, it stops being a gap and becomes what the '
+              'row is filed under and what every screen repeats back.',
+        );
+        expect(track.albumArtist, isEmpty);
+        expect(track.album, isEmpty);
+      },
+    );
 
     test('the provider\'s external link is carried onto the row', () {
       final track = map(
@@ -214,8 +219,7 @@ void main() {
       expect(track.sourceUrl, 'https://soundcloud.com/artist/a-song');
     });
 
-    test('a search result with no link does not erase one already known',
-        () {
+    test('a search result with no link does not erase one already known', () {
       final existing = map(
         SwayveTrack(
           id: SwayveMediaId(pluginId, 'abc123'),
@@ -250,7 +254,10 @@ void main() {
         artwork: Uri.parse('https://img.example/cover.jpg'),
       );
 
-      expect(pluginArtworkUri(track), Uri.parse('https://img.example/cover.jpg'));
+      expect(
+        pluginArtworkUri(track),
+        Uri.parse('https://img.example/cover.jpg'),
+      );
     });
 
     test('no cover is null rather than a guess', () {
@@ -267,7 +274,8 @@ void main() {
     expect(
       track.toWireJson(hasArtwork: false).containsKey('mediaId'),
       isFalse,
-      reason: 'Plugin music is not the computer\'s to serve. A phone that '
+      reason:
+          'Plugin music is not the computer\'s to serve. A phone that '
           'sent it would be advertising a library the desktop cannot open.',
     );
   });

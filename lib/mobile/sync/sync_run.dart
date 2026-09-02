@@ -51,12 +51,12 @@ class SyncRun {
   int get remaining => pending.length;
 
   Map<String, Object?> toJson() => {
-        'pending': pending,
-        'total': total,
-        'completed': completed,
-        'profile': profileId,
-        'failures': failures,
-      };
+    'pending': pending,
+    'total': total,
+    'completed': completed,
+    'profile': profileId,
+    'failures': failures,
+  };
 
   static SyncRun? fromJson(Map<String, Object?> json) {
     final raw = json['pending'];

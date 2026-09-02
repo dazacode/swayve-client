@@ -47,9 +47,10 @@ class AppTextField extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (label != null) ...[
-          Text(label!,
-              style: AppType.caption
-                  .copyWith(color: context.music.textDisabled)),
+          Text(
+            label!,
+            style: AppType.caption.copyWith(color: context.music.textDisabled),
+          ),
           const SizedBox(height: AppSpace.xs),
         ],
         Container(
@@ -80,8 +81,9 @@ class AppTextField extends StatelessWidget {
                   inputFormatters: inputFormatters,
                   autofocus: autofocus,
                   obscureText: obscureText,
-                  style: AppType.body
-                      .copyWith(color: context.music.textPrimary),
+                  style: AppType.body.copyWith(
+                    color: context.music.textPrimary,
+                  ),
                   cursorColor: Theme.of(context).colorScheme.primary,
                   // iOS draws a rounded cursor and puts the magnifier and
                   // handles in different places; `cupertino` selection
@@ -121,7 +123,10 @@ class AppTextField extends StatelessWidget {
         ),
         if (errorText != null) ...[
           const SizedBox(height: AppSpace.xxs),
-          Text(errorText!, style: AppType.caption.copyWith(color: music.negative)),
+          Text(
+            errorText!,
+            style: AppType.caption.copyWith(color: music.negative),
+          ),
         ],
       ],
     );
@@ -258,8 +263,9 @@ class _AppSearchFieldState extends State<AppSearchField> {
       textAlignVertical: TextAlignVertical.center,
       cursorColor: Theme.of(context).colorScheme.primary,
       cursorRadius: AppPlatform.isCupertino ? const Radius.circular(2) : null,
-      selectionControls:
-          AppPlatform.isCupertino ? cupertinoTextSelectionControls : null,
+      selectionControls: AppPlatform.isCupertino
+          ? cupertinoTextSelectionControls
+          : null,
       decoration: InputDecoration(
         hintText: widget.hint,
         hintStyle: style.copyWith(color: hintColor),
@@ -327,11 +333,7 @@ class _AppSearchFieldState extends State<AppSearchField> {
           Icon(CupertinoIcons.search, size: 17, color: music.textSecondary),
           const SizedBox(width: AppSpace.xxs + 2),
           Expanded(
-            child: _text(
-              context,
-              style: style,
-              hintColor: music.textSecondary,
-            ),
+            child: _text(context, style: style, hintColor: music.textSecondary),
           ),
           _whenNotEmpty(
             (context) => Semantics(
@@ -365,10 +367,7 @@ class _AppSearchFieldState extends State<AppSearchField> {
   Widget _material(BuildContext context) {
     final music = context.music;
     // Material's body-large, which is what the M3 search bar is specified in.
-    final style = AppType.body.copyWith(
-      fontSize: 16,
-      color: music.textPrimary,
-    );
+    final style = AppType.body.copyWith(fontSize: 16, color: music.textPrimary);
 
     return Material(
       color: music.surfaceRaised,
@@ -394,11 +393,7 @@ class _AppSearchFieldState extends State<AppSearchField> {
             children: [
               SizedBox(
                 width: 48,
-                child: Icon(
-                  Icons.search,
-                  size: 24,
-                  color: music.textSecondary,
-                ),
+                child: Icon(Icons.search, size: 24, color: music.textSecondary),
               ),
               Expanded(
                 child: _text(

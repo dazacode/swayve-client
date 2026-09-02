@@ -41,9 +41,9 @@ class DesktopController extends ChangeNotifier {
     required LibraryStore library,
     required DeviceIdentity identity,
     required AppPaths paths,
-  })  : _db = database,
-        _library = library,
-        _identity = identity {
+  }) : _db = database,
+       _library = library,
+       _identity = identity {
     _pairing = PairingManager(_db);
     _invites = InviteManager(_db);
     _relay = RelayManager(database: _db, portProvider: () => _serverPort);
@@ -213,18 +213,18 @@ class DesktopController extends ChangeNotifier {
   }
 
   ServerStatus _currentStatus() => ServerStatus(
-        deviceId: _identity.id,
-        deviceName: _identity.name,
-        libraryVersion: libraryVersion,
-        trackCount: _db.trackCount(),
-        protocolVersion: kProtocolVersion,
-        minClientProtocol: kMinCompatibleProtocol,
-        appVersion: kAppVersion,
-        // Advertise the address we believe phones should use, so a discovery
-        // reply that leaves via some other adapter still points them here.
-        host: primaryAddress,
-        port: _serverPort,
-      );
+    deviceId: _identity.id,
+    deviceName: _identity.name,
+    libraryVersion: libraryVersion,
+    trackCount: _db.trackCount(),
+    protocolVersion: kProtocolVersion,
+    minClientProtocol: kMinCompatibleProtocol,
+    appVersion: kAppVersion,
+    // Advertise the address we believe phones should use, so a discovery
+    // reply that leaves via some other adapter still points them here.
+    host: primaryAddress,
+    port: _serverPort,
+  );
 
   // ------------------------------------------------------------- lifecycle
 
@@ -237,7 +237,9 @@ class DesktopController extends ChangeNotifier {
     // Nothing above waits on it: a phone that connects in the first second
     // gets original files, which is exactly what it would get if no encoder
     // were installed at all.
-    unawaited(transcoder.init(overridePath: _db.getSetting(SettingKeys.ffmpegPath)));
+    unawaited(
+      transcoder.init(overridePath: _db.getSetting(SettingKeys.ffmpegPath)),
+    );
 
     await _refreshAddresses();
     await startServer();
@@ -500,7 +502,10 @@ class DesktopController extends ChangeNotifier {
   /// The one scan that answers for everything intake just did.
   Future<void> _rescanAfterIntake(String batchId) async {
     final hints = <String, HashHint>{};
-    for (final record in _db.intakeFiles(batchId, outcome: IntakeOutcome.done)) {
+    for (final record in _db.intakeFiles(
+      batchId,
+      outcome: IntakeOutcome.done,
+    )) {
       final path = record.destPath;
       final hash = record.hash;
       if (path != null && hash != null) {
@@ -668,14 +673,11 @@ class DesktopController extends ChangeNotifier {
   void _startProgressTicker() {
     _progressTicker?.cancel();
     _progressPending = false;
-    _progressTicker = Timer.periodic(
-      const Duration(milliseconds: 100),
-      (_) {
-        if (!_progressPending) return;
-        _progressPending = false;
-        notifyListeners();
-      },
-    );
+    _progressTicker = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      if (!_progressPending) return;
+      _progressPending = false;
+      notifyListeners();
+    });
   }
 
   void _stopProgressTicker() {
@@ -684,10 +686,8 @@ class DesktopController extends ChangeNotifier {
     _progressPending = false;
   }
 
-  void _bumpLibraryVersion() => _db.setIntSetting(
-        SettingKeys.libraryVersion,
-        libraryVersion + 1,
-      );
+  void _bumpLibraryVersion() =>
+      _db.setIntSetting(SettingKeys.libraryVersion, libraryVersion + 1);
 
   /// A phone hearted a song, and the computer has just written it down.
   ///

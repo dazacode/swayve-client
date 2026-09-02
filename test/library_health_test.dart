@@ -127,15 +127,23 @@ void main() {
 
     test('underscores only count when there are no spaces to be had', () {
       flagged('nine_inch_nails_closer');
-      expect(looksLikeFilename('Say Hello 2 Heaven _ Reach Down'), isFalse,
-          reason: 'a title with both was typed by somebody, oddly or not');
+      expect(
+        looksLikeFilename('Say Hello 2 Heaven _ Reach Down'),
+        isFalse,
+        reason: 'a title with both was typed by somebody, oddly or not',
+      );
     });
 
     test('placeholders count as needing work, filename-shaped or not', () {
-      expect(titleNeedsWork(scanned('t', hash: 'h', title: 'Unknown Title')),
-          isTrue);
+      expect(
+        titleNeedsWork(scanned('t', hash: 'h', title: 'Unknown Title')),
+        isTrue,
+      );
       expect(titleNeedsWork(scanned('t', hash: 'h', title: '   ')), isTrue);
-      expect(titleNeedsWork(scanned('t', hash: 'h', title: 'So What')), isFalse);
+      expect(
+        titleNeedsWork(scanned('t', hash: 'h', title: 'So What')),
+        isFalse,
+      );
     });
   });
 
@@ -174,8 +182,12 @@ void main() {
   group('what a library is missing', () {
     test('each fault lands in its own bucket with the songs it affects', () {
       final tracks = [
-        scanned('t1',
-            hash: 'h1', artist: 'Unknown Artist', albumArtist: 'The Band'),
+        scanned(
+          't1',
+          hash: 'h1',
+          artist: 'Unknown Artist',
+          albumArtist: 'The Band',
+        ),
         scanned('t2', hash: 'h2', title: '02_track02'),
         scanned('t3', hash: 'h3', artworkPath: null),
         scanned('t4', hash: 'h4', year: null),
@@ -203,9 +215,13 @@ void main() {
         scanned('t2', hash: 'h2', trackNumber: 2),
       ]);
 
-      expect(health.buckets, isEmpty,
-          reason: 'nine headings all reading zero is how a report stops '
-              'being read');
+      expect(
+        health.buckets,
+        isEmpty,
+        reason:
+            'nine headings all reading zero is how a report stops '
+            'being read',
+      );
       expect(health.healthyCount, 2);
     });
 
@@ -220,8 +236,11 @@ void main() {
         scanned('t2', hash: 'h2'),
         scanned('t3', hash: 'h3'),
       ]);
-      expect(record.countOf(LibraryIssue.noTrackNumber), 3,
-          reason: 'this is the record that will play alphabetically');
+      expect(
+        record.countOf(LibraryIssue.noTrackNumber),
+        3,
+        reason: 'this is the record that will play alphabetically',
+      );
     });
 
     test('an album artist is missing only when the songs already answer it', () {
@@ -233,48 +252,62 @@ void main() {
 
       // Four different performers on one record is a question, not an omission.
       final compilation = analyseLibrary([
-        scanned('t1',
-            hash: 'h1',
-            album: 'Now 42',
-            directory: 'now42',
-            artist: 'One',
-            albumArtist: ''),
-        scanned('t2',
-            hash: 'h2',
-            album: 'Now 42',
-            directory: 'now42',
-            artist: 'Two',
-            albumArtist: ''),
+        scanned(
+          't1',
+          hash: 'h1',
+          album: 'Now 42',
+          directory: 'now42',
+          artist: 'One',
+          albumArtist: '',
+        ),
+        scanned(
+          't2',
+          hash: 'h2',
+          album: 'Now 42',
+          directory: 'now42',
+          artist: 'Two',
+          albumArtist: '',
+        ),
       ]);
       expect(compilation.countOf(LibraryIssue.missingAlbumArtist), 0);
     });
 
     test('"Various Artists" is a shrug on a song and a fact on a record', () {
       final fallback = analyseLibrary([
-        scanned('t1',
-            hash: 'h1',
-            artist: 'Various Artists',
-            albumArtist: 'Various Artists'),
+        scanned(
+          't1',
+          hash: 'h1',
+          artist: 'Various Artists',
+          albumArtist: 'Various Artists',
+        ),
       ]);
       expect(fallback.countOf(LibraryIssue.placeholderArtist), 1);
 
       final real = analyseLibrary([
-        scanned('t1',
-            hash: 'h1',
-            album: 'Now 42',
-            directory: 'now42',
-            artist: 'One',
-            albumArtist: 'Various Artists'),
-        scanned('t2',
-            hash: 'h2',
-            album: 'Now 42',
-            directory: 'now42',
-            artist: 'Two',
-            albumArtist: 'Various Artists'),
+        scanned(
+          't1',
+          hash: 'h1',
+          album: 'Now 42',
+          directory: 'now42',
+          artist: 'One',
+          albumArtist: 'Various Artists',
+        ),
+        scanned(
+          't2',
+          hash: 'h2',
+          album: 'Now 42',
+          directory: 'now42',
+          artist: 'Two',
+          albumArtist: 'Various Artists',
+        ),
       ]);
-      expect(real.countOf(LibraryIssue.placeholderArtist), 0,
-          reason: 'the songs name real performers, so the record really is a '
-              'compilation');
+      expect(
+        real.countOf(LibraryIssue.placeholderArtist),
+        0,
+        reason:
+            'the songs name real performers, so the record really is a '
+            'compilation',
+      );
       final cluster = real.clusters.single;
       expect(cluster.looksLikeCompilation, isTrue);
       expect(cluster.isInconsistent, isFalse);
@@ -289,11 +322,16 @@ void main() {
         scanned('t3', hash: 'h3', album: 'Frist Album', trackNumber: 3),
       ]);
 
-      expect(health.clusters, hasLength(1),
-          reason: 'a typo does not make it a different record');
+      expect(
+        health.clusters,
+        hasLength(1),
+        reason: 'a typo does not make it a different record',
+      );
       expect(health.countOf(LibraryIssue.splitAlbum), 3);
-      expect(health.bucket(LibraryIssue.splitAlbum)!.albums.single.inconsistency,
-          AlbumInconsistency.spelledTwoWays);
+      expect(
+        health.bucket(LibraryIssue.splitAlbum)!.albums.single.inconsistency,
+        AlbumInconsistency.spelledTwoWays,
+      );
     });
 
     test('two spellings of the artist split it just as thoroughly', () {
@@ -309,8 +347,12 @@ void main() {
     test('a pressing suffix is not a second record', () {
       final health = analyseLibrary([
         scanned('t1', hash: 'h1', album: 'First Album', trackNumber: 1),
-        scanned('t2',
-            hash: 'h2', album: 'First Album (Deluxe Edition)', trackNumber: 2),
+        scanned(
+          't2',
+          hash: 'h2',
+          album: 'First Album (Deluxe Edition)',
+          trackNumber: 2,
+        ),
       ]);
 
       expect(health.clusters, hasLength(1));
@@ -320,31 +362,43 @@ void main() {
       final health = analyseLibrary([
         scanned('t1', hash: 'h1', trackNumber: 1),
         scanned('t2', hash: 'h2', trackNumber: 2),
-        scanned('t3',
-            hash: 'h3',
-            artist: 'Unknown Artist',
-            albumArtist: 'Unknown Artist',
-            trackNumber: 3),
+        scanned(
+          't3',
+          hash: 'h3',
+          artist: 'Unknown Artist',
+          albumArtist: 'Unknown Artist',
+          trackNumber: 3,
+        ),
       ]);
 
       expect(health.clusters, hasLength(1));
-      expect(health.bucket(LibraryIssue.splitAlbum)!.albums.single.inconsistency,
-          AlbumInconsistency.mixedTagging);
+      expect(
+        health.bucket(LibraryIssue.splitAlbum)!.albums.single.inconsistency,
+        AlbumInconsistency.mixedTagging,
+      );
     });
 
     test('a file with no album at all joins the record it sits beside', () {
       final health = analyseLibrary([
         scanned('t1', hash: 'h1', trackNumber: 1),
         scanned('t2', hash: 'h2', trackNumber: 2),
-        scanned('t3',
-            hash: 'h3', album: 'Unknown Album', title: '03_track03',
-            trackNumber: 3),
+        scanned(
+          't3',
+          hash: 'h3',
+          album: 'Unknown Album',
+          title: '03_track03',
+          trackNumber: 3,
+        ),
       ]);
 
       final cluster = health.clusters.single;
-      expect(cluster.tracks, hasLength(3),
-          reason: 'the folder is the only evidence there is, and it is good '
-              'evidence');
+      expect(
+        cluster.tracks,
+        hasLength(3),
+        reason:
+            'the folder is the only evidence there is, and it is good '
+            'evidence',
+      );
       expect(cluster.inconsistency, AlbumInconsistency.mixedTagging);
     });
 
@@ -352,29 +406,36 @@ void main() {
       final health = analyseLibrary([
         scanned('t1', hash: 'h1', album: 'First Album', directory: 'loose'),
         scanned('t2', hash: 'h2', album: 'Other Record', directory: 'loose'),
-        scanned('t3',
-            hash: 'h3', album: 'Unknown Album', directory: 'loose'),
+        scanned('t3', hash: 'h3', album: 'Unknown Album', directory: 'loose'),
       ]);
 
       expect(
-        health.clusters.where((c) => c.hasName).every((c) => c.tracks.length == 1),
+        health.clusters
+            .where((c) => c.hasName)
+            .every((c) => c.tracks.length == 1),
         isTrue,
-        reason: 'a downloads folder must not swallow whichever record shares it',
+        reason:
+            'a downloads folder must not swallow whichever record shares it',
       );
     });
 
     test('a hundred untagged files are not one giant split album', () {
       final health = analyseLibrary([
         for (var i = 0; i < 20; i++)
-          scanned('t$i',
-              hash: 'h$i',
-              album: 'Unknown Album',
-              artist: 'Unknown Artist',
-              directory: 'loose$i'),
+          scanned(
+            't$i',
+            hash: 'h$i',
+            album: 'Unknown Album',
+            artist: 'Unknown Artist',
+            directory: 'loose$i',
+          ),
       ]);
 
-      expect(health.countOf(LibraryIssue.splitAlbum), 0,
-          reason: 'there is no record here to be split');
+      expect(
+        health.countOf(LibraryIssue.splitAlbum),
+        0,
+        reason: 'there is no record here to be split',
+      );
       expect(health.countOf(LibraryIssue.placeholderAlbum), 20);
     });
   });
@@ -385,11 +446,13 @@ void main() {
       scanned('a1', hash: 'ha1', album: 'First Album', trackNumber: 1),
       scanned('a2', hash: 'ha2', album: 'Frist Album', trackNumber: 2),
       for (var i = 0; i < 40; i++)
-        scanned('g$i',
-            hash: 'hg$i',
-            album: 'Record $i',
-            directory: 'record$i',
-            genre: null),
+        scanned(
+          'g$i',
+          hash: 'hg$i',
+          album: 'Record $i',
+          directory: 'record$i',
+          genre: null,
+        ),
     ];
 
     final health = analyseLibrary(tracks);
@@ -398,9 +461,13 @@ void main() {
     expect(order.first, LibraryIssue.splitAlbum);
     expect(order.last, LibraryIssue.noGenre);
     expect(health.countOf(LibraryIssue.noGenre), 40);
-    expect(health.countOf(LibraryIssue.splitAlbum), 2,
-        reason: 'twenty times the songs, and still the lesser problem: the '
-            'split record is the one somebody can see');
+    expect(
+      health.countOf(LibraryIssue.splitAlbum),
+      2,
+      reason:
+          'twenty times the songs, and still the lesser problem: the '
+          'split record is the one somebody can see',
+    );
     final weights = order.map((issue) => issue.weight).toList();
     expect(
       weights,
@@ -419,8 +486,9 @@ void main() {
 
     setUp(() async {
       sandbox = Directory.systemTemp.createTempSync('musicsync_health_');
-      final paths =
-          await AppPaths.forRoot(Directory(p.join(sandbox.path, 'pc')));
+      final paths = await AppPaths.forRoot(
+        Directory(p.join(sandbox.path, 'pc')),
+      );
       db = AppDatabase.openInMemory();
       library = LibraryStore(db);
       brainz = _FakeBrainz({
@@ -439,8 +507,11 @@ void main() {
         plugins: PluginManager(database: db, paths: paths),
         client: brainz,
       );
-      runner =
-          TaggingRunner(metadata: metadata, database: db, library: library);
+      runner = TaggingRunner(
+        metadata: metadata,
+        database: db,
+        library: library,
+      );
     });
 
     tearDown(() {
@@ -456,44 +527,63 @@ void main() {
 
     void seedSplitAlbum() {
       db
-        ..upsertTrack(scanned('t1',
+        ..upsertTrack(
+          scanned(
+            't1',
             hash: 'h1',
             title: '01_track01',
             album: 'First Album',
-            trackNumber: 1))
-        ..upsertTrack(scanned('t2',
+            trackNumber: 1,
+          ),
+        )
+        ..upsertTrack(
+          scanned(
+            't2',
             hash: 'h2',
             title: '02_track02',
             album: 'Frist Album',
-            trackNumber: 2))
-        ..upsertTrack(scanned('t3',
+            trackNumber: 2,
+          ),
+        )
+        ..upsertTrack(
+          scanned(
+            't3',
             hash: 'h3',
             title: '03_track03',
             album: 'First Album',
-            trackNumber: 3));
+            trackNumber: 3,
+          ),
+        );
       library.reload();
     }
 
-    test('a record is one question, however many songs are behind it', () async {
-      seedSplitAlbum();
-      final plan = runner.planFor(library.tracks);
+    test(
+      'a record is one question, however many songs are behind it',
+      () async {
+        seedSplitAlbum();
+        final plan = runner.planFor(library.tracks);
 
-      expect(plan.units, hasLength(1),
-          reason: 'three files, two spellings, one record');
-      expect(plan.requestCount, 2, reason: 'a search and a track listing');
-      expect(plan.ungroupedRequestCount, 3);
+        expect(
+          plan.units,
+          hasLength(1),
+          reason: 'three files, two spellings, one record',
+        );
+        expect(plan.requestCount, 2, reason: 'a search and a track listing');
+        expect(plan.ungroupedRequestCount, 3);
 
-      final run = await runner.run(plan);
+        final run = await runner.run(plan);
 
-      expect(brainz.searchLog, hasLength(1));
-      expect(brainz.releaseLog, hasLength(1));
-      expect(run.matched, hasLength(1));
-    });
+        expect(brainz.searchLog, hasLength(1));
+        expect(brainz.releaseLog, hasLength(1));
+        expect(run.matched, hasLength(1));
+      },
+    );
 
     test('and the saving grows with the record', () {
       for (var i = 1; i <= 24; i++) {
-        db.upsertTrack(scanned('t$i',
-            hash: 'h$i', title: 'Song $i', trackNumber: i));
+        db.upsertTrack(
+          scanned('t$i', hash: 'h$i', title: 'Song $i', trackNumber: i),
+        );
       }
       library.reload();
 
@@ -508,16 +598,24 @@ void main() {
 
     test('songs with no record to belong to are asked about one at a time', () {
       db
-        ..upsertTrack(scanned('t1',
+        ..upsertTrack(
+          scanned(
+            't1',
             hash: 'h1',
             title: 'Loose Song',
             album: 'Unknown Album',
-            directory: 'loose1'))
-        ..upsertTrack(scanned('t2',
+            directory: 'loose1',
+          ),
+        )
+        ..upsertTrack(
+          scanned(
+            't2',
             hash: 'h2',
             title: 'Another Loose Song',
             album: 'Unknown Album',
-            directory: 'loose2'));
+            directory: 'loose2',
+          ),
+        );
       library.reload();
 
       final plan = runner.planFor(library.tracks);
@@ -527,31 +625,43 @@ void main() {
     });
 
     test('a song with nothing to search with is left out, not guessed at', () {
-      db.upsertTrack(scanned('t1',
+      db.upsertTrack(
+        scanned(
+          't1',
           hash: 'h1',
           title: '01_track01',
           artist: 'Unknown Artist',
           albumArtist: 'Unknown Artist',
           album: 'Unknown Album',
-          directory: 'loose1'));
+          directory: 'loose1',
+        ),
+      );
       library.reload();
 
       final plan = runner.planFor(library.tracks);
       expect(plan.units, isEmpty);
-      expect(plan.skippedUnsearchable, hasLength(1),
-          reason: 'a query built from placeholders spends a second of a '
-              'donated service to be told nothing');
+      expect(
+        plan.skippedUnsearchable,
+        hasLength(1),
+        reason:
+            'a query built from placeholders spends a second of a '
+            'donated service to be told nothing',
+      );
     });
 
     test('the estimate is honest about how long a big run takes', () {
       for (var record = 0; record < 60; record++) {
         for (var i = 1; i <= 10; i++) {
-          db.upsertTrack(scanned('r${record}t$i',
+          db.upsertTrack(
+            scanned(
+              'r${record}t$i',
               hash: 'hr${record}t$i',
               title: 'Song $i',
               album: 'Record $record',
               directory: 'record$record',
-              trackNumber: i));
+              trackNumber: i,
+            ),
+          );
         }
       }
       library.reload();
@@ -571,13 +681,20 @@ void main() {
       final run = await runner.run(runner.planFor(library.tracks));
 
       expect(run.matched, hasLength(1));
-      expect(metadata.editedCount, 0,
-          reason: 'a run proposes; it does not decide');
+      expect(
+        metadata.editedCount,
+        0,
+        reason: 'a run proposes; it does not decide',
+      );
 
       final proposal = run.matched.single;
-      expect(proposal.releases, isNotEmpty,
-          reason: 'the candidates travel with the proposal, so a person sees '
-              'the matches before anything lands');
+      expect(
+        proposal.releases,
+        isNotEmpty,
+        reason:
+            'the candidates travel with the proposal, so a person sees '
+            'the matches before anything lands',
+      );
       expect(proposal.changes.length, 3);
 
       await runner.apply(run.matched);
@@ -586,8 +703,11 @@ void main() {
       expect(library.trackById('t1')!.title, 'Opener');
       expect(library.trackById('t2')!.title, 'Second Song');
       expect(library.trackById('t3')!.title, 'Third Song');
-      expect(library.trackById('t2')!.album, 'First Album',
-          reason: 'and the record stops being two records');
+      expect(
+        library.trackById('t2')!.album,
+        'First Album',
+        reason: 'and the record stops being two records',
+      );
       expect(library.albums, hasLength(1));
     });
 
@@ -598,8 +718,11 @@ void main() {
 
       final first = changes.entries.firstWhere((e) => e.key.id == 't1').value;
       expect(first.map((c) => c.field), contains('title'));
-      expect(first.map((c) => c.field), isNot(contains('albumArtist')),
-          reason: 'the album artist is already right and saying so is noise');
+      expect(
+        first.map((c) => c.field),
+        isNot(contains('albumArtist')),
+        reason: 'the album artist is already right and saying so is noise',
+      );
     });
 
     test('a correction somebody typed is never overwritten', () async {
@@ -612,16 +735,22 @@ void main() {
       expect(db.editFor('h2')!.source, EditSource.manual);
 
       final run = await runner.run(runner.planFor(library.tracks));
-      expect(run.matched.single.protectedTracks.single.id, 't2',
-          reason: 'the screen can say so before anybody presses accept');
+      expect(
+        run.matched.single.protectedTracks.single.id,
+        't2',
+        reason: 'the screen can say so before anybody presses accept',
+      );
 
       final applied = await runner.apply(run.matched);
       library.reload();
 
       expect(applied.manualKept, 1);
       expect(library.trackById('t2')!.title, 'What It Is Really Called');
-      expect(db.editFor('h2')!.source, EditSource.manual,
-          reason: 'the row still holds work somebody did themselves');
+      expect(
+        db.editFor('h2')!.source,
+        EditSource.manual,
+        reason: 'the row still holds work somebody did themselves',
+      );
       // And the rest of the lookup still reached that song, or fixing one title
       // would have cost it its place on the record.
       expect(library.trackById('t2')!.album, 'First Album');
@@ -641,19 +770,25 @@ void main() {
       expect(second.estimate, Duration.zero);
 
       // Unless somebody asks for it again, which they are allowed to.
-      expect(runner.planFor(library.tracks, redoFinishedLookups: true).units,
-          hasLength(1));
+      expect(
+        runner.planFor(library.tracks, redoFinishedLookups: true).units,
+        hasLength(1),
+      );
     });
 
     test('a run can be stopped, and keeps what it already found', () async {
       for (var record = 0; record < 4; record++) {
-        db.upsertTrack(scanned('r$record',
+        db.upsertTrack(
+          scanned(
+            'r$record',
             hash: 'hr$record',
             title: 'Song',
             album: 'First Album',
             directory: 'record$record',
             albumArtist: 'Band $record',
-            artist: 'Band $record'));
+            artist: 'Band $record',
+          ),
+        );
       }
       library.reload();
 
@@ -670,8 +805,11 @@ void main() {
       final run = await runner.run(plan);
 
       expect(run.cancelled, isTrue);
-      expect(run.proposals, hasLength(2),
-          reason: 'the unit in flight finishes; the rest are never asked');
+      expect(
+        run.proposals,
+        hasLength(2),
+        reason: 'the unit in flight finishes; the rest are never asked',
+      );
       expect(brainz.searchLog, hasLength(2));
       expect(runner.isRunning, isFalse);
       expect(metadata.editedCount, 0);
@@ -685,8 +823,7 @@ void main() {
     test('progress counts songs, because nobody counts in lookups', () async {
       seedSplitAlbum();
       final seen = <TaggingProgress>[];
-      await runner.run(runner.planFor(library.tracks),
-          onProgress: seen.add);
+      await runner.run(runner.planFor(library.tracks), onProgress: seen.add);
 
       expect(seen, isNotEmpty);
       expect(seen.last.tracksCovered, 3);
@@ -694,37 +831,55 @@ void main() {
       expect(seen.first.remaining, greaterThan(Duration.zero));
     });
 
-    test('a record MusicBrainz has never heard of is reported, not applied',
-        () async {
-      db.upsertTrack(scanned('t1',
-          hash: 'h1', album: 'Nothing At All', directory: 'nothing'));
-      library.reload();
+    test(
+      'a record MusicBrainz has never heard of is reported, not applied',
+      () async {
+        db.upsertTrack(
+          scanned(
+            't1',
+            hash: 'h1',
+            album: 'Nothing At All',
+            directory: 'nothing',
+          ),
+        );
+        library.reload();
 
-      final run = await runner.run(runner.planFor(library.tracks));
+        final run = await runner.run(runner.planFor(library.tracks));
 
-      expect(run.matched, isEmpty);
-      expect(run.unmatched.single.failure, isNotNull);
-      await runner.apply(run.proposals);
-      expect(metadata.editedCount, 0);
-    });
+        expect(run.matched, isEmpty);
+        expect(run.unmatched.single.failure, isNotNull);
+        await runner.apply(run.proposals);
+        expect(metadata.editedCount, 0);
+      },
+    );
 
-    test('a dead network stops the run instead of grinding through it',
-        () async {
-      for (var record = 0; record < 8; record++) {
-        db.upsertTrack(scanned('r$record',
-            hash: 'hr$record',
-            album: 'Record $record',
-            directory: 'record$record'));
-      }
-      library.reload();
+    test(
+      'a dead network stops the run instead of grinding through it',
+      () async {
+        for (var record = 0; record < 8; record++) {
+          db.upsertTrack(
+            scanned(
+              'r$record',
+              hash: 'hr$record',
+              album: 'Record $record',
+              directory: 'record$record',
+            ),
+          );
+        }
+        library.reload();
 
-      final run = await runner.run(runner.planFor(library.tracks));
+        final run = await runner.run(runner.planFor(library.tracks));
 
-      expect(run.stoppedOn, isNotNull);
-      expect(run.proposals, hasLength(3),
-          reason: 'three identical failures is a network, not a gap in the '
-              'database');
-    });
+        expect(run.stoppedOn, isNotNull);
+        expect(
+          run.proposals,
+          hasLength(3),
+          reason:
+              'three identical failures is a network, not a gap in the '
+              'database',
+        );
+      },
+    );
   });
 }
 
@@ -796,8 +951,7 @@ class _FakeBrainz implements MusicBrainzClient {
   Future<List<ArtistMatch>> searchArtists({
     required String name,
     int limit = 5,
-  }) async =>
-      const [];
+  }) async => const [];
 
   @override
   Future<Uint8List?> frontCover(String releaseId, {int size = 500}) async =>

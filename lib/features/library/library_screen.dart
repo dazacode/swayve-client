@@ -124,7 +124,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
   /// the library scrolls would be a query per frame for an answer that cannot
   /// have moved. It is only settled when somebody dismisses the card, so an
   /// explanation that was never actually looked at is still waiting next time.
-  late bool _showIntro = ManualDownloadIntro.isOwed(context.read<AppDatabase>());
+  late bool _showIntro = ManualDownloadIntro.isOwed(
+    context.read<AppDatabase>(),
+  );
 
   void _dismissIntro() {
     ManualDownloadIntro.settle(context.read<AppDatabase>());
@@ -174,13 +176,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
     // move when it does. The liked list is the store's own cached one, so it is
     // identity-stable across every notification that is not a like — which is
     // what stops a record of `(int, int, List)` comparing unequal to itself.
-    final (downloaded, likedCount, liked) =
-        context.select<LibraryStore, (int, int, List<Track>)>(
-      (library) => (
-        library.downloadedCount,
-        library.likedCount,
-        library.likedTracks,
-      ),
+    final (
+      downloaded,
+      likedCount,
+      liked,
+    ) = context.select<LibraryStore, (int, int, List<Track>)>(
+      (library) =>
+          (library.downloadedCount, library.likedCount, library.likedTracks),
     );
 
     final available = mobile.availableTrackCount;
@@ -372,17 +374,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
     // The two collection lengths are re-derived only when the library reloads,
     // so reading them here is the same cost as reading the two counts this
     // already took.
-    final (downloaded, total, listed, albumCount, artistCount, liked) =
-        context.select<LibraryStore, (int, int, int, int, int, int)>(
-      (library) => (
-        library.downloadedCount,
-        library.trackCount,
-        library.visibleCount,
-        library.albums.length,
-        library.artists.length,
-        library.likedCount,
-      ),
-    );
+    final (downloaded, total, listed, albumCount, artistCount, liked) = context
+        .select<LibraryStore, (int, int, int, int, int, int)>(
+          (library) => (
+            library.downloadedCount,
+            library.trackCount,
+            library.visibleCount,
+            library.albums.length,
+            library.artists.length,
+            library.likedCount,
+          ),
+        );
     final gutter = Layout.gutter(Layout.of(context));
     final pending = total - downloaded;
 
@@ -514,10 +516,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   static Widget _page(int index) => switch (index) {
-        0 => const SongsScreen(embedded: true),
-        1 => const AlbumsScreen(embedded: true),
-        _ => const ArtistsScreen(embedded: true),
-      };
+    0 => const SongsScreen(embedded: true),
+    1 => const AlbumsScreen(embedded: true),
+    _ => const ArtistsScreen(embedded: true),
+  };
 }
 
 /// The phone's masthead: what this library is, and how much of it there is.
@@ -611,9 +613,7 @@ class _Masthead extends StatelessWidget {
           Text(
             '${pluralize(hiddenLibraries, 'library', 'libraries')} hidden, '
             'and not counted in these figures.',
-            style: AppType.caption.copyWith(
-              color: context.music.textDisabled,
-            ),
+            style: AppType.caption.copyWith(color: context.music.textDisabled),
           ),
         ],
       ],
@@ -708,8 +708,9 @@ class _CollectionRow extends StatelessWidget {
                   ),
                   Text(
                     subtitle,
-                    style: AppType.metadata
-                        .copyWith(color: music.textSecondary),
+                    style: AppType.metadata.copyWith(
+                      color: music.textSecondary,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -783,7 +784,8 @@ class _SavedSongRow extends StatelessWidget {
     final isCurrent = context.select<PlayerController, bool>(
       (player) => player.current?.id == track.id,
     );
-    final isPlaying = isCurrent &&
+    final isPlaying =
+        isCurrent &&
         context.select<PlayerController, bool>((player) => player.isPlaying);
 
     return MusicTrackRow(
@@ -795,9 +797,7 @@ class _SavedSongRow extends StatelessWidget {
       // Spoken as a sentence rather than as the row's own middot-separated
       // line: a screen reader saying "Alex's Library dot Offline" is reading
       // punctuation aloud.
-      dimmedLabel: source == null
-          ? 'offline'
-          : '${source.name} is offline',
+      dimmedLabel: source == null ? 'offline' : '${source.name} is offline',
       // Always true, and honestly so: this list *is* the liked list, so a row
       // still in it is still liked. Unliking removes the song from the store's
       // cached list, which rebuilds the sliver — the heart does not have to
@@ -817,11 +817,11 @@ class _SavedSongRow extends StatelessWidget {
       onTap: unavailable
           ? () => showUnavailableTrack(context, track, standing)
           : () => playAndShow(
-                context,
-                tracks,
-                startIndex: index,
-                queueTitle: _queueTitle,
-              ),
+              context,
+              tracks,
+              startIndex: index,
+              queueTitle: _queueTitle,
+            ),
       onMore: () {
         Haptics.press();
         showTrackActions(
@@ -858,8 +858,8 @@ class _SavedSongRow extends StatelessWidget {
     final where = source == null
         ? null
         : source.isOnThisDevice
-            ? 'On ${source.name}'
-            : source.name;
+        ? 'On ${source.name}'
+        : source.name;
 
     return joinParts([
       track.artist,

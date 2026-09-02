@@ -128,8 +128,9 @@ class _Band extends StatelessWidget {
               _update(context, details.localPosition.dy);
             }
           : null,
-      onVerticalDragUpdate:
-          enabled ? (details) => _update(context, details.localPosition.dy) : null,
+      onVerticalDragUpdate: enabled
+          ? (details) => _update(context, details.localPosition.dy)
+          : null,
       onVerticalDragEnd: enabled ? (_) => onEnd() : null,
       onVerticalDragCancel: enabled ? onEnd : null,
       // A tap on the label area resets just that band, which is quicker than
@@ -181,8 +182,7 @@ class _Band extends StatelessWidget {
             child: Center(
               child: Text(
                 _frequencyLabel(index),
-                style:
-                    AppType.monoSmall.copyWith(color: music.textSecondary),
+                style: AppType.monoSmall.copyWith(color: music.textSecondary),
               ),
             ),
           ),
@@ -217,7 +217,9 @@ String _frequencyLabel(int index) {
   final hz = kEqFrequencies[index];
   if (hz >= 1000) {
     final k = hz / 1000;
-    return k == k.roundToDouble() ? '${k.round()}k' : '${k.toStringAsFixed(1)}k';
+    return k == k.roundToDouble()
+        ? '${k.round()}k'
+        : '${k.toStringAsFixed(1)}k';
   }
   return hz.round().toString();
 }

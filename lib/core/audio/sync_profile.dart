@@ -66,7 +66,8 @@ class SyncProfile {
   static const original = SyncProfile._(
     id: 'original',
     label: 'Original files',
-    summary: 'Every song exactly as the library holds it. Largest, and the '
+    summary:
+        'Every song exactly as the library holds it. Largest, and the '
         'only setting where a lossless album stays lossless on your phone.',
     rule: ConversionRule.none,
   );
@@ -81,7 +82,8 @@ class SyncProfile {
   static const high = SyncProfile._(
     id: 'high',
     label: 'High',
-    summary: 'Lossless albums become 256 kbps AAC — the rate Apple Music '
+    summary:
+        'Lossless albums become 256 kbps AAC — the rate Apple Music '
         'downloads at. MP3s and AACs are sent exactly as they are, so nothing '
         'is ever compressed twice.',
     rule: ConversionRule.losslessOnly,
@@ -99,7 +101,8 @@ class SyncProfile {
   static const balanced = SyncProfile._(
     id: 'balanced',
     label: 'Balanced',
-    summary: 'Everything becomes 192 kbps AAC. Roughly half the space, at a '
+    summary:
+        'Everything becomes 192 kbps AAC. Roughly half the space, at a '
         'rate listening tests put past the point where the difference is '
         'findable on headphones.',
     rule: ConversionRule.anythingLarger,
@@ -110,7 +113,8 @@ class SyncProfile {
   static const saver = SyncProfile._(
     id: 'saver',
     label: 'Space saver',
-    summary: 'Everything becomes 128 kbps AAC. Fits the most songs, and the '
+    summary:
+        'Everything becomes 128 kbps AAC. Fits the most songs, and the '
         'setting where a critical ear on good headphones has the best chance '
         'of noticing.',
     rule: ConversionRule.anythingLarger,

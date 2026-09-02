@@ -36,12 +36,7 @@ void main() {
   late MobileController mobile;
 
   Future<Track> startWithOneSong({bool downloadable = false}) async {
-    installFakePlugin(
-      db,
-      id: alpha,
-      name: 'Alpha',
-      downloadable: downloadable,
-    );
+    installFakePlugin(db, id: alpha, name: 'Alpha', downloadable: downloadable);
     manager = PluginManager(
       database: db,
       paths: paths,
@@ -127,7 +122,8 @@ void main() {
       expect(
         mobile.libraryFor(track),
         isNull,
-        reason: 'The same answer a song from a forgotten computer gets. The '
+        reason:
+            'The same answer a song from a forgotten computer gets. The '
             'interface already has a word for it.',
       );
     });
@@ -155,7 +151,8 @@ void main() {
       expect(
         standing.deviceName,
         isNull,
-        reason: 'There is no name left to offer, which is exactly the state a '
+        reason:
+            'There is no name left to offer, which is exactly the state a '
             'song from a disconnected computer is in.',
       );
     });
@@ -177,7 +174,8 @@ void main() {
       expect(
         mobile.standingFor(held).availability,
         TrackAvailability.onDevice,
-        reason: 'A downloaded copy outranks everything. That is the promise '
+        reason:
+            'A downloaded copy outranks everything. That is the promise '
             'the whole product is built around, and a plugin download is a '
             'file on this phone like any other.',
       );
@@ -199,7 +197,8 @@ void main() {
       expect(
         library.allTracks.where((Track t) => t.isPluginTrack),
         hasLength(1),
-        reason: 'Deleting somebody\'s music because they turned a setting off '
+        reason:
+            'Deleting somebody\'s music because they turned a setting off '
             'is the one thing this app goes out of its way never to do. '
             'Freeing the space is offered where every other download is.',
       );
@@ -218,7 +217,10 @@ void main() {
 
       await manager.delete(alpha);
 
-      expect(library.allTracks.where((Track t) => t.isPluginTrack), hasLength(1));
+      expect(
+        library.allTracks.where((Track t) => t.isPluginTrack),
+        hasLength(1),
+      );
     });
   });
 
@@ -229,7 +231,8 @@ void main() {
       expect(
         mobile.canDownload(track),
         isFalse,
-        reason: 'Every download affordance in the app reads this one answer, '
+        reason:
+            'Every download affordance in the app reads this one answer, '
             'so the row draws itself as streaming rather than offering a '
             'button whose only possible outcome is a failure.',
       );
@@ -272,7 +275,8 @@ void main() {
       expect(
         library.syncableTracks,
         isEmpty,
-        reason: 'A plan built over the whole library would tell somebody they '
+        reason:
+            'A plan built over the whole library would tell somebody they '
             'were a hundred songs behind and then offer to fetch them from a '
             'laptop that has never heard of them.',
       );

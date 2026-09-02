@@ -75,10 +75,10 @@ class _PlayButtonState extends State<PlayButton> {
     final fill = !enabled
         ? music.surfaceRaised
         : _pressed
-            ? music.accentPressed
-            : _hovered
-                ? music.accentHover
-                : music.accentField;
+        ? music.accentPressed
+        : _hovered
+        ? music.accentHover
+        : music.accentField;
 
     Widget button = MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
@@ -102,44 +102,45 @@ class _PlayButtonState extends State<PlayButton> {
           height: _target,
           child: Center(
             child: AnimatedScale(
-            // A small, quick compression on press. This is the single most
-            // important piece of feedback in the product — it is what makes
-            // playback feel like it responds to the finger rather than to the
-            // audio engine, which may take a moment longer.
-            scale: _pressed ? 0.92 : 1.0,
-            duration: AppMotion.of(context, AppMotion.instant),
-            curve: AppMotion.curve,
-            child: AnimatedContainer(
-              duration: AppMotion.of(context, AppMotion.fast),
-              width: widget.size,
-              height: widget.size,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: fill),
-              alignment: Alignment.center,
-              child: widget.loading
-                  ? SizedBox(
-                      width: glyphSize * 0.8,
-                      height: glyphSize * 0.8,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation(
-                          enabled ? music.onAccentField : music.textDisabled,
+              // A small, quick compression on press. This is the single most
+              // important piece of feedback in the product — it is what makes
+              // playback feel like it responds to the finger rather than to the
+              // audio engine, which may take a moment longer.
+              scale: _pressed ? 0.92 : 1.0,
+              duration: AppMotion.of(context, AppMotion.instant),
+              curve: AppMotion.curve,
+              child: AnimatedContainer(
+                duration: AppMotion.of(context, AppMotion.fast),
+                width: widget.size,
+                height: widget.size,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: fill),
+                alignment: Alignment.center,
+                child: widget.loading
+                    ? SizedBox(
+                        width: glyphSize * 0.8,
+                        height: glyphSize * 0.8,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          valueColor: AlwaysStoppedAnimation(
+                            enabled ? music.onAccentField : music.textDisabled,
+                          ),
+                        ),
+                      )
+                    : AnimatedSwitcher(
+                        duration: AppMotion.of(context, AppMotion.fast),
+                        child: Icon(
+                          widget.isPlaying
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          // Keyed so the switcher actually cross-fades rather
+                          // than treating the two glyphs as one unchanged icon.
+                          key: ValueKey(widget.isPlaying),
+                          size: glyphSize,
+                          color: enabled
+                              ? music.onAccentField
+                              : music.textDisabled,
                         ),
                       ),
-                    )
-                  : AnimatedSwitcher(
-                      duration: AppMotion.of(context, AppMotion.fast),
-                      child: Icon(
-                        widget.isPlaying
-                            ? Icons.pause_rounded
-                            : Icons.play_arrow_rounded,
-                        // Keyed so the switcher actually cross-fades rather
-                        // than treating the two glyphs as one unchanged icon.
-                        key: ValueKey(widget.isPlaying),
-                        size: glyphSize,
-                        color:
-                            enabled ? music.onAccentField : music.textDisabled,
-                      ),
-                    ),
               ),
             ),
           ),
@@ -235,12 +236,12 @@ class _TransportButtonState extends State<TransportButton> {
     final color = ink != null
         ? _posterColor(ink, enabled)
         : !enabled
-            ? music.textDisabled
-            : widget.active
-                ? music.accent
-                : _hovered
-                    ? music.textPrimary
-                    : music.textSecondary;
+        ? music.textDisabled
+        : widget.active
+        ? music.accent
+        : _hovered
+        ? music.textPrimary
+        : music.textSecondary;
 
     Widget button = MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,

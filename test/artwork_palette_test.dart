@@ -12,10 +12,7 @@ import 'package:music_sync/design/theme/poster_palette.dart';
 Future<String> _solidPng(Directory dir, String name, Color color) async {
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder);
-  canvas.drawRect(
-    const Rect.fromLTWH(0, 0, 64, 64),
-    Paint()..color = color,
-  );
+  canvas.drawRect(const Rect.fromLTWH(0, 0, 64, 64), Paint()..color = color);
   final image = await recorder.endRecording().toImage(64, 64);
   final data = await image.toByteData(format: ui.ImageByteFormat.png);
   image.dispose();
@@ -44,10 +41,7 @@ Future<String> _greyWithPatch(
   );
   // Square of the right area, drawn in the corner.
   final side = 64 * math.sqrt(share);
-  canvas.drawRect(
-    Rect.fromLTWH(0, 0, side, side),
-    Paint()..color = patch,
-  );
+  canvas.drawRect(Rect.fromLTWH(0, 0, side, side), Paint()..color = patch);
   final image = await recorder.endRecording().toImage(64, 64);
   final data = await image.toByteData(format: ui.ImageByteFormat.png);
   image.dispose();
@@ -87,28 +81,33 @@ void main() {
       expect(tint, isNot(ArtworkPalette.seedColor('unrelated album')));
     });
 
-    test('a logo on a greyscale sleeve does not colour the whole interface',
-        () async {
-      // The regression. The monochrome test used to be "is there *any*
-      // chromatic weight at all", which nearly every real cover answers yes to
-      // — one red sticker in the corner and the page, the accent, the mini
-      // player and the sidebar all went red. It is a proportion now: below an
-      // eighth of the tonal weight, the colour is an incident on the sleeve
-      // rather than the sleeve's colour.
-      final path = await _greyWithPatch(
-        temp,
-        'sticker',
-        const Color(0xFFE01B24),
-        share: 0.02,
-      );
+    test(
+      'a logo on a greyscale sleeve does not colour the whole interface',
+      () async {
+        // The regression. The monochrome test used to be "is there *any*
+        // chromatic weight at all", which nearly every real cover answers yes to
+        // — one red sticker in the corner and the page, the accent, the mini
+        // player and the sidebar all went red. It is a proportion now: below an
+        // eighth of the tonal weight, the colour is an incident on the sleeve
+        // rather than the sleeve's colour.
+        final path = await _greyWithPatch(
+          temp,
+          'sticker',
+          const Color(0xFFE01B24),
+          share: 0.02,
+        );
 
-      final tint = await ArtworkPalette.resolve(path);
-      final hsl = HSLColor.fromColor(tint);
+        final tint = await ArtworkPalette.resolve(path);
+        final hsl = HSLColor.fromColor(tint);
 
-      expect(hsl.saturation, lessThan(0.12),
-          reason: 'a 2% sticker must not become the record colour');
-      expect(PosterPalette.fromTint(tint), PosterPalette.neutral);
-    });
+        expect(
+          hsl.saturation,
+          lessThan(0.12),
+          reason: 'a 2% sticker must not become the record colour',
+        );
+        expect(PosterPalette.fromTint(tint), PosterPalette.neutral);
+      },
+    );
 
     test('a sleeve that really is coloured still is', () async {
       // The other half of the same rule: the threshold must not be so blunt
@@ -137,41 +136,49 @@ void main() {
       expect(hsl.lightness, closeTo(0.30, 0.01));
     });
 
-    test('gives a monochrome sleeve a neutral wash, not an invented hue',
-        () async {
-      final path = await _solidPng(temp, 'grey', const Color(0xFF7A7A7A));
+    test(
+      'gives a monochrome sleeve a neutral wash, not an invented hue',
+      () async {
+        final path = await _solidPng(temp, 'grey', const Color(0xFF7A7A7A));
 
-      final hsl = HSLColor.fromColor(await ArtworkPalette.resolve(path));
+        final hsl = HSLColor.fromColor(await ArtworkPalette.resolve(path));
 
-      expect(hsl.saturation, lessThan(0.1));
-    });
+        expect(hsl.saturation, lessThan(0.1));
+      },
+    );
 
-    test('falls back to the generated colour when there is no artwork',
-        () async {
-      expect(
-        await ArtworkPalette.resolve(null, seed: 'nirvana nevermind'),
-        ArtworkPalette.seedColor('nirvana nevermind'),
-      );
-    });
+    test(
+      'falls back to the generated colour when there is no artwork',
+      () async {
+        expect(
+          await ArtworkPalette.resolve(null, seed: 'nirvana nevermind'),
+          ArtworkPalette.seedColor('nirvana nevermind'),
+        );
+      },
+    );
 
-    test('falls back rather than throwing when the file is unreadable',
-        () async {
-      final missing = '${temp.path}/gone.png';
+    test(
+      'falls back rather than throwing when the file is unreadable',
+      () async {
+        final missing = '${temp.path}/gone.png';
 
-      expect(
-        await ArtworkPalette.resolve(missing, seed: 'seed'),
-        ArtworkPalette.seedColor('seed'),
-      );
-    });
+        expect(
+          await ArtworkPalette.resolve(missing, seed: 'seed'),
+          ArtworkPalette.seedColor('seed'),
+        );
+      },
+    );
 
-    test('caches by path so a revisited screen paints on its first frame',
-        () async {
-      final path = await _solidPng(temp, 'cached', const Color(0xFF3355EE));
+    test(
+      'caches by path so a revisited screen paints on its first frame',
+      () async {
+        final path = await _solidPng(temp, 'cached', const Color(0xFF3355EE));
 
-      expect(ArtworkPalette.cached(path), isNull);
-      final resolved = await ArtworkPalette.resolve(path);
-      expect(ArtworkPalette.cached(path), resolved);
-    });
+        expect(ArtworkPalette.cached(path), isNull);
+        final resolved = await ArtworkPalette.resolve(path);
+        expect(ArtworkPalette.cached(path), resolved);
+      },
+    );
 
     test('generated colours are deterministic and distinct per seed', () {
       expect(

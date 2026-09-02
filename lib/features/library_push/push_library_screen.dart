@@ -95,9 +95,10 @@ class _PushLibraryScreenState extends State<PushLibraryScreen> {
   }
 
   SwayveLibraryPushProvider? _provider(BuildContext context) {
-    final providers =
-        context.read<PluginManager>().contextFor(widget.pluginId)
-            ?.registeredLibraryPushProviders;
+    final providers = context
+        .read<PluginManager>()
+        .contextFor(widget.pluginId)
+        ?.registeredLibraryPushProviders;
     if (providers == null || providers.isEmpty) return null;
     return providers.first;
   }
@@ -143,51 +144,54 @@ class _PushLibraryScreenState extends State<PushLibraryScreen> {
     final pluginName = context.watch<PluginManager>().nameFor(widget.pluginId);
 
     return switch (_stage) {
-      _Stage.explain => _Explain(pluginName: pluginName, onContinue: _openSelect),
+      _Stage.explain => _Explain(
+        pluginName: pluginName,
+        onContinue: _openSelect,
+      ),
       _Stage.select => _Select(
-          tracks: context.watch<LibraryStore>().downloadedTracks,
-          selectedIds: _selectedIds,
-          busy: _busy,
-          onToggle: (id) => setState(() {
-            if (!_selectedIds.remove(id)) _selectedIds.add(id);
-          }),
-          onSelectAll: (tracks) => setState(() {
-            _selectedIds
-              ..clear()
-              ..addAll(tracks.map((t) => t.id));
-          }),
-          onClear: () => setState(_selectedIds.clear),
-          onContinue: _openConfigure,
-        ),
+        tracks: context.watch<LibraryStore>().downloadedTracks,
+        selectedIds: _selectedIds,
+        busy: _busy,
+        onToggle: (id) => setState(() {
+          if (!_selectedIds.remove(id)) _selectedIds.add(id);
+        }),
+        onSelectAll: (tracks) => setState(() {
+          _selectedIds
+            ..clear()
+            ..addAll(tracks.map((t) => t.id));
+        }),
+        onClear: () => setState(_selectedIds.clear),
+        onContinue: _openConfigure,
+      ),
       _Stage.configure => _Configure(
-          pluginName: pluginName,
-          plan: _plan!,
-          dedupCheckFailed: _dedupCheckFailed,
-          uploadKnownDuplicatesAnyway: _uploadKnownDuplicatesAnyway,
-          onToggleUploadAnyway: (value) =>
-              setState(() => _uploadKnownDuplicatesAnyway = value),
-          busy: _busy,
-          onBack: () => setState(() => _stage = _Stage.select),
-          onStart: _startPush,
-        ),
+        pluginName: pluginName,
+        plan: _plan!,
+        dedupCheckFailed: _dedupCheckFailed,
+        uploadKnownDuplicatesAnyway: _uploadKnownDuplicatesAnyway,
+        onToggleUploadAnyway: (value) =>
+            setState(() => _uploadKnownDuplicatesAnyway = value),
+        busy: _busy,
+        onBack: () => setState(() => _stage = _Stage.select),
+        onStart: _startPush,
+      ),
       _Stage.working => _Working(
-          progress: _service.progress,
-          onStop: () => setState(() {
-            _stopRequested = true;
-            _service.cancel();
-          }),
-          stopping: _stopRequested,
-        ),
+        progress: _service.progress,
+        onStop: () => setState(() {
+          _stopRequested = true;
+          _service.cancel();
+        }),
+        stopping: _stopRequested,
+      ),
       _Stage.done => _Done(
-          result: _result!,
-          onFinish: () => Navigator.of(context).maybePop(),
-          onMore: () => setState(() {
-            _selectedIds.clear();
-            _plan = null;
-            _result = null;
-            _stage = _Stage.select;
-          }),
-        ),
+        result: _result!,
+        onFinish: () => Navigator.of(context).maybePop(),
+        onMore: () => setState(() {
+          _selectedIds.clear();
+          _plan = null;
+          _result = null;
+          _stage = _Stage.select;
+        }),
+      ),
     };
   }
 
@@ -251,9 +255,7 @@ class _PushLibraryScreenState extends State<PushLibraryScreen> {
       for (final track in context.read<LibraryStore>().downloadedTracks)
         track.id: track,
     };
-    return [
-      for (final id in _selectedIds) ?byId[id],
-    ];
+    return [for (final id in _selectedIds) ?byId[id]];
   }
 }
 
@@ -340,7 +342,8 @@ class _Select extends StatelessWidget {
     if (tracks.isEmpty) {
       return const EmptyState(
         headline: 'NOTHING\nTO SEND.',
-        message: 'Songs downloaded to this device show up here. Download a '
+        message:
+            'Songs downloaded to this device show up here. Download a '
             'few, then come back.',
       );
     }
@@ -351,8 +354,10 @@ class _Select extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: Text('CHOOSE\nSONGS.',
-                  style: AppType.heroFor(MediaQuery.sizeOf(context).width)),
+              child: Text(
+                'CHOOSE\nSONGS.',
+                style: AppType.heroFor(MediaQuery.sizeOf(context).width),
+              ),
             ),
             SettingsAction(
               label: allSelected ? 'Clear' : 'Select all',
@@ -441,9 +446,11 @@ class _Configure extends StatelessWidget {
             children: [
               const UtilityLabel('Ready to send'),
               const SizedBox(height: AppSpace.xs),
-              Text('${pluralize(plan.tracks.length, 'SONG')}\nCHOSEN.'
-                      .toUpperCase(),
-                  style: AppType.heroFor(width)),
+              Text(
+                '${pluralize(plan.tracks.length, 'SONG')}\nCHOSEN.'
+                    .toUpperCase(),
+                style: AppType.heroFor(width),
+              ),
               const SizedBox(height: AppSpace.md),
               Text(
                 '${pluralize(willSend, 'song')} · ${formatBytes(plan.totalBytes)}',
@@ -464,8 +471,9 @@ class _Configure extends StatelessWidget {
                       child: Text(
                         '${pluralize(alreadyPresent, 'song')} already on '
                         '$pluginName.',
-                        style: AppType.metadata
-                            .copyWith(color: music.textSecondary),
+                        style: AppType.metadata.copyWith(
+                          color: music.textSecondary,
+                        ),
                       ),
                     ),
                     AdaptiveSwitch(
@@ -552,8 +560,9 @@ class _Working extends StatelessWidget {
                   if (total > 0)
                     Text(
                       '$done of $total',
-                      style: AppType.metadata
-                          .copyWith(color: music.textSecondary),
+                      style: AppType.metadata.copyWith(
+                        color: music.textSecondary,
+                      ),
                     ),
                 ],
               ),
@@ -599,7 +608,11 @@ class _Working extends StatelessWidget {
 
 /// The account of what happened, and the way out.
 class _Done extends StatelessWidget {
-  const _Done({required this.result, required this.onFinish, required this.onMore});
+  const _Done({
+    required this.result,
+    required this.onFinish,
+    required this.onMore,
+  });
 
   final LibraryPushResult result;
   final VoidCallback onFinish;

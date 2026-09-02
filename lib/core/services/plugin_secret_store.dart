@@ -55,8 +55,9 @@ import 'app_paths.dart';
 class PluginSecretStore {
   const PluginSecretStore();
 
-  static const MethodChannel _channel =
-      MethodChannel('dev.seanmusic.music_sync/secrets');
+  static const MethodChannel _channel = MethodChannel(
+    'dev.seanmusic.music_sync/secrets',
+  );
 
   /// The filename fallback secrets are kept under, inside the plugin's own
   /// directory (`AppPaths.pluginDir(pluginId)`). Deliberately not

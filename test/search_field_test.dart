@@ -18,12 +18,14 @@ import 'package:music_sync/design/design.dart';
 /// paints nothing, and the control behaves.
 void main() {
   Widget host(Widget child) => MediaQuery(
-        data: const MediaQueryData(size: Size(390, 844)),
-        child: MaterialApp(
-          theme: AppTheme.dark(),
-          home: Scaffold(body: Padding(padding: const EdgeInsets.all(16), child: child)),
-        ),
-      );
+    data: const MediaQueryData(size: Size(390, 844)),
+    child: MaterialApp(
+      theme: AppTheme.dark(),
+      home: Scaffold(
+        body: Padding(padding: const EdgeInsets.all(16), child: child),
+      ),
+    ),
+  );
 
   late TextEditingController controller;
   late List<String> changes;
@@ -36,16 +38,19 @@ void main() {
   tearDown(() => controller.dispose());
 
   Widget field() => AppSearchField(
-        controller: controller,
-        hint: 'Search your music',
-        onChanged: changes.add,
-      );
+    controller: controller,
+    hint: 'Search your music',
+    onChanged: changes.add,
+  );
 
-  testWidgets('the field inside the control draws no border and no fill',
-      (tester) async {
+  testWidgets('the field inside the control draws no border and no fill', (
+    tester,
+  ) async {
     await tester.pumpWidget(host(field()));
 
-    final decoration = tester.widget<TextField>(find.byType(TextField)).decoration!;
+    final decoration = tester
+        .widget<TextField>(find.byType(TextField))
+        .decoration!;
     expect(decoration.filled, isFalse);
     for (final border in [
       decoration.border,
@@ -59,25 +64,33 @@ void main() {
     }
   });
 
-  testWidgets('the plain text field is borderless inside its own well too',
-      (tester) async {
+  testWidgets('the plain text field is borderless inside its own well too', (
+    tester,
+  ) async {
     await tester.pumpWidget(host(AppTextField(controller: controller)));
 
-    final decoration = tester.widget<TextField>(find.byType(TextField)).decoration!;
+    final decoration = tester
+        .widget<TextField>(find.byType(TextField))
+        .decoration!;
     expect(decoration.filled, isFalse);
     expect(decoration.enabledBorder, InputBorder.none);
     expect(decoration.focusedBorder, InputBorder.none);
   });
 
-  testWidgets('nothing to clear until there is something to clear',
-      (tester) async {
+  testWidgets('nothing to clear until there is something to clear', (
+    tester,
+  ) async {
     await tester.pumpWidget(host(field()));
 
     // The trailing control is absent rather than invisible: an empty field
     // with a dimmed × in it invites a tap that does nothing.
     expect(find.byType(IconButton), findsNothing);
-    expect(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Clear search'),
-        findsNothing);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.label == 'Clear search',
+      ),
+      findsNothing,
+    );
 
     await tester.enterText(find.byType(TextField), 'lost frog');
     await tester.pump();
@@ -86,7 +99,9 @@ void main() {
     expect(_clearFinder(), findsOneWidget);
   });
 
-  testWidgets('clearing empties the field and tells the screen', (tester) async {
+  testWidgets('clearing empties the field and tells the screen', (
+    tester,
+  ) async {
     await tester.pumpWidget(host(field()));
     await tester.enterText(find.byType(TextField), 'lost frog');
     await tester.pump();
@@ -101,23 +116,31 @@ void main() {
     expect(_clearFinder(), findsNothing);
   });
 
-  testWidgets('the caller\'s focus node is the one the field uses',
-      (tester) async {
+  testWidgets('the caller\'s focus node is the one the field uses', (
+    tester,
+  ) async {
     // The desktop shell's search button focuses this field from outside it.
     // A control that minted its own node would swallow that.
     final node = FocusNode();
     addTearDown(node.dispose);
 
-    await tester.pumpWidget(host(AppSearchField(
-      controller: controller,
-      focusNode: node,
-      onChanged: changes.add,
-    )));
+    await tester.pumpWidget(
+      host(
+        AppSearchField(
+          controller: controller,
+          focusNode: node,
+          onChanged: changes.add,
+        ),
+      ),
+    );
 
     node.requestFocus();
     await tester.pump();
 
-    expect(tester.widget<TextField>(find.byType(TextField)).focusNode, same(node));
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).focusNode,
+      same(node),
+    );
     expect(node.hasFocus, isTrue);
   });
 }
@@ -128,6 +151,7 @@ Finder _clearFinder() {
   final material = find.byTooltip('Clear search');
   if (material.evaluate().isNotEmpty) return material;
   return find.byWidgetPredicate(
-    (widget) => widget is Semantics && widget.properties.label == 'Clear search',
+    (widget) =>
+        widget is Semantics && widget.properties.label == 'Clear search',
   );
 }

@@ -153,7 +153,10 @@ class DiscoveryClient {
     }
 
     sendProbes();
-    repeater = Timer.periodic(const Duration(milliseconds: 700), (_) => sendProbes());
+    repeater = Timer.periodic(
+      const Duration(milliseconds: 700),
+      (_) => sendProbes(),
+    );
 
     Timer(timeout, () {
       repeater?.cancel();

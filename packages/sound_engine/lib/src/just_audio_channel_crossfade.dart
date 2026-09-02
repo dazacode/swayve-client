@@ -76,14 +76,13 @@ class JustAudioChannelCrossfade extends JustAudioPlatform {
   }) async {
     final id = _id;
     if (id == null) return;
-    await MethodChannel('com.ryanheise.just_audio.methods.$id').invokeMethod(
-      'crossfadeTo',
-      {
-        'index': queueIndex,
-        'durationMs': fadeDuration.inMilliseconds,
-        'position': position.inMicroseconds,
-        'fadeElapsedMs': fadeElapsed.inMilliseconds,
-      },
-    );
+    await MethodChannel(
+      'com.ryanheise.just_audio.methods.$id',
+    ).invokeMethod('crossfadeTo', {
+      'index': queueIndex,
+      'durationMs': fadeDuration.inMilliseconds,
+      'position': position.inMicroseconds,
+      'fadeElapsedMs': fadeElapsed.inMilliseconds,
+    });
   }
 }

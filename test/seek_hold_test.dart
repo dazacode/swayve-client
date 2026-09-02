@@ -78,8 +78,11 @@ void main() {
       expect(hold.resolve(13000), 180000);
 
       hold.hold(20000);
-      expect(hold.resolve(13000), 20000,
-          reason: 'somebody dragged again before the first one landed');
+      expect(
+        hold.resolve(13000),
+        20000,
+        reason: 'somebody dragged again before the first one landed',
+      );
     });
 
     test('seeking backwards holds just the same', () {

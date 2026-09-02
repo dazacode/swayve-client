@@ -23,15 +23,15 @@ class MetadataQuery {
   });
 
   factory MetadataQuery.fromTrack(Track track) => MetadataQuery(
-        title: track.title,
-        artists: [track.artist],
-        album: track.album,
-        year: track.year,
-        duration: track.duration,
-        trackNumber: track.trackNumber,
-        discNumber: track.discNumber,
-        sourceUrl: track.sourceUrl == null ? null : Uri.tryParse(track.sourceUrl!),
-      );
+    title: track.title,
+    artists: [track.artist],
+    album: track.album,
+    year: track.year,
+    duration: track.duration,
+    trackNumber: track.trackNumber,
+    discNumber: track.discNumber,
+    sourceUrl: track.sourceUrl == null ? null : Uri.tryParse(track.sourceUrl!),
+  );
 
   final String? title;
   final List<String> artists;

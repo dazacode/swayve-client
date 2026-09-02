@@ -80,7 +80,11 @@ enum LiveActivitySupport {
 /// evidence: "installed as one thing, its extension as another" is a sentence
 /// nobody can act on until they can see both names.
 class LiveActivityReport {
-  const LiveActivityReport(this.support, {this.appId = '', this.extensionId = ''});
+  const LiveActivityReport(
+    this.support, {
+    this.appId = '',
+    this.extensionId = '',
+  });
 
   final LiveActivitySupport support;
   final String appId;
@@ -88,8 +92,9 @@ class LiveActivityReport {
 }
 
 class SyncActivity {
-  static const MethodChannel _channel =
-      MethodChannel('dev.seanmusic.music_sync/sync_activity');
+  static const MethodChannel _channel = MethodChannel(
+    'dev.seanmusic.music_sync/sync_activity',
+  );
 
   /// How often the in-flight file's progress is allowed to move the bar.
   ///
@@ -134,8 +139,10 @@ class SyncActivity {
   void showProgress(SyncStatus status) {
     if (!_possible || status.total <= 0) return;
 
-    final song = '${status.currentTitle ?? ''}\u0000${status.currentArtist ?? ''}';
-    final worthIt = !_live ||
+    final song =
+        '${status.currentTitle ?? ''}\u0000${status.currentArtist ?? ''}';
+    final worthIt =
+        !_live ||
         song != _lastSong ||
         status.completed != _lastCompleted ||
         _lastSent == null ||
@@ -282,7 +289,8 @@ class SyncActivity {
       // prefix. Nothing else connects the two, so when that stops being true
       // the extension is inert — installed, signed, and never asked to draw
       // anything.
-      final nested = appId.isNotEmpty &&
+      final nested =
+          appId.isNotEmpty &&
           extensionId.isNotEmpty &&
           extensionId.startsWith('$appId.');
       if (extensionId.isNotEmpty && !nested) {
@@ -324,8 +332,7 @@ class SyncActivity {
     if (!Platform.isAndroid) return false;
 
     try {
-      return await _channel
-              .invokeMethod<bool>('openNotificationSettings') ??
+      return await _channel.invokeMethod<bool>('openNotificationSettings') ??
           false;
     } on MissingPluginException {
       return false;

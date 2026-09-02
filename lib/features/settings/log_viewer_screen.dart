@@ -64,11 +64,11 @@ class LogViewerScreen extends StatefulWidget {
 
   /// The error log — this session's events, filterable by level.
   const LogViewerScreen.errors({Key? key, bool embedded = false})
-      : this(key: key, source: LogViewerSource.errorLog, embedded: embedded);
+    : this(key: key, source: LogViewerSource.errorLog, embedded: embedded);
 
   /// The crash log — what earlier sessions left behind.
   const LogViewerScreen.crashes({Key? key, bool embedded = false})
-      : this(key: key, source: LogViewerSource.crashLog, embedded: embedded);
+    : this(key: key, source: LogViewerSource.crashLog, embedded: embedded);
 
   final LogViewerSource source;
 
@@ -112,11 +112,7 @@ class _LogViewerScreenState extends State<LogViewerScreen> {
       if (!mounted) return;
       // Deliberately not the exception's own text on screen — the screen says
       // what happened in words and the exception goes where exceptions go.
-      Log.warn(
-        LogSubsystem.ui,
-        'Crash log could not be read',
-        error: error,
-      );
+      Log.warn(LogSubsystem.ui, 'Crash log could not be read', error: error);
       setState(() {
         _crashLines = const <String>[];
         _crashFailure = "The crash log couldn't be opened.";
@@ -216,7 +212,7 @@ class _LogViewerScreenState extends State<LogViewerScreen> {
             message: _filter == _LogFilter.all
                 ? 'The app has not logged anything this session.'
                 : 'Nothing at this level has happened since the app was '
-                    'opened.',
+                      'opened.',
           ),
         ),
       ];
@@ -254,8 +250,11 @@ class _LogViewerScreenState extends State<LogViewerScreen> {
         SliverFillRemaining(
           hasScrollBody: false,
           child: EmptyState(
-            headline: _crashFailure == null ? 'NO CRASHES' : 'COULD NOT READ IT',
-            message: _crashFailure ??
+            headline: _crashFailure == null
+                ? 'NO CRASHES'
+                : 'COULD NOT READ IT',
+            message:
+                _crashFailure ??
                 'Nothing has crashed on this device since the app was '
                     'installed.',
           ),

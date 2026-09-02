@@ -159,7 +159,11 @@ class ChromeRouteObserver extends NavigatorObserver {
   /// geometry report is: `Log.debug` is a silent no-op unless verbose logging
   /// is on, and the report somebody sends after seeing a bug is exactly the
   /// one that will not have had it on.
-  static void _log(String action, Route<dynamic> route, ChromePresentationKind? kind) {
+  static void _log(
+    String action,
+    Route<dynamic> route,
+    ChromePresentationKind? kind,
+  ) {
     Log.info(
       LogSubsystem.ui,
       'Route $action',

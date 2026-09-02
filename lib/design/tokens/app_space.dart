@@ -60,14 +60,16 @@ abstract final class AppRadii {
   static const pill = 999.0;
 
   static const BorderRadius allSmall = BorderRadius.all(Radius.circular(small));
-  static const BorderRadius allMedium =
-      BorderRadius.all(Radius.circular(medium));
+  static const BorderRadius allMedium = BorderRadius.all(
+    Radius.circular(medium),
+  );
   static const BorderRadius allLarge = BorderRadius.all(Radius.circular(large));
   static const BorderRadius allPill = BorderRadius.all(Radius.circular(pill));
 
   /// A sheet rising from the bottom edge.
-  static const BorderRadius topLarge =
-      BorderRadius.vertical(top: Radius.circular(large));
+  static const BorderRadius topLarge = BorderRadius.vertical(
+    top: Radius.circular(large),
+  );
 
   const AppRadii._();
 }
@@ -103,12 +105,12 @@ enum ArtworkShape {
   /// treatment at both sizes. A fixed radius does not — 6pt on a 48pt tile is a
   /// visibly rounded square, and the grid stops looking like a shelf of records.
   BorderRadius radius(double size) => switch (this) {
-        ArtworkShape.album =>
-          BorderRadius.circular((size * 0.02).clamp(1.0, 6.0)),
-        ArtworkShape.artist => BorderRadius.circular(size / 2),
-        ArtworkShape.collection =>
-          BorderRadius.circular((size * 0.06).clamp(4.0, AppRadii.large)),
-      };
+    ArtworkShape.album => BorderRadius.circular((size * 0.02).clamp(1.0, 6.0)),
+    ArtworkShape.artist => BorderRadius.circular(size / 2),
+    ArtworkShape.collection => BorderRadius.circular(
+      (size * 0.06).clamp(4.0, AppRadii.large),
+    ),
+  };
 }
 
 /// Fixed sizes for recurring chrome, so independent layouts agree with one

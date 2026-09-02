@@ -97,10 +97,8 @@ Future<void> _showSearchFilterSheet(
       // painted on is settled when the route is created, and a sheet is
       // short-lived enough that missing a theme change made while it is open is
       // not worth restructuring this to catch.
-      builder: (sheetContext) => _CupertinoShell(
-        ground: context.music.surface,
-        child: body,
-      ),
+      builder: (sheetContext) =>
+          _CupertinoShell(ground: context.music.surface, child: body),
     );
   }
 
@@ -340,7 +338,8 @@ class _FilterSheetState extends State<_FilterSheet> {
   /// that with every source would be the app overruling the only unambiguous
   /// instruction on this sheet.
   void _select(Set<String> next) {
-    final everything = widget.sources.isNotEmpty &&
+    final everything =
+        widget.sources.isNotEmpty &&
         widget.sources.every((source) => next.contains(source.id));
     _apply(
       everything
@@ -603,12 +602,12 @@ class _CardRule extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Divider(
-        height: 1,
-        thickness: 1,
-        indent: AppSpace.md,
-        endIndent: AppSpace.md,
-        color: context.music.divider,
-      );
+    height: 1,
+    thickness: 1,
+    indent: AppSpace.md,
+    endIndent: AppSpace.md,
+    color: context.music.divider,
+  );
 }
 
 /// One source, ticked or not.
@@ -639,8 +638,8 @@ class _SourceRow extends StatelessWidget {
     final note = !source.canSearch
         ? 'Cannot be searched'
         : source.availability.canAnswer
-            ? null
-            : source.availability.label;
+        ? null
+        : source.availability.label;
     final live = source.canSearch;
 
     return Semantics(
@@ -669,11 +668,7 @@ class _SourceRow extends StatelessWidget {
               SizedBox(
                 width: AppSpace.lg,
                 child: selected && live
-                    ? Icon(
-                        Icons.check_rounded,
-                        size: 18,
-                        color: music.accent,
-                      )
+                    ? Icon(Icons.check_rounded, size: 18, color: music.accent)
                     : null,
               ),
               Expanded(

@@ -83,7 +83,9 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
       final count = await CrashReporter.count();
       final text = count == 0 ? '' : await CrashReporter.read();
       if (!mounted) return;
-      setState(() => _crashes = CrashFacts.fromCrashLog(count: count, text: text));
+      setState(
+        () => _crashes = CrashFacts.fromCrashLog(count: count, text: text),
+      );
     } on Object catch (error) {
       Log.warn(LogSubsystem.ui, 'Crash log could not be counted', error: error);
       if (!mounted) return;
@@ -177,7 +179,9 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
         SettingsRow(label: 'Mode', value: app.isRelease ? 'Release' : 'Debug'),
         SettingsRow(
           label: 'Session',
-          value: session == null ? 'Not available' : formatDurationLong(session),
+          value: session == null
+              ? 'Not available'
+              : formatDurationLong(session),
           subtitle: 'Measured from the first line in the log.',
         ),
       ],
@@ -198,7 +202,11 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
       title: 'Device',
       rows: [
         SettingsRow(label: 'Platform', value: device.platform),
-        SettingsRow(label: 'Operating system', value: device.osVersion, mono: true),
+        SettingsRow(
+          label: 'Operating system',
+          value: device.osVersion,
+          mono: true,
+        ),
         SettingsRow(
           label: 'Role',
           value: device.role.isDesktop ? 'Library' : 'Player',
@@ -219,9 +227,21 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
     return SettingsSection(
       title: 'Library',
       rows: [
-        SettingsRow(label: 'Tracks', value: '${library.trackCount}', mono: true),
-        SettingsRow(label: 'Albums', value: '${library.albumCount}', mono: true),
-        SettingsRow(label: 'Artists', value: '${library.artistCount}', mono: true),
+        SettingsRow(
+          label: 'Tracks',
+          value: '${library.trackCount}',
+          mono: true,
+        ),
+        SettingsRow(
+          label: 'Albums',
+          value: '${library.albumCount}',
+          mono: true,
+        ),
+        SettingsRow(
+          label: 'Artists',
+          value: '${library.artistCount}',
+          mono: true,
+        ),
         SettingsRow(
           label: 'On this device',
           value: '${library.downloadedCount}',
@@ -302,12 +322,12 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
   }
 
   String _describeKind(SourceKind kind) => switch (kind) {
-        SourceKind.musicFolder => 'Music folder',
-        SourceKind.server => 'Server',
-        SourceKind.computer => 'Computer',
-        SourceKind.pairedPhone => 'Phone',
-        SourceKind.plugin => 'Plugin',
-      };
+    SourceKind.musicFolder => 'Music folder',
+    SourceKind.server => 'Server',
+    SourceKind.computer => 'Computer',
+    SourceKind.pairedPhone => 'Phone',
+    SourceKind.plugin => 'Plugin',
+  };
 
   // ------------------------------------------------------------- playback
 
@@ -362,11 +382,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
     return SettingsSection(
       title: 'Errors',
       rows: [
-        SettingsRow(
-          label: 'Warnings',
-          value: '${errors.warnings}',
-          mono: true,
-        ),
+        SettingsRow(label: 'Warnings', value: '${errors.warnings}', mono: true),
         SettingsRow(
           label: 'Errors',
           value: '${errors.errors}',
@@ -426,7 +442,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
           SettingsNote(
             crashes.available
                 ? 'A crash report is written when the app stops unexpectedly. '
-                    'It stays on this device until it is exported.'
+                      'It stays on this device until it is exported.'
                 : "The crash log couldn't be read on this device.",
           ),
           const SizedBox(height: AppSpace.md),
@@ -468,7 +484,8 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
       rows: [
         SettingsSwitchRow(
           title: 'Verbose logging',
-          subtitle: 'Records the small, frequent events as well as the '
+          subtitle:
+              'Records the small, frequent events as well as the '
               'notable ones. Useful while reproducing a problem; best left '
               'off otherwise, because the extra detail pushes older events '
               'out of the log sooner.',
@@ -521,7 +538,8 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
     // "Save to a file" button on a phone would write to a place nobody can
     // reach and report success. The clipboard works everywhere, needs no new
     // dependency and no permission, and is what a tester will use anyway.
-    final canSaveFile = Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+    final canSaveFile =
+        Platform.isWindows || Platform.isMacOS || Platform.isLinux;
 
     return SettingsSection(
       title: 'Export',
@@ -601,8 +619,11 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
         _exportOutcome = 'Saved to ${file.path}';
       });
     } on Object catch (error) {
-      Log.warn(LogSubsystem.ui, 'Diagnostic report could not be saved',
-          error: error);
+      Log.warn(
+        LogSubsystem.ui,
+        'Diagnostic report could not be saved',
+        error: error,
+      );
       if (!mounted) return;
       setState(() {
         _exporting = false;

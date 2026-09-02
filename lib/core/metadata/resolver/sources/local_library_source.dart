@@ -32,9 +32,10 @@ class LocalLibrarySource implements MetadataResolverSource {
 
   @override
   Future<List<MetadataCandidate>> search(MetadataQuery query) async {
-    final text = [query.primaryArtist, query.title ?? '']
-        .where((s) => s.trim().isNotEmpty)
-        .join(' ');
+    final text = [
+      query.primaryArtist,
+      query.title ?? '',
+    ].where((s) => s.trim().isNotEmpty).join(' ');
     if (text.trim().isEmpty) return const [];
 
     final searchQuery = SearchQuery(text);
@@ -52,13 +53,13 @@ class LocalLibrarySource implements MetadataResolverSource {
   }
 
   MetadataCandidate _candidateFrom(Track track) => MetadataCandidate(
-        sourceId: sourceId,
-        providerItemId: track.id,
-        title: track.title,
-        artists: [track.artist],
-        album: track.album.trim().isEmpty ? null : track.album,
-        year: track.year,
-        duration: track.duration,
-        artwork: track.artworkPath == null ? null : Uri.file(track.artworkPath!),
-      );
+    sourceId: sourceId,
+    providerItemId: track.id,
+    title: track.title,
+    artists: [track.artist],
+    album: track.album.trim().isEmpty ? null : track.album,
+    year: track.year,
+    duration: track.duration,
+    artwork: track.artworkPath == null ? null : Uri.file(track.artworkPath!),
+  );
 }

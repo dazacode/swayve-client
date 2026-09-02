@@ -50,11 +50,7 @@ void main() {
     );
     db = AppDatabase.openInMemory();
     library = LibraryStore(db)..reload();
-    service = PhoneImportService(
-      database: db,
-      library: library,
-      paths: paths,
-    );
+    service = PhoneImportService(database: db, library: library, paths: paths);
   });
 
   tearDown(() {
@@ -154,9 +150,9 @@ void main() {
     expect(artwork.lengthSync(), greaterThan(0));
     expect(
       artwork.path,
-      paths.artworkFile(cacheKeyFor(
-        Track.albumKeyFor(imported.albumArtist, imported.album),
-      )),
+      paths.artworkFile(
+        cacheKeyFor(Track.albumKeyFor(imported.albumArtist, imported.album)),
+      ),
     );
   });
 
@@ -195,10 +191,7 @@ void main() {
       expect(db.allTracks(), hasLength(1));
       expect(library.trackCount, 1);
       // And the audio was not written a second time under a second id.
-      expect(
-        paths.audioDir.listSync().whereType<File>(),
-        hasLength(1),
-      );
+      expect(paths.audioDir.listSync().whereType<File>(), hasLength(1));
     });
 
     test('the same file chosen twice in one selection arrives once', () async {
@@ -224,44 +217,48 @@ void main() {
       expect(db.allTracks(), hasLength(2));
     });
 
-    test('a song the computer described gets filled in rather than duplicated',
-        () async {
-      final file = seedTagged('song.mp3', title: 'From The File');
-      final hash = await hashFile(file);
+    test(
+      'a song the computer described gets filled in rather than duplicated',
+      () async {
+        final file = seedTagged('song.mp3', title: 'From The File');
+        final hash = await hashFile(file);
 
-      // What a paired computer's library looks like on this phone before the
-      // audio has ever been fetched.
-      db.upsertTrack(Track(
-        id: 'from-the-computer',
-        hash: hash,
-        title: 'From The Computer',
-        artist: 'Properly Tagged',
-        albumArtist: 'Properly Tagged',
-        album: 'A Record',
-        duration: const Duration(minutes: 3),
-        format: 'mp3',
-        fileSize: file.lengthSync(),
-        dateAdded: DateTime.fromMillisecondsSinceEpoch(1000),
-        lastModified: DateTime.fromMillisecondsSinceEpoch(1000),
-        originDeviceId: 'a-laptop',
-      ));
-      library.reload();
+        // What a paired computer's library looks like on this phone before the
+        // audio has ever been fetched.
+        db.upsertTrack(
+          Track(
+            id: 'from-the-computer',
+            hash: hash,
+            title: 'From The Computer',
+            artist: 'Properly Tagged',
+            albumArtist: 'Properly Tagged',
+            album: 'A Record',
+            duration: const Duration(minutes: 3),
+            format: 'mp3',
+            fileSize: file.lengthSync(),
+            dateAdded: DateTime.fromMillisecondsSinceEpoch(1000),
+            lastModified: DateTime.fromMillisecondsSinceEpoch(1000),
+            originDeviceId: 'a-laptop',
+          ),
+        );
+        library.reload();
 
-      final result = await service.importFiles([file.path]);
+        final result = await service.importFiles([file.path]);
 
-      expect(result.added, 1);
-      expect(db.allTracks(), hasLength(1));
+        expect(result.added, 1);
+        expect(db.allTracks(), hasLength(1));
 
-      final row = db.allTracks().single;
-      expect(row.id, 'from-the-computer');
-      // The computer's tags are better than a filename, so they stand.
-      expect(row.title, 'From The Computer');
-      expect(row.originDeviceId, 'a-laptop');
-      // And the phone now holds the audio.
-      expect(row.syncState, SyncState.downloaded);
-      expect(row.isPlayableOffline, isTrue);
-      expect(File(row.localPath!).existsSync(), isTrue);
-    });
+        final row = db.allTracks().single;
+        expect(row.id, 'from-the-computer');
+        // The computer's tags are better than a filename, so they stand.
+        expect(row.title, 'From The Computer');
+        expect(row.originDeviceId, 'a-laptop');
+        // And the phone now holds the audio.
+        expect(row.syncState, SyncState.downloaded);
+        expect(row.isPlayableOffline, isTrue);
+        expect(File(row.localPath!).existsSync(), isTrue);
+      },
+    );
   });
 
   test('one bad file does not cost the rest of the batch', () async {
@@ -312,12 +309,27 @@ void main() {
   });
 
   test('the finished figures describe the library, not just the run', () async {
-    final one = seedTagged('one.mp3',
-        title: 'One', artist: 'A', albumArtist: 'A', album: 'First');
-    final two = seedTagged('two.mp3',
-        title: 'Two', artist: 'A', albumArtist: 'A', album: 'First');
-    final three = seedTagged('three.mp3',
-        title: 'Three', artist: 'B', albumArtist: 'B', album: 'Second');
+    final one = seedTagged(
+      'one.mp3',
+      title: 'One',
+      artist: 'A',
+      albumArtist: 'A',
+      album: 'First',
+    );
+    final two = seedTagged(
+      'two.mp3',
+      title: 'Two',
+      artist: 'A',
+      albumArtist: 'A',
+      album: 'First',
+    );
+    final three = seedTagged(
+      'three.mp3',
+      title: 'Three',
+      artist: 'B',
+      albumArtist: 'B',
+      album: 'Second',
+    );
 
     await service.importFiles([one.path, two.path]);
     final second = await service.importFiles([three.path]);
@@ -349,10 +361,7 @@ void main() {
             Provider<AppDatabase>.value(value: db),
             ChangeNotifierProvider<LibraryStore>.value(value: library),
           ],
-          child: MaterialApp(
-            theme: theme,
-            home: const ImportMusicScreen(),
-          ),
+          child: MaterialApp(theme: theme, home: const ImportMusicScreen()),
         ),
       );
       await tester.pumpAndSettle();
@@ -368,21 +377,20 @@ void main() {
       ('dark', AppTheme.dark()),
       ('light', AppTheme.light()),
     ]) {
-      testWidgets('explains itself before opening a picker on the $name ground',
-          (tester) async {
-        await pumpScreen(tester, theme);
+      testWidgets(
+        'explains itself before opening a picker on the $name ground',
+        (tester) async {
+          await pumpScreen(tester, theme);
 
-        expect(find.text("WHERE'S\nYOUR MUSIC?"), findsOneWidget);
-        expect(find.text('Choose files'), findsOneWidget);
-        // The two promises that make this answerable: nothing is uploaded, and
-        // nothing is being asked for beyond the files themselves.
-        expect(
-          find.textContaining('leaves the phone'),
-          findsOneWidget,
-        );
-        expect(find.text('NO PERMISSION NEEDED'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      });
+          expect(find.text("WHERE'S\nYOUR MUSIC?"), findsOneWidget);
+          expect(find.text('Choose files'), findsOneWidget);
+          // The two promises that make this answerable: nothing is uploaded, and
+          // nothing is being asked for beyond the files themselves.
+          expect(find.textContaining('leaves the phone'), findsOneWidget);
+          expect(find.text('NO PERMISSION NEEDED'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+      );
     }
   });
 
@@ -408,15 +416,17 @@ void main() {
       ]),
     );
 
-    final copying =
-        seen.where((p) => p.phase == PhoneImportPhase.copying).toList();
+    final copying = seen
+        .where((p) => p.phase == PhoneImportPhase.copying)
+        .toList();
     expect(copying.every((p) => p.total == 3), isTrue);
     expect(copying.last.done, 3);
     expect(copying.last.fraction, 1.0);
 
     // One album, so one cover to look for — not three.
-    final artwork =
-        seen.where((p) => p.phase == PhoneImportPhase.artwork).toList();
+    final artwork = seen
+        .where((p) => p.phase == PhoneImportPhase.artwork)
+        .toList();
     expect(artwork.last.total, 1);
 
     for (final progress in seen) {
@@ -431,14 +441,14 @@ void main() {
 /// The size is sync-safe — seven bits per byte — which is the one part of the
 /// header a hand-written tag usually gets wrong.
 List<int> _id3Header(int size) => <int>[
-      0x49, 0x44, 0x33, // "ID3"
-      0x03, 0x00, // v2.3.0
-      0x00, // no flags
-      (size >> 21) & 0x7f,
-      (size >> 14) & 0x7f,
-      (size >> 7) & 0x7f,
-      size & 0x7f,
-    ];
+  0x49, 0x44, 0x33, // "ID3"
+  0x03, 0x00, // v2.3.0
+  0x00, // no flags
+  (size >> 21) & 0x7f,
+  (size >> 14) & 0x7f,
+  (size >> 7) & 0x7f,
+  size & 0x7f,
+];
 
 /// A text frame: header, then an encoding byte and Latin-1 text.
 ///
@@ -462,14 +472,15 @@ List<int> _pictureFrame(Uint8List image) {
   return <int>[
     ...'APIC'.codeUnits,
     ..._beUint32(payload.length),
-    0, 0,
+    0,
+    0,
     ...payload,
   ];
 }
 
 List<int> _beUint32(int value) => <int>[
-      (value >> 24) & 0xff,
-      (value >> 16) & 0xff,
-      (value >> 8) & 0xff,
-      value & 0xff,
-    ];
+  (value >> 24) & 0xff,
+  (value >> 16) & 0xff,
+  (value >> 8) & 0xff,
+  value & 0xff,
+];

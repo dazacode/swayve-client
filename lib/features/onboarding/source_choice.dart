@@ -83,14 +83,16 @@ class SourceChoice extends StatelessWidget {
     return IntroPageLayout(
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(gutter, AppSpace.xl, gutter, AppSpace.xl),
+          padding: EdgeInsets.fromLTRB(
+            gutter,
+            AppSpace.xl,
+            gutter,
+            AppSpace.xl,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                "WHERE'S YOUR\nMUSIC?",
-                style: AppType.heroFor(columnWidth),
-              ),
+              Text("WHERE'S YOUR\nMUSIC?", style: AppType.heroFor(columnWidth)),
               const SizedBox(height: AppSpace.md),
               Text(
                 'Pick whichever is true about you. Nothing has to be decided '
@@ -196,9 +198,7 @@ class _SourceRow extends StatelessWidget {
             children: [
               SizedBox(
                 width: _lane,
-                child: icon == null
-                    ? null
-                    : Icon(icon, size: 22, color: tint),
+                child: icon == null ? null : Icon(icon, size: 22, color: tint),
               ),
               Expanded(
                 child: Column(
@@ -208,8 +208,9 @@ class _SourceRow extends StatelessWidget {
                     const SizedBox(height: AppSpace.xxs),
                     Text(
                       detail,
-                      style: AppType.metadata
-                          .copyWith(color: music.textSecondary),
+                      style: AppType.metadata.copyWith(
+                        color: music.textSecondary,
+                      ),
                     ),
                   ],
                 ),

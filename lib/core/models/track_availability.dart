@@ -105,10 +105,10 @@ class TrackStanding {
   /// of having lost it. "Not available" read as a fault; "Offline" is a fact
   /// about a library that will be back the moment its machine wakes up.
   String get label => switch (availability) {
-        TrackAvailability.onDevice => 'On this device',
-        TrackAvailability.streamable => 'Streaming',
-        TrackAvailability.unavailable => 'Offline',
-      };
+    TrackAvailability.onDevice => 'On this device',
+    TrackAvailability.streamable => 'Streaming',
+    TrackAvailability.unavailable => 'Offline',
+  };
 
   /// Where this song is, and what would bring it within reach — one sentence,
   /// naming the library when we know what it is called.

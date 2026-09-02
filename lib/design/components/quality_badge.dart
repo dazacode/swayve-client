@@ -26,11 +26,7 @@ enum QualityDetail {
 /// a track row prioritises song, artist and album, and that technical detail is
 /// something the user asks for rather than something every row carries.
 class QualityBadge extends StatelessWidget {
-  const QualityBadge(
-    this.spec, {
-    this.detail = QualityDetail.tier,
-    super.key,
-  });
+  const QualityBadge(this.spec, {this.detail = QualityDetail.tier, super.key});
 
   final AudioSpec spec;
   final QualityDetail detail;
@@ -49,8 +45,9 @@ class QualityBadge extends StatelessWidget {
     // Lossless is the only tier that earns colour. Everything else is
     // information, not an achievement.
     final highlight = spec.tier.isLossless;
-    final color =
-        highlight ? context.music.lossless : context.music.textSecondary;
+    final color = highlight
+        ? context.music.lossless
+        : context.music.textSecondary;
 
     return Semantics(
       label: 'Quality: ${spec.tier.label}',

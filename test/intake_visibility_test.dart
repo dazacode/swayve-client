@@ -1,4 +1,4 @@
-﻿@Timeout(Duration(minutes: 2))
+@Timeout(Duration(minutes: 2))
 library;
 
 import 'dart:io';
@@ -63,17 +63,18 @@ void main() {
 
   void seed(int count, {int bytes = 4096}) {
     for (var i = 0; i < count; i++) {
-      File(p.join(music.path, 'song $i.mp3'))
-          .writeAsBytesSync(List<int>.filled(bytes + i, i & 0xff));
+      File(
+        p.join(music.path, 'song $i.mp3'),
+      ).writeAsBytesSync(List<int>.filled(bytes + i, i & 0xff));
     }
   }
 
   MusicPlace placeOf(Directory directory) => MusicPlace(
-        path: directory.path,
-        fileCount: 0,
-        totalBytes: 0,
-        kind: MusicPlaceKind.chosen,
-      );
+    path: directory.path,
+    fileCount: 0,
+    totalBytes: 0,
+    kind: MusicPlaceKind.chosen,
+  );
 
   group('the service says what it is doing', () {
     test('it is running, and reporting, before there is a batch', () async {
@@ -98,7 +99,10 @@ void main() {
       // down, so the screen had nothing to draw but a spinner.
       expect(beforeBatch, isNotEmpty);
       expect(beforeBatch.first.phase, IntakePhase.preparing);
-      expect(beforeBatch.every((p) => p.phase == IntakePhase.preparing), isTrue);
+      expect(
+        beforeBatch.every((p) => p.phase == IntakePhase.preparing),
+        isTrue,
+      );
 
       // And the count is published while the phase it belongs to is still the
       // one being drawn. Updates during the walk go through the same ten-a-
@@ -193,16 +197,16 @@ void main() {
     tearDown(() => visibilityDb.dispose());
 
     IntakeBatch batchOf(IntakeState state) => IntakeBatch(
-          id: 'b1',
-          mode: IntakeMode.copy,
-          state: state,
-          roots: const [r'D:\Music'],
-          startedAt: DateTime(2026, 8, 14),
-          totalFiles: 100,
-          totalBytes: 100 << 20,
-          doneFiles: 0,
-          doneBytes: 0,
-        );
+      id: 'b1',
+      mode: IntakeMode.copy,
+      state: state,
+      roots: const [r'D:\Music'],
+      startedAt: DateTime(2026, 8, 14),
+      totalFiles: 100,
+      totalBytes: 100 << 20,
+      doneFiles: 0,
+      doneBytes: 0,
+    );
 
     IntakeProgress progressIn(
       IntakePhase phase, {
@@ -210,24 +214,23 @@ void main() {
       String? current,
       int currentBytes = 0,
       int currentTotalBytes = 0,
-    }) =>
-        IntakeProgress(
-          batch: 'b1',
-          phase: phase,
-          foundFiles: found,
-          mode: IntakeMode.copy,
-          startedAt: DateTime(2026, 8, 14),
-          totalFiles: 100,
-          totalBytes: 100 << 20,
-          doneFiles: 0,
-          doneBytes: 0,
-          duplicateFiles: 0,
-          failedFiles: 0,
-          skippedFiles: 0,
-          currentPath: current,
-          currentBytes: currentBytes,
-          currentTotalBytes: currentTotalBytes,
-        );
+    }) => IntakeProgress(
+      batch: 'b1',
+      phase: phase,
+      foundFiles: found,
+      mode: IntakeMode.copy,
+      startedAt: DateTime(2026, 8, 14),
+      totalFiles: 100,
+      totalBytes: 100 << 20,
+      doneFiles: 0,
+      doneBytes: 0,
+      duplicateFiles: 0,
+      failedFiles: 0,
+      skippedFiles: 0,
+      currentPath: current,
+      currentBytes: currentBytes,
+      currentTotalBytes: currentTotalBytes,
+    );
 
     Future<void> pump(
       WidgetTester tester, {
@@ -270,14 +273,18 @@ void main() {
       );
     }
 
-    testWidgets('counting says what it is counting and how far it has got',
-        (tester) async {
+    testWidgets('counting says what it is counting and how far it has got', (
+      tester,
+    ) async {
       await pump(
         tester,
         progress: progressIn(IntakePhase.preparing, found: 3481),
       );
 
-      expect(find.text('Looking through the folders you chose.'), findsOneWidget);
+      expect(
+        find.text('Looking through the folders you chose.'),
+        findsOneWidget,
+      );
       expect(find.text('3481 songs found so far'), findsOneWidget);
       // No percentage, because there is nothing yet to be a percentage of.
       // A bar at zero here would be claiming a total that has not been counted.
@@ -285,8 +292,9 @@ void main() {
       expect(find.textContaining('Nothing has been moved yet'), findsOneWidget);
     });
 
-    testWidgets('a large file shows its own progress, not just the library\'s',
-        (tester) async {
+    testWidgets('a large file shows its own progress, not just the library\'s', (
+      tester,
+    ) async {
       // The moment the screen looks stuck: the main bar is drawn from the whole
       // library, so one 60 MB track moves it by a hair and then holds it there
       // for several seconds. This line is what is visibly climbing meanwhile.
@@ -300,20 +308,26 @@ void main() {
         ),
       );
 
-      expect(find.text(r'D:\Music\In Rainbows\07 Reckoner.flac'), findsOneWidget);
+      expect(
+        find.text(r'D:\Music\In Rainbows\07 Reckoner.flac'),
+        findsOneWidget,
+      );
       expect(find.text('24.0 MB of 60.0 MB'), findsOneWidget);
     });
 
     testWidgets('checking says why it is taking a moment', (tester) async {
       await pump(tester, progress: progressIn(IntakePhase.checking));
 
-      expect(find.text('Checking what your library already has.'),
-          findsOneWidget);
+      expect(
+        find.text('Checking what your library already has.'),
+        findsOneWidget,
+      );
       expect(find.textContaining('brought in twice'), findsOneWidget);
     });
 
-    testWidgets('the scan afterwards is part of the same screen',
-        (tester) async {
+    testWidgets('the scan afterwards is part of the same screen', (
+      tester,
+    ) async {
       // The transfer is over and the app is reading its own folder. This used
       // to say "YOUR MUSIC IS HERE" over a button, while the disk went on
       // working for another two minutes.
@@ -333,8 +347,9 @@ void main() {
       expect(find.text('Tidy up my library'), findsNothing);
     });
 
-    testWidgets('and gives way to the outcome once it is genuinely done',
-        (tester) async {
+    testWidgets('and gives way to the outcome once it is genuinely done', (
+      tester,
+    ) async {
       await pump(
         tester,
         progress: progressIn(IntakePhase.indexing),
@@ -347,8 +362,7 @@ void main() {
   });
 
   group('the screen is wired to what moves', () {
-    test('the setup controller passes on the run it is not doing itself',
-        () async {
+    test('the setup controller passes on the run it is not doing itself', () async {
       // The regression the whole file exists for, at the level it lives at.
       //
       // `SetupController.begin()` is one long await: nothing it owns changes
@@ -360,8 +374,9 @@ void main() {
       //
       // Counted rather than eyeballed: two notifications is the broken shape,
       // and the service alone publishes ten a second.
-      final paths =
-          await AppPaths.forRoot(Directory(p.join(root.path, 'storage')));
+      final paths = await AppPaths.forRoot(
+        Directory(p.join(root.path, 'storage')),
+      );
       final library = LibraryStore(db);
       final desktop = DesktopController(
         database: db,
@@ -387,10 +402,10 @@ void main() {
       expect(
         notifications,
         greaterThan(2),
-        reason: 'the run published nothing this controller passed on, so a '
+        reason:
+            'the run published nothing this controller passed on, so a '
             'screen watching it would have been built once and left',
       );
     });
-
   });
 }

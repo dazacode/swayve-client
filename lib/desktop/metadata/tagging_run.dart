@@ -236,7 +236,8 @@ class TaggingProposal {
       final match = chosenRecording!;
       result[track] = [
         ..._diff('title', track.title, match.title),
-        if (match.artist.isNotEmpty) ..._diff('artist', track.artist, match.artist),
+        if (match.artist.isNotEmpty)
+          ..._diff('artist', track.artist, match.artist),
         if (match.album != null) ..._diff('album', track.album, match.album),
         if (match.year != null)
           ..._diff('year', track.year?.toString(), '${match.year}'),
@@ -276,7 +277,10 @@ class TaggingProposal {
           if (theirs.artist.isNotEmpty)
             ..._diff('artist', track.artist, theirs.artist),
           ..._diff(
-              'trackNumber', track.trackNumber?.toString(), '${theirs.position}'),
+            'trackNumber',
+            track.trackNumber?.toString(),
+            '${theirs.position}',
+          ),
         ],
       ];
     }
@@ -336,9 +340,9 @@ class TaggingRunner extends ChangeNotifier {
     required MetadataService metadata,
     required AppDatabase database,
     required LibraryStore library,
-  })  : _metadata = metadata,
-        _db = database,
-        _library = library;
+  }) : _metadata = metadata,
+       _db = database,
+       _library = library;
 
   final MetadataService _metadata;
   final AppDatabase _db;
@@ -432,14 +436,16 @@ class TaggingRunner extends ChangeNotifier {
         // handing over eight of twelve tracks would pair the eighth file with
         // the eighth song of a record it is not the eighth song of.
         final ordered = [...members]..sort(_byPosition);
-        units.add(TaggingUnit(
-          key: cluster.key,
-          tracks: ordered,
-          album: cluster.album,
-          artist: cluster.artist,
-          isAlbum: true,
-          requestCount: fetchListings ? 2 : 1,
-        ));
+        units.add(
+          TaggingUnit(
+            key: cluster.key,
+            tracks: ordered,
+            album: cluster.album,
+            artist: cluster.artist,
+            isAlbum: true,
+            requestCount: fetchListings ? 2 : 1,
+          ),
+        );
         continue;
       }
 
@@ -453,14 +459,16 @@ class TaggingRunner extends ChangeNotifier {
           unsearchable.add(track);
           continue;
         }
-        units.add(TaggingUnit(
-          key: 'track:${track.id}',
-          tracks: [track],
-          album: isPlaceholderName(track.album) ? '' : track.album,
-          artist: isPlaceholderName(track.artist) ? '' : track.artist,
-          isAlbum: false,
-          requestCount: 1,
-        ));
+        units.add(
+          TaggingUnit(
+            key: 'track:${track.id}',
+            tracks: [track],
+            album: isPlaceholderName(track.album) ? '' : track.album,
+            artist: isPlaceholderName(track.artist) ? '' : track.artist,
+            isAlbum: false,
+            requestCount: 1,
+          ),
+        );
       }
     }
 
@@ -727,18 +735,20 @@ class TaggingRunner extends ChangeNotifier {
         restored.add(manual);
         return;
       }
-      restored.add(current.copyWith(
-        title: manual.title,
-        artist: manual.artist,
-        albumArtist: manual.albumArtist,
-        album: manual.album,
-        trackNumber: manual.trackNumber,
-        discNumber: manual.discNumber,
-        year: manual.year,
-        genre: manual.genre,
-        artworkPath: manual.artworkPath,
-        source: EditSource.manual,
-      ));
+      restored.add(
+        current.copyWith(
+          title: manual.title,
+          artist: manual.artist,
+          albumArtist: manual.albumArtist,
+          album: manual.album,
+          trackNumber: manual.trackNumber,
+          discNumber: manual.discNumber,
+          year: manual.year,
+          genre: manual.genre,
+          artworkPath: manual.artworkPath,
+          source: EditSource.manual,
+        ),
+      );
     });
 
     _db.saveEdits(restored);
@@ -761,11 +771,11 @@ class TaggingRunner extends ChangeNotifier {
   /// ones whose files disagree about their own name, and the library has them
   /// filed as two albums or as none.
   Album _albumFor(TaggingUnit unit) => Album(
-        key: unit.key,
-        name: unit.album,
-        artist: unit.artist,
-        tracks: [...unit.tracks]..sort(_byPosition),
-      );
+    key: unit.key,
+    name: unit.album,
+    artist: unit.artist,
+    tracks: [...unit.tracks]..sort(_byPosition),
+  );
 }
 
 /// Playing order, mirroring [MetadataService]'s private ordering.

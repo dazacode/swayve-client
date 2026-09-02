@@ -14,12 +14,12 @@ import 'package:music_sync/features/explore/active_filter_chips.dart';
 /// empties the screen.
 void main() {
   SearchSource source(String id, String name) => SearchSource(
-        id: id,
-        name: name,
-        availability: SourceAvailability.ready,
-        contentTypes: const {SearchContentType.songs},
-        canSearch: true,
-      );
+    id: id,
+    name: name,
+    availability: SourceAvailability.ready,
+    contentTypes: const {SearchContentType.songs},
+    canSearch: true,
+  );
 
   final phone = source('this-device', 'This iPhone');
   final desktop = source('dev-1', "Sean's PC");
@@ -47,7 +47,8 @@ void main() {
       expect(
         active.single.without.sourceIds,
         isNull,
-        reason: 'Undoing "no sources" is every source. Anything else would '
+        reason:
+            'Undoing "no sources" is every source. Anything else would '
             'leave the page empty with the explanation removed.',
       );
     });
@@ -65,14 +66,11 @@ void main() {
     test('an id with no source behind it is dropped rather than shown', () {
       // A plugin uninstalled while its id was still in the selection. `dev-9 ×`
       // is not something anybody can act on.
-      final stale = SearchFilters.none.copyWith(
-        sourceIds: {phone.id, 'dev-9'},
-      );
+      final stale = SearchFilters.none.copyWith(sourceIds: {phone.id, 'dev-9'});
 
-      expect(
-        describeFilters(stale, sources).map((f) => f.label),
-        ['This iPhone'],
-      );
+      expect(describeFilters(stale, sources).map((f) => f.label), [
+        'This iPhone',
+      ]);
     });
 
     test('removing the last source chip means every source, not none', () {
@@ -83,7 +81,8 @@ void main() {
       expect(
         without.sourceIds,
         isNull,
-        reason: 'A × on a chip is an undo of the narrowing it names. Landing '
+        reason:
+            'A × on a chip is an undo of the narrowing it names. Landing '
             'on the empty set would make the row s own affordance the one '
             'action nobody wants.',
       );
@@ -102,11 +101,14 @@ void main() {
 
       final active = describeFilters(narrowed, sources);
 
-      expect(
-        active.map((f) => f.label),
-        ['Songs', 'ja', 'Playable now', 'Downloaded', 'No explicit',
-          'Sorted by title'],
-      );
+      expect(active.map((f) => f.label), [
+        'Songs',
+        'ja',
+        'Playable now',
+        'Downloaded',
+        'No explicit',
+        'Sorted by title',
+      ]);
       // Each chip hands back the filters with exactly its own narrowing lifted
       // and nothing else touched.
       expect(active.first.without.contentTypes, isEmpty);
@@ -118,15 +120,16 @@ void main() {
 
   group('the row', () {
     Widget host(Widget child) => MediaQuery(
-          data: const MediaQueryData(size: Size(420, 900)),
-          child: MaterialApp(
-            theme: AppTheme.dark(),
-            home: Scaffold(body: child),
-          ),
-        );
+      data: const MediaQueryData(size: Size(420, 900)),
+      child: MaterialApp(
+        theme: AppTheme.dark(),
+        home: Scaffold(body: child),
+      ),
+    );
 
-    testWidgets('is not drawn at all when nothing is narrowing',
-        (tester) async {
+    testWidgets('is not drawn at all when nothing is narrowing', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         host(
           ActiveFilterChips(
@@ -140,8 +143,9 @@ void main() {
       expect(find.byType(ListView), findsNothing);
     });
 
-    testWidgets('draws a chip per narrowing and removes the one tapped',
-        (tester) async {
+    testWidgets('draws a chip per narrowing and removes the one tapped', (
+      tester,
+    ) async {
       var current = SearchFilters.none.copyWith(
         contentTypes: {SearchContentType.songs},
         sourceIds: {soundcloud.id},
@@ -177,7 +181,8 @@ void main() {
       expect(
         find.text('Clear all'),
         findsNothing,
-        reason: 'One chip left is one tap from gone. A second control doing the '
+        reason:
+            'One chip left is one tap from gone. A second control doing the '
             'same job eight pixels away is clutter.',
       );
     });

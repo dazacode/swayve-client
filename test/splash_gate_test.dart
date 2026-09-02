@@ -16,7 +16,11 @@ void main() {
   /// gone" is asked here. Looking for the overlay widget would prove it was
   /// removed from the tree; tapping through proves the thing that actually
   /// matters, which is that the app underneath is reachable again.
-  Widget host({required bool ready, required VoidCallback onTap, bool calm = false}) {
+  Widget host({
+    required bool ready,
+    required VoidCallback onTap,
+    bool calm = false,
+  }) {
     return MediaQuery(
       data: MediaQueryData(size: const Size(400, 800), disableAnimations: calm),
       child: Directionality(
@@ -55,23 +59,25 @@ void main() {
   /// happens after something has told the hold to stop.
   Future<void> settle(WidgetTester tester) => tester.pumpAndSettle();
 
-  testWidgets('covers the app while it assembles, and lets go when both are done',
-      (tester) async {
-    var taps = 0;
-    await launch(tester, host(ready: true, onTap: () => taps++));
+  testWidgets(
+    'covers the app while it assembles, and lets go when both are done',
+    (tester) async {
+      var taps = 0;
+      await launch(tester, host(ready: true, onTap: () => taps++));
 
-    // Mid-animation: the child is built and laid out — that is the whole point
-    // of a gate rather than a screen — but nothing reaches it.
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.tap(find.byType(SizedBox), warnIfMissed: false);
-    expect(taps, 0);
+      // Mid-animation: the child is built and laid out — that is the whole point
+      // of a gate rather than a screen — but nothing reaches it.
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byType(SizedBox), warnIfMissed: false);
+      expect(taps, 0);
 
-    // Out the far end of the intro, then out through the dissolve.
-    await settle(tester);
+      // Out the far end of the intro, then out through the dissolve.
+      await settle(tester);
 
-    await tester.tap(find.byType(SizedBox));
-    expect(taps, 1);
-  });
+      await tester.tap(find.byType(SizedBox));
+      expect(taps, 1);
+    },
+  );
 
   testWidgets('waits for startup rather than leaving on time', (tester) async {
     var taps = 0;
@@ -95,8 +101,9 @@ void main() {
     expect(tester.binding.transientCallbackCount, 0);
   });
 
-  testWidgets('gives up waiting rather than holding the app hostage',
-      (tester) async {
+  testWidgets('gives up waiting rather than holding the app hostage', (
+    tester,
+  ) async {
     var taps = 0;
     // Never becomes ready — a first-run sync against a computer that is not
     // there, which is exactly the case the ceiling exists for.
@@ -109,8 +116,9 @@ void main() {
     expect(taps, 1);
   });
 
-  testWidgets('honours reduce motion by being brief rather than by being fast',
-      (tester) async {
+  testWidgets('honours reduce motion by being brief rather than by being fast', (
+    tester,
+  ) async {
     var taps = 0;
     await launch(tester, host(ready: true, onTap: () => taps++, calm: true));
     final started = tester.binding.clock.now();
@@ -122,8 +130,10 @@ void main() {
     // Nothing here waited out a 1.6-second animation: with movement switched
     // off the intro has no duration at all, and `pumpAndSettle` above returned
     // as soon as the short dissolve did.
-    expect(tester.binding.clock.now().difference(started).inMilliseconds,
-        lessThan(600));
+    expect(
+      tester.binding.clock.now().difference(started).inMilliseconds,
+      lessThan(600),
+    );
 
     await tester.tap(find.byType(SizedBox));
     expect(taps, 1);

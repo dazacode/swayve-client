@@ -47,9 +47,9 @@ class GeniusException implements Exception {
 
 class GeniusClient {
   GeniusClient({required String accessToken, HttpClient? client, Uri? base})
-      : _accessToken = accessToken,
-        _client = client ?? (HttpClient()..connectionTimeout = _timeout),
-        _base = base ?? Uri.parse('https://api.genius.com/');
+    : _accessToken = accessToken,
+      _client = client ?? (HttpClient()..connectionTimeout = _timeout),
+      _base = base ?? Uri.parse('https://api.genius.com/');
 
   /// Never logged and never placed in an exception message — see
   /// [_getJson]'s 401/403 branch, which names the *problem* and not the
@@ -121,17 +121,24 @@ class GeniusClient {
   /// one entry in the list is treated as that one entry having less to say,
   /// never as a reason to fail the whole call — most of a page of real
   /// annotations is a far better answer than none.
-  Future<List<GeniusReferent>> referents(String songId, {int limit = 20}) async {
+  Future<List<GeniusReferent>> referents(
+    String songId, {
+    int limit = 20,
+  }) async {
     final json = await _getJson(
-      _base.resolve('referents').replace(queryParameters: {
-        'song_id': songId,
-        // `dom` alongside `plain` — `plain` remains the primary text this app
-        // shows and reads with the same tolerant parsing as before; `dom` is
-        // asked for only so [_extractImageUrls] has something to walk for the
-        // `<img>` tags a plain rendering drops on the floor.
-        'text_format': 'plain,dom',
-        'per_page': '$limit',
-      }),
+      _base
+          .resolve('referents')
+          .replace(
+            queryParameters: {
+              'song_id': songId,
+              // `dom` alongside `plain` — `plain` remains the primary text this app
+              // shows and reads with the same tolerant parsing as before; `dom` is
+              // asked for only so [_extractImageUrls] has something to walk for the
+              // `<img>` tags a plain rendering drops on the floor.
+              'text_format': 'plain,dom',
+              'per_page': '$limit',
+            },
+          ),
     );
 
     final response = json['response'];
@@ -230,7 +237,9 @@ class GeniusClient {
     // rather than guessed into a position. Rare in practice; most of what
     // shows up here already came from the text pass.
     final domRaw = body is Map<String, Object?> ? body['dom'] : null;
-    final domImages = domRaw == null ? const <Uri>[] : _extractImageUrls(domRaw);
+    final domImages = domRaw == null
+        ? const <Uri>[]
+        : _extractImageUrls(domRaw);
     if (domImages.isNotEmpty) {
       final seen = <String>{
         for (final block in blocks)
@@ -287,7 +296,14 @@ class GeniusClient {
     't2.genius.com',
   };
 
-  static const _imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'];
+  static const _imageExtensions = [
+    '.jpg',
+    '.jpeg',
+    '.png',
+    '.gif',
+    '.webp',
+    '.bmp',
+  ];
 
   static bool _looksLikeImageUrl(Uri uri) {
     final host = uri.host.toLowerCase();
@@ -413,8 +429,10 @@ class GeniusClient {
           ..set(HttpHeaders.authorizationHeader, 'Bearer $_accessToken');
 
         final response = await request.close().timeout(_timeout);
-        final body =
-            await response.transform(utf8.decoder).join().timeout(_timeout);
+        final body = await response
+            .transform(utf8.decoder)
+            .join()
+            .timeout(_timeout);
 
         if (response.statusCode == 401 || response.statusCode == 403) {
           throw GeniusException(
@@ -444,7 +462,11 @@ class GeniusClient {
           'Could not reach Genius. Check this device is online.',
         );
       } on HttpException catch (error) {
-        Log.warn(LogSubsystem.metadata, 'Genius connection failed', error: error);
+        Log.warn(
+          LogSubsystem.metadata,
+          'Genius connection failed',
+          error: error,
+        );
         throw GeniusException(
           'Could not reach Genius. Check this device is online.',
         );

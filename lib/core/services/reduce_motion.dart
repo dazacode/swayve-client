@@ -34,8 +34,9 @@ class ReduceMotionSignal extends ValueNotifier<bool> {
   /// state.
   static final ReduceMotionSignal instance = ReduceMotionSignal._();
 
-  static const MethodChannel _channel =
-      MethodChannel('dev.seanmusic.music_sync/reduce_motion');
+  static const MethodChannel _channel = MethodChannel(
+    'dev.seanmusic.music_sync/reduce_motion',
+  );
 
   Future<void> _query() async {
     try {

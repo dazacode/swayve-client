@@ -69,20 +69,22 @@ void main() {
       expect(TitleDisplayController(database: db).mode, before);
     });
 
-    test('tells its listeners once per real change, and not at all otherwise',
-        () {
-      final controller = TitleDisplayController(database: db);
-      var notifications = 0;
-      controller.addListener(() => notifications++);
+    test(
+      'tells its listeners once per real change, and not at all otherwise',
+      () {
+        final controller = TitleDisplayController(database: db);
+        var notifications = 0;
+        controller.addListener(() => notifications++);
 
-      controller.setMode(TitleDisplay.original);
-      // Setting the value it already holds is a no-op. Every list in the
-      // product listens to this, and a redundant notification is a full rebuild
-      // of a screen that has not changed.
-      controller.setMode(TitleDisplay.original);
+        controller.setMode(TitleDisplay.original);
+        // Setting the value it already holds is a no-op. Every list in the
+        // product listens to this, and a redundant notification is a full rebuild
+        // of a screen that has not changed.
+        controller.setMode(TitleDisplay.original);
 
-      expect(notifications, 1);
-      controller.dispose();
-    });
+        expect(notifications, 1);
+        controller.dispose();
+      },
+    );
   });
 }

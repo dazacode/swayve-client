@@ -46,7 +46,12 @@ void main() {
   group('checkCompatibility', () {
     test('matching builds work together', () {
       expect(
-        checkCompatibility(peerProtocol: 3, peerMinProtocol: 3, ourProtocol: 3, ourMinProtocol: 3),
+        checkCompatibility(
+          peerProtocol: 3,
+          peerMinProtocol: 3,
+          ourProtocol: 3,
+          ourMinProtocol: 3,
+        ),
         Compatibility.ok,
       );
     });
@@ -54,33 +59,56 @@ void main() {
     test('a newer peer that still accepts us is fine', () {
       // The usual case for a careful release: protocol moves, minimum doesn't.
       expect(
-        checkCompatibility(peerProtocol: 4, peerMinProtocol: 1, ourProtocol: 2, ourMinProtocol: 1),
+        checkCompatibility(
+          peerProtocol: 4,
+          peerMinProtocol: 1,
+          ourProtocol: 2,
+          ourMinProtocol: 1,
+        ),
         Compatibility.ok,
       );
     });
 
     test('a peer demanding more than we speak means update this device', () {
       expect(
-        checkCompatibility(peerProtocol: 5, peerMinProtocol: 5, ourProtocol: 3, ourMinProtocol: 1),
+        checkCompatibility(
+          peerProtocol: 5,
+          peerMinProtocol: 5,
+          ourProtocol: 3,
+          ourMinProtocol: 1,
+        ),
         Compatibility.updateThisDevice,
       );
     });
 
     test('a peer older than we accept means update the peer', () {
       expect(
-        checkCompatibility(peerProtocol: 1, peerMinProtocol: 1, ourProtocol: 5, ourMinProtocol: 4),
+        checkCompatibility(
+          peerProtocol: 1,
+          peerMinProtocol: 1,
+          ourProtocol: 5,
+          ourMinProtocol: 4,
+        ),
         Compatibility.updatePeer,
       );
     });
 
-    test('when both are too old for each other, this device is named first', () {
-      // Whoever is looking at the screen can act on their own device now;
-      // telling them to go and update the other one first is worse advice.
-      expect(
-        checkCompatibility(peerProtocol: 1, peerMinProtocol: 9, ourProtocol: 2, ourMinProtocol: 9),
-        Compatibility.updateThisDevice,
-      );
-    });
+    test(
+      'when both are too old for each other, this device is named first',
+      () {
+        // Whoever is looking at the screen can act on their own device now;
+        // telling them to go and update the other one first is worse advice.
+        expect(
+          checkCompatibility(
+            peerProtocol: 1,
+            peerMinProtocol: 9,
+            ourProtocol: 2,
+            ourMinProtocol: 9,
+          ),
+          Compatibility.updateThisDevice,
+        );
+      },
+    );
 
     test('the shipping constants are self-consistent', () {
       // A build must always be able to talk to another copy of itself.
@@ -115,28 +143,31 @@ void main() {
       expect(decoded.deviceName, 'Studio PC');
     });
 
-    test('a desktop too old to advertise a minimum is assumed to serve all', () {
-      // Forward compatibility: builds that predate the gate must not be read
-      // as demanding protocol 0 or locking anyone out.
-      final decoded = ServerStatus.fromJson({
-        'deviceId': 'pc-1',
-        'deviceName': 'Old PC',
-        'libraryVersion': 1,
-        'trackCount': 1,
-        'protocol': 1,
-      });
+    test(
+      'a desktop too old to advertise a minimum is assumed to serve all',
+      () {
+        // Forward compatibility: builds that predate the gate must not be read
+        // as demanding protocol 0 or locking anyone out.
+        final decoded = ServerStatus.fromJson({
+          'deviceId': 'pc-1',
+          'deviceName': 'Old PC',
+          'libraryVersion': 1,
+          'trackCount': 1,
+          'protocol': 1,
+        });
 
-      expect(decoded.minClientProtocol, 1);
-      expect(decoded.appVersion, '');
-      expect(
-        checkCompatibility(
-          peerProtocol: decoded.protocolVersion,
-          peerMinProtocol: decoded.minClientProtocol,
-          ourProtocol: 1,
-          ourMinProtocol: 1,
-        ),
-        Compatibility.ok,
-      );
-    });
+        expect(decoded.minClientProtocol, 1);
+        expect(decoded.appVersion, '');
+        expect(
+          checkCompatibility(
+            peerProtocol: decoded.protocolVersion,
+            peerMinProtocol: decoded.minClientProtocol,
+            ourProtocol: 1,
+            ourMinProtocol: 1,
+          ),
+          Compatibility.ok,
+        );
+      },
+    );
   });
 }

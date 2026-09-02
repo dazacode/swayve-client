@@ -66,7 +66,11 @@ void main() {
       localPath: file.path,
       syncState: SyncState.downloaded,
       lastPlayed: lastPlayed,
-      spec: const AudioSpec(codec: AudioCodec.flac, bitDepth: 16, sampleRate: 44100),
+      spec: const AudioSpec(
+        codec: AudioCodec.flac,
+        bitDepth: 16,
+        sampleRate: 44100,
+      ),
       localSpec: const AudioSpec(codec: AudioCodec.aac, bitrate: 192000),
       localProfile: profile,
       localSize: sizeBytes,
@@ -137,19 +141,31 @@ void main() {
       final reloaded = library.trackById('a')!;
       expect(reloaded.localSpec, isNull);
       expect(reloaded.localProfile, isNull);
-      expect(reloaded.heldSpec.codec, AudioCodec.flac,
-          reason: 'with no local copy, the computer\'s file is what it is');
+      expect(
+        reloaded.heldSpec.codec,
+        AudioCodec.flac,
+        reason: 'with no local copy, the computer\'s file is what it is',
+      );
     });
   });
 
   group('eviction order', () {
     test('the songs played longest ago go first', () {
-      downloaded('recent',
-          sizeBytes: 4 * megabyte, lastPlayed: DateTime(2026, 8, 1));
-      downloaded('ancient',
-          sizeBytes: 4 * megabyte, lastPlayed: DateTime(2024, 1, 1));
-      downloaded('middling',
-          sizeBytes: 4 * megabyte, lastPlayed: DateTime(2026, 1, 1));
+      downloaded(
+        'recent',
+        sizeBytes: 4 * megabyte,
+        lastPlayed: DateTime(2026, 8, 1),
+      );
+      downloaded(
+        'ancient',
+        sizeBytes: 4 * megabyte,
+        lastPlayed: DateTime(2024, 1, 1),
+      );
+      downloaded(
+        'middling',
+        sizeBytes: 4 * megabyte,
+        lastPlayed: DateTime(2026, 1, 1),
+      );
       library.reload();
 
       final order = storage.nextToGo().map((t) => t.id).toList();
@@ -157,12 +173,17 @@ void main() {
     });
 
     test('a song never played falls back to when it arrived', () {
-      downloaded('never-played',
-          sizeBytes: 4 * megabyte, added: DateTime(2023, 1, 1));
-      downloaded('played-once',
-          sizeBytes: 4 * megabyte,
-          added: DateTime(2026, 1, 1),
-          lastPlayed: DateTime(2026, 6, 1));
+      downloaded(
+        'never-played',
+        sizeBytes: 4 * megabyte,
+        added: DateTime(2023, 1, 1),
+      );
+      downloaded(
+        'played-once',
+        sizeBytes: 4 * megabyte,
+        added: DateTime(2026, 1, 1),
+        lastPlayed: DateTime(2026, 6, 1),
+      );
       library.reload();
 
       expect(storage.nextToGo().first.id, 'never-played');
@@ -187,13 +208,19 @@ void main() {
 
       expect(storage.budget, isNull);
       expect(storage.planEviction().isEmpty, isTrue);
-      expect(storage.planEviction(incomingBytes: 500 * megabyte).isEmpty, isTrue);
+      expect(
+        storage.planEviction(incomingBytes: 500 * megabyte).isEmpty,
+        isTrue,
+      );
     });
 
     test('a plan frees exactly enough and no more', () {
       for (var i = 0; i < 10; i++) {
-        downloaded('t$i',
-            sizeBytes: 10 * megabyte, lastPlayed: DateTime(2020 + i, 1, 1));
+        downloaded(
+          't$i',
+          sizeBytes: 10 * megabyte,
+          lastPlayed: DateTime(2020 + i, 1, 1),
+        );
       }
       library.reload();
       storage.budget = 70 * megabyte;
@@ -208,8 +235,11 @@ void main() {
 
     test('an incoming sync is planned for before it runs, not after', () {
       for (var i = 0; i < 5; i++) {
-        downloaded('t$i',
-            sizeBytes: 10 * megabyte, lastPlayed: DateTime(2020 + i, 1, 1));
+        downloaded(
+          't$i',
+          sizeBytes: 10 * megabyte,
+          lastPlayed: DateTime(2020 + i, 1, 1),
+        );
       }
       library.reload();
       storage.budget = 60 * megabyte;
@@ -223,8 +253,11 @@ void main() {
 
     test('applying a plan deletes the files and frees the space', () async {
       for (var i = 0; i < 4; i++) {
-        downloaded('t$i',
-            sizeBytes: 10 * megabyte, lastPlayed: DateTime(2020 + i, 1, 1));
+        downloaded(
+          't$i',
+          sizeBytes: 10 * megabyte,
+          lastPlayed: DateTime(2020 + i, 1, 1),
+        );
       }
       library.reload();
       storage.budget = 20 * megabyte;

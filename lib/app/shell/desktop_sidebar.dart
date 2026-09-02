@@ -103,8 +103,9 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
     return AnimatedContainer(
       duration: AppMotion.of(context, AppMotion.standard),
       curve: AppMotion.curve,
-      width:
-          widget.collapsed ? AppSizes.sidebarCollapsed : AppSizes.sidebarWidth,
+      width: widget.collapsed
+          ? AppSizes.sidebarCollapsed
+          : AppSizes.sidebarWidth,
       // Clipping is what keeps the frame in which the composition changes from
       // painting a glyph or a hairline outside the rail. It is not what keeps
       // the layout legal — [_expandFrom] does that.
@@ -366,8 +367,8 @@ class _NavItemState extends State<_NavItem> {
     final foreground = selected
         ? music.onAccentField
         : _hovered
-            ? music.textPrimary
-            : music.textSecondary;
+        ? music.textPrimary
+        : music.textSecondary;
 
     final icon = Icon(
       selected ? destination.selectedIcon : destination.icon,
@@ -431,8 +432,8 @@ class _NavItemState extends State<_NavItem> {
                 color: selected
                     ? music.accentField
                     : _hovered
-                        ? music.surfaceRaised
-                        : const Color(0x00000000),
+                    ? music.surfaceRaised
+                    : const Color(0x00000000),
                 borderRadius: AppRadii.allSmall,
               ),
               child: content,
@@ -464,10 +465,7 @@ class _Tag extends StatelessWidget {
     final music = context.music;
 
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpace.xs,
-        vertical: 2,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs, vertical: 2),
       decoration: BoxDecoration(
         color: onAccent ? music.onAccentField : music.accentField,
         borderRadius: AppRadii.allPill,
@@ -540,11 +538,7 @@ class _LikedShelfState extends State<_LikedShelf> {
         color: music.surfaceRaised,
         borderRadius: ArtworkShape.collection.radius(_tile),
       ),
-      child: Icon(
-        Icons.favorite_rounded,
-        size: 18,
-        color: music.textPrimary,
-      ),
+      child: Icon(Icons.favorite_rounded, size: 18, color: music.textPrimary),
     );
 
     final Widget content = widget.collapsed
@@ -577,7 +571,9 @@ class _LikedShelfState extends State<_LikedShelf> {
                       count == 0
                           ? 'Nothing yet'
                           : '$count ${count == 1 ? 'song' : 'songs'}',
-                      style: AppType.caption.copyWith(color: music.textDisabled),
+                      style: AppType.caption.copyWith(
+                        color: music.textDisabled,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -722,8 +718,7 @@ class _RailItemState extends State<_RailItem> {
             duration: AppMotion.of(context, AppMotion.instant),
             padding: const EdgeInsets.all(AppSpace.xs),
             decoration: BoxDecoration(
-              color:
-                  _hovered ? music.surfaceRaised : const Color(0x00000000),
+              color: _hovered ? music.surfaceRaised : const Color(0x00000000),
               borderRadius: AppRadii.allSmall,
             ),
             child: Row(
@@ -756,8 +751,9 @@ class _RailItemState extends State<_RailItem> {
                         // scanning for — so it takes the disabled step rather
                         // than inheriting the primary ink the row's title sits
                         // in.
-                        style:
-                            AppType.caption.copyWith(color: music.textDisabled),
+                        style: AppType.caption.copyWith(
+                          color: music.textDisabled,
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),

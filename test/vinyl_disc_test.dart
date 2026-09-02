@@ -24,12 +24,12 @@ void main() {
   final theme = AppTheme.dark();
 
   Widget host(Widget child, {bool reduceMotion = false}) => MaterialApp(
-        theme: theme,
-        home: MediaQuery(
-          data: MediaQueryData(disableAnimations: reduceMotion),
-          child: Scaffold(body: Center(child: child)),
-        ),
-      );
+    theme: theme,
+    home: MediaQuery(
+      data: MediaQueryData(disableAnimations: reduceMotion),
+      child: Scaffold(body: Center(child: child)),
+    ),
+  );
 
   /// Whether anything in the tree is asking for another frame.
   ///
@@ -50,28 +50,29 @@ void main() {
     });
 
     testWidgets('a paused one does not', (tester) async {
-      await tester.pumpWidget(
-        host(const VinylDisc(size: 240, label: 'GNX')),
-      );
+      await tester.pumpWidget(host(const VinylDisc(size: 240, label: 'GNX')));
       await tester.pump();
       expect(isTicking(tester), isFalse);
     });
 
-    testWidgets('pausing stops it, and playing starts it again',
-        (tester) async {
+    testWidgets('pausing stops it, and playing starts it again', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         host(const VinylDisc(size: 240, label: 'GNX', spinning: true)),
       );
       await tester.pump();
       expect(isTicking(tester), isTrue);
 
-      await tester.pumpWidget(
-        host(const VinylDisc(size: 240, label: 'GNX')),
-      );
+      await tester.pumpWidget(host(const VinylDisc(size: 240, label: 'GNX')));
       await tester.pump();
-      expect(isTicking(tester), isFalse,
-          reason: 'a paused song over a turning record is the interface lying '
-              'about what the engine is doing');
+      expect(
+        isTicking(tester),
+        isFalse,
+        reason:
+            'a paused song over a turning record is the interface lying '
+            'about what the engine is doing',
+      );
 
       await tester.pumpWidget(
         host(const VinylDisc(size: 240, label: 'GNX', spinning: true)),
@@ -80,8 +81,9 @@ void main() {
       expect(isTicking(tester), isTrue);
     });
 
-    testWidgets('reduce-motion stops the ticker, not just the picture',
-        (tester) async {
+    testWidgets('reduce-motion stops the ticker, not just the picture', (
+      tester,
+    ) async {
       // The leak. Declining to draw the rotation is not enough — the controller
       // has to be told, or the device is repainting at 120Hz to show something
       // that never moves.
@@ -109,14 +111,18 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(isTicking(tester), isFalse,
-          reason: 'the setting can change while the screen is open');
+      expect(
+        isTicking(tester),
+        isFalse,
+        reason: 'the setting can change while the screen is open',
+      );
     });
   });
 
   group('the composition', () {
-    testWidgets('the artwork fills the disc rather than sitting on it',
-        (tester) async {
+    testWidgets('the artwork fills the disc rather than sitting on it', (
+      tester,
+    ) async {
       // The sticker test, as close as a widget test gets to it: the face is
       // laid out at the disc's own diameter, not at a fraction of it. The old
       // implementation drew it at `size * 0.42`.
@@ -130,8 +136,9 @@ void main() {
       expect(artwork.size, size);
     });
 
-    testWidgets('it still reads as a record with no artwork at all',
-        (tester) async {
+    testWidgets('it still reads as a record with no artwork at all', (
+      tester,
+    ) async {
       // The geometry is what says vinyl, not the picture — so a library of
       // untagged files with no covers still gets a record rather than a hole.
       await tester.pumpWidget(
@@ -145,9 +152,7 @@ void main() {
 
     testWidgets('it announces itself as the album art', (tester) async {
       final handle = tester.ensureSemantics();
-      await tester.pumpWidget(
-        host(const VinylDisc(size: 240, label: 'GNX')),
-      );
+      await tester.pumpWidget(host(const VinylDisc(size: 240, label: 'GNX')));
       await tester.pump();
 
       expect(find.bySemanticsLabel('Artwork, GNX'), findsOneWidget);

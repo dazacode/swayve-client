@@ -254,7 +254,9 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
     // hues apart (§50) — and the row still carries the word in its semantics
     // and in its trailing mark, so colour is never the only signal.
     if (widget.dimmed) {
-      primary = poster == null ? music.textDisabled : poster.ink.withValues(alpha: 0.45);
+      primary = poster == null
+          ? music.textDisabled
+          : poster.ink.withValues(alpha: 0.45);
       secondary = poster == null
           ? music.textDisabled
           : poster.ink.withValues(alpha: 0.35);
@@ -384,10 +386,10 @@ class _MusicTrackRowState extends State<MusicTrackRow> {
                   // is not an artist passes null instead, which is the same
                   // decision made where the answer is actually known.
                   onTap: widget.onArtistTap,
-                  semanticLabel: joinParts(
-                    ['Go to artist', track.artist],
-                    separator: ', ',
-                  ),
+                  semanticLabel: joinParts([
+                    'Go to artist',
+                    track.artist,
+                  ], separator: ', '),
                   child: Text(
                     widget.subtitle ?? track.artist,
                     style: AppType.metadata.copyWith(color: secondary),
@@ -737,8 +739,7 @@ class _EqualizerGlyphState extends State<EqualizerGlyph>
 
     // Reduced motion gets the same glyph, held still. It still marks the row —
     // the meaning survives without the movement.
-    final reduceMotion =
-        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
     return RepaintBoundary(
       // The one thing in a song row that moves, given a layer of its own.
@@ -939,25 +940,25 @@ class _ExplicitMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        width: 14,
-        height: 14,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.18),
-          borderRadius: BorderRadius.circular(3),
-        ),
-        child: Text(
-          'E',
-          // Sized here rather than taken from a token. Every scale in [AppType]
-          // is meant to be read as language; this is a glyph in a 14-pixel box
-          // and the box is what it has to fit.
-          style: TextStyle(
-            color: color,
-            fontSize: 9,
-            height: 1,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0,
-          ),
-        ),
-      );
+    width: 14,
+    height: 14,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.18),
+      borderRadius: BorderRadius.circular(3),
+    ),
+    child: Text(
+      'E',
+      // Sized here rather than taken from a token. Every scale in [AppType]
+      // is meant to be read as language; this is a glyph in a 14-pixel box
+      // and the box is what it has to fit.
+      style: TextStyle(
+        color: color,
+        fontSize: 9,
+        height: 1,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0,
+      ),
+    ),
+  );
 }

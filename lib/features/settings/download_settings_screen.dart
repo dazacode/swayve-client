@@ -140,8 +140,8 @@ class _QualitySection extends StatelessWidget {
             summary: profile.summary,
             note: profile.mayCompressTwice
                 ? 'Songs that were already MP3 or AAC go through a second '
-                    'encoder at this setting. Most people cannot hear it; this '
-                    'app will still tell you it happened.'
+                      'encoder at this setting. Most people cannot hear it; this '
+                      'app will still tell you it happened.'
                 : null,
             onTap: () => mobile.setDownloadProfile(profile),
           ),
@@ -234,7 +234,8 @@ class _StorageSection extends StatelessWidget {
         else
           SettingsSwitchRow(
             title: 'Make room automatically',
-            subtitle: 'When a sync would go over the limit, remove the songs '
+            subtitle:
+                'When a sync would go over the limit, remove the songs '
                 'played longest ago until it fits. Off means a sync that would '
                 'not fit stops and says so instead.',
             value: storage.autoFree,
@@ -327,8 +328,10 @@ class _RequoteSection extends StatelessWidget {
     if (stale.isEmpty) return const SizedBox.shrink();
 
     final profile = mobile.downloadProfile;
-    final currentBytes =
-        stale.fold<int>(0, (total, track) => total + track.heldSize);
+    final currentBytes = stale.fold<int>(
+      0,
+      (total, track) => total + track.heldSize,
+    );
     final projected = stale.fold<int>(
       0,
       (total, track) =>
@@ -349,7 +352,9 @@ class _RequoteSection extends StatelessWidget {
           value: pluralize(stale.length, 'song'),
         ),
         SettingsRow(
-          label: difference > 0 ? 'Fetching again would free' : 'Fetching again would use',
+          label: difference > 0
+              ? 'Fetching again would free'
+              : 'Fetching again would use',
           value: formatBytes(difference.abs()),
           mono: true,
         ),
@@ -403,8 +408,9 @@ class _RemoveDownloadsSection extends StatelessWidget {
             SettingsAction(
               label: 'Remove all downloads',
               tone: SettingsActionTone.danger,
-              onPressed:
-                  downloaded == 0 ? null : () => _confirmRemoveAll(context),
+              onPressed: downloaded == 0
+                  ? null
+                  : () => _confirmRemoveAll(context),
             ),
           ]),
         ],

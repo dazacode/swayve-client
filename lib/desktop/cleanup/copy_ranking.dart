@@ -155,8 +155,7 @@ int _tagScore(Track track) {
   if (track.year != null) score++;
   if (track.trackNumber != null) score++;
   final albumArtist = track.albumArtist.trim();
-  if (albumArtist.isNotEmpty &&
-      albumArtist.toLowerCase() != 'unknown artist') {
+  if (albumArtist.isNotEmpty && albumArtist.toLowerCase() != 'unknown artist') {
     score++;
   }
   return score;

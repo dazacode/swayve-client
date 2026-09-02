@@ -121,7 +121,8 @@ class _TranslatableTextState extends State<TranslatableText> {
         // agreeing here has been told exactly what somebody agreeing in
         // Settings was told — a shorter, friendlier version at the point of
         // use would be the app being vaguer precisely where it matters most.
-        message: 'Song and artist names are sent to ${service.sourceName}, a '
+        message:
+            'Song and artist names are sent to ${service.sourceName}, a '
             'translation service run by someone else, so they can be '
             'translated. Your audio is not sent, and nothing about what you '
             'have played is sent. The original titles are kept, and you can '
@@ -244,11 +245,7 @@ class _TranslatableTextState extends State<TranslatableText> {
                 padding: EdgeInsets.only(bottom: glyph * 0.16),
                 child: _asking
                     ? AdaptiveSpinner(size: glyph * 0.9)
-                    : Icon(
-                        Icons.translate_rounded,
-                        size: glyph,
-                        color: mark,
-                      ),
+                    : Icon(Icons.translate_rounded, size: glyph, color: mark),
               ),
             ],
           ),

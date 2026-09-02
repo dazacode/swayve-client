@@ -29,9 +29,9 @@ class WebDavHandler {
   static const _davHeaders = {'dav': '1', 'ms-author-via': 'DAV'};
 
   Response handleOptions(Request request) => Response.ok(
-        null,
-        headers: {..._davHeaders, 'allow': 'OPTIONS, GET, HEAD, PROPFIND'},
-      );
+    null,
+    headers: {..._davHeaders, 'allow': 'OPTIONS, GET, HEAD, PROPFIND'},
+  );
 
   /// Depth 0 answers for the resource itself; anything else — including
   /// `infinity` — answers for the resource plus its immediate children.
@@ -88,10 +88,13 @@ class WebDavHandler {
       // this computer to serve.
       if (track.isPluginTrack || track.sourcePath == null) continue;
 
-      final artistName =
-          track.albumArtist.trim().isNotEmpty ? track.albumArtist : track.artist;
-      final artistFolder =
-          _folderIn(root, _sanitize(artistName, fallback: 'Unknown Artist'));
+      final artistName = track.albumArtist.trim().isNotEmpty
+          ? track.albumArtist
+          : track.artist;
+      final artistFolder = _folderIn(
+        root,
+        _sanitize(artistName, fallback: 'Unknown Artist'),
+      );
       final albumFolder = _folderIn(
         artistFolder,
         _sanitize(track.album, fallback: 'Unknown Album'),
@@ -129,7 +132,9 @@ class WebDavHandler {
   /// whatever a Windows, Android or Linux filesystem (and every WebDAV
   /// client's own path parser) would refuse.
   String _sanitize(String raw, {required String fallback}) {
-    final cleaned = raw.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_').trim();
+    final cleaned = raw
+        .replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_')
+        .trim();
     return cleaned.isEmpty ? fallback : cleaned;
   }
 
@@ -161,7 +166,9 @@ class WebDavHandler {
       displayName: segments.isEmpty ? 'Library' : node.name,
       isCollection: isCollection,
       size: node is _DavFile ? node.track.fileSize : null,
-      contentType: node is _DavFile ? audioContentType(node.track.format) : null,
+      contentType: node is _DavFile
+          ? audioContentType(node.track.format)
+          : null,
     );
   }
 

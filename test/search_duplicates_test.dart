@@ -71,15 +71,14 @@ void main() {
   }
 
   SearchSource? sourceOf(Track track) => switch (track.originDeviceId) {
-        'sean-pc' => onPc,
-        'plugin:soundcloud' => onSoundCloud,
-        _ => track.isPlayableOffline ? onPhone : null,
-      };
+    'sean-pc' => onPc,
+    'plugin:soundcloud' => onSoundCloud,
+    _ => track.isPlayableOffline ? onPhone : null,
+  };
 
-  List<ResolvedTrack> collapse(List<Track> tracks) => collapseDuplicates(
-        [for (final track in tracks) (track: track, score: 1.0)],
-        sourceOf,
-      );
+  List<ResolvedTrack> collapse(List<Track> tracks) => collapseDuplicates([
+    for (final track in tracks) (track: track, score: 1.0),
+  ], sourceOf);
 
   group('one recording, wherever it is', () {
     test('the same song on three sources collapses to one row', () {
@@ -96,10 +95,11 @@ void main() {
 
       expect(resolved, hasLength(1));
       expect(resolved.single.alternates, hasLength(2));
-      expect(
-        resolved.single.sources.map((s) => s.name),
-        ["This iPhone", "Sean's PC", 'SoundCloud'],
-      );
+      expect(resolved.single.sources.map((s) => s.name), [
+        "This iPhone",
+        "Sean's PC",
+        'SoundCloud',
+      ]);
     });
 
     test('the copy already on this phone is the one it would play', () {
@@ -112,10 +112,7 @@ void main() {
       expect(resolved.single.best.id, 'phone');
       // Then the house network, then the trip out to the internet — the order
       // somebody would choose if they were asked.
-      expect(
-        resolved.single.alternates.map((t) => t.id),
-        ['pc', 'cloud'],
-      );
+      expect(resolved.single.alternates.map((t) => t.id), ['pc', 'cloud']);
     });
 
     test('two seconds of disagreement is the same master', () {
@@ -133,8 +130,18 @@ void main() {
     });
 
     test('bytes are not identity: two encodes of one song still merge', () {
-      final flac = song('flac', title: 'Aurora', origin: 'sean-pc', fileSize: 40000000);
-      final aac = song('aac', title: 'Aurora', downloaded: true, fileSize: 5000000);
+      final flac = song(
+        'flac',
+        title: 'Aurora',
+        origin: 'sean-pc',
+        fileSize: 40000000,
+      );
+      final aac = song(
+        'aac',
+        title: 'Aurora',
+        downloaded: true,
+        fileSize: 5000000,
+      );
       expect(flac.hash, isNot(aac.hash));
 
       expect(collapse([flac, aac]), hasLength(1));
@@ -186,8 +193,12 @@ void main() {
     test('a length nobody stated is a refusal to merge, not a licence to', () {
       final resolved = collapse([
         song('known', title: 'Aurora', downloaded: true),
-        song('silent', title: 'Aurora', origin: 'plugin:soundcloud',
-            duration: Duration.zero),
+        song(
+          'silent',
+          title: 'Aurora',
+          origin: 'plugin:soundcloud',
+          duration: Duration.zero,
+        ),
       ]);
 
       expect(
@@ -200,7 +211,12 @@ void main() {
     test('the clean and explicit versions stay two things to choose from', () {
       final resolved = collapse([
         song('clean', title: 'Aurora', origin: 'plugin:soundcloud'),
-        song('rude', title: 'Aurora', origin: 'plugin:soundcloud', explicit: true),
+        song(
+          'rude',
+          title: 'Aurora',
+          origin: 'plugin:soundcloud',
+          explicit: true,
+        ),
       ]);
 
       expect(resolved, hasLength(2));
@@ -209,7 +225,12 @@ void main() {
     test('an upload is not the catalogue release it sounds like', () {
       final resolved = collapse([
         song('release', title: 'Aurora', downloaded: true),
-        song('upload', title: 'Aurora', origin: 'plugin:soundcloud', isVideo: true),
+        song(
+          'upload',
+          title: 'Aurora',
+          origin: 'plugin:soundcloud',
+          isVideo: true,
+        ),
       ]);
 
       expect(resolved, hasLength(2));
@@ -227,13 +248,10 @@ void main() {
 
   group('what the merged row is worth', () {
     test('the best copy sets the score, not the average of them', () {
-      final resolved = collapseDuplicates(
-        [
-          (track: song('a', title: 'Aurora', downloaded: true), score: 0.9),
-          (track: song('b', title: 'Aurora', origin: 'sean-pc'), score: 0.2),
-        ],
-        sourceOf,
-      );
+      final resolved = collapseDuplicates([
+        (track: song('a', title: 'Aurora', downloaded: true), score: 0.9),
+        (track: song('b', title: 'Aurora', origin: 'sean-pc'), score: 0.2),
+      ], sourceOf);
 
       // 0.9 for the match, plus the bonus for holding it here. Being findable
       // in five places must never make a song look like a worse answer than
@@ -254,7 +272,10 @@ void main() {
   group('the tolerance itself', () {
     test('is a few seconds, not a few minutes', () {
       expect(durationTolerance, lessThanOrEqualTo(const Duration(seconds: 5)));
-      expect(durationTolerance, greaterThanOrEqualTo(const Duration(seconds: 2)));
+      expect(
+        durationTolerance,
+        greaterThanOrEqualTo(const Duration(seconds: 2)),
+      );
     });
 
     test('normalization keeps what tells two recordings apart', () {

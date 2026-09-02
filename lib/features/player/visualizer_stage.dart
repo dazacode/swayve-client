@@ -70,9 +70,9 @@ class _VisualizerStageState extends State<VisualizerStage> {
   void initState() {
     super.initState();
     _index = context.read<SoundController>().visualizerStyleIndex.clamp(
-          0,
-          VisualizerStyle.values.length - 1,
-        );
+      0,
+      VisualizerStyle.values.length - 1,
+    );
     _pages = PageController(initialPage: _index);
   }
 
@@ -116,7 +116,10 @@ class _VisualizerStageState extends State<VisualizerStage> {
           ),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
-            child: _StyleDots(count: VisualizerStyle.values.length, index: _index),
+            child: _StyleDots(
+              count: VisualizerStyle.values.length,
+              index: _index,
+            ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(
@@ -270,19 +273,21 @@ class _PlaybackStrip extends StatelessWidget {
                   onTapDown: totalMs <= 0
                       ? null
                       : (details) {
-                          final fraction = (details.localPosition.dx /
-                                  constraints.maxWidth)
-                              .clamp(0.0, 1.0);
+                          final fraction =
+                              (details.localPosition.dx / constraints.maxWidth)
+                                  .clamp(0.0, 1.0);
                           // The same confirmation the poster's own scrubber
                           // gives. A two-pixel line has no press state to
                           // show, so the impact is the whole of the feedback
                           // between the tap and the song arriving.
                           Haptics.tap();
-                          unawaited(player.seek(
-                            Duration(
-                              milliseconds: (totalMs * fraction).round(),
+                          unawaited(
+                            player.seek(
+                              Duration(
+                                milliseconds: (totalMs * fraction).round(),
+                              ),
                             ),
-                          ));
+                          );
                         },
                   child: SizedBox(
                     height: AppSizes.minTouchTarget,
@@ -349,7 +354,9 @@ class _TopBar extends StatelessWidget {
             child: Text(
               'VISUALIZER / $styleLabel',
               textAlign: TextAlign.center,
-              style: AppType.utility.copyWith(color: PosterSurface.inkSoftOf(context)),
+              style: AppType.utility.copyWith(
+                color: PosterSurface.inkSoftOf(context),
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),

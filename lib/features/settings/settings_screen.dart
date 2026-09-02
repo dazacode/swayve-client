@@ -115,8 +115,8 @@ class _MobileSettingsRoot extends StatelessWidget {
     final libraryValue = !mobile.isPaired
         ? LibraryWords.notConnected
         : mobile.devices.length > 1
-            ? '${mobile.connectedCount} of ${mobile.devices.length}'
-            : mobile.server!.name;
+        ? '${mobile.connectedCount} of ${mobile.devices.length}'
+        : mobile.server!.name;
 
     return SettingsList.sliver(
       children: [
@@ -151,7 +151,9 @@ class _MobileSettingsRoot extends StatelessWidget {
               icon: Icons.extension_rounded,
               iconSeed: _topic(25),
               label: 'Plugins',
-              value: pluginCount == 0 ? 'None installed' : '$pluginCount installed',
+              value: pluginCount == 0
+                  ? 'None installed'
+                  : '$pluginCount installed',
               onTap: () => AppNavigator.openPlugins(context),
             ),
             SettingsNavRow(
@@ -429,8 +431,8 @@ class _DesktopCategoryRowState extends State<_DesktopCategoryRow> {
     final foreground = selected
         ? music.onAccentField
         : _hovered
-            ? music.textPrimary
-            : music.textSecondary;
+        ? music.textPrimary
+        : music.textSecondary;
 
     return Semantics(
       button: true,
@@ -455,8 +457,8 @@ class _DesktopCategoryRowState extends State<_DesktopCategoryRow> {
                 color: selected
                     ? music.accentField
                     : _hovered
-                        ? music.surfaceRaised
-                        : const Color(0x00000000),
+                    ? music.surfaceRaised
+                    : const Color(0x00000000),
                 borderRadius: AppRadii.allSmall,
               ),
               child: Row(
@@ -469,8 +471,9 @@ class _DesktopCategoryRowState extends State<_DesktopCategoryRow> {
                       widget.label,
                       style: AppType.body.copyWith(
                         color: foreground,
-                        fontWeight:
-                            selected ? FontWeight.w600 : FontWeight.w500,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

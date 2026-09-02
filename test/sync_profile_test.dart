@@ -62,13 +62,15 @@ void main() {
       expect(SyncProfile.high.mayCompressTwice, isFalse);
     });
 
-    test('the lower profiles will re-encode a lossy file that is big enough',
-        () {
-      for (final profile in [SyncProfile.balanced, SyncProfile.saver]) {
-        expect(profile.shouldConvert(mp3_320), isTrue, reason: profile.id);
-        expect(profile.mayCompressTwice, isTrue, reason: profile.id);
-      }
-    });
+    test(
+      'the lower profiles will re-encode a lossy file that is big enough',
+      () {
+        for (final profile in [SyncProfile.balanced, SyncProfile.saver]) {
+          expect(profile.shouldConvert(mp3_320), isTrue, reason: profile.id);
+          expect(profile.mayCompressTwice, isTrue, reason: profile.id);
+        }
+      },
+    );
 
     test('but not one already at or near the target', () {
       // 128 kbps MP3 to 128 kbps AAC costs a generation of loss and saves

@@ -75,24 +75,29 @@ void main() {
       }
     }
 
-    test('status always answers, however old the caller claims to be', () async {
-      // This is the escape hatch: a phone locked out of everything else must
-      // still be able to read who it is talking to and why it was refused.
-      final response = await get(ApiRoutes.status, protocol: '0');
-      expect(response.statusCode, 200);
+    test(
+      'status always answers, however old the caller claims to be',
+      () async {
+        // This is the escape hatch: a phone locked out of everything else must
+        // still be able to read who it is talking to and why it was refused.
+        final response = await get(ApiRoutes.status, protocol: '0');
+        expect(response.statusCode, 200);
 
-      final json = jsonDecode(await response.transform(utf8.decoder).join())
-          as Map<String, Object?>;
-      expect(json['minProtocol'], kMinCompatibleProtocol);
-      expect(json['appVersion'], '9.9.9');
-    });
+        final json =
+            jsonDecode(await response.transform(utf8.decoder).join())
+                as Map<String, Object?>;
+        expect(json['minProtocol'], kMinCompatibleProtocol);
+        expect(json['appVersion'], '9.9.9');
+      },
+    );
 
     test('a caller below the minimum is refused with 426', () async {
       final response = await get(ApiRoutes.libraryVersion, protocol: '0');
       expect(response.statusCode, kUpgradeRequiredStatus);
 
-      final json = jsonDecode(await response.transform(utf8.decoder).join())
-          as Map<String, Object?>;
+      final json =
+          jsonDecode(await response.transform(utf8.decoder).join())
+              as Map<String, Object?>;
       expect(json['error'], 'upgrade_required');
       expect(json['minProtocol'], kMinCompatibleProtocol);
       // The refusal has to say what to do about it, not just that it happened.
@@ -135,11 +140,14 @@ void main() {
         request.response
           ..statusCode = kUpgradeRequiredStatus
           ..headers.contentType = ContentType.json
-          ..write(jsonEncode({
-            'error': 'upgrade_required',
-            'message': 'Studio PC is running Swayve 2.0.0 and needs a '
-                'newer version of the phone app.',
-          }));
+          ..write(
+            jsonEncode({
+              'error': 'upgrade_required',
+              'message':
+                  'Studio PC is running Swayve 2.0.0 and needs a '
+                  'newer version of the phone app.',
+            }),
+          );
         await request.response.close();
       });
     });
@@ -174,31 +182,39 @@ void main() {
           deviceName: 'Phone',
         ),
         throwsA(
-          isA<LibraryClientException>()
-              .having((e) => e.kind, 'kind', ClientErrorKind.updateRequired),
+          isA<LibraryClientException>().having(
+            (e) => e.kind,
+            'kind',
+            ClientErrorKind.updateRequired,
+          ),
         ),
       );
     });
 
-    test('a downloading phone is told to update rather than left retrying',
-        () async {
-      final client = LibraryClient(
-        baseUri: Uri(scheme: 'http', host: '127.0.0.1', port: stub.port),
-        token: 'irrelevant',
-      );
-      addTearDown(client.close);
+    test(
+      'a downloading phone is told to update rather than left retrying',
+      () async {
+        final client = LibraryClient(
+          baseUri: Uri(scheme: 'http', host: '127.0.0.1', port: stub.port),
+          token: 'irrelevant',
+        );
+        addTearDown(client.close);
 
-      final target = File(
-        p.join(Directory.systemTemp.createTempSync('gate_dl_').path, 'a.mp3'),
-      );
+        final target = File(
+          p.join(Directory.systemTemp.createTempSync('gate_dl_').path, 'a.mp3'),
+        );
 
-      await expectLater(
-        client.downloadAudio(trackId: 't1', target: target),
-        throwsA(
-          isA<LibraryClientException>()
-              .having((e) => e.kind, 'kind', ClientErrorKind.updateRequired),
-        ),
-      );
-    });
+        await expectLater(
+          client.downloadAudio(trackId: 't1', target: target),
+          throwsA(
+            isA<LibraryClientException>().having(
+              (e) => e.kind,
+              'kind',
+              ClientErrorKind.updateRequired,
+            ),
+          ),
+        );
+      },
+    );
   });
 }

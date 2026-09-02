@@ -22,12 +22,12 @@ import 'package:music_sync/design/design.dart';
 /// square fixture, and the provider is where the decision is actually taken.
 void main() {
   Widget host(Widget child) => MediaQuery(
-        data: const MediaQueryData(devicePixelRatio: 2),
-        child: MaterialApp(
-          theme: AppTheme.dark(),
-          home: Scaffold(body: Center(child: child)),
-        ),
-      );
+    data: const MediaQueryData(devicePixelRatio: 2),
+    child: MaterialApp(
+      theme: AppTheme.dark(),
+      home: Scaffold(body: Center(child: child)),
+    ),
+  );
 
   /// The provider [MusicArtwork] hands to the framework for a file on disk.
   ResizeImage resizeFor(WidgetTester tester) {
@@ -35,15 +35,17 @@ void main() {
     expect(
       image.image,
       isA<ResizeImage>(),
-      reason: 'The decode is still bounded — a 3000×3000 cover decoded at full '
+      reason:
+          'The decode is still bounded — a 3000×3000 cover decoded at full '
           'size for a 44pt row is about 36MB of image cache, and a shelf of '
           'them is how a phone runs out of memory scrolling a library.',
     );
     return image.image as ResizeImage;
   }
 
-  testWidgets('a cover is decoded to fit its box, not to fill it',
-      (tester) async {
+  testWidgets('a cover is decoded to fit its box, not to fill it', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       host(
         const MusicArtwork(
@@ -59,14 +61,16 @@ void main() {
     expect(
       resize.policy,
       ResizeImagePolicy.fit,
-      reason: 'With `exact`, a 3000×2000 cover is decoded as a square and the '
+      reason:
+          'With `exact`, a 3000×2000 cover is decoded as a square and the '
           'BoxFit.cover below it has nothing left to crop — every non-square '
           'cover in the library is drawn horizontally squashed.',
     );
     expect(
       (resize.width, resize.height),
       (200, 200),
-      reason: 'Both axes are still bounded, at the device pixel ratio. Under '
+      reason:
+          'Both axes are still bounded, at the device pixel ratio. Under '
           '`fit` that pair is a bounding box rather than an output size, so '
           'the memory ceiling is unchanged and the proportions survive.',
     );
@@ -103,7 +107,8 @@ void main() {
     expect(
       image.gaplessPlayback,
       isTrue,
-      reason: 'Without it, changing tracks blanks the artwork for a frame '
+      reason:
+          'Without it, changing tracks blanks the artwork for a frame '
           'before the next one decodes, which reads as a flicker in the mini '
           'player.',
     );

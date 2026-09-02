@@ -112,12 +112,13 @@ class MyMemoryTranslationSource extends TranslationSource {
     // layer language-aware in exactly the way the rest of it refuses to be —
     // Cyrillic is not always Russian and Han is not always Chinese — and the
     // provider will tell us what it thinks it saw for free.
-    final uri = Uri.https('api.mymemory.translated.net', '/get', <String, String>{
-      'q': trimmed,
-      'langpair': 'Autodetect|$targetLanguage',
-      'mt': '1',
-      'de': ?contactEmail,
-    });
+    final uri =
+        Uri.https('api.mymemory.translated.net', '/get', <String, String>{
+          'q': trimmed,
+          'langpair': 'Autodetect|$targetLanguage',
+          'mt': '1',
+          'de': ?contactEmail,
+        });
 
     try {
       final response = await _client.get(uri).timeout(_timeout);
@@ -219,8 +220,8 @@ class TranslationService extends ChangeNotifier {
     TranslationSource? source,
     this.requestGap = const Duration(milliseconds: 1200),
     this.maxRequestsPerPass = 60,
-  })  : _database = database,
-        _source = source ?? MyMemoryTranslationSource() {
+  }) : _database = database,
+       _source = source ?? MyMemoryTranslationSource() {
     _enabled = database.getBoolSetting(
       SettingKeys.translateTitles,
       fallback: false,

@@ -1,5 +1,6 @@
 import 'package:file_selector/file_selector.dart';
-import 'package:cupertino_ui/cupertino_ui.dart' show cupertinoTextSelectionControls;
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show cupertinoTextSelectionControls;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -77,7 +78,8 @@ class _ArtistEditorScreenState extends State<ArtistEditorScreen> {
         title: 'Edit artist',
         body: EmptyState(
           headline: 'THAT ARTIST\nIS GONE.',
-          message: 'Every song naming them may have been removed from the '
+          message:
+              'Every song naming them may have been removed from the '
               'music folder.',
           tone: EmptyTone.warning,
         ),
@@ -107,8 +109,9 @@ class _ArtistEditorScreenState extends State<ArtistEditorScreen> {
             busy: artists.isBusy,
             onChanged: _markDirty,
             onChooseImage: () => _chooseImage(artist),
-            onRemoveImage:
-                artist.profile?.hasImage ?? false ? () => _removeImage(artist) : null,
+            onRemoveImage: artist.profile?.hasImage ?? false
+                ? () => _removeImage(artist)
+                : null,
             onRevert: artist.profile == null ? null : () => _revert(artist),
           ),
           const _SectionBreak(),
@@ -134,10 +137,10 @@ class _ArtistEditorScreenState extends State<ArtistEditorScreen> {
 
   void _save(Artist artist) {
     context.read<ArtistProfileService>().saveDetails(
-          artist: artist,
-          name: _name.text,
-          biography: _biography.text,
-        );
+      artist: artist,
+      name: _name.text,
+      biography: _biography.text,
+    );
 
     setState(() {
       _dirty = false;
@@ -150,7 +153,8 @@ class _ArtistEditorScreenState extends State<ArtistEditorScreen> {
     final confirmed = await showAdaptiveConfirm(
       context,
       title: 'Forget these details?',
-      message: 'The name, the biography and the picture are discarded, and '
+      message:
+          'The name, the biography and the picture are discarded, and '
           '${artist.taggedName} goes back to being whatever their songs say '
           'they are. Their music is not touched.',
       confirmLabel: 'Forget',
@@ -194,7 +198,7 @@ class _ArtistEditorScreenState extends State<ArtistEditorScreen> {
       showAppMessage(
         context,
         "This device wouldn't open its file browser, so nothing was changed. "
-            'Try again.',
+        'Try again.',
         isError: true,
       );
       return;
@@ -202,8 +206,10 @@ class _ArtistEditorScreenState extends State<ArtistEditorScreen> {
     if (picked == null || !mounted) return;
 
     final artists = context.read<ArtistProfileService>();
-    final stored =
-        await artists.setImageFromFile(artist: artist, path: picked.path);
+    final stored = await artists.setImageFromFile(
+      artist: artist,
+      path: picked.path,
+    );
     if (!mounted) return;
 
     if (!stored) {
@@ -222,7 +228,8 @@ class _ArtistEditorScreenState extends State<ArtistEditorScreen> {
     final confirmed = await showAdaptiveConfirm(
       context,
       title: 'Remove this picture?',
-      message: 'The artist goes back to showing one of their album covers. '
+      message:
+          'The artist goes back to showing one of their album covers. '
           'The picture file is left in this app\'s storage in case another '
           'artist is using it.',
       confirmLabel: 'Remove',
@@ -243,7 +250,8 @@ class _ArtistEditorScreenState extends State<ArtistEditorScreen> {
       final agreed = await showAdaptiveConfirm(
         context,
         title: 'Look artists up on Wikipedia?',
-        message: 'This sends the artist name you type to Wikipedia and, if you '
+        message:
+            'This sends the artist name you type to Wikipedia and, if you '
             'accept an article, fetches its summary and picture from Wikipedia '
             'and Wikimedia Commons. Nothing else about your library is sent, '
             'nothing is sent until you press search, and it stays off until '
@@ -276,7 +284,8 @@ class _ArtistEditorScreenState extends State<ArtistEditorScreen> {
     final confirmed = await showAdaptiveConfirm(
       context,
       title: 'Use "${match.title}"?',
-      message: 'The article\'s opening paragraphs become this artist\'s '
+      message:
+          'The article\'s opening paragraphs become this artist\'s '
           'biography, credited to Wikipedia and linked back to the article, '
           'and its picture is fetched with whatever credit and licence '
           'Wikimedia Commons records for it. Anything you wrote yourself is '
@@ -364,8 +373,9 @@ class _EditorShell extends StatelessWidget {
                         if (subtitle != null)
                           Text(
                             subtitle!,
-                            style: AppType.metadata
-                                .copyWith(color: context.music.textSecondary),
+                            style: AppType.metadata.copyWith(
+                              color: context.music.textSecondary,
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -478,11 +488,7 @@ class _DetailsSection extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _Field(
-                    label: 'Name',
-                    controller: name,
-                    onChanged: onChanged,
-                  ),
+                  _Field(label: 'Name', controller: name, onChanged: onChanged),
                   const SizedBox(height: AppSpace.xs),
                   Text(
                     'Their songs are tagged "${artist.taggedName}". Clear this '
@@ -548,16 +554,21 @@ class _Provenance extends StatelessWidget {
 
     final fetched = profile.fetchedAt;
     final source = ArtistProfileSource.label(profile.source);
-    final line =
-        fetched == null ? source : '$source · ${formatRelativeTime(fetched)}';
+    final line = fetched == null
+        ? source
+        : '$source · ${formatRelativeTime(fetched)}';
 
     // Shown whenever there is a source to name, not only when the biography
     // still reads exactly as it was fetched: editing a few words of CC BY-SA
     // text produces a derivative, which carries the same condition.
-    final textCredit = profile.textAttribution ??
-        (profile.sourceUrl == null ? null : 'From Wikipedia, licensed CC BY-SA');
+    final textCredit =
+        profile.textAttribution ??
+        (profile.sourceUrl == null
+            ? null
+            : 'From Wikipedia, licensed CC BY-SA');
 
-    final imageCredit = profile.imageAttribution ??
+    final imageCredit =
+        profile.imageAttribution ??
         (profile.hasImage && profile.imageSourceUrl != null
             ? 'Photo: terms are on its page at Wikimedia Commons'
             : null);
@@ -647,8 +658,7 @@ class _AttributionLinkState extends State<_AttributionLink> {
                 child: Text(
                   widget.linkLabel,
                   style: AppType.body.copyWith(
-                    color:
-                        _hovered ? music.textPrimary : music.textSecondary,
+                    color: _hovered ? music.textPrimary : music.textSecondary,
                     decoration: TextDecoration.underline,
                     decorationColor: music.textDisabled,
                   ),
@@ -732,10 +742,12 @@ class _ProseField extends StatelessWidget {
           keyboardType: TextInputType.multiline,
           textCapitalization: TextCapitalization.sentences,
           style: AppType.body,
-          cursorRadius:
-              AppPlatform.isCupertino ? const Radius.circular(2) : null,
-          selectionControls:
-              AppPlatform.isCupertino ? cupertinoTextSelectionControls : null,
+          cursorRadius: AppPlatform.isCupertino
+              ? const Radius.circular(2)
+              : null,
+          selectionControls: AppPlatform.isCupertino
+              ? cupertinoTextSelectionControls
+              : null,
           decoration: InputDecoration(hintText: hint),
         ),
       ],
@@ -771,8 +783,9 @@ class _LookupSection extends StatelessWidget {
     final profile = artist.profile;
     final keepsBiography =
         (profile?.isManual(ArtistProfileField.biography) ?? false) &&
-            (profile?.hasBiography ?? false);
-    final keepsImage = (profile?.isManual(ArtistProfileField.image) ?? false) &&
+        (profile?.hasBiography ?? false);
+    final keepsImage =
+        (profile?.isManual(ArtistProfileField.image) ?? false) &&
         (profile?.hasImage ?? false);
     final music = context.music;
 
@@ -821,7 +834,8 @@ class _LookupSection extends StatelessWidget {
             height: 240,
             child: EmptyState(
               headline: 'NO\nMATCHES.',
-              message: 'Try the name as it is written on the record, or add '
+              message:
+                  'Try the name as it is written on the record, or add '
                   'what they do — "Bush band" rather than "Bush".',
               tone: EmptyTone.warning,
             ),
@@ -904,8 +918,9 @@ class _MatchRow extends StatelessWidget {
                       const SizedBox(height: AppSpace.xxs),
                       Text(
                         match.subtitle,
-                        style: AppType.metadata
-                            .copyWith(color: context.music.textSecondary),
+                        style: AppType.metadata.copyWith(
+                          color: context.music.textSecondary,
+                        ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -916,20 +931,21 @@ class _MatchRow extends StatelessWidget {
                       value: keepsBiography
                           ? 'kept — you wrote this one yourself'
                           : 'replaced by the article\'s opening paragraphs, '
-                              'credited to Wikipedia under CC BY-SA and linked '
-                              'back to it',
+                                'credited to Wikipedia under CC BY-SA and linked '
+                                'back to it',
                     ),
                     _ProposalLine(
                       label: 'Picture',
                       value: keepsImage
                           ? 'kept — you chose this one yourself'
                           : 'the article\'s picture, if it has a freely '
-                              'licensed one, with the credit and licence '
-                              'Commons records for it',
+                                'licensed one, with the credit and licence '
+                                'Commons records for it',
                     ),
                     const _ProposalLine(
                       label: 'Name',
-                      value: 'unchanged — the article title is only used to '
+                      value:
+                          'unchanged — the article title is only used to '
                           'find it',
                     ),
                   ],
@@ -941,10 +957,7 @@ class _MatchRow extends StatelessWidget {
                 child: const Text('Read it'),
               ),
               const SizedBox(width: AppSpace.xs),
-              TextButton(
-                onPressed: onApply,
-                child: const Text('Use this'),
-              ),
+              TextButton(onPressed: onApply, child: const Text('Use this')),
             ],
           ),
         ),
@@ -976,8 +989,9 @@ class _ProposalLine extends StatelessWidget {
           Expanded(
             child: Text(
               value,
-              style:
-                  AppType.metadata.copyWith(color: context.music.textSecondary),
+              style: AppType.metadata.copyWith(
+                color: context.music.textSecondary,
+              ),
             ),
           ),
         ],

@@ -100,27 +100,15 @@ class LikedSongsScreen extends StatelessWidget {
                 gutter - AppSpace.xs,
                 listBottomPadding(context).bottom,
               ),
-              sliver: TrackListSliver(
-                tracks: tracks,
-                queueTitle: _queueTitle,
-              ),
+              sliver: TrackListSliver(tracks: tracks, queueTitle: _queueTitle),
             ),
         ],
       ),
     );
   }
 
-  void _play(
-    BuildContext context,
-    List<Track> tracks, {
-    bool shuffle = false,
-  }) {
-    playAndShow(
-      context,
-      tracks,
-      queueTitle: _queueTitle,
-      shuffle: shuffle,
-    );
+  void _play(BuildContext context, List<Track> tracks, {bool shuffle = false}) {
+    playAndShow(context, tracks, queueTitle: _queueTitle, shuffle: shuffle);
   }
 }
 
@@ -148,7 +136,8 @@ class _NothingLiked extends StatelessWidget {
 
     return EmptyState(
       headline: 'NOTHING\nLIKED YET.',
-      message: 'Songs you heart are kept here, newest first. Press the heart '
+      message:
+          'Songs you heart are kept here, newest first. Press the heart '
           'on any song — in a list, or in the player — and it lands here.',
       actionLabel: isDesktop ? 'Find my music' : 'Find music',
       onAction: isDesktop

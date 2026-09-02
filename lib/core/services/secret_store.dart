@@ -32,8 +32,9 @@ import '../models/device.dart';
 class SecretStore {
   const SecretStore();
 
-  static const MethodChannel _channel =
-      MethodChannel('dev.seanmusic.music_sync/secrets');
+  static const MethodChannel _channel = MethodChannel(
+    'dev.seanmusic.music_sync/secrets',
+  );
 
   /// True on the platforms where a token is worth moving.
   static bool get isProtected => Platform.isAndroid;

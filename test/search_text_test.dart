@@ -52,8 +52,7 @@ void main() {
     });
 
     test('the ideographic space is a space', () {
-      expect(normalizeForSearch('宇多田　ヒカル'),
-          normalizeForSearch('宇多田 ヒカル'));
+      expect(normalizeForSearch('宇多田　ヒカル'), normalizeForSearch('宇多田 ヒカル'));
     });
 
     test('half-width katakana folds onto the full-width kana', () {
@@ -175,7 +174,10 @@ void main() {
       expect(transliterations('Король'), contains('korol'));
       expect(transliterations('Спасибо'), contains('spasibo'));
       // Х is *kh* to a standard and *h* to everybody else.
-      expect(transliterations('хорошо'), containsAll(<String>['khorosho', 'horosho']));
+      expect(
+        transliterations('хорошо'),
+        containsAll(<String>['khorosho', 'horosho']),
+      );
     });
 
     test('Greek', () {
@@ -212,12 +214,14 @@ void main() {
 
   group('what a query can match', () {
     test('it holds every canonical field', () {
-      final names = searchableNames(_track(
-        title: 'Blinding Lights',
-        artist: 'The Weeknd',
-        albumArtist: 'The Weeknd',
-        album: 'After Hours',
-      ));
+      final names = searchableNames(
+        _track(
+          title: 'Blinding Lights',
+          artist: 'The Weeknd',
+          albumArtist: 'The Weeknd',
+          album: 'After Hours',
+        ),
+      );
       expect(
         names,
         containsAll(<String>['blinding lights', 'the weeknd', 'after hours']),
@@ -231,13 +235,15 @@ void main() {
 
     test('it holds the alternate names without asking a preference', () {
       // A translation is findable whether or not anybody has chosen to see it.
-      final names = searchableNames(_track(
-        title: '夜に駆ける',
-        alternates: const AlternateNames(
-          romanizedTitle: 'Yoru ni Kakeru',
-          translatedTitle: 'Racing into the Night',
+      final names = searchableNames(
+        _track(
+          title: '夜に駆ける',
+          alternates: const AlternateNames(
+            romanizedTitle: 'Yoru ni Kakeru',
+            translatedTitle: 'Racing into the Night',
+          ),
         ),
-      ));
+      );
       expect(
         names,
         containsAll(<String>[

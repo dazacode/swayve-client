@@ -113,8 +113,9 @@ void main() {
   setUp(() async {
     root = Directory.systemTemp.createTempSync('musicsync_setup_');
     vault = Directory(p.join(root.path, 'Swayve'));
-    final paths =
-        await AppPaths.forRoot(Directory(p.join(root.path, 'storage')));
+    final paths = await AppPaths.forRoot(
+      Directory(p.join(root.path, 'storage')),
+    );
 
     db = AppDatabase.openInMemory();
     library = LibraryStore(db);
@@ -135,8 +136,9 @@ void main() {
   Directory seed(String name, int count, {int bytes = 2048}) {
     final folder = Directory(p.join(root.path, name))..createSync();
     for (var i = 0; i < count; i++) {
-      File(p.join(folder.path, 'song $i.mp3'))
-          .writeAsBytesSync(List<int>.filled(bytes, (name.hashCode + i) & 0xff));
+      File(
+        p.join(folder.path, 'song $i.mp3'),
+      ).writeAsBytesSync(List<int>.filled(bytes, (name.hashCode + i) & 0xff));
     }
     return folder;
   }
@@ -253,9 +255,17 @@ void main() {
 
     final setup = controllerFor([
       MusicPlace(
-          path: a.path, fileCount: 1, totalBytes: 4096, kind: MusicPlaceKind.known),
+        path: a.path,
+        fileCount: 1,
+        totalBytes: 4096,
+        kind: MusicPlaceKind.known,
+      ),
       MusicPlace(
-          path: b.path, fileCount: 1, totalBytes: 4096, kind: MusicPlaceKind.known),
+        path: b.path,
+        fileCount: 1,
+        totalBytes: 4096,
+        kind: MusicPlaceKind.known,
+      ),
     ]);
     addTearDown(setup.dispose);
 
@@ -313,26 +323,27 @@ void main() {
     expect(second.facts!.alreadyKnown, 3);
   });
 
-  test('the library folder is remembered, so setup is not asked for twice',
-      () async {
-    final a = seed('Downloads', 2);
-    final setup = controllerFor([placeFor(a)]);
-    addTearDown(setup.dispose);
+  test(
+    'the library folder is remembered, so setup is not asked for twice',
+    () async {
+      final a = seed('Downloads', 2);
+      final setup = controllerFor([placeFor(a)]);
+      addTearDown(setup.dispose);
 
-    await sweepFully(setup);
-    await setup.review();
-    setup.chooseMode(IntakeMode.move);
-    await setup.begin();
+      await sweepFully(setup);
+      await setup.review();
+      setup.chooseMode(IntakeMode.move);
+      await setup.begin();
 
-    expect(desktop.musicFolder, isNotNull);
-    expect(db.getSetting(SettingKeys.librarySetupDone), 'true');
-    expect(db.getSetting(SettingKeys.intakeMode), IntakeMode.move.name);
-  });
+      expect(desktop.musicFolder, isNotNull);
+      expect(db.getSetting(SettingKeys.librarySetupDone), 'true');
+      expect(db.getSetting(SettingKeys.intakeMode), IntakeMode.move.name);
+    },
+  );
 
   group('what is ticked without being asked', () {
     MusicPlace at(String path, MusicPlaceKind kind, {int files = 100}) =>
-        MusicPlace(
-            path: path, fileCount: files, totalBytes: 1000, kind: kind);
+        MusicPlace(path: path, fileCount: files, totalBytes: 1000, kind: kind);
 
     test('a folder Windows nominates is ticked; a swept one is not', () async {
       // Measured on a real machine: the C: sweep turns up the user's Downloads
@@ -364,8 +375,11 @@ void main() {
         first: [at(r'C:\Users\x\Game\music', MusicPlaceKind.known, files: 15)],
         last: [at(r'C:\Users\x\Game\music', MusicPlaceKind.swept, files: 15)],
       );
-      final setup =
-          SetupController(desktop: desktop, database: db, finder: finder);
+      final setup = SetupController(
+        desktop: desktop,
+        database: db,
+        finder: finder,
+      );
       addTearDown(setup.dispose);
 
       await sweepFully(setup);
@@ -373,52 +387,64 @@ void main() {
       expect(setup.selected, isEmpty);
     });
 
-    test('a tick somebody set themselves survives the sweep changing its mind',
-        () async {
-      final finder = _ReclassifyingFinder(
-        first: [at(r'C:\Users\x\Game\music', MusicPlaceKind.known, files: 15)],
-        last: [at(r'C:\Users\x\Game\music', MusicPlaceKind.swept, files: 15)],
-        pauseBetween: true,
-      );
-      final setup =
-          SetupController(desktop: desktop, database: db, finder: finder);
-      addTearDown(setup.dispose);
+    test(
+      'a tick somebody set themselves survives the sweep changing its mind',
+      () async {
+        final finder = _ReclassifyingFinder(
+          first: [
+            at(r'C:\Users\x\Game\music', MusicPlaceKind.known, files: 15),
+          ],
+          last: [at(r'C:\Users\x\Game\music', MusicPlaceKind.swept, files: 15)],
+          pauseBetween: true,
+        );
+        final setup = SetupController(
+          desktop: desktop,
+          database: db,
+          finder: finder,
+        );
+        addTearDown(setup.dispose);
 
-      await setup.sweep();
-      // After the first event, before the reclassification: untick it on
-      // purpose, then let the rest of the sweep arrive.
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-      setup.toggle(setup.places.single);
-      finder.release();
-      for (var turn = 0; turn < 1000 && setup.isSweeping; turn++) {
-        await Future<void>.delayed(Duration.zero);
-      }
+        await setup.sweep();
+        // After the first event, before the reclassification: untick it on
+        // purpose, then let the rest of the sweep arrive.
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        setup.toggle(setup.places.single);
+        finder.release();
+        for (var turn = 0; turn < 1000 && setup.isSweeping; turn++) {
+          await Future<void>.delayed(Duration.zero);
+        }
 
-      expect(setup.selected, isEmpty);
+        expect(setup.selected, isEmpty);
 
-      // And the reverse: a deliberate tick is not removed either.
-      setup.toggle(setup.places.single);
-      expect(setup.selected, hasLength(1));
-    });
+        // And the reverse: a deliberate tick is not removed either.
+        setup.toggle(setup.places.single);
+        expect(setup.selected, hasLength(1));
+      },
+    );
   });
 
   group('where to suggest putting the library', () {
     /// A controller with no folder adopted, which is a first run.
     SetupController fresh(List<MusicPlace> found) => SetupController(
-          desktop: desktop,
-          database: db,
-          finder: _StubFinder(found),
-        );
+      desktop: desktop,
+      database: db,
+      finder: _StubFinder(found),
+    );
 
-    MusicPlace on(String path, {int bytes = 1000}) =>
-        MusicPlace(path: path, fileCount: 1, totalBytes: bytes, kind: MusicPlaceKind.swept);
+    MusicPlace on(String path, {int bytes = 1000}) => MusicPlace(
+      path: path,
+      fileCount: 1,
+      totalBytes: bytes,
+      kind: MusicPlaceKind.swept,
+    );
 
     test('never the root of the system drive', () async {
       // `C:\Swayve` cannot be created without administrator rights, and the
       // failure would land immediately after somebody agreed to move four
       // thousand files. The profile folder is on the same volume, so a move
       // there is just as instant.
-      final home = Platform.environment['USERPROFILE'] ??
+      final home =
+          Platform.environment['USERPROFILE'] ??
           Platform.environment['HOME'] ??
           '.';
       final systemRoot = p.rootPrefix(home);
@@ -437,8 +463,9 @@ void main() {
     // the same root as the home directory and the answer is correctly the one
     // the test above already checks. There is nothing left for these to assert
     // there that that test does not assert better.
-    final onlyOnWindows =
-        Platform.isWindows ? null : 'needs a filesystem with more than one root';
+    final onlyOnWindows = Platform.isWindows
+        ? null
+        : 'needs a filesystem with more than one root';
 
     test('the root of any other drive is exactly right', () async {
       final setup = fresh([on(r'D:\Music', bytes: 90000)]);
@@ -448,17 +475,20 @@ void main() {
       expect(setup.destination, p.join(r'D:\', 'Swayve'));
     }, skip: onlyOnWindows);
 
-    test('the drive holding the most music wins, so moves are renames',
-        () async {
-      final setup = fresh([
-        on(r'D:\Music', bytes: 90000),
-        on(r'E:\bits', bytes: 100),
-      ]);
-      addTearDown(setup.dispose);
-      await sweepFully(setup);
+    test(
+      'the drive holding the most music wins, so moves are renames',
+      () async {
+        final setup = fresh([
+          on(r'D:\Music', bytes: 90000),
+          on(r'E:\bits', bytes: 100),
+        ]);
+        addTearDown(setup.dispose);
+        await sweepFully(setup);
 
-      expect(setup.destination, p.join(r'D:\', 'Swayve'));
-    }, skip: onlyOnWindows);
+        expect(setup.destination, p.join(r'D:\', 'Swayve'));
+      },
+      skip: onlyOnWindows,
+    );
 
     test('a folder already chosen is never second-guessed', () async {
       await desktop.adoptSandbox(vault.path);

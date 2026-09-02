@@ -89,7 +89,9 @@ Uint8List _head(File file, int length) {
 AudioSpec? _readFlac(File file) {
   final bytes = _head(file, 42);
   if (bytes.length < 26) return null;
-  if (bytes[0] != 0x66 || bytes[1] != 0x4C || bytes[2] != 0x61 ||
+  if (bytes[0] != 0x66 ||
+      bytes[1] != 0x4C ||
+      bytes[2] != 0x61 ||
       bytes[3] != 0x43) {
     return null; // Not "fLaC".
   }
