@@ -13,6 +13,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart';
 
+import '../app_info.dart';
 import '../database/app_database.dart';
 import '../diagnostics/log.dart';
 import '../diagnostics/log_event.dart';
@@ -36,6 +37,39 @@ class PluginBundleException implements Exception {
   @override
   String toString() => message;
 }
+
+/// How asking a repository about an installed plugin turned out.
+///
+/// Separate outcomes because they are separate sentences. "There is a newer
+/// one", "you already have the newest", "that repository does not carry this
+/// plugin" and "I could not read it" each send someone somewhere different,
+/// and collapsing them into a bool would make the last two indistinguishable
+/// from the second — telling somebody they are up to date when the truth is
+/// that nothing could be reached is the one answer that is actively harmful.
+enum PluginUpdateOutcome {
+  /// The repository publishes a version newer than the installed one.
+  updateAvailable,
+
+  /// The repository's version is the installed one, or older.
+  upToDate,
+
+  /// The repository was read, and holds no plugin with this id.
+  notInRepository,
+
+  /// The repository could not be read at all.
+  unreadable,
+}
+
+/// What [PluginManager.checkRepositoryForUpdate] found.
+///
+/// [plugin] is the repository's copy, present whenever one was found at all —
+/// including when it is not newer, so a caller can say *which* version it
+/// compared against rather than only that it lost.
+typedef PluginUpdateCheck = ({
+  PluginUpdateOutcome outcome,
+  RepositoryPlugin? plugin,
+  String? installedVersion,
+});
 
 /// Owns every installed plugin: the database record, and — while it is
 /// enabled — the running `SwayvePlugin` instance and its `PluginHostContext`.
@@ -332,6 +366,77 @@ class PluginManager extends ChangeNotifier {
       _busy = false;
       notifyListeners();
     }
+  }
+
+  /// Whether this build carries compiled code for [id].
+  ///
+  /// The distinction the update check turns on. A `runtime: compiled` plugin's
+  /// Dart is linked into this binary, so a repository can offer a newer
+  /// *manifest* but not newer *code* — updating one without the other would
+  /// declare settings nothing reads. For those, a newer version in the
+  /// repository is a reason to update the app, and the only reason.
+  bool isCompiledInto(String id) => _factories.containsKey(id);
+
+  /// The repository [id] was last checked against, if it has been.
+  ///
+  /// Kept in `settings` rather than on the plugin row: it is a note about how
+  /// somebody likes to check for updates, not part of what the plugin *is*,
+  /// and putting it in `manifest_json` would put it in the thing
+  /// [_refreshCompiledManifests] overwrites.
+  String? updateSourceFor(String id) => _db.getSetting(_updateSourceKey(id));
+
+  static String _updateSourceKey(String id) => 'plugin_update_source:$id';
+
+  /// Asks a GitHub repository whether it publishes a newer [pluginId].
+  ///
+  /// Nothing is installed by asking, exactly as with [discoverInRepository] —
+  /// this reads a manifest and compares a version string. Applying what it
+  /// found is [importManifest], and for a compiled plugin that is deliberately
+  /// not offered; see [isCompiledInto].
+  ///
+  /// The repository is remembered on any answer that means it was readable, so
+  /// the next check does not ask somebody to paste the same address again. It
+  /// is remembered even when the answer is [PluginUpdateOutcome.upToDate],
+  /// because "already current" is exactly the address worth keeping.
+  Future<PluginUpdateCheck> checkRepositoryForUpdate({
+    required String pluginId,
+    required String input,
+  }) async {
+    final installed = _installed.where((p) => p.id == pluginId).firstOrNull;
+    final current = installed?.version;
+
+    final found = await discoverInRepository(input);
+    if (found.isEmpty) {
+      // discoverInRepository has already put the reason in `error`.
+      return (
+        outcome: PluginUpdateOutcome.unreadable,
+        plugin: null,
+        installedVersion: current,
+      );
+    }
+
+    final match = found
+        .where((candidate) => candidate.manifest.id == pluginId)
+        .firstOrNull;
+    if (match == null) {
+      _db.setSetting(_updateSourceKey(pluginId), input);
+      return (
+        outcome: PluginUpdateOutcome.notInRepository,
+        plugin: null,
+        installedVersion: current,
+      );
+    }
+
+    _db.setSetting(_updateSourceKey(pluginId), input);
+    final newer =
+        current == null || isNewerVersion(match.manifest.version, current);
+    return (
+      outcome: newer
+          ? PluginUpdateOutcome.updateAvailable
+          : PluginUpdateOutcome.upToDate,
+      plugin: match,
+      installedVersion: current,
+    );
   }
 
   /// Activates and persists an already-verified [manifest].

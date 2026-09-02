@@ -240,6 +240,191 @@ void main() {
     });
   });
 
+  group('checking a repository for a newer version', () {
+    /// A repository serving exactly [manifest], with no network involved.
+    ///
+    /// Deliberately the same shape as `sourceHolding` above rather than shared
+    /// with it: that one is fixed to `the_plugin/`, and these tests need the
+    /// path to vary so a repository can be made to hold a *different* plugin
+    /// than the one being asked about.
+    PluginRepositorySource repositoryServing(
+      Map<String, Object?> manifest, {
+      String directory = 'the_plugin',
+    }) {
+      return PluginRepositorySource(
+        httpClient: MockClient((request) async {
+          if (request.url.path.contains('/git/trees/')) {
+            return http.Response(
+              jsonEncode({
+                'tree': [
+                  {'path': '$directory/plugin.json', 'type': 'blob'},
+                ],
+              }),
+              200,
+            );
+          }
+          if (request.url.host == 'raw.githubusercontent.com') {
+            return http.Response(jsonEncode(manifest), 200);
+          }
+          return http.Response('not found', 404);
+        }),
+      );
+    }
+
+    const id = 'dev.nobody.swayve.repo';
+
+    /// A manager with [id] already installed at [installedVersion], whose
+    /// repository publishes [publishedVersion].
+    Future<PluginManager> installedAt(
+      String installedVersion, {
+      required String publishedVersion,
+    }) async {
+      manager.dispose();
+      manager = PluginManager(
+        database: db,
+        paths: paths,
+        factories: FakePlugin.factories({id: FakePlugin.new}),
+        repository: repositoryServing(
+          testManifest(id: id, name: 'Repo Plugin', version: installedVersion),
+        ),
+      );
+      final found = await manager.discoverInRepository('github.com/o/r');
+      await manager.importManifest(found.single.manifest);
+      expect(manager.installed.single.version, installedVersion);
+
+      // Swap in a repository that has moved on, leaving the install alone.
+      manager.dispose();
+      manager = PluginManager(
+        database: db,
+        paths: paths,
+        factories: FakePlugin.factories({id: FakePlugin.new}),
+        repository: repositoryServing(
+          testManifest(id: id, name: 'Repo Plugin', version: publishedVersion),
+        ),
+      );
+      return manager;
+    }
+
+    test('a newer published version is offered', () async {
+      final manager = await installedAt('0.1.0', publishedVersion: '0.2.0');
+
+      final result = await manager.checkRepositoryForUpdate(
+        pluginId: id,
+        input: 'github.com/o/r',
+      );
+
+      expect(result.outcome, PluginUpdateOutcome.updateAvailable);
+      expect(result.plugin?.manifest.version, '0.2.0');
+      expect(result.installedVersion, '0.1.0');
+    });
+
+    test('the same version is up to date, not an update', () async {
+      final manager = await installedAt('0.2.0', publishedVersion: '0.2.0');
+
+      final result = await manager.checkRepositoryForUpdate(
+        pluginId: id,
+        input: 'github.com/o/r',
+      );
+
+      expect(result.outcome, PluginUpdateOutcome.upToDate);
+      expect(result.plugin?.manifest.version, '0.2.0');
+    });
+
+    test('an older published version is up to date too', () async {
+      final manager = await installedAt('0.3.0', publishedVersion: '0.2.0');
+
+      final result = await manager.checkRepositoryForUpdate(
+        pluginId: id,
+        input: 'github.com/o/r',
+      );
+
+      expect(
+        result.outcome,
+        PluginUpdateOutcome.upToDate,
+        reason: 'a repository that has fallen behind is not an update',
+      );
+    });
+
+    test('the address is remembered, so the next check need not ask', () async {
+      final manager = await installedAt('0.1.0', publishedVersion: '0.2.0');
+      expect(manager.updateSourceFor(id), isNull);
+
+      await manager.checkRepositoryForUpdate(
+        pluginId: id,
+        input: 'github.com/o/r',
+      );
+
+      expect(manager.updateSourceFor(id), 'github.com/o/r');
+    });
+
+    test('a repository holding some other plugin says so, rather than '
+        'reporting no update', () async {
+      await installedAt('0.1.0', publishedVersion: '0.2.0');
+      manager.dispose();
+      manager = PluginManager(
+        database: db,
+        paths: paths,
+        factories: FakePlugin.factories({id: FakePlugin.new}),
+        repository: repositoryServing(
+          testManifest(id: 'dev.nobody.swayve.somethingelse', version: '9.0.0'),
+          directory: 'other',
+        ),
+      );
+
+      final result = await manager.checkRepositoryForUpdate(
+        pluginId: id,
+        input: 'github.com/o/other',
+      );
+
+      expect(result.outcome, PluginUpdateOutcome.notInRepository);
+      expect(result.plugin, isNull);
+    });
+
+    test(
+      'a repository that cannot be read is unreadable, not up to date',
+      () async {
+        manager.dispose();
+        manager = PluginManager(
+          database: db,
+          paths: paths,
+          repository: PluginRepositorySource(
+            httpClient: MockClient(
+              (request) async => http.Response('nope', 500),
+            ),
+          ),
+        );
+
+        final result = await manager.checkRepositoryForUpdate(
+          pluginId: id,
+          input: 'github.com/o/r',
+        );
+
+        expect(
+          result.outcome,
+          PluginUpdateOutcome.unreadable,
+          reason:
+              'telling somebody they are current when nothing was reached is '
+              'the one wrong answer here',
+        );
+      },
+    );
+
+    test(
+      'isCompiledInto answers for what this build can actually run',
+      () async {
+        manager.dispose();
+        manager = PluginManager(
+          database: db,
+          paths: paths,
+          factories: FakePlugin.factories({id: FakePlugin.new}),
+        );
+
+        expect(manager.isCompiledInto(id), isTrue);
+        expect(manager.isCompiledInto('dev.nobody.swayve.absent'), isFalse);
+      },
+    );
+  });
+
   group('declaresCapability()', () {
     test('true for a capability the installed manifest declares', () {
       installFakePlugin(

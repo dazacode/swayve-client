@@ -183,6 +183,14 @@ class _PluginRow extends StatelessWidget {
           ),
           const SizedBox(width: AppSpace.xs),
           IconButton(
+            icon: const Icon(Icons.system_update_alt_rounded),
+            tooltip: 'Check for updates',
+            color: context.music.textSecondary,
+            onPressed: manager.isBusy
+                ? null
+                : () => checkPluginForUpdate(context, plugin),
+          ),
+          IconButton(
             icon: const Icon(Icons.delete_outline_rounded),
             tooltip: 'Delete',
             color: context.music.textSecondary,
@@ -1300,6 +1308,122 @@ Future<void> importPluginFromGitHub(BuildContext context) async {
   showAppMessage(
     context,
     error ?? '${manifest.name} imported.',
+    isError: error != null,
+  );
+  if (error != null) manager.clearError();
+}
+
+/// Asks a GitHub repository whether it has a newer version of [plugin].
+///
+/// The bundled manifest is the only thing that has ever spoken for a
+/// first-party plugin's version, and it is refreshed from the code compiled
+/// into this build — correct, but it means the app can only tell you about
+/// versions it already shipped. A plugin's own repository knows sooner. So
+/// this asks it directly, at the address the person pastes, and remembers that
+/// address so the next check does not ask for it again.
+///
+/// What can be done with the answer depends on where the plugin's code lives,
+/// and the two cases are genuinely different rather than two spellings of one:
+///
+/// * A plugin this build compiled in ([PluginManager.isCompiledInto]) cannot
+///   be updated from a repository. Its Dart is linked into the binary, so only
+///   a manifest would arrive, and importing that would declare settings no
+///   running code reads. A newer version there is a reason to update Swayve
+///   itself, and this says so rather than offering a button that would look
+///   like it worked.
+/// * Anything else keeps the manifest it was imported with, so a newer one can
+///   be imported over it — the same [PluginManager.importManifest] path the
+///   first install used, permission summary and all.
+Future<void> checkPluginForUpdate(
+  BuildContext context,
+  InstalledPlugin plugin,
+) async {
+  final manager = context.read<PluginManager>();
+  final remembered = manager.updateSourceFor(plugin.id);
+
+  final input = await showAdaptivePrompt(
+    context,
+    title: 'Check for updates',
+    message: remembered == null
+        ? 'Paste the address of the public repository that publishes '
+              '${plugin.name}.'
+        : 'Checking ${plugin.name} against the repository you used last '
+              'time. Paste a different one to change it.',
+    hint: 'github.com/owner/repo',
+    initialValue: remembered ?? '',
+    confirmLabel: 'Check',
+  );
+  if (input == null || input.trim().isEmpty || !context.mounted) return;
+
+  final result = await manager.checkRepositoryForUpdate(
+    pluginId: plugin.id,
+    input: input.trim(),
+  );
+  if (!context.mounted) return;
+
+  switch (result.outcome) {
+    case PluginUpdateOutcome.unreadable:
+      showAppMessage(
+        context,
+        manager.error ?? 'That repository could not be read.',
+        isError: true,
+      );
+      manager.clearError();
+      return;
+
+    case PluginUpdateOutcome.notInRepository:
+      showAppMessage(
+        context,
+        'That repository does not publish ${plugin.name}.',
+        isError: true,
+      );
+      return;
+
+    case PluginUpdateOutcome.upToDate:
+      showAppMessage(
+        context,
+        '${plugin.name} v${plugin.version} is the newest published version.',
+      );
+      return;
+
+    case PluginUpdateOutcome.updateAvailable:
+      break;
+  }
+
+  final found = result.plugin!;
+  final available = found.manifest.version;
+
+  // Reported the same way the other three outcomes are, rather than as a
+  // dialog: a confirmation with nothing to confirm would be asking somebody to
+  // approve a fact.
+  if (manager.isCompiledInto(plugin.id)) {
+    showAppMessage(
+      context,
+      '${plugin.name} v$available is out. It is built into Swayve, so it '
+      'arrives when Swayve does — check for an app update.',
+    );
+    return;
+  }
+
+  final permissions = found.manifest.permissions.map(_permissionLabel).toList();
+  final grants = permissions.isEmpty
+      ? '${found.manifest.name} asks for no special access.'
+      : '${found.manifest.name} will be able to:\n'
+            '${permissions.map((p) => '• $p').join('\n')}';
+  final confirmed = await showAdaptiveConfirm(
+    context,
+    title: 'Update ${plugin.name} to v$available?',
+    message: 'You have v${plugin.version}. From ${found.location}.\n\n$grants',
+    confirmLabel: 'Update',
+  );
+  if (!confirmed || !context.mounted) return;
+
+  await manager.importManifest(found.manifest);
+  if (!context.mounted) return;
+  final error = manager.error;
+  showAppMessage(
+    context,
+    error ?? '${found.manifest.name} updated to v$available.',
     isError: error != null,
   );
   if (error != null) manager.clearError();
