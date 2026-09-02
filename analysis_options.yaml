@@ -9,6 +9,18 @@ linter:
     prefer_initializing_formals: false
 
 analyzer:
+  language:
+    # Strict modes, on deliberately rather than by default. The analyzer's
+    # normal behaviour is to insert an implicit downcast wherever a `dynamic`
+    # meets a typed slot and to infer `dynamic` when it cannot do better;
+    # both turn a wrong type into a runtime failure far from the code that
+    # caused it. This app decodes a lot of untyped JSON — plugin payloads,
+    # MusicBrainz, InnerTube — so that is exactly the shape of bug it is
+    # most exposed to. With these on, every crossing from `dynamic` to a
+    # real type has to be written down.
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
   errors:
     # Treat unused code and imports as build-breaking rather than advisory.
     unused_import: error
