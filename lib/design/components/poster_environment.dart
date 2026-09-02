@@ -31,6 +31,20 @@ import 'poster.dart' show PosterFalloff, PosterPaletteResolution;
 /// what happens to be drawn on it. Above the line is decorative headroom (the
 /// artwork itself); below it, everything reads exactly as it would inside a
 /// [PosterField], because by that point the background *is* one.
+///
+/// **With one exception, and it is worth stating plainly.** A [backdrop] is
+/// the whole point of the moving cover on Now Playing, and a scrim that
+/// closed to solid field left it visible only in the decorative headroom
+/// above the line — the record moved and the rest of the page was a flat
+/// colour. So when a backdrop is present the scrim closes to a veil instead
+/// of to opacity, and the motion carries all the way down. Below the line is
+/// then *mostly* field rather than only field: the ink still meets the
+/// colour its contrast was resolved against, over a picture that is faint,
+/// blurred at source and moving slowly, but it is no longer a flat ground
+/// that can be reasoned about without looking. That is the trade the feature
+/// asks for; it is spent in one place, held to one number, and it applies
+/// only while something is actually playing there. See [backdrop] and the
+/// veil constant on `_Environment`.
 class PosterEnvironment extends StatefulWidget {
   const PosterEnvironment({
     required this.child,
@@ -69,12 +83,18 @@ class PosterEnvironment extends StatefulWidget {
   /// **Where it goes is the whole of what this slot buys**, and it is
   /// deliberately not "on top". It is composited *above the blurred artwork
   /// and below the scrim*, which places it in exactly the band the blur
-  /// already occupied and leaves every guarantee in the class doc untouched:
-  /// the gradient still closes over it, everything below [opaqueFrom] is still
-  /// flat [PosterPalette.field], and nothing meant to be read is ever set on
-  /// moving pixels. A backdrop layered over the scrim instead would have put
-  /// arbitrary video under the title and the transport, and would have needed
-  /// a second scrim of its own to undo the damage.
+  /// already occupied and keeps the gradient closing over it. A backdrop
+  /// layered over the scrim instead would have put arbitrary video at full
+  /// strength under the title and the transport, and would have needed a
+  /// second scrim of its own to undo the damage.
+  ///
+  /// What the scrim closes *to* is what changed: field at a veil rather than
+  /// field at opacity, so the motion reads through the lower half of the page
+  /// instead of stopping at [opaqueFrom]. The layer order is what makes that
+  /// affordable — every pixel of this widget is still behind the same
+  /// gradient, so the one number controlling how much shows through is the
+  /// only thing anybody has to reason about. See the class doc for the
+  /// legibility trade that number represents.
   ///
   /// The blurred cover underneath is **kept, not replaced**. It costs one
   /// occluded layer and it buys two things. The palette this whole surface is
@@ -90,10 +110,11 @@ class PosterEnvironment extends StatefulWidget {
   final Widget? backdrop;
 
   /// Fraction of the screen's height at which the scrim reaches full
-  /// opacity — solid [PosterPalette.field] from here down. Fixed rather than
-  /// measured, so the legibility guarantee is a layout contract instead of a
-  /// runtime scan (see the class doc). The default sits just above where Now
-  /// Playing's headline starts in its standard composition.
+  /// strength — solid [PosterPalette.field] from here down, or field at a
+  /// veil when a [backdrop] is playing. Fixed rather than measured, so the
+  /// legibility guarantee is a layout contract instead of a runtime scan (see
+  /// the class doc). The default sits just above where Now Playing's headline
+  /// starts in its standard composition.
   final double opaqueFrom;
 
   /// How hard the backdrop is blurred. Heavy enough that the cover reads as
@@ -178,6 +199,28 @@ class _Environment extends StatelessWidget {
   /// between here and full opacity moved.
   static const _scrimTop = 0.28;
 
+  /// How much field the scrim still lays down over a [backdrop] at its
+  /// strongest, instead of the solid [PosterPalette.field] it closes to when
+  /// there is no moving cover.
+  ///
+  /// Without this the scrim reached alpha 1 by [opaqueFrom] and a canvas was
+  /// only ever visible in the top half of the page — the record sat in
+  /// motion and everything below it was a flat colour. A moving cover the
+  /// page hides most of is not worth the round trip that fetched it.
+  ///
+  /// It is a veil rather than nothing at all because the type has to survive
+  /// it. [PosterPalette] derives ink and field together from the cover, and
+  /// that contrast is computed against the field — so the ink is legible on
+  /// *this* colour, and on arbitrary video it is legible on nothing in
+  /// particular. Holding most of the field in place keeps the ground the
+  /// palette was resolved for and lets the motion read through it.
+  ///
+  /// One number, deliberately, rather than a per-caller knob: this is the
+  /// point where "you can see the canvas" and "you can read the title" are
+  /// traded off against each other, and it should be answered the same way
+  /// everywhere the environment is used.
+  static const _backdropVeil = 0.58;
+
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.sizeOf(context);
@@ -239,7 +282,11 @@ class _Environment extends StatelessWidget {
             decoration: BoxDecoration(
               gradient: PosterFalloff.vertical(
                 palette.field.withValues(alpha: _scrimTop),
-                palette.field,
+                // Solid field when the still is all there is, a veil when
+                // something is moving under it — see [_backdropVeil].
+                backdrop == null
+                    ? palette.field
+                    : palette.field.withValues(alpha: _backdropVeil),
                 endsAt: opaqueFrom,
               ),
             ),
