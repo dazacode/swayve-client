@@ -22,7 +22,12 @@ class ReleaseInfo {
   final DateTime? publishedAt;
 
   /// True when this release is newer than the running build.
-  bool get isNewerThanThisBuild => isNewerVersion(version, kAppVersion);
+  ///
+  /// [isNewerRelease], not [isNewerVersion]: betas have to be able to offer
+  /// the next beta, and a finished release has to be offered to the people who
+  /// tested it. See that function for why the coarser comparison is still the
+  /// right one everywhere else.
+  bool get isNewerThanThisBuild => isNewerRelease(version, kAppVersion);
 }
 
 /// How an update check turned out.

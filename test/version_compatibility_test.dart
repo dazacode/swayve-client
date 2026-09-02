@@ -4,6 +4,62 @@ import 'package:music_sync/core/models/device.dart';
 import 'package:music_sync/core/networking/protocol.dart';
 
 void main() {
+  group('isNewerRelease', () {
+    test('one beta offers the next, which compareVersions cannot', () {
+      // The reason this function exists. Every 1.2.0-beta.* is the same
+      // version to compareVersions, so an update check built on that would
+      // tell a beta tester they were current forever.
+      expect(compareVersions('1.2.0-beta.6', '1.2.0-beta.5'), 0);
+      expect(isNewerRelease('1.2.0-beta.6', '1.2.0-beta.5'), isTrue);
+      expect(isNewerRelease('1.2.0-beta.5', '1.2.0-beta.6'), isFalse);
+      expect(isNewerRelease('1.2.0-beta.5', '1.2.0-beta.5'), isFalse);
+    });
+
+    test('a point release on a beta is newer than the beta', () {
+      expect(isNewerRelease('1.2.0-beta.5.1', '1.2.0-beta.5'), isTrue);
+      expect(isNewerRelease('1.2.0-beta.5', '1.2.0-beta.5.1'), isFalse);
+    });
+
+    test('a finished release is newer than its own pre-releases', () {
+      // The other half of the same bug: the people who tested 1.2.0 were the
+      // only ones who would never be told it had shipped.
+      expect(isNewerRelease('1.2.0', '1.2.0-beta.5'), isTrue);
+      expect(isNewerRelease('1.2.0-beta.5', '1.2.0'), isFalse);
+    });
+
+    test('the numeric part still decides first', () {
+      expect(isNewerRelease('1.3.0-beta.1', '1.2.0'), isTrue);
+      expect(isNewerRelease('1.2.0', '1.3.0-beta.1'), isFalse);
+      expect(isNewerRelease('2.0.0', '1.9.9-rc.9'), isTrue);
+    });
+
+    test('build metadata is not precedence', () {
+      expect(isNewerRelease('1.2.0+9', '1.2.0+8'), isFalse);
+      expect(isNewerRelease('1.2.0-beta.5+11', '1.2.0-beta.5+10'), isFalse);
+      expect(isNewerRelease('1.2.0-beta.6+1', '1.2.0-beta.5+99'), isTrue);
+    });
+
+    test('a leading v is still ignored, so a tag compares against a build', () {
+      expect(isNewerRelease('v1.2.0-beta.6', '1.2.0-beta.5'), isTrue);
+      expect(isNewerRelease('v1.2.0-beta.5', '1.2.0-beta.5'), isFalse);
+    });
+
+    test('numeric identifiers rank below alphanumeric ones', () {
+      // semver §11: 1.0.0-alpha < 1.0.0-alpha.1 < 1.0.0-beta < 1.0.0.
+      expect(isNewerRelease('1.0.0-alpha.1', '1.0.0-alpha'), isTrue);
+      expect(isNewerRelease('1.0.0-beta', '1.0.0-alpha.1'), isTrue);
+      expect(isNewerRelease('1.0.0-alpha.beta', '1.0.0-alpha.1'), isTrue);
+      expect(isNewerRelease('1.0.0', '1.0.0-beta'), isTrue);
+    });
+
+    test('junk compares rather than throwing', () {
+      expect(() => isNewerRelease('', '1.0.0'), returnsNormally);
+      expect(() => isNewerRelease('not-a-version', '1.0.0'), returnsNormally);
+      expect(() => isNewerRelease('1.0.0', ''), returnsNormally);
+      expect(isNewerRelease('', '0.0.0'), isFalse);
+    });
+  });
+
   group('compareVersions', () {
     test('orders by each numeric component', () {
       expect(compareVersions('1.0.0', '1.0.1'), lessThan(0));
