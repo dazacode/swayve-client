@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:music_sync/core/services/update_checker.dart';
 import 'package:music_sync/core/services/updates/update_artifact.dart';
@@ -125,12 +127,22 @@ void main() {
     expect(InstallKind.unknown.canSelfInstall, isFalse);
   });
 
-  test('the running host is recognised as something', () {
-    // Linux is the only platform whose answer depends on the environment --
-    // an AppImage and a .deb install run byte-identical binaries, and
-    // \$APPIMAGE is the only thing that tells them apart. Everywhere else the
-    // platform alone decides, so all this can assert off-Linux is that the
-    // detection reaches a real answer rather than falling through to unknown.
-    expect(detectInstallKind(), isNot(InstallKind.unknown));
+  test('the running host is recognised for what it is', () {
+    // Linux is the only platform whose answer depends on the environment: an
+    // AppImage and a .deb install run byte-identical binaries, and APPIMAGE is
+    // the only thing that tells them apart. macOS really is `unknown` — there
+    // is no self-install route written for it — and asserting otherwise is how
+    // this test failed on the macOS runner that builds the iOS IPA.
+    final kind = detectInstallKind();
+    if (Platform.isWindows) {
+      expect(kind, InstallKind.windowsFolder);
+    } else if (Platform.isLinux) {
+      expect(
+        kind,
+        anyOf(InstallKind.linuxAppImage, InstallKind.linuxSystemPackage),
+      );
+    } else {
+      expect(kind, InstallKind.unknown);
+    }
   });
 }

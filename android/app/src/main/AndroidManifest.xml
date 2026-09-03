@@ -31,10 +31,10 @@
     <!-- Updating Swayve from inside Swayve. Never a silent install: this is
          what lets the app hand an APK to the system installer, which then
          asks the person itself. The release is only installable over the one
-         already on the phone because both are signed with the same key -- see
-         android/app/build.gradle.kts, and note that Google Play forbids this
+         already on the phone because both are signed with the same key; see
+         android/app/build.gradle.kts. Note also that Google Play forbids this
          permission for apps whose core purpose is not installing packages, so
-         taking Swayve to Play means removing the in-app updater. -->
+         taking Swayve to Play would mean removing the in-app updater. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
 
     <!-- The camera is how pairing is meant to go, but a phone without one can
