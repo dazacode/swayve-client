@@ -70,8 +70,7 @@ class UpdateInstallerBridge private constructor(private val activity: Activity) 
                 // APK would install and run measurably slower.
                 "supportedAbis" -> result.success(Build.SUPPORTED_ABIS.toList())
 
-                "canInstallPackages" ->
-                    result.success(activity.packageManager.canRequestPackageInstalls())
+                "canInstallPackages" -> result.success(canInstallPackages())
 
                 "requestInstallPermission" -> result.success(openInstallSettings())
 
@@ -93,14 +92,37 @@ class UpdateInstallerBridge private constructor(private val activity: Activity) 
     }
 
     /**
+     * Whether Android will let this app start an install at all.
+     *
+     * The per-app permission, and the page that grants it, both arrived in
+     * Oreo. Before that "unknown sources" was one global switch with no
+     * per-app question to ask, so the honest answer on 7.x is yes -- either
+     * the device allows sideloading or the installer itself will say so.
+     *
+     * Guarded rather than left to fail: `canRequestPackageInstalls` on API 24
+     * throws `NoSuchMethodError`, which is an Error rather than an Exception
+     * and would go straight past the catch in [handle] and take the app down.
+     * minSdk here is 24.
+     */
+    private fun canInstallPackages(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            activity.packageManager.canRequestPackageInstalls()
+        } else {
+            true
+        }
+
+    /**
      * The one Settings page that grants this app the right to install.
      *
      * Deep-linked to Swayve's own entry rather than the list of every app,
      * which is a page people genuinely fail to find. Returns false when the
-     * screen does not exist on this device, and the caller says where to go in
-     * words instead.
+     * screen does not exist on this device -- which includes every device
+     * older than Oreo, where the screen was never added -- and the caller says
+     * where to go in words instead.
      */
     private fun openInstallSettings(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+
         val intent = Intent(
             Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
             Uri.parse("package:${activity.packageName}"),
