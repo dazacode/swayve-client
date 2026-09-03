@@ -23,5 +23,11 @@ class MainActivity : AudioServiceActivity() {
         // plugin's — see the note in pubspec.yaml about what taking the
         // obvious dependency did to the Windows build.
         SecretsBridge.attach(this, flutterEngine)
+
+        // Installing the next Swayve over this one. Takes the activity rather
+        // than the application context, and has to: the system's install
+        // confirmation is started from here, and there is nowhere else on
+        // Android to start an activity from.
+        UpdateInstallerBridge.attach(this, flutterEngine)
     }
 }

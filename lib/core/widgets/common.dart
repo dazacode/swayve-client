@@ -255,11 +255,21 @@ class InfoRow extends StatelessWidget {
 }
 
 /// Shows a transient message using the app's snack bar styling.
+///
+/// [actionLabel] and [onAction] travel together and are for the case where the
+/// message is about something the person can act on now and will not be able
+/// to find again once it fades — "a new version is out" being the one that
+/// added them. A message with no action is still the normal case; a message
+/// whose action is the only route to the thing it mentions is not a message,
+/// it is a screen, and belongs on one.
 void showAppMessage(
   BuildContext context,
   String message, {
   bool isError = false,
+  String? actionLabel,
+  VoidCallback? onAction,
 }) {
+  final hasAction = actionLabel != null && onAction != null;
   // Windows has no snackbar. WinUI says this out loud with an InfoBar, which
   // arrives at the top, states its severity and can be dismissed — a toast
   // sliding up from the bottom of a desktop window is a phone habit.
@@ -273,6 +283,17 @@ void showAppMessage(
           severity: isError
               ? fluent.InfoBarSeverity.error
               : fluent.InfoBarSeverity.success,
+          // Closed as well as acted on: leaving the bar sitting there after
+          // its one button has been pressed asks somebody to press it twice.
+          action: hasAction
+              ? fluent.Button(
+                  onPressed: () {
+                    close();
+                    onAction();
+                  },
+                  child: Text(actionLabel),
+                )
+              : null,
           onClose: close,
         ),
       ),
@@ -299,7 +320,12 @@ void showAppMessage(
             Expanded(child: Text(message)),
           ],
         ),
-        duration: const Duration(seconds: 4),
+        // Longer when there is something to press: four seconds is enough to
+        // read a message and not enough to decide to act on one.
+        duration: Duration(seconds: hasAction ? 8 : 4),
+        action: hasAction
+            ? SnackBarAction(label: actionLabel, onPressed: onAction)
+            : null,
       ),
     );
 }

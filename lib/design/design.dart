@@ -15,6 +15,7 @@ library;
 export 'brand/swayve_mark.dart';
 export 'components/advanced_disclosure.dart';
 export 'components/app_slider.dart';
+export 'components/confetti.dart';
 export 'components/empty_state.dart';
 export 'components/glass_surface.dart';
 export 'components/hover_tip.dart';

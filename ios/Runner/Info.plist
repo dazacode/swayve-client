@@ -26,6 +26,19 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<!-- The two sideloaders that can install a new Swayve over this one.
+	     iOS has no API for an app to install an app, and a free-Apple-ID
+	     sideload has no route to one either. What does exist: AltStore and
+	     SideStore both register an `install?url=` scheme, fetch the IPA
+	     themselves, re-sign it with the person's own Apple ID and install it in
+	     place, keeping the library. `canOpenURL` answers false for any scheme
+	     not declared here, whatever is installed, so without these two strings
+	     the updater silently falls through to Safari and the releases page. -->
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>altstore</string>
+		<string>sidestore</string>
+	</array>
 	<!-- Exposes this app's Documents directory in the Files app / Finder file
 	     sharing. The main diagnostics log (Log.attachFile in lib/main.dart)
 	     lives under getApplicationSupportDirectory() instead, which these two

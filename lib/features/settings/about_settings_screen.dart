@@ -15,6 +15,7 @@ import '../../core/widgets/app_page.dart';
 import '../../core/widgets/common.dart' hide SectionHeader;
 import '../../design/design.dart';
 import 'settings_kit.dart';
+import 'update_sheet.dart';
 
 /// Version, and the only place in the app that can reach the internet.
 class AboutSettingsScreen extends StatelessWidget {
@@ -150,7 +151,14 @@ class _AboutSectionState extends State<_AboutSection> {
               tone: hasUpdate
                   ? SettingsActionTone.primary
                   : SettingsActionTone.quiet,
-              onPressed: () => _open(update?.page ?? releasesPage()),
+              // With an update in hand this opens the updater, which downloads
+              // and installs it here; with nothing to install it is still just
+              // a link to the page. Two behaviours behind one button because
+              // they are the same intent — "get the newest Swayve" — and the
+              // difference is only whether this app already knows what that is.
+              onPressed: () => hasUpdate
+                  ? showUpdateSheet(context, release: update)
+                  : _open(releasesPage()),
             ),
           ]),
           SettingsAdvanced(

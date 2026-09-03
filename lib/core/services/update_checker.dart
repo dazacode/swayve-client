@@ -4,6 +4,32 @@ import 'dart:io';
 
 import '../app_info.dart';
 
+/// One file attached to a release: an APK, an IPA, a zip, an AppImage.
+///
+/// Named rather than typed, and that is a deliberate limit on how much this
+/// layer claims to know. What a file *is* to a given device is a question for
+/// `UpdateArtifact`, which reads the name against the platform it is running
+/// on; here it is a name, an address and a length, exactly as GitHub gave
+/// them.
+class ReleaseAsset {
+  const ReleaseAsset({
+    required this.name,
+    required this.url,
+    required this.size,
+  });
+
+  /// The file name as published, e.g. `Swayve-v1.2.0-beta.5.2-arm64-v8a.apk`.
+  final String name;
+
+  /// GitHub's `browser_download_url` — unauthenticated, and the same address a
+  /// browser would follow from the releases page.
+  final Uri url;
+
+  /// Bytes, as GitHub records them. Used to show progress honestly and to
+  /// refuse a download that arrived the wrong length.
+  final int size;
+}
+
 /// A published build, as GitHub describes it.
 class ReleaseInfo {
   const ReleaseInfo({
@@ -12,6 +38,7 @@ class ReleaseInfo {
     required this.page,
     this.notes = '',
     this.publishedAt,
+    this.assets = const [],
   });
 
   /// Tag as published, e.g. `v1.2.0`.
@@ -20,6 +47,11 @@ class ReleaseInfo {
   final Uri page;
   final String notes;
   final DateTime? publishedAt;
+
+  /// Every file attached to the release. Empty when GitHub listed none, which
+  /// is a real state — a release can be published before its builds finish
+  /// uploading — and one the updater has to survive rather than assume away.
+  final List<ReleaseAsset> assets;
 
   /// True when this release is newer than the running build.
   ///
@@ -119,6 +151,7 @@ class UpdateChecker {
             Uri.tryParse((json['html_url'] as String?) ?? '') ?? releasesPage(),
         notes: (json['body'] as String?) ?? '',
         publishedAt: DateTime.tryParse((json['published_at'] as String?) ?? ''),
+        assets: _assetsIn(json['assets']),
       );
 
       return (
@@ -135,4 +168,34 @@ class UpdateChecker {
       client.close(force: true);
     }
   }
+}
+
+/// Reads the `assets` array, skipping anything malformed rather than failing.
+///
+/// One unreadable entry must not cost the whole check: a release whose asset
+/// list GitHub has half-populated is a normal thing to catch mid-publish, and
+/// the honest answer is the files that *are* there.
+List<ReleaseAsset> _assetsIn(Object? raw) {
+  if (raw is! List) return const [];
+  return [
+    for (final entry in raw)
+      if (entry is Map<String, Object?>) ?_assetFrom(entry),
+  ];
+}
+
+ReleaseAsset? _assetFrom(Map<String, Object?> json) {
+  final name = (json['name'] as String?)?.trim();
+  final url = Uri.tryParse((json['browser_download_url'] as String?) ?? '');
+  if (name == null || name.isEmpty || url == null || !url.hasAuthority) {
+    return null;
+  }
+  return ReleaseAsset(
+    name: name,
+    url: url,
+    size: switch (json['size']) {
+      final int size => size,
+      final num size => size.toInt(),
+      _ => 0,
+    },
+  );
 }

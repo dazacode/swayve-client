@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../core/audio/launch_sting.dart';
 import '../core/native/chrome_bridge.dart';
 import '../design/brand/swayve_mark.dart';
+import '../design/tokens/app_colors.dart';
 
 /// The launch animation, and the rule about when it is allowed to leave.
 ///
@@ -220,15 +221,15 @@ class _SplashGateState extends State<SplashGate> with TickerProviderStateMixin {
   }
 }
 
-/// Signal Blue, the app's own accent and where the mark starts.
-const Color _skyStart = Color(0xFF4D6BFF);
-
-/// The two places the ground travels through on its way out. Hues rather than
-/// tints: the sweep has to be legible as *change* in a second and a bit, and
-/// the white mark has to stay well clear of every colour it passes over —
-/// which rules out the obvious pastel end of the journey.
-const Color _skyMid = Color(0xFF7B4DFF);
-const Color _skyEnd = Color(0xFFFF4D9B);
+/// The ground's journey, stated once in the palette and read here.
+///
+/// The three values used to live in this file, which was fine while the splash
+/// was the only thing that swept blue to magenta. It isn't: `ConfettiBurst`
+/// throws the same three, so they are a brand fact now rather than a detail of
+/// this animation. See [AppColors.skyStart].
+const Color _skyStart = AppColors.skyStart;
+const Color _skyMid = AppColors.skyMid;
+const Color _skyEnd = AppColors.skyEnd;
 
 /// Where the mark sits, and how much of the screen it takes.
 const double _markFraction = 0.52;

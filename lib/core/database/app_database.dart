@@ -2946,6 +2946,23 @@ abstract final class SettingKeys {
   static const recentSearches = 'recent_searches';
   static const checkForUpdates = 'check_for_updates';
 
+  /// The last version this install was *told by GitHub* was the newest one
+  /// published.
+  ///
+  /// Written only when an update check answers "up to date", and read at
+  /// launch to decide whether that answer is news. Absent, or holding an older
+  /// string than the running build, means this is the first launch on which
+  /// this version has been confirmed as current — which is the moment the app
+  /// celebrates, and the one visible proof that the whole update path
+  /// (published release, unauthenticated check, version comparison) works end
+  /// to end rather than merely compiling.
+  ///
+  /// A version string rather than a flag on purpose: a flag would have to be
+  /// cleared by whatever installed the new build, and nothing does — the
+  /// installer is a person with an APK. Comparing the string is what makes the
+  /// celebration happen once per version with no cooperation from anyone.
+  static const confirmedLatestVersion = 'update_confirmed_latest_version';
+
   /// Whether the desktop may ask MusicBrainz about an album. Off until asked
   /// for, like every other thing in here that reaches the internet.
   static const metadataLookup = 'metadata_lookup';

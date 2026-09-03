@@ -137,5 +137,31 @@ abstract final class AppColors {
   /// Applied as a flat overlay, never as a blur.
   static const scrim = Color(0x99000000);
 
+  // -------------------------------------------------------------- celebration
+
+  /// The three hues the launch animation sweeps through, blue to magenta.
+  ///
+  /// Named here rather than left inline in the splash because two things draw
+  /// them now: the ground travelling under the mark on the way in, and the
+  /// confetti that marks a build having confirmed it is the newest one. A
+  /// celebration in colours the arrival never used would read as a third
+  /// brand; sharing them makes both moments the same gesture.
+  ///
+  /// Fixed rather than theme-derived, and that is the exception this pair of
+  /// moments earns: neither happens *inside* the interface. The splash runs
+  /// before there is a record to take an accent from, and the confetti is
+  /// about the app itself rather than about anything on screen behind it.
+
+  /// Signal Blue, where the sweep starts — the brand [accent] under another
+  /// name, so the two can never drift apart.
+  static const skyStart = accent;
+
+  /// The two the ground travels through on its way out. Hues rather than
+  /// tints: the sweep has to be legible as *change* in a second and a bit, and
+  /// the white mark has to stay well clear of every colour it passes over —
+  /// which rules out the obvious pastel end of the journey.
+  static const skyMid = Color(0xFF7B4DFF);
+  static const skyEnd = Color(0xFFFF4D9B);
+
   const AppColors._();
 }

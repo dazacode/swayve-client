@@ -8,6 +8,7 @@ import 'package:swayve_plugin_sdk/swayve_plugin_sdk.dart'
     show SwayvePlayableKind, SwayvePluginException;
 
 import '../core/audio/level_envelope.dart';
+import '../core/app_info.dart';
 import '../core/database/app_database.dart';
 import '../core/localization/romanization_service.dart';
 import '../core/localization/translation_service.dart';
@@ -20,15 +21,18 @@ import '../core/search/search_coordinator.dart';
 import '../core/services/accent_controller.dart';
 import '../core/services/app_paths.dart';
 import '../core/services/app_role.dart';
+import '../core/services/launch_update_notice.dart';
 import '../core/services/library_store.dart';
 import '../core/services/player_controller.dart';
 import '../core/services/reduce_motion.dart';
 import '../core/services/sound_controller.dart';
 import '../core/services/theme_controller.dart';
+import '../core/services/updates/update_service.dart';
 import '../core/services/window_frame.dart';
 import '../core/wordmarks/artist_wordmarks.dart';
 import '../core/diagnostics/log.dart';
 import '../core/diagnostics/log_event.dart';
+import '../core/widgets/adaptive.dart';
 import '../core/widgets/common.dart';
 import '../design/design.dart';
 import '../desktop/desktop_controller.dart';
@@ -39,6 +43,7 @@ import '../features/onboarding/intro_flow.dart';
 import '../features/pairing/pair_and_sync.dart';
 import '../features/settings/plugins_settings_screen.dart' show addPlugin;
 import '../features/settings/title_display_controller.dart';
+import '../features/settings/update_sheet.dart';
 import '../features/setup/setup_screen.dart' show openSetup;
 import '../main.dart' show applySystemBarsForGround;
 import '../mobile/mobile_controller.dart';
@@ -160,6 +165,12 @@ class SwayveApp extends StatelessWidget {
         // at the first search rather than at compile time. They are therefore
         // declared cheapest-and-most-depended-upon first.
 
+        // The update path, from "is there a newer one" through to installing
+        // it. Above the shells rather than inside About, because a download
+        // has to survive the screen that started it being closed — see
+        // [UpdateService] for the rest of that argument. Inert until something
+        // asks it a question: constructing it touches no network and no disk.
+        ChangeNotifierProvider<UpdateService>(create: (_) => UpdateService()),
         // The title preference. Read by every list, grid and now-playing view
         // that prints a name, which is why it is this high in the tree rather
         // than scoped to the screens that set it.
@@ -813,6 +824,91 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
     if (!mounted) return;
 
     await _offerTheListeningTest(sound);
+    if (!mounted) return;
+
+    await _announceThisVersion();
+  }
+
+  /// Says what this launch found out about its own version, if anything.
+  ///
+  /// Last in the startup sequence, after the introduction and the listening
+  /// test, and that ordering is the whole of its manners: this is the least
+  /// important thing that can happen on a launch, and a snack bar about
+  /// versions sliding under a first-run introduction would be an interruption
+  /// nobody asked for. By this point the app is up, the shell is on screen,
+  /// and there is nothing left to be in the way of.
+  ///
+  /// Both outcomes are one sentence and no decision. "Something newer exists"
+  /// carries the button to go and get it, because a message about a download
+  /// that leaves somebody to find the download themselves is not much of a
+  /// message. "This is the newest" carries confetti, and is the only place in
+  /// the product that celebrates anything — see [LaunchUpdateNotice] for why
+  /// the successful case is the one worth showing.
+  Future<void> _announceThisVersion() async {
+    final notice = LaunchUpdateNotice(database: context.read<AppDatabase>());
+
+    // Asked once, on the first launch of an install, and never again either
+    // way. The switch has always been off by default and stays that way —
+    // this is the app putting the question rather than answering it for
+    // anybody, and it is the difference between a feature that exists and a
+    // feature that reaches people. See [LaunchUpdateNotice.hasNeverBeenAsked]
+    // for why a fresh install is so much commoner here than it looks.
+    if (notice.hasNeverBeenAsked) {
+      final allowed = await showAdaptiveConfirm(
+        context,
+        title: 'Tell you about new versions?',
+        message:
+            'Swayve can ask GitHub what the newest release is when it starts, '
+            'and offer to install it. It sends nothing about you or your '
+            'music — no account, no device id, nothing about your library — '
+            'and it is the only thing in the app that reaches the internet on '
+            'its own. You can change this any time in Settings → About.',
+        confirmLabel: 'Yes, check',
+        cancelLabel: 'No thanks',
+      );
+      if (!mounted) return;
+      notice.recordAnswer(allowed: allowed);
+      if (!allowed) return;
+    }
+
+    final announcement = await notice.check();
+    if (!mounted) return;
+
+    switch (announcement.notice) {
+      case LaunchNotice.silent:
+        return;
+
+      case LaunchNotice.confirmedLatest:
+        Log.info(
+          LogSubsystem.app,
+          'Confirmed as the newest published release',
+          data: {'version': kAppVersion},
+        );
+        showConfettiBurst(context);
+        showAppMessage(
+          context,
+          "You're on Swayve $kAppVersion — the newest release.",
+        );
+
+      case LaunchNotice.updateAvailable:
+        final release = announcement.release!;
+        Log.info(
+          LogSubsystem.app,
+          'A newer release is available',
+          data: {'have': kAppVersion, 'published': release.version},
+        );
+        showAppMessage(
+          context,
+          '${release.name} is out. You have $kAppVersion.',
+          actionLabel: 'Get it',
+          // The updater, not the browser. The message is the only place most
+          // people will ever see this release named, so the button behind it
+          // has to be the one that actually installs it — sending them to a
+          // download page from here is how an update that the app could have
+          // carried out itself becomes a chore nobody finishes.
+          onAction: () => showUpdateSheet(context, release: release),
+        );
+    }
   }
 
   /// The first launch of an install, and the only one that gets an
