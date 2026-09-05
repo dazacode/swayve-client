@@ -67,6 +67,70 @@ runtime failure a long way from the code that caused it. Unused imports, unused
 locals and dead code are **errors**, not warnings. A branch that does not
 analyse clean is not finished.
 
+## The machine is fanless
+
+A MacBook Air has no fan. It does not slow down under sustained load and then
+recover — it slows down and stays there, because throttling is the only way it
+has to shed heat. What matters here is therefore not how long any one command
+takes but how much of the day is spent at full tilt, and the two are not the
+same thing: the cheapest change you can make is to stop asking for work whose
+answer you already have.
+
+Measured on this tree, on a warm cache:
+
+| Command | What it costs |
+|---|---|
+| `flutter analyze` | ~2.5 minutes, most of the machine — 131k lines in `lib/`, 44k in `test/` |
+| `flutter test` | 149 files, `cores / 2` test VMs at once by default |
+| `flutter run -d <device>` | one JIT VM — cheap to keep alive, expensive to restart |
+| `flutter build ipa` | minutes of every core; nothing is reused between runs |
+| `flutter clean` | free in itself, and then a full rebuild of sixteen plugin pods |
+
+Four things follow from that.
+
+**Do not build an IPA to find out whether something works.** `flutter build
+ipa` AOT-compiles the whole app to arm64 and then archives Runner, SyncActivity
+and every plugin pod in Release — whole-module, `-O`, dSYMs — with no
+incremental reuse between runs. It is the hottest command in this repository
+and it answers a question `flutter run` answers in seconds. When you do need
+the artifact, the macOS runner is free:
+
+```bash
+gh workflow run "Build iOS IPA" --repo dazacode/swayve-ci -f ref=codex-macos
+```
+
+**Prefer a paired iPhone to the Simulator.** The Simulator runs an iOS
+userspace and renders it on this machine's CPU and GPU, on top of the app
+itself. A paired phone does its own work; the Mac only compiles and pushes.
+Same build, same Dart, and the thermal difference over an afternoon is large.
+
+**Pass `--no-pub` in the inner loop.** `run`, `test`, `analyze` and `build apk`
+each do an implicit `flutter pub get` first, which re-checks two pinned git
+dependencies against GitHub every single time. After one resolve that is pure
+repetition, so turn it off (`build ipa` has no such flag, which is one more
+reason not to be running it):
+
+```bash
+flutter analyze --no-pub
+flutter test --no-pub test/some_test.dart -r expanded
+```
+
+Drop the flag after anything that changes `pubspec.yaml` or a pin.
+
+**Do not reach for `flutter clean`.** It is the reflex when something looks
+stale, and here it throws away the Pods, the Dart kernel cache and Xcode's
+incremental state together — the next build recompiles all sixteen plugin pods
+from nothing. Delete the specific thing that is stale instead; `flutter clean`
+is for when you already know the build directory is the problem.
+
+The Xcode side has already been checked and there is nothing left to turn down:
+Debug builds use `dwarf` rather than dSYMs, `ONLY_ACTIVE_ARCH = YES`,
+`-Onone`, and no whole-module compilation, and `PreviewsEnabled` is off in the
+workspace settings. The expensive configuration is Release, which is correct
+for Release and is CI's job. The Pods' own build settings are deliberately left
+alone: `ios/SyncActivity` is sensitive to what the Pods project injects, and a
+blanket `post_install` hook is how the Live Activity ends up rendering blank.
+
 ## Things that are not in this repository, on purpose
 
 **`swayve-plugins/`** — the plugin catalogue is a separate git repository
@@ -95,6 +159,7 @@ release IPAs, which are added with `git add -f` when a release is cut.
 ## Where things live
 
 ```
+lib/app/         the shell: composition root, router, splash, theme
 lib/core/        scanner, database, networking, plugins, services, models
 lib/features/    the app's screens, by feature
 lib/design/      tokens and the design system (see docs/DESIGN_SYSTEM.md)
@@ -130,6 +195,10 @@ that macOS runner minutes are free:
 gh workflow run "Build iOS IPA" --repo dazacode/swayve-ci -f ref=<branch>
 ```
 
-Now that there is a Mac, a local `flutter build ipa` is the faster loop; CI
-remains how a release artifact is produced and where releases are published, as
-the in-app updater reads that repository.
+A Mac can now run `flutter build ipa` itself, and there are reasons to — an
+artifact you need to unzip and look inside, a signing or entitlement question
+that only shows up in an archive. Reaching for it to find out whether a change
+works is a different matter: *The machine is fanless* above has why that is the
+most expensive thing this machine can be asked to do. CI
+also remains where releases are published, as the in-app updater reads that
+repository.

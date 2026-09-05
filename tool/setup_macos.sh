@@ -19,7 +19,10 @@
 #   tool/setup_macos.sh [--verify]
 #
 # --verify  Also run `flutter analyze` and `flutter test` at the end, which is
-#           the real proof the checkout is good. Takes a few minutes.
+#           the real proof the checkout is good. Analysis alone is around two
+#           and a half minutes of most of the machine, so on a fanless Mac this
+#           is a throttling event -- worth it once after a clone, not something
+#           to run reflexively.
 
 set -euo pipefail
 
@@ -121,32 +124,63 @@ step "Android"
 # Nothing to generate; Gradle fetches what it needs on first build. This only
 # reports whether the SDK is there, since an Android build is available on this
 # machine too and its absence is worth knowing about now rather than later.
-if flutter doctor 2>/dev/null | grep -qE '^\[.\] Android toolchain'; then
-  if flutter doctor 2>/dev/null | grep -qE '^\[✓\] Android toolchain'; then
+#
+# `flutter doctor` is called once and captured, for three reasons that are each
+# easy to undo by accident:
+#
+#   * it is by a distance the most expensive thing in this script -- it probes
+#     Xcode, the Android SDK, a JVM and the attached devices -- so it is not
+#     something to call once to find the line and again to read it.
+#   * it exits non-zero whenever any check fails. Piped into grep under
+#     `pipefail` that makes the whole condition false even when grep matched,
+#     so the block goes silent in exactly the case it exists to report.
+#   * its status marker is `✓`, three bytes of UTF-8. A `.` in a regex matches
+#     it only in a UTF-8 locale; with LANG unset, which is normal over ssh and
+#     in an agent's shell, `.` is one byte and the match never fires. Comparing
+#     the marker as a whole string sidesteps the locale entirely.
+doctor_output="$(flutter doctor 2>/dev/null || true)"
+android_line="$(printf '%s\n' "$doctor_output" | grep -m1 'Android toolchain' || true)"
+
+if [ -z "$android_line" ]; then
+  warn "flutter doctor said nothing about the Android toolchain. Run it yourself for the detail."
+  warn "iOS work is unaffected."
+else
+  marker="${android_line%%]*}"
+  marker="${marker#\[}"
+  if [ "$marker" = "✓" ]; then
     ok "Android toolchain ready"
   else
-    warn "Android toolchain is incomplete -- run 'flutter doctor' for the detail."
-    warn "iOS work is unaffected."
+    warn "Android toolchain is incomplete: ${android_line}"
+    warn "Run 'flutter doctor' for the detail. iOS work is unaffected."
   fi
 fi
 
 if [ "$verify" -eq 1 ]; then
   step "Verifying"
-  flutter analyze
+  # `--no-pub` on both: pub has already resolved above, and the implicit
+  # `pub get` these commands do otherwise re-checks two git dependencies
+  # against GitHub every time. Analysis is around two minutes of most of the
+  # machine on its own, so nothing else here needs to be paid for twice.
+  flutter analyze --no-pub
   ok "Analysis clean"
-  flutter test
+  flutter test --no-pub
   ok "Tests passed"
 fi
 
 step "Ready"
 cat <<'NEXT'
   flutter devices                     what you can run on
-  flutter run -d <device>             the app, on a simulator or a paired iPhone
-  flutter test                        the suite that runs everywhere
-  flutter analyze                     strict here -- unused imports are errors
+  flutter run -d <device> --no-pub    the app, on a paired iPhone for preference
+  flutter test --no-pub               the suite that runs everywhere
+  flutter analyze --no-pub            strict here -- unused imports are errors
   open ios/Runner.xcworkspace         the workspace, never the .xcodeproj
+
+  `--no-pub` skips an implicit `flutter pub get` that would re-check two pinned
+  git dependencies against GitHub on every single command. Drop it after
+  anything that changes pubspec.yaml or a pin.
 
   There is no macOS desktop build in this repository; on this machine you are
   working on the phone half plus everything platform-independent. AGENTS.md has
-  the rest, BUILDING.md has the four targets in full.
+  the rest -- including what this machine costs to run hot, and what to do
+  instead -- and BUILDING.md has the four targets in full.
 NEXT
