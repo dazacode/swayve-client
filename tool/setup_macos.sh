@@ -19,10 +19,9 @@
 #   tool/setup_macos.sh [--verify]
 #
 # --verify  Also run `flutter analyze` and `flutter test` at the end, which is
-#           the real proof the checkout is good. Analysis alone is around two
-#           and a half minutes of most of the machine, so on a fanless Mac this
-#           is a throttling event -- worth it once after a clone, not something
-#           to run reflexively.
+#           the real proof the checkout is good. On an M5 Air that is about a
+#           minute on top of the fifteen seconds the rest of this takes:
+#           analysis a few seconds, the suite around forty-five.
 
 set -euo pipefail
 
@@ -107,7 +106,11 @@ step "iOS project"
 # the Xcode project reads, injects the plugins, and runs CocoaPods. That is
 # exactly the part of a first build that a fresh clone is missing, without the
 # ten minutes of compiling that would follow it.
-if flutter build ios --config-only --no-codesign; then
+#
+# `--no-pub` because the Packages step above has already resolved. Without it
+# this command runs its own `flutter pub get` and the resolve happens twice,
+# which is the one place in this script that genuinely did pay for it twice.
+if flutter build ios --config-only --no-codesign --no-pub; then
   ok "Xcode configuration written and Pods installed"
 else
   warn "flutter build ios --config-only did not finish. Falling back to a direct pod install."
@@ -125,19 +128,24 @@ step "Android"
 # reports whether the SDK is there, since an Android build is available on this
 # machine too and its absence is worth knowing about now rather than later.
 #
-# `flutter doctor` is called once and captured, for three reasons that are each
+# `flutter doctor` is called once and captured, for two reasons that are each
 # easy to undo by accident:
 #
-#   * it is by a distance the most expensive thing in this script -- it probes
-#     Xcode, the Android SDK, a JVM and the attached devices -- so it is not
-#     something to call once to find the line and again to read it.
-#   * it exits non-zero whenever any check fails. Piped into grep under
-#     `pipefail` that makes the whole condition false even when grep matched,
-#     so the block goes silent in exactly the case it exists to report.
+#   * it takes about six seconds -- it probes Xcode, the Android SDK, a JVM and
+#     the attached devices -- so it is not something to call once to find the
+#     line and again to read it. Little of that is CPU; the cost is the wait.
 #   * its status marker is `✓`, three bytes of UTF-8. A `.` in a regex matches
-#     it only in a UTF-8 locale; with LANG unset, which is normal over ssh and
-#     in an agent's shell, `.` is one byte and the match never fires. Comparing
-#     the marker as a whole string sidesteps the locale entirely.
+#     it only in a UTF-8 locale; under `LC_ALL=C`, or with LANG unset as is
+#     normal over ssh and in an agent's shell, `.` is one byte and the match
+#     never fires. Checked against /usr/bin/grep on macOS: `^\[.\]` matches
+#     under C.UTF-8 and en_US.UTF-8 and fails under both of the others.
+#     Comparing the marker as a whole string sidesteps the locale entirely.
+#
+# It does *not* need capturing to survive `pipefail`. An earlier version of this
+# comment claimed `flutter doctor` exits non-zero when a check fails; it does
+# not. A run with `[✗] Android toolchain` and "Doctor found issues in 1
+# category" still exits 0, so the pipeline was never the reason this went
+# quiet. The locale was.
 doctor_output="$(flutter doctor 2>/dev/null || true)"
 android_line="$(printf '%s\n' "$doctor_output" | grep -m1 'Android toolchain' || true)"
 
@@ -157,10 +165,9 @@ fi
 
 if [ "$verify" -eq 1 ]; then
   step "Verifying"
-  # `--no-pub` on both: pub has already resolved above, and the implicit
-  # `pub get` these commands do otherwise re-checks two git dependencies
-  # against GitHub every time. Analysis is around two minutes of most of the
-  # machine on its own, so nothing else here needs to be paid for twice.
+  # `--no-pub` on both: pub resolved above and the lockfile has not moved, so
+  # the implicit `pub get` would only revalidate it locally -- about half a
+  # second each. Worth skipping, but it is tidiness rather than heat.
   flutter analyze --no-pub
   ok "Analysis clean"
   flutter test --no-pub
@@ -170,14 +177,14 @@ fi
 step "Ready"
 cat <<'NEXT'
   flutter devices                     what you can run on
-  flutter run -d <device> --no-pub    the app, on a paired iPhone for preference
+  flutter run -d <device> --no-pub    the app; the Simulator until signing is set up
   flutter test --no-pub               the suite that runs everywhere
   flutter analyze --no-pub            strict here -- unused imports are errors
   open ios/Runner.xcworkspace         the workspace, never the .xcodeproj
 
-  `--no-pub` skips an implicit `flutter pub get` that would re-check two pinned
-  git dependencies against GitHub on every single command. Drop it after
-  anything that changes pubspec.yaml or a pin.
+  `--no-pub` skips an implicit `flutter pub get`. With the lockfile current
+  that is a local revalidation worth about half a second, not a trip to
+  GitHub. Drop it after anything that changes pubspec.yaml or a pin.
 
   There is no macOS desktop build in this repository; on this machine you are
   working on the phone half plus everything platform-independent. AGENTS.md has
