@@ -72,6 +72,16 @@ class MainFlutterWindow: NSWindow {
       messenger: flutterViewController.engine.binaryMessenger
     )
 
+    // Swayve in Control Centre and on the media keys. Attached here, beside
+    // the bridge above, because this is where the engine's messenger first
+    // exists — and before Dart runs, which matters: `NativeNowPlayingRelay`
+    // seeds native from its own constructor, and a handler installed after
+    // that would miss the first snapshot and show nothing until the next
+    // track change.
+    MacNowPlayingBridge.attach(
+      messenger: flutterViewController.engine.binaryMessenger
+    )
+
     super.awakeFromNib()
   }
 }

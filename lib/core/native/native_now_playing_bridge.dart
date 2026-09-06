@@ -276,11 +276,26 @@ class NativeNowPlayingRelay {
   }
 }
 
-/// Answers native's `togglePlayPause`/`openNowPlaying` calls on this same
-/// channel — the other half of why the accessory never gets a play/pause
-/// button that pretends to work on its own: every tap it reports is relayed
-/// by native all the way back here, to the one real controller and the one
-/// real navigation stack.
+/// Answers native's calls on this same channel — the other half of why the
+/// accessory never gets a play/pause button that pretends to work on its own:
+/// every tap it reports is relayed by native all the way back here, to the one
+/// real controller and the one real navigation stack.
+///
+/// Two callers, and they use different halves of this list. iOS sends
+/// `togglePlayPause` and `openNowPlaying`, the accessory's two gestures, and
+/// nothing else: the Lock Screen's own transport belongs to audio_service
+/// there, which registers its own `MPRemoteCommandCenter` targets, and a
+/// second set on the same commands would handle every tap twice — see
+/// `NowPlayingInfoPublisher`'s doc comment.
+///
+/// macOS sends all of them. `main.dart` calls `JustAudioBackground.init` only
+/// on iOS and Android, so nothing over there owns the commands and
+/// `MacNowPlayingBridge` takes them, which is what puts Swayve on the media
+/// keys and in the Control Centre transport. That is the whole reason the
+/// explicit `play` and `pause` exist beside the toggle: a media key sends the
+/// toggle, but Control Centre's buttons say which one they mean, and turning
+/// both of those into a toggle is how a pause arriving while already paused
+/// starts the music.
 abstract final class NativeNowPlayingInbound {
   /// Registers the handler. Call once, from `main()`, right beside where
   /// [NativeNowPlayingRelay] is built.
@@ -290,6 +305,32 @@ abstract final class NativeNowPlayingInbound {
         switch (call.method) {
           case 'togglePlayPause':
             await player.togglePlayPause();
+          case 'play':
+            // Guarded rather than passed straight to the toggle, because they
+            // are not the same request: `play` arriving while something is
+            // already playing has to be a no-op, and a toggle would stop the
+            // music. `PlayerController` has no bare `play()` — starting is
+            // what the toggle's other branch does — so this is the honest
+            // spelling of "start if stopped" against the API that exists.
+            if (!player.isPlaying) await player.togglePlayPause();
+          case 'pause':
+            if (player.isPlaying) await player.pause(reason: 'remote_command');
+          case 'next':
+            await player.next();
+          case 'previous':
+            await player.previous();
+          case 'seek':
+            // Seconds on the wire — the platform channel has no `Duration`,
+            // which is the same reason the outbound half sends doubles. Read
+            // as `num` because the Control Centre scrubber can land exactly on
+            // a whole second, and a `double` cast would drop that one.
+            final seconds =
+                (call.arguments as Map?)?['positionSeconds'] as num?;
+            if (seconds != null && seconds >= 0) {
+              await player.seek(
+                Duration(milliseconds: (seconds * 1000).round()),
+              );
+            }
           case 'openNowPlaying':
             // No shell registered (a screen under test standing on its own,
             // or a moment before the shell has attached its navigator) — do
