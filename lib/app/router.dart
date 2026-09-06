@@ -619,6 +619,8 @@ PageRouteBuilder<void> _fadeSlideRoute(WidgetBuilder builder) {
 /// rounded parent and is dismissed by dragging down. `CupertinoSheetRoute`
 /// gives exactly that, including the drag, which is how anyone on an iPhone
 /// will instinctively try to close the player.
+///
+/// A Mac takes the desktop's present instead — see [_sheetRouteFor].
 Route<T> _sheetRoute<T>(
   WidgetBuilder builder, {
   ChromePresentationKind chrome = ChromePresentationKind.sheet,
@@ -627,6 +629,28 @@ Route<T> _sheetRoute<T>(
 }
 
 Route<T> _sheetRouteFor<T>(WidgetBuilder builder) {
+  // The one place in this file where "Apple" and "iPhone" come apart, and it
+  // is worth being precise about why. `CupertinoSheetRoute` is not a
+  // transition with an Apple curve on it — it is the iOS 13 card presentation:
+  // the page underneath shrinks and rounds off behind a sheet that covers
+  // everything but a strip at the top, and the way out is to drag it down.
+  // That is a phone-shaped screen and a thumb, and a Mac has neither. A Mac
+  // presents a modal moment by covering its window, which is precisely what
+  // [_slideUpRoute] below already does for Windows and Linux — so macOS is
+  // sent to the presentation the rest of the desktop ships rather than to
+  // anything invented for it.
+  //
+  // [AppPlatform.isMacDevice] rather than turning [AppPlatform.isCupertino]
+  // off, because everything *inside* the presented screen is still correct
+  // here: the Cupertino controls, the Apple icons, Liquid Glass. Only the way
+  // the screen arrives is wrong. And a `MUSICSYNC_UI=cupertino` preview on a
+  // Windows desk must still show the iPhone card, since that is the thing it
+  // is there to preview.
+  //
+  // [SheetScrollController] goes with the card, and nothing minds: all three
+  // readers ask through `maybeOf` and already get null on every other desktop.
+  if (AppPlatform.isMacDevice) return _slideUpRoute<T>(builder);
+
   if (AppPlatform.isCupertino) {
     return CupertinoSheetRoute<T>(
       // The sheet hands down a controller so its drag-to-dismiss and the

@@ -38,7 +38,8 @@ class AdaptiveAction {
   final bool isDestructive;
 }
 
-/// Shows a menu of [actions]: an action sheet on iOS, a bottom sheet elsewhere.
+/// Shows a menu of [actions]: an action sheet on iOS, a bottom sheet elsewhere,
+/// a panel in the middle of the window on a Mac.
 ///
 /// iOS action sheets rise from the bottom with a separate, full-width Cancel —
 /// the shape a thumb expects. Material's bottom sheet is a panel of rows and is
@@ -51,12 +52,102 @@ Future<void> showAdaptiveMenu(
   String? message,
 }) {
   if (actions.isEmpty) return Future<void>.value();
-  // Nothing here declares itself to `ChromeBridge` any more. Both branches
-  // below present a `PopupRoute` — `showCupertinoModalPopup` and
-  // `showModalBottomSheet` each produce one — and `ChromeRouteObserver`
-  // classifies every one of those as a popover on sight. See
-  // `app/shell/chrome_policy.dart` for why that replaced the hand-wiring
-  // that used to live here.
+  // Nothing here declares itself to `ChromeBridge` any more. Every branch
+  // below presents a `PopupRoute` — `showCupertinoModalPopup`,
+  // `showCupertinoDialog` and `showModalBottomSheet` each produce one — and
+  // `ChromeRouteObserver` classifies every one of those as a popover on
+  // sight. See `app/shell/chrome_policy.dart` for why that replaced the
+  // hand-wiring that used to live here.
+
+  // A Mac is an Apple platform and keeps every Apple *look* in this file. What
+  // it does not keep is this one, because an action sheet is not a look: it is
+  // a strip glued to the bottom edge of the screen, which is where a thumb
+  // already is on a phone and is the corner furthest from the pointer on a
+  // display two feet wide. macOS answers "here are your choices" with a menu
+  // at the pointer, and where there is nothing to anchor to, with a panel in
+  // the middle of the window.
+  //
+  // It is the second of those here, and the reason is worth recording rather
+  // than apologising for. This function takes a [BuildContext] and nothing
+  // else; its call sites hand it whatever context was in scope — a row's, a
+  // screen's, a `State`'s — so there is no pointer position available to open
+  // a menu at, and deriving one from the enclosing render box would put the
+  // menu beside a whole screen about as often as beside the control that was
+  // clicked. A centred alert is the honest answer to a menu raised with no
+  // anchor; a call site that wants a true context menu has to grow a position
+  // of its own first, and none of them has one to give.
+  //
+  // Asked as [AppPlatform.isMacDevice] rather than by turning
+  // [AppPlatform.isCupertino] off: everything else the Apple branch decides —
+  // the destructive red, the Cupertino typography, the dialog's own material —
+  // is still right on a Mac, and `MUSICSYNC_UI=cupertino` on a Windows desk
+  // must go on previewing the iPhone sheet rather than this.
+  if (AppPlatform.isMacDevice) {
+    return showCupertinoDialog<void>(
+      context: context,
+      // A menu is dismissed by clicking away from it. That is true of the
+      // action sheet this stands in for, true of the Material sheet below, and
+      // true of every `NSMenu` on the system — the thing that must be answered
+      // rather than abandoned is a confirmation, and this is not one.
+      barrierDismissible: true,
+      builder: (dialogContext) => CupertinoAlertDialog(
+        title: title == null ? null : Text(title),
+        content: message == null
+            ? null
+            : Padding(
+                padding: const EdgeInsets.only(top: AppSpace.xs),
+                child: Text(message),
+              ),
+        actions: [
+          for (final action in actions)
+            CupertinoDialogAction(
+              isDestructiveAction: action.isDestructive,
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                action.onPressed();
+              },
+              // `action.icon` is dropped, exactly as the action sheet drops
+              // it: Apple puts no glyph on an alert's buttons, and half a
+              // menu's rows carry one.
+              //
+              // `action.subtitle` is not dropped, unlike the action sheet,
+              // and the difference is room rather than inconsistency. The
+              // subtitle is the artist under a song, the address under a
+              // computer, the sentence saying why a track will not play — a
+              // phone-width sheet has no line to spare for it and a dialog in
+              // the middle of a desktop window does.
+              child: action.subtitle == null
+                  ? Text(action.label)
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(action.label),
+                        const SizedBox(height: AppSpace.xxs),
+                        Text(
+                          action.subtitle!,
+                          style: AppType.caption.copyWith(
+                            color: dialogContext.music.textDisabled,
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          // Cancel, and deliberately not `isDefaultAction`. The action sheet
+          // marks it so because on a phone it is the wide button under the
+          // separator that a thumb falls onto; in a dialog the default action
+          // is the one Return fires, and Return firing "cancel" would break
+          // the house rule that Return activates the *primary* action. A menu
+          // has no primary action to nominate, so it nominates none, and
+          // Escape and the barrier are what dismiss this.
+          CupertinoDialogAction(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+  }
+
   if (AppPlatform.isCupertino) {
     return showCupertinoModalPopup<void>(
       context: context,

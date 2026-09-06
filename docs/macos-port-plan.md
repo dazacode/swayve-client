@@ -480,6 +480,30 @@ real OS rather than the styling. macOS wants the same shape:
 That is an additive change of one getter plus a few call sites, not a
 35-site triage.
 
+### Three things found while doing the above, and not fixed
+
+1. **`CupertinoPageRoute` carries a left-edge back-drag on macOS.** §5.2 of the
+   design document says a Mac has no back-swipe, and `_slideRouteFor` hands
+   every ordinary push a `CupertinoPageRoute`, which brings the gesture with the
+   transition. The transition itself is right and the plan says so. Whether the
+   drag is wrong is genuinely arguable — a two-finger trackpad swipe *is* how a
+   Mac goes back in Safari and Finder — so this is left as a question rather
+   than answered by an agent in passing. Sending macOS to `_fadeSlideRoute`
+   instead would lose the Apple curve to fix the gesture, which is the wrong
+   trade.
+2. **There are no router tests anywhere in `test/`.** Nothing imports
+   `app/router.dart`. Every `_sheetRoute` entry point builds a real screen
+   wanting `SoundController` plus `PlayerController`, or a controller with a
+   one-second ticker, so the harness costs more than the assertion is worth
+   today. The cheapest seam, if it is ever wanted, is a `@visibleForTesting`
+   accessor on the route decision rather than a fixture for four screens.
+3. **`_SegmentPill` in `adaptive.dart` sits in the `excludeSemantics` trap**
+   the design system documents twice elsewhere: a `Semantics(button: true,
+   excludeSemantics: true)` whose tap lives on an inner `GestureDetector` and
+   which carries no `onTap:` of its own, so a screen reader finds a button with
+   nothing to press. It is on the Fluent branch, so fixing it changes Windows
+   and belongs in its own commit rather than in a macOS one.
+
 ### The keyboard and pointer model — the gap running it exposed
 
 Phase 1 put the app on screen, and the first thing it showed was something no
@@ -559,7 +583,7 @@ became impossible to miss.
 | Task | Bucket | Notes |
 |---|---|---|
 | **The ⌘ shortcut bug** | Needs macOS implementation | **Verified defect, present today.** `desktop_top_bar.dart:176` advertises `⌘K`, while `desktop_shell.dart:118–125` binds `SingleActivator(..., control: true)` for ⌘K, ⌘, and the nine digits. On a Mac the hint says ⌘K and the chord that works is Ctrl+K. The fix is `meta: AppPlatform.isCupertino` / `control: !AppPlatform.isCupertino` at the three binding sites |
-| Bottom-anchored modals | Needs macOS implementation | The handful of `isCupertino` sites in `adaptive.dart` that raise an **action sheet from the bottom** — right on an iPhone, wrong on a Mac, where it should be a window-attached sheet or a context menu. These are the `isMacDevice` call sites, and there are only a few |
+| Bottom-anchored modals | **Done, and smaller than predicted** | Triaged rather than assumed, and the prediction here was wrong in a useful direction. Of ten `isCupertino` sites in `adaptive.dart`, **nine are "Apple look" and correctly need nothing** — the spinner, the switch, the segmented control, the four icons, and, unexpectedly, `showAdaptiveConfirm` and `showAdaptivePrompt`, both of which were **already centred `CupertinoAlertDialog`s** rather than sheets. Only `showAdaptiveMenu` was a genuine bottom-anchored action sheet, and it now raises a centred dialog on a Mac. `router.dart`'s `_sheetRouteFor` was the second: `CupertinoSheetRoute` is the iOS 13 card — parent shrinks, drag down to dismiss — so macOS takes `_slideUpRoute`, the presentation Windows and Linux already ship |
 | **Menu bar** | Needs macOS implementation | The one genuinely new surface, because no other platform has one. `PlatformMenuBar` drives `NSMenu` from Dart with no Swift at all. Swayve → About/Settings ⌘,/Quit ⌘Q; Playback → Play-Pause, Next ⌘→, Previous ⌘←; View → the nine destinations. Most of it re-points intents `_shortcuts` already defines |
 | **Media keys and Control Centre** | Needs macOS implementation | `MPRemoteCommandCenter` + `MPNowPlayingInfoCenter` in the runner. `NativeNowPlayingBridge.swift` is the precedent — its UIKit half does not port, but the MediaPlayer half is the same framework on both |
 | Window chrome | Needs macOS implementation | `NSWindow.titlebarAppearsTransparent` + `.fullSizeContentView`, so the sidebar runs to the top the way Music.app's does. Plus a fixed inset so it clears the traffic lights |
