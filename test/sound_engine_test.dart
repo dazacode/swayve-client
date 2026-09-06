@@ -242,6 +242,62 @@ void main() {
       );
     });
 
+    test('the tokens CoreAudio transports are reported as all classify', () {
+      // macOS has no AVAudioSession and no port names to read: the plugin
+      // reads `kAudioDevicePropertyTransportType` and spells the answer in
+      // this vocabulary, so these are the exact strings the Mac sends. Every
+      // one of them has to land somewhere other than `unknown`, or the Mac
+      // silently gets a flat chain and no crossfeed offer.
+      const macTransports = <String, OutputKind>{
+        'builtInSpeaker': OutputKind.speaker,
+        'wiredHeadphones': OutputKind.wired,
+        'bluetooth': OutputKind.bluetooth,
+        'usbAudio': OutputKind.usbDac,
+        'hdmi': OutputKind.wired,
+        'displayPort': OutputKind.wired,
+        'thunderbolt': OutputKind.wired,
+        'fireWire': OutputKind.wired,
+        'airPlay': OutputKind.wireless,
+      };
+      macTransports.forEach((type, expected) {
+        expect(
+          classifyOutput(typeHint: type, name: 'Some Device'),
+          expected,
+          reason: type,
+        );
+      });
+    });
+
+    test('a macOS built-in device is told apart by its data source', () {
+      // One CoreAudio device, one name, two very different outputs: the
+      // transport type says only "built in", and `kAudioDevicePropertyDataSource`
+      // is what separates the laptop's own drivers from the headphone jack.
+      expect(
+        classifyOutput(
+          typeHint: 'builtInSpeaker',
+          name: 'MacBook Air Speakers',
+        ),
+        OutputKind.speaker,
+      );
+      expect(
+        classifyOutput(
+          typeHint: 'wiredHeadphones',
+          name: 'MacBook Air Speakers',
+        ),
+        OutputKind.wired,
+      );
+    });
+
+    test('an aggregate or loopback device is not claimed as a real link', () {
+      // BlackHole, Loopback, a multi-output device: something is between the
+      // app and the hardware, so there is no honest claim to make about what
+      // the link does to the music. Guessing `wired` here would promise
+      // bit-perfect output through a virtual device that may be resampling.
+      final kind = classifyOutput(typeHint: 'virtual', name: 'BlackHole 2ch');
+      expect(kind, OutputKind.unknown);
+      expect(kind.canBeBitPerfect, isFalse);
+    });
+
     test('every wireless link is marked lossy, including AirPods', () {
       expect(OutputKind.airPods.isLossyLink, isTrue);
       expect(OutputKind.bluetooth.isLossyLink, isTrue);

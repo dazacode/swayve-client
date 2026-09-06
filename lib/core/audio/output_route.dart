@@ -207,8 +207,15 @@ OutputKind classifyOutput({required String typeHint, required String name}) {
   if (lowerType.contains('speaker') || lowerType.contains('earpiece')) {
     return OutputKind.speaker;
   }
+  // Local buses that carry the audio as a wire does. `thunderbolt` and
+  // `firewire` are here for macOS: CoreAudio reports an interface's transport
+  // type rather than a port name, and a Thunderbolt DAC is as clean a path as
+  // a USB one — classifying it `unknown` would have hidden that and offered
+  // the listener no crossfeed.
   if (lowerType.contains('hdmi') ||
       lowerType.contains('displayport') ||
+      lowerType.contains('thunderbolt') ||
+      lowerType.contains('firewire') ||
       lowerType.contains('dock') ||
       lowerType.contains('line')) {
     return OutputKind.wired;

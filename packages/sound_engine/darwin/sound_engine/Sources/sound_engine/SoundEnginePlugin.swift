@@ -1,16 +1,37 @@
-import AVFoundation
-import Flutter
-import UIKit
+import Foundation
 
-/// The iOS half of the sound engine.
+#if os(macOS)
+  import FlutterMacOS
+#else
+  import Flutter
+#endif
+
+/// The Apple half of the sound engine — iOS and macOS both.
 ///
 /// Three jobs, all of them things only the platform can answer:
 ///
 /// * run the signal chain Dart designed, inside the playback path;
 /// * say what the audio is coming out of, and what it's called;
 /// * ask the hardware to run at the recording's own sample rate.
+///
+/// Only the first of those three is the same call on both platforms, and it is
+/// also the only one that matters most: `EqualizerTap` attaches an
+/// `MTAudioProcessingTap` to whatever `AVPlayerItem` `just_audio` is playing,
+/// and that works identically on the Mac — measured, not assumed. The other
+/// two are `AVAudioSession` on iOS and CoreAudio on macOS, and they are the
+/// entire reason `AudioSystem` exists. Nothing in this file is conditional
+/// except which `AudioSystem` gets built, because nothing else needs to be.
 public class SoundEnginePlugin: NSObject, FlutterPlugin {
   private let tap = EqualizerTap()
+
+  /// The output hardware, however this platform lets one ask about it.
+  private let audio: AudioSystem = {
+    #if os(macOS)
+      return CoreAudioSystem()
+    #else
+      return AudioSessionSystem()
+    #endif
+  }()
   private var routeSink: FlutterEventSink?
 
   private var levelsSink: FlutterEventSink?
@@ -23,21 +44,30 @@ public class SoundEnginePlugin: NSObject, FlutterPlugin {
   public static func register(with registrar: FlutterPluginRegistrar) {
     let instance = SoundEnginePlugin()
 
+    // The one place the two registrars genuinely differ: `messenger` is a
+    // property on macOS and a method on iOS. Everything below this line is
+    // written once.
+    #if os(macOS)
+      let messenger = registrar.messenger
+    #else
+      let messenger = registrar.messenger()
+    #endif
+
     let methodChannel = FlutterMethodChannel(
       name: "dev.seanmusic.music_sync/sound",
-      binaryMessenger: registrar.messenger()
+      binaryMessenger: messenger
     )
     registrar.addMethodCallDelegate(instance, channel: methodChannel)
 
     let routeChannel = FlutterEventChannel(
       name: "dev.seanmusic.music_sync/sound_route",
-      binaryMessenger: registrar.messenger()
+      binaryMessenger: messenger
     )
     routeChannel.setStreamHandler(instance)
 
     let levelsChannel = FlutterEventChannel(
       name: "dev.seanmusic.music_sync/sound_levels",
-      binaryMessenger: registrar.messenger()
+      binaryMessenger: messenger
     )
     levelsChannel.setStreamHandler(LevelsStreamHandler(owner: instance))
 
@@ -45,12 +75,12 @@ public class SoundEnginePlugin: NSObject, FlutterPlugin {
   }
 
   private func start() {
-    NotificationCenter.default.addObserver(
-      self,
-      selector: #selector(routeChanged),
-      name: AVAudioSession.routeChangeNotification,
-      object: nil
-    )
+    audio.observeRouteChanges { [weak self] in
+      // The listener runs on whichever queue the platform chose — a CoreAudio
+      // property-listener queue on the Mac. Re-attaching touches AVFoundation
+      // and the tap's own state, so it belongs on the main thread.
+      DispatchQueue.main.async { self?.routeChanged() }
+    }
 
     // A format change means the coefficients were designed for the wrong rate.
     // Reporting it as a route update is enough: Dart redesigns whenever the
@@ -60,8 +90,8 @@ public class SoundEnginePlugin: NSObject, FlutterPlugin {
     }
   }
 
-  @objc private func routeChanged(_ notification: Notification) {
-    // Headphones being connected can change the sample rate the session runs
+  private func routeChanged() {
+    // Headphones being connected can change the sample rate the output runs
     // at, so the tap may now be filtering at the wrong corners; re-attaching
     // and re-reporting covers both.
     tap.attachToKnownItems()
@@ -139,7 +169,7 @@ public class SoundEnginePlugin: NSObject, FlutterPlugin {
         result(nil)
         return
       }
-      result(applyPreferredSampleRate(Double(requested)))
+      result(audio.applyPreferredSampleRate(Double(requested)))
 
     case "currentRoute":
       result(describeRoute())
@@ -195,39 +225,20 @@ public class SoundEnginePlugin: NSObject, FlutterPlugin {
     return []
   }
 
-  /// Asks the session to run at [rate] and reports what it settled on.
-  ///
-  /// The device is free to ignore this, and over Bluetooth it always does —
-  /// which is why the answer is read back rather than assumed. Getting it on a
-  /// wire is the difference between a CD rip reaching the DAC untouched and
-  /// being resampled to 48 kHz on every play.
-  private func applyPreferredSampleRate(_ rate: Double) -> Double {
-    let session = AVAudioSession.sharedInstance()
-    do {
-      try session.setPreferredSampleRate(rate)
-    } catch {
-      // Not a failure worth surfacing: the real rate is returned either way.
-    }
-    return session.sampleRate
-  }
-
   private func currentSampleRate() -> Double {
     // What the filters are actually running at beats what the hardware is
-    // doing, when the two differ.
+    // doing, when the two differ — and on the Mac they routinely do, because
+    // AVFoundation hands the tap the *item's* rate while the device runs at
+    // its own. That gap is exactly what `matchSampleRate` closes.
     let processing = tap.processingSampleRate
-    return processing > 0 ? processing : AVAudioSession.sharedInstance().sampleRate
+    return processing > 0 ? processing : audio.hardwareSampleRate
   }
 
   private func describeRoute() -> [String: Any]? {
-    let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
-    guard let output = outputs.first else { return nil }
+    guard let route = audio.describeRoute() else { return nil }
     return [
-      // The raw port type — "BluetoothA2DPOutput", "Headphones", "USBAudio" —
-      // is passed through untranslated. Dart classifies it, using the same
-      // rules it applies to what Windows reports, so one set of rules covers
-      // both platforms.
-      "type": output.portType.rawValue,
-      "name": output.portName,
+      "type": route.type,
+      "name": route.name,
       "sampleRate": currentSampleRate(),
     ]
   }

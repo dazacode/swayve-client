@@ -37,6 +37,15 @@ dev_dependencies:
 # an ExoPlayer inside somebody else's plugin cannot be reached from outside it.
 # A new platform should be assumed to be the iOS case until it is proven to be
 # the other one.
+#
+# macOS turned out to be the iOS case, and that was measured rather than
+# assumed: `just_audio`'s macOS implementation plays through AVPlayer exactly
+# as it does on iOS, so `EqualizerTap` has an `AVPlayerItem` to attach to and
+# this package never has to own playback here. The two entries below therefore
+# share one `darwin/` folder — `sharedDarwinSource: true`, the same arrangement
+# `packages/just_audio_fork` uses — and the only thing that is written twice is
+# the handful of calls AVAudioSession answers on iOS and CoreAudio answers on
+# the Mac.
 flutter:
   plugin:
     platforms:
@@ -45,6 +54,10 @@ flutter:
         pluginClass: SoundEnginePlugin
       ios:
         pluginClass: SoundEnginePlugin
+        sharedDarwinSource: true
+      macos:
+        pluginClass: SoundEnginePlugin
+        sharedDarwinSource: true
       windows:
         pluginClass: SoundEnginePluginCApi
       linux:
