@@ -122,6 +122,31 @@ else
   fi
 fi
 
+step "macOS project"
+
+# The same trick as the iOS step above, for the desktop runner this repo gained
+# alongside it. It matters for the same reason: `macos/Pods/` is not committed,
+# and most of the plugin surface resolves through Swift Package Manager but
+# `flutter_inappwebview_macos` does not, so a fresh clone has a Podfile and no
+# Pods until something generates them.
+#
+# There is no `--no-codesign` here, and that is not an omission. macOS has no
+# equivalent flag because it does not need one: an unsigned local build is
+# ordinary on the Mac, where on iOS it is impossible. See docs/macos-port-plan.md
+# section 0.4 for why that asymmetry is the reason a Mac build needs no Apple
+# Developer account and an iOS device build does.
+if flutter build macos --config-only --no-pub; then
+  ok "macOS configuration written and Pods installed"
+else
+  warn "flutter build macos --config-only did not finish. Falling back to a direct pod install."
+  if [ -f macos/Podfile ]; then
+    ( cd macos && pod install )
+    ok "Pods installed"
+  else
+    warn "No macos/Podfile yet -- open macos/Runner.xcworkspace and build once, or re-run this script."
+  fi
+fi
+
 step "Android"
 
 # Nothing to generate; Gradle fetches what it needs on first build. This only
@@ -180,14 +205,23 @@ cat <<'NEXT'
   flutter run -d <device> --no-pub    the app; the Simulator until signing is set up
   flutter test --no-pub               the suite that runs everywhere
   flutter analyze --no-pub            strict here -- unused imports are errors
+  flutter run -d macos --no-pub       the Mac desktop build
   open ios/Runner.xcworkspace         the workspace, never the .xcodeproj
+  open macos/Runner.xcworkspace       likewise for the Mac
 
   `--no-pub` skips an implicit `flutter pub get`. With the lockfile current
   that is a local revalidation worth about half a second, not a trip to
   GitHub. Drop it after anything that changes pubspec.yaml or a pin.
 
-  There is no macOS desktop build in this repository; on this machine you are
-  working on the phone half plus everything platform-independent. AGENTS.md has
-  the rest -- including what this machine costs to run hot, and what to do
-  instead -- and BUILDING.md has the four targets in full.
+  This machine builds both halves of the product now: the phone, and the
+  macOS desktop that owns the library. Two instances can talk to each other
+  on one computer --
+
+    flutter run -d macos --no-pub \
+      --dart-define=MUSICSYNC_ROLE=mobile --dart-define=MUSICSYNC_INSTANCE=b
+
+  -- which is how the sync protocol gets exercised without a second device.
+  The macOS port is not finished; docs/macos-port-plan.md says what is done.
+  AGENTS.md has what this machine costs to run hot and what to do instead, and
+  BUILDING.md has the shipping targets in full.
 NEXT

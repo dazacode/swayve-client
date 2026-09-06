@@ -202,13 +202,23 @@ same split rather than inventing a third answer:
 
 | | Displayed | Internal |
 |---|---|---|
-| iOS | `CFBundleDisplayName` / `CFBundleName` = **Swayve** | bundle id `dev.seanmusic.music_sync` |
+| iOS | `CFBundleDisplayName` / `CFBundleName` = **Swayve** | bundle id `dev.seanmusic.musicSync` |
 | Android | `android:label` = **Swayve** | `applicationId dev.seanmusic.music_sync` |
 | Windows | window title, `ProductName`, `FileDescription` = **Swayve** | `InternalName`/`OriginalFilename` `music_sync.exe` |
 | Linux | GTK title and `.desktop` `Name=` = **Swayve** | `BINARY_NAME`/`APPLICATION_ID` `music_sync` |
 
-Left alone, `flutter create` gets this wrong in a way that is visible
-everywhere on a Mac. The template sets `PRODUCT_NAME = {{projectName}}`, and the
+**The two identifiers are not the same string, and an earlier draft of this
+document got that wrong.** Android and Linux use the underscored
+`dev.seanmusic.music_sync`; **iOS uses `dev.seanmusic.musicSync`**, camel-cased,
+because that is what `flutter create` derives on an Apple platform. macOS
+follows iOS — it is the Apple side's answer, and it is also what
+`flutter create --org dev.seanmusic` generates, so it is the spelling that
+needs no correcting. Note that neither identifier has anything to do with the
+method-channel names, which are all `dev.seanmusic.music_sync/<something>` on
+every platform including this one.
+
+Left alone, `flutter create` gets the *display* name wrong in a way that is
+visible everywhere on a Mac. The template sets `PRODUCT_NAME = {{projectName}}`, and the
 project name here is `music_sync`, and `CFBundleName` is `$(PRODUCT_NAME)`. So
 the generated app is `music_sync.app` in Finder, with a menu bar reading
 *music_sync*, *About music_sync*, *Hide music_sync*, *Quit music_sync* — the
@@ -231,7 +241,7 @@ the closest analogue.
 | Naming task | Value |
 |---|---|
 | `PRODUCT_NAME` (AppInfo.xcconfig) | `Swayve` → `Swayve.app` |
-| `PRODUCT_BUNDLE_IDENTIFIER` | `dev.seanmusic.music_sync` — matching every other platform, **set before the first launch** |
+| `PRODUCT_BUNDLE_IDENTIFIER` | `dev.seanmusic.musicSync` — **set before the first launch** |
 | `CFBundleDisplayName` | Add it; the template omits it and only sets `CFBundleName` |
 | `MainMenu.xib` `APP_NAME` placeholders | Substituted from the project name — verify they read Swayve, and rewrite them if not |
 | `PRODUCT_COPYRIGHT` | Template fills in the org string; check it says something sensible |
@@ -353,7 +363,7 @@ The five-method contract, mapped to macOS:
 
 | Item | Bucket | Notes |
 |---|---|---|
-| `lib/core/services/app_paths.dart` | Already portable | `getApplicationSupportDirectory()` → `~/Library/Application Support/dev.seanmusic.music_sync/`. Correct on macOS with no change |
+| `lib/core/services/app_paths.dart` | Already portable | `getApplicationSupportDirectory()` → `~/Library/Application Support/dev.seanmusic.musicSync/`. Correct on macOS with no change |
 | `lib/core/database/app_database.dart` | Already portable | `sqlite3` finds the system `libsqlite3.dylib` |
 | `lib/desktop/watcher/folder_watcher.dart` | Needs testing only | `package:watcher`'s `DirectoryWatcher` uses FSEvents on macOS through `dart:io`. FSEvents coalesces differently from inotify and reports at directory granularity — test against a large library and against a rename of a whole album folder |
 | **`lib/desktop/intake/music_finder.dart` `_buildRoots()`** | **Potential blocker** | Still entirely Windows: `USERPROFILE` only, `OneDrive`/`OneDriveConsumer`, iTunes-under-Music, and a `C:`–`Z:` drive-letter probe. The Linux audit flagged this and it has not been fixed. macOS needs its own sweep |
@@ -520,9 +530,15 @@ screen:
 5. **Everything clickable has a hover state**, and the pointer says so.
    `hover_tip.dart` and `pressable.dart` already exist for this; the flows
    built for touch simply never used them.
-6. **Content has a maximum measure.** The screenshot's headline panel spans the
-   full width of the window because nothing constrains it. Mac apps constrain
-   reading width and let the window grow around it.
+6. **Content has a maximum measure — and the mechanism already exists.**
+   `Layout.maxContentWidth(breakpoint)` is defined in
+   `design/tokens/app_breakpoints.dart` and already applied by
+   `desktop_shell.dart`, the three metadata editors and the now-playing screen.
+   The onboarding stretches edge to edge because it renders *outside* the
+   shell — it runs before setup, so nothing has wrapped it in the constraint
+   the rest of the app gets. So this item is "apply the existing token to the
+   pre-shell flows", not "invent a measure". Smaller than it looked from the
+   screenshot.
 
 **The first application is cheap, which is the encouraging part.**
 `intro_flow.dart` already exposes exactly the right handles — `_next`,
@@ -603,9 +619,28 @@ answer for this machine anyway. Three options, worst to best:
    software `aac`, and the second removes a vendored binary and a subprocess.
    **This is the right Phase 4**, and it is measured, not assumed — see §9.
 
+> **Done.** `tool/cloudflared.lock.json` has a `macos` entry at the same
+> 2025.2.1 pin; `tool/fetch_cloudflared.sh` picks its entry and vendor
+> directory from `uname` and extracts the Darwin `.tgz`, checksumming the
+> archive *before* unpacking; `cloudflared_binary.dart`'s `_candidates()` no
+> longer sends a Mac to `linux/vendor/`. `.gitignore` gained
+> `/macos/vendor/cloudflared/`.
+>
+> **And it turned up a pre-existing bug that is not macOS's.** Nothing copies
+> either vendored binary next to a built app *except on Windows*, which has
+> install rules in `windows/CMakeLists.txt` for both. `linux/` has no vendor
+> rule anywhere, and neither does `macos/Runner.xcodeproj`. So on both of those
+> the fetched binary is reachable only through the in-checkout candidate — it
+> works from `flutter run` and not from an installed app. The script had
+> claimed otherwise since before this port. macOS needs an Xcode Copy Files
+> phase and Linux needs a CMake `install()`; both are small, and neither is
+> done.
+
 | Task | Bucket |
 |---|---|
-| `macos` entry in `cloudflared.lock.json` + `.tgz` extraction + third vendor-folder branch | Needs macOS implementation |
+| ~~`macos` entry in `cloudflared.lock.json` + `.tgz` extraction + third vendor-folder branch~~ | **Done** |
+| Copy the vendored binary into the built `.app` (Xcode Copy Files phase) | Needs macOS implementation |
+| The same gap on Linux (`install()` in `linux/CMakeLists.txt`) | Pre-existing, not macOS's — but found here |
 | ffmpeg on `PATH` (Phase 1) | Already portable — verify `encoder.dart`'s probe finds a Homebrew ffmpeg at `/opt/homebrew/bin` |
 | `encoder.dart:62`'s "run `tool/fetch_ffmpeg.ps1` or `.sh`" message | Needs macOS implementation | Both scripts are wrong advice on a Mac; the message should say `brew install ffmpeg` |
 | AudioToolbox encode path (Phase 4) | Needs macOS implementation |

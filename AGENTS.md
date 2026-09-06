@@ -37,14 +37,25 @@ Flutter 3.47.1 on the stable channel, Dart 3.13.1. `pubspec.yaml` asks for Dart
 | `.apk` (Android) | Yes |
 | `.exe` (Windows) | No |
 | AppImage / `.deb` / `.rpm` (Linux) | No |
-| macOS desktop | **Does not exist.** There is no `macos/` runner in this repo |
+| macOS desktop | Yes — there is a `macos/` runner, and it builds and runs |
 
-That last row matters more than it looks. Swayve is two roles — a desktop that
-owns the library and a phone that carries a copy of it — and the desktop half
-has no macOS build. `flutter run -d macos` is not a command that works here, and
-adding a macOS runner is a project decision, not a setup step. On this machine
-you are working on the phone half, plus everything platform-independent: the
-scanner, the database, the plugins, the sync protocol, the design system.
+That last row used to read "does not exist", and the change is recent enough to
+be worth explaining. Swayve is two roles — a desktop that owns the library and a
+phone that carries a copy of it — and until this branch the desktop half had no
+macOS build at all. It has one now: `flutter run -d macos` works, the app
+launches as Swayve.app, and macOS takes the **desktop** role, the same as
+Windows and Linux. So this machine can now drive both halves of the product,
+which is what makes a two-instance sync test possible on one computer:
+
+```bash
+flutter run -d macos --dart-define=MUSICSYNC_ROLE=mobile \
+                     --dart-define=MUSICSYNC_INSTANCE=b
+```
+
+The port is not finished. `docs/macos-port-plan.md` is the plan and says what is
+done and what is not; the short version is that the app runs and looks right,
+`sound_engine` has no macOS half yet, and the Mac chrome — menu bar, media keys,
+⌘ shortcuts — is still to come.
 
 `flutter test` runs all of it regardless of platform, which is why it is the
 first thing to reach for.
@@ -56,7 +67,9 @@ flutter analyze          # must be clean — see below
 flutter test             # unit and widget tests
 flutter test test/some_test.dart -r expanded    # one file, verbose
 flutter run -d <device>  # a simulator, or a paired iPhone
-open ios/Runner.xcworkspace   # the workspace, never the .xcodeproj
+flutter run -d macos     # the Mac desktop build
+open ios/Runner.xcworkspace     # the workspace, never the .xcodeproj
+open macos/Runner.xcworkspace   # likewise for the Mac
 ```
 
 `flutter analyze` is stricter here than in most Flutter projects, deliberately.
@@ -85,6 +98,7 @@ efficiency cores — against a warm pub cache:
 | `flutter test` | 148 files, 1726 tests, ~46 s at roughly two cores; `cores / 2` VMs by default, so five here |
 | `flutter run -d <device>` | one JIT VM — cheap to keep alive, expensive to restart |
 | `flutter build ipa` | minutes of every core; nothing is reused between runs |
+| `flutter build macos --release` | the same, for the Mac. `flutter run -d macos` answers most questions instead |
 | `flutter clean` | ~4 s in itself, and then a full Dart and Xcode rebuild behind it |
 
 Those first two numbers are the reason to measure rather than guess: the Dart
@@ -169,8 +183,22 @@ resolved against it points at a directory that exists on nobody else's disk.
 
 **Vendored binaries** — ffmpeg and cloudflared are fetched by the scripts in
 `tool/`, pinned by checksum in `tool/*.lock.json`, and never committed. Both
-serve the desktop half, so there is no macOS fetch script and nothing to fetch
-here.
+serve the desktop half, which now includes this machine.
+
+`tool/fetch_cloudflared.sh` serves Linux and macOS both, picking the lock entry
+and the vendor directory from `uname`; the Mac asset is a `.tgz` rather than a
+bare executable, so there is one extraction step there and none on Linux.
+
+ffmpeg has **no macOS fetch**, and that is deliberate rather than missing: the
+lock pins BtbN autobuilds, and BtbN publishes win64 and linux64 only. There is
+no Mac asset to point at. `brew install ffmpeg` and `encoder.dart` finds it on
+PATH, which is exactly what Linux does today.
+
+One thing to know before assuming a fetched binary is reachable: **nothing
+copies either binary next to a built app except on Windows**, which has install
+rules in `windows/CMakeLists.txt`. `linux/` has no vendor rule and neither does
+`macos/Runner.xcodeproj`, so on those two the vendored copy is found only when
+the app runs from a checkout. That gap predates the macOS port.
 
 **`dist/`** and **`build/`** — build output. `dist/` is gitignored except for
 release IPAs, which are added with `git add -f` when a release is cut.
