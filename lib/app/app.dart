@@ -50,6 +50,7 @@ import '../mobile/mobile_controller.dart';
 import 'router.dart';
 import 'shell/chrome_policy.dart';
 import 'shell/desktop_shell.dart';
+import 'shell/mac_menu_bar.dart';
 import 'shell/mobile_shell.dart';
 import 'splash.dart';
 import 'theme/fluent.dart';
@@ -465,10 +466,24 @@ class SwayveApp extends StatelessWidget {
           ),
         );
       },
-      home: _Bootstrap(
-        role: role,
-        onReady: _connectPlayerToNetwork,
-        child: role.isDesktop ? const DesktopShell() : const MobileShell(),
+      // The Mac's menu bar, and it belongs *here* rather than inside the shell
+      // it describes. `MacMenuBar` has the long version of why; the short one
+      // is that the platform menu is a singleton for the whole process and
+      // `PlatformMenuBar` asserts on a second owner, so it has to be mounted
+      // once, above everything that can be torn down and rebuilt. `SplashGate`
+      // is exactly such a thing — it drops its `Stack` when the launch
+      // animation finishes, which re-inflates the shell underneath it — and
+      // `home` is the highest point in this tree that is still below the
+      // providers the menu needs to read.
+      //
+      // A no-op everywhere but a Mac in the desktop role, so nothing about the
+      // phone, Windows or Linux changes shape by its being here.
+      home: MacMenuBar(
+        child: _Bootstrap(
+          role: role,
+          onReady: _connectPlayerToNetwork,
+          child: role.isDesktop ? const DesktopShell() : const MobileShell(),
+        ),
       ),
     );
   }

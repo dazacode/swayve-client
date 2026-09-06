@@ -87,21 +87,6 @@ class _DesktopShellState extends State<DesktopShell> {
   static final _soundIndex = ShellDestination.sound.index;
   static final _settingsIndex = ShellDestination.settings.index;
 
-  /// The digits, in destination order. Listed rather than computed because
-  /// [LogicalKeyboardKey] has no "the nth digit" accessor. What they are
-  /// pressed with is [shellChord]'s business, not this list's.
-  static const _digitKeys = <LogicalKeyboardKey>[
-    LogicalKeyboardKey.digit1,
-    LogicalKeyboardKey.digit2,
-    LogicalKeyboardKey.digit3,
-    LogicalKeyboardKey.digit4,
-    LogicalKeyboardKey.digit5,
-    LogicalKeyboardKey.digit6,
-    LogicalKeyboardKey.digit7,
-    LogicalKeyboardKey.digit8,
-    LogicalKeyboardKey.digit9,
-  ];
-
   late final List<GlobalKey<NavigatorState>> _navigatorKeys = [
     for (var i = 0; i < _pages.length; i++) GlobalKey<NavigatorState>(),
   ];
@@ -123,13 +108,13 @@ class _DesktopShellState extends State<DesktopShell> {
   /// is not the shortcut anybody reaches for and Ctrl+comma is not where
   /// preferences live.
   late final Map<ShortcutActivator, Intent> _shortcuts = {
-    shellChord(LogicalKeyboardKey.keyK): const _OpenSearchIntent(),
+    shellChord(LogicalKeyboardKey.keyK): const OpenSearchIntent(),
     // Where a preferences window lives on every desktop in the world.
-    shellChord(LogicalKeyboardKey.comma): _SelectDestinationIntent(
+    shellChord(LogicalKeyboardKey.comma): SelectDestinationIntent(
       _settingsIndex,
     ),
-    for (var i = 0; i < _pages.length && i < _digitKeys.length; i++)
-      shellChord(_digitKeys[i]): _SelectDestinationIntent(i),
+    for (var i = 0; i < _pages.length && i < shellDigitKeys.length; i++)
+      shellChord(shellDigitKeys[i]): SelectDestinationIntent(i),
   };
 
   int _index = 0;
@@ -225,17 +210,25 @@ class _DesktopShellState extends State<DesktopShell> {
     // region is two cramped columns rather than one good one.
     final showPanel = _panelOpen && breakpoint.isAtLeastExpanded;
 
+    // The `Focus` below is what the Mac menu bar reaches this shell through,
+    // and it is worth knowing that from here rather than only from
+    // `mac_menu_bar.dart`. A menu item's `onSelectedIntent` is dispatched with
+    // `Actions.maybeInvoke` against the *primary focus*'s context — not against
+    // the menu bar's own, which is why the menu bar is mounted at the top of
+    // the app and this shell still answers it. Removing the autofocus here, or
+    // moving these actions below whatever ends up holding focus, would leave
+    // View → Artists doing nothing at all while ⌘5 went on working.
     return Shortcuts(
       shortcuts: _shortcuts,
       child: Actions(
         actions: <Type, Action<Intent>>{
-          _OpenSearchIntent: CallbackAction<_OpenSearchIntent>(
+          OpenSearchIntent: CallbackAction<OpenSearchIntent>(
             onInvoke: (_) {
               _openSearch();
               return null;
             },
           ),
-          _SelectDestinationIntent: CallbackAction<_SelectDestinationIntent>(
+          SelectDestinationIntent: CallbackAction<SelectDestinationIntent>(
             onInvoke: (intent) {
               _select(intent.index);
               return null;
@@ -427,23 +420,65 @@ class _Content extends StatelessWidget {
 ///
 /// Not `isAppleDevice`: the label is a styling decision, so the binding under
 /// it has to be one as well or the preview goes back to lying.
-@visibleForTesting
+///
+/// It used to be `@visibleForTesting`, which said "nothing outside this file
+/// binds a shell chord". That stopped being true when the Mac gained a menu
+/// bar: `mac_menu_bar.dart` prints an accelerator beside every navigation item
+/// and has to print the one that is genuinely bound, so it asks this function
+/// the same question the shell asks it. That is the point of calling it rather
+/// than a widening to be tidied up later — a second spelling of Command in a
+/// second file is exactly the drift this function was written to end.
 SingleActivator shellChord(LogicalKeyboardKey key) => SingleActivator(
   key,
   control: !AppPlatform.isCupertino,
   meta: AppPlatform.isCupertino,
 );
 
+/// The digits, in destination order. Listed rather than computed because
+/// [LogicalKeyboardKey] has no "the nth digit" accessor. What they are pressed
+/// with is [shellChord]'s business, not this list's.
+///
+/// Top-level rather than private to the shell's state, because the Mac menu bar
+/// has to print ⌘1 beside Home and ⌘9 beside Settings and must be printing the
+/// chord that is actually bound. Two lists would be two lists to keep in step,
+/// and the failure would be silent: a menu that advertises ⌘5 for Artists while
+/// the keyboard still answers ⌘5 with Libraries is worse than a menu with no
+/// shortcuts printed on it at all.
+const shellDigitKeys = <LogicalKeyboardKey>[
+  LogicalKeyboardKey.digit1,
+  LogicalKeyboardKey.digit2,
+  LogicalKeyboardKey.digit3,
+  LogicalKeyboardKey.digit4,
+  LogicalKeyboardKey.digit5,
+  LogicalKeyboardKey.digit6,
+  LogicalKeyboardKey.digit7,
+  LogicalKeyboardKey.digit8,
+  LogicalKeyboardKey.digit9,
+];
+
 /// Raised by ⌘K — Ctrl+K away from Apple — so the shortcut printed on the top
 /// bar is real.
-class _OpenSearchIntent extends Intent {
-  const _OpenSearchIntent();
+///
+/// Public for the same reason [SelectDestinationIntent] is: the Mac menu bar
+/// raises it rather than calling anything of its own. See that class for why
+/// that distinction matters.
+class OpenSearchIntent extends Intent {
+  const OpenSearchIntent();
 }
 
 /// Raised by the nine digit chords and the comma one. See [shellChord] for
 /// which modifier holds them down.
-class _SelectDestinationIntent extends Intent {
-  const _SelectDestinationIntent(this.index);
+///
+/// Public rather than private to this file because `mac_menu_bar.dart` hands
+/// exactly these intents to `PlatformMenuItem.onSelectedIntent`, so choosing
+/// View → Artists and pressing ⌘5 arrive at the shell as the same request and
+/// are answered by the same [Action]. The alternative — handing the menu a
+/// callback into the shell — would have worked equally well on the day it was
+/// written and then drifted, because there would be two paths to keep correct
+/// instead of one. A menu that disagrees with the keyboard is worse than no
+/// menu, and this is the cheapest way to make that disagreement impossible.
+class SelectDestinationIntent extends Intent {
+  const SelectDestinationIntent(this.index);
 
   final int index;
 }
