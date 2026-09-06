@@ -28,6 +28,24 @@ class MainFlutterWindow: NSWindow {
 
     self.contentMinSize = Self.minimumSize
 
+    // Let the app draw its own top edge.
+    //
+    // `fullSizeContentView` extends the content view up under the titlebar and
+    // `titlebarAppearsTransparent` stops AppKit painting a bar over it, so the
+    // canvas runs to the very top of the window the way Music.app's sidebar
+    // does. The titlebar view itself is still there — which is what keeps the
+    // top strip draggable — it is simply see-through, so no
+    // `isMovableByWindowBackground` is needed and none is set: that would make
+    // the whole window drag from anywhere, including from the middle of a
+    // list.
+    //
+    // `titleVisibility` goes with it. The window has no title to show once the
+    // app is drawing that region: leaving it visible puts the word "Swayve"
+    // over the top bar's search control.
+    self.styleMask.insert(.fullSizeContentView)
+    self.titlebarAppearsTransparent = true
+    self.titleVisibility = .hidden
+
     // Come back where you were left. `setFrameAutosaveName` is AppKit's own
     // window-restoration mechanism: it persists the frame under this key in
     // the app's defaults and reapplies it on the next launch, which is what
@@ -47,6 +65,120 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 
+    // After the chrome above is set, so the first measurement describes the
+    // window the app actually got rather than the nib's.
+    WindowChromeBridge.attach(
+      to: self,
+      messenger: flutterViewController.engine.binaryMessenger
+    )
+
     super.awakeFromNib()
+  }
+}
+
+/// Tells Dart how much of the window AppKit is drawing over, now that
+/// `MainFlutterWindow` has handed it the whole thing.
+///
+/// `fullSizeContentView` buys an unbroken window and charges for it: the app's
+/// first 28pt are underneath a titlebar that is still there, still dragging
+/// the window, and still holding three buttons Flutter cannot see. Every
+/// full-window screen — the setup flow, the intro — would otherwise lay its
+/// top-left content out beneath the traffic lights.
+///
+/// Both numbers are **measured, not assumed**, and that is the point of the
+/// class rather than a detail of it. 28pt is the titlebar height today, and
+/// the constant would be right until the first of: full screen, where AppKit
+/// hides the titlebar entirely and any fixed inset becomes a dead band across
+/// the top of the window; and whatever Apple does to window chrome next. Both
+/// values fall out of AppKit's own geometry, so both are correct in states
+/// nobody thought to enumerate:
+///
+/// * `titlebar` — `contentView.bounds.height` minus `contentLayoutRect.height`,
+///   which is AppKit's own answer to "how much of the content view is spoken
+///   for". Zero in full screen, without a special case for it.
+/// * `trafficLights` — the right edge of the zoom button, the last of the
+///   three. Zero when the buttons are hidden, which is again what full screen
+///   does rather than something this class arranges.
+///
+/// Push *and* pull. Native publishes on every notification that can move
+/// either number, and Dart asks once on startup, because neither alone is
+/// enough: a push before the Dart handler is installed is dropped, and a
+/// single pull would go stale the first time somebody entered full screen.
+final class WindowChromeBridge: NSObject {
+  static let channelName = "dev.seanmusic.music_sync/window_chrome"
+
+  /// Held for the life of the process for the same reason
+  /// `ReduceMotionBridge` holds itself: the channel keeps only a weak
+  /// reference back, so without this the bridge is deallocated as soon as
+  /// `attach` returns and the notifications go nowhere.
+  private static var attached: WindowChromeBridge?
+
+  private weak var window: NSWindow?
+  private var channel: FlutterMethodChannel?
+
+  static func attach(to window: NSWindow, messenger: FlutterBinaryMessenger) {
+    let bridge = WindowChromeBridge()
+    bridge.window = window
+
+    let channel = FlutterMethodChannel(name: channelName, binaryMessenger: messenger)
+    channel.setMethodCallHandler { [weak bridge] call, result in
+      switch call.method {
+      case "read":
+        result(bridge?.insets() ?? WindowChromeBridge.none)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    bridge.channel = channel
+    bridge.observe(window)
+    attached = bridge
+  }
+
+  /// What a window that is not there yet, or has no content view, is covering:
+  /// nothing. Dart's own default, so the two halves agree about the state
+  /// before the first measurement rather than only after it.
+  private static let none: [String: Double] = ["titlebar": 0, "trafficLights": 0]
+
+  private func insets() -> [String: Double] {
+    guard let window, let contentView = window.contentView else { return Self.none }
+
+    let titlebar = max(0, contentView.bounds.height - window.contentLayoutRect.height)
+
+    // `.zoomButton` because it is the rightmost of the three, so its right
+    // edge is the whole cluster's. Hidden — which is what full screen does to
+    // it — means there is nothing to clear.
+    let zoom = window.standardWindowButton(.zoomButton)
+    let trafficLights = (zoom == nil || zoom!.isHidden) ? 0 : Double(zoom!.frame.maxX)
+
+    return ["titlebar": Double(titlebar), "trafficLights": trafficLights]
+  }
+
+  private func observe(_ window: NSWindow) {
+    // Resize covers the ordinary cases and the first half of a full-screen
+    // transition; the two full-screen notifications cover the second half,
+    // where the titlebar and the buttons settle *after* the window has
+    // finished changing size. Publishing on resize alone reports the old
+    // titlebar height for the frame that matters most.
+    for name in [
+      NSWindow.didResizeNotification,
+      NSWindow.didEnterFullScreenNotification,
+      NSWindow.didExitFullScreenNotification,
+    ] {
+      NotificationCenter.default.addObserver(
+        self,
+        selector: #selector(publish),
+        name: name,
+        object: window
+      )
+    }
+
+    // The buttons are not laid out yet inside `awakeFromNib`, so measuring
+    // here reports a zoom button at the origin. One turn of the runloop later
+    // it is where it will stay.
+    DispatchQueue.main.async { [weak self] in self?.publish() }
+  }
+
+  @objc private func publish() {
+    channel?.invokeMethod("insets", arguments: insets())
   }
 }

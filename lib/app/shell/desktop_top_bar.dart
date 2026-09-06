@@ -1,6 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/native/mac_window_chrome.dart';
 import '../../design/design.dart';
 import '../../desktop/desktop_controller.dart';
 import '../theme/platform.dart';
@@ -29,6 +32,30 @@ class DesktopTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // How far the Mac's close/minimise/zoom cluster reaches into this bar.
+    //
+    // The bar is the top of the window on macOS, not a strip below a
+    // titlebar — `DesktopShell` turns off the top safe-area inset so it can
+    // be, the way Music.app's toolbar is — which means those three buttons
+    // are drawn over this row's leading edge. Reserving their width is what
+    // keeps anything from landing underneath them.
+    //
+    // Zero everywhere else, including in full screen on a Mac, where the
+    // buttons leave the window: the reservation then disappears and the bar
+    // uses the full width. See `MacWindowChrome`.
+    return ValueListenableBuilder<double>(
+      valueListenable: MacWindowChrome.trafficLightInset,
+      builder: (context, trafficLights, _) =>
+          _bar(context, trafficLights: trafficLights),
+    );
+  }
+
+  Widget _bar(BuildContext context, {required double trafficLights}) {
+    // The row already starts one `AppSpace.md` in, so only what the buttons
+    // reach *past* that has to be reserved. Clamped at zero because on every
+    // other platform, and in full screen, the subtraction is negative.
+    final reserved = math.max(0.0, trafficLights - AppSpace.md);
+
     return SizedBox(
       height: height,
       child: Padding(
@@ -65,12 +92,23 @@ class DesktopTopBar extends StatelessWidget {
             // knowing about Ctrl+K. In a row the two ends push the control
             // narrower instead of covering it, and it stays pressable all the
             // way down.
-            const Visibility(
-              visible: false,
-              maintainState: true,
-              maintainAnimation: true,
-              maintainSize: true,
-              child: _DeviceChip(),
+            //
+            // The traffic-light reservation rides on this end and on the
+            // other one *equally*, which is the only way to add it without
+            // breaking the centring the paragraph above describes. Usually it
+            // changes nothing — the chip is wider than the buttons reach — and
+            // it is there for the states where it is not: "Not sharing" is a
+            // narrow chip, and a narrow chip is exactly when the search
+            // control would slide left far enough to meet the zoom button.
+            ConstrainedBox(
+              constraints: BoxConstraints(minWidth: reserved),
+              child: const Visibility(
+                visible: false,
+                maintainState: true,
+                maintainAnimation: true,
+                maintainSize: true,
+                child: _DeviceChip(),
+              ),
             ),
             Expanded(
               child: Center(
@@ -80,7 +118,16 @@ class DesktopTopBar extends StatelessWidget {
                 ),
               ),
             ),
-            const _DeviceChip(),
+            ConstrainedBox(
+              constraints: BoxConstraints(minWidth: reserved),
+              // Right-aligned inside the reservation, so the chip stays on the
+              // window's edge when the reservation is the wider of the two and
+              // does not drift inward from it.
+              child: const Align(
+                alignment: Alignment.centerRight,
+                child: _DeviceChip(),
+              ),
+            ),
           ],
         ),
       ),

@@ -15,6 +15,7 @@ import 'core/diagnostics/crash_reporter.dart';
 import 'core/diagnostics/log.dart';
 import 'core/diagnostics/log_event.dart';
 import 'core/native/chrome_bridge.dart';
+import 'core/native/mac_window_chrome.dart';
 import 'core/native/native_now_playing_bridge.dart';
 import 'core/plugins/plugin_catalog.dart';
 import 'core/plugins/plugin_downloader.dart';
@@ -343,6 +344,13 @@ Future<void> _run() async {
     // anything has built a `MediaQuery`. A no-op everywhere the channel does
     // not exist.
     ChromeBridge.listen();
+    // The same measurement at the top edge on a Mac, where the window is
+    // drawn with `fullSizeContentView` and the titlebar is therefore sitting
+    // on top of the app rather than above it. Beside `ChromeBridge.listen()`
+    // and for its reason: the handler has to be installed before native's
+    // first push, which happens one runloop turn after the window is built.
+    // A no-op on every other platform.
+    MacWindowChrome.listen();
     // And keep the bar off the launch animation and the introduction. Native
     // built it during `willConnectTo`, well before this line runs, so it is
     // already on screen by now — see `ChromeBridge.holdForBoot`.

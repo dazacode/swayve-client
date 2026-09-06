@@ -240,6 +240,30 @@ class _DesktopShellState extends State<DesktopShell> {
           child: Scaffold(
             backgroundColor: context.music.canvas,
             body: SafeArea(
+              // The one screen in the app that draws *into* the Mac's
+              // titlebar strip rather than below it, which is why it turns
+              // the top inset off rather than reading it.
+              //
+              // `app.dart` publishes the titlebar height into
+              // `MediaQuery.padding.top` so that every full-window screen —
+              // setup, the introduction — clears the traffic lights by having
+              // a `SafeArea` at all. Honouring it here would open a dead band
+              // above the top bar and push a 60pt strip down to 88, on the
+              // one platform whose own apps do the opposite: Music, Finder
+              // and Safari all run their toolbar *through* the titlebar row.
+              // So the bar sits at the top of the window and clears the
+              // buttons sideways instead — see `DesktopTopBar`, which
+              // reserves their width at both ends so the search control stays
+              // centred on the window while it does.
+              //
+              // Gated on the platform rather than turned off outright,
+              // because "ignore the inset" and "ignore the Mac's titlebar"
+              // are the same sentence only on a Mac. Windows and Linux
+              // publish nothing at the top edge, so they read the same either
+              // way — but this shell is also what `AppRole.desktop` builds on
+              // an iPad, where the inset is a status bar and running the
+              // search control underneath it is not a design.
+              top: !AppPlatform.isMacDevice,
               bottom: false,
               child: Column(
                 children: [
