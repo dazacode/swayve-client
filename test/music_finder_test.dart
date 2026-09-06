@@ -433,6 +433,149 @@ void main() {
     expect(events, isEmpty);
   });
 
+  /// The roots `_buildRoots` derives on a Mac, in the order it derives them.
+  ///
+  /// `_buildRoots` is private and reads the real environment, so these hand it
+  /// the same list it would have built for a home directory and a `/Volumes`
+  /// that happen to be inside the sandbox. What that leaves untested is the
+  /// two lines that read `HOME` and list `/Volumes`; what it tests is
+  /// everything that decides what those paths then mean, which is where the
+  /// mistakes are — a library counted twice because it was named twice, or a
+  /// volume offered as though somebody would call it a place.
+  List<String> macKnownFolders(String home) => [
+    for (final name in ['Music', 'Downloads', 'Desktop', 'Documents', 'Videos'])
+      p.join(home, name),
+    p.join(home, 'Music', 'Music', 'Media.localized'),
+    p.join(home, 'Music', 'iTunes', 'iTunes Media'),
+  ];
+
+  test('the Music.app library is found once, not once per way in', () async {
+    // The modern layout: `~/Music/Music/Media.localized`, which is a root in
+    // its own right and also sits under `~/Music`, which is another one.
+    seed('Home/Music/Music/Media.localized/Music/Radiohead', 9);
+    seed('Home/Music/Music/Media.localized/Music/Aphex Twin', 8);
+
+    final events = await sweep(macKnownFolders(at('Home')));
+    final places = events.last.places;
+
+    // One row, and the count is the library rather than twice the library.
+    // `~/Music` is listed first, so `Media.localized` under it is dropped as
+    // already covered — and the roll-up then walks the corridor back down to
+    // where the music actually branches.
+    expect(places, hasLength(1));
+    expect(places.single.path, at('Home/Music/Music/Media.localized/Music'));
+    expect(places.single.fileCount, 17);
+    expect(places.single.kind, MusicPlaceKind.known);
+    expect(events.last.filesSoFar, 17);
+  });
+
+  test('both Mac library layouts are one row, not two', () async {
+    // A Mac carried forward from before Catalina has both, and somebody who
+    // never finished migrating has music in each.
+    seed('Home/Music/Music/Media.localized/Music/Boards of Canada', 11);
+    seed('Home/Music/iTunes/iTunes Media/Music/Autechre', 14);
+    seed('Home/Downloads', 12);
+    seed('Home/Desktop/mixes', 6);
+    seed('Home/Documents/notes', 2, extension: 'txt');
+
+    final events = await sweep(macKnownFolders(at('Home')));
+    final byPath = {for (final place in events.last.places) place.path: place};
+
+    // `~/Music` covers both libraries, so it is the one root that walks them —
+    // and being a known folder rather than a volume it is offered whole. The
+    // roll-up splits a *volume* that branches, because nobody would call a
+    // disk a place; `~/Music` is a folder the system nominated and the person
+    // will recognise, and two rows reading `Music` and `iTunes` under it would
+    // be the same answer asked twice.
+    expect(byPath.keys, [
+      at('Home/Music'),
+      at('Home/Downloads'),
+      at('Home/Desktop/mixes'),
+    ]);
+    expect(byPath[at('Home/Music')]!.fileCount, 25);
+    expect(byPath[at('Home/Music')]!.sampleNames, ['iTunes', 'Music']);
+    // Six songs on the Desktop is under the threshold and offered anyway: a
+    // known folder is never turned away for being small.
+    expect(byPath[at('Home/Desktop/mixes')]!.fileCount, 6);
+    // `Videos` and the two library paths that resolve under `~/Music` cost
+    // nothing: the first does not exist and the others are already covered.
+    expect(events.last.filesSoFar, 43);
+  });
+
+  test('a mounted volume is swept, and is never a place itself', () async {
+    // What `/Volumes` looks like on a Mac with a disk plugged in: the boot
+    // volume is a symlink and never reaches this list, so every entry that
+    // does is a whole volume and gets a volume's treatment.
+    seed('Volumes/Field Recorder/Takes/2024', 18);
+    seed('Volumes/Field Recorder/Albums/FLAC', 22);
+    seed('Volumes/Field Recorder', 4);
+
+    final events = await sweep(
+      macKnownFolders(at('Home')),
+      drives: [at('Volumes/Field Recorder')],
+    );
+    final places = events.last.places;
+
+    expect(places.map((place) => place.path), [
+      at('Volumes/Field Recorder/Albums/FLAC'),
+      at('Volumes/Field Recorder/Takes/2024'),
+    ]);
+    expect(places.every((place) => place.kind == MusicPlaceKind.swept), isTrue);
+    // The volume itself is not a row, and the four loose files on it are
+    // reported rather than dropped.
+    expect(events.last.looseSongs, {at('Volumes/Field Recorder'): 4});
+  });
+
+  test(
+    'a home folder met while sweeping a volume is not counted twice',
+    () async {
+      // The case that matters when somebody plugs in a disk their home
+      // directory lives on, or points intake at the volume by hand: the known
+      // folders are roots already and the volume walk prunes them.
+      seed('Volumes/Data/Home/Music/Albums', 15);
+      seed('Volumes/Data/Rips', 20);
+
+      final events = await sweep(
+        macKnownFolders(at('Volumes/Data/Home')),
+        drives: [at('Volumes/Data')],
+      );
+      final byPath = {
+        for (final place in events.last.places) place.path: place,
+      };
+
+      expect(byPath.keys, [
+        at('Volumes/Data/Rips'),
+        at('Volumes/Data/Home/Music/Albums'),
+      ]);
+      expect(
+        byPath[at('Volumes/Data/Home/Music/Albums')]!.kind,
+        MusicPlaceKind.known,
+      );
+      expect(byPath[at('Volumes/Data/Rips')]!.kind, MusicPlaceKind.swept);
+      // Thirty-five songs, each read exactly once.
+      expect(events.last.filesSoFar, 35);
+      expect(events.last.looseSongs, isEmpty);
+    },
+  );
+
+  test(
+    'an application bundle is an application, not a collection',
+    () async {
+      seed('Stuff/Albums', 12);
+      // A large Mac app ships a directory of interface sounds. Offering them
+      // would be worse than finding nothing at all.
+      seed('Stuff/Some Editor.app/Contents/Resources/Sounds', 30);
+
+      final events = await sweep([at('Stuff')]);
+
+      expect(events.last.filesSoFar, 12);
+      expect(events.last.places.single.path, at('Stuff/Albums'));
+    },
+    skip: Platform.isMacOS
+        ? null
+        : 'Application bundles are a macOS shape and only skipped there.',
+  );
+
   test('a root that does not exist is passed over, not fatal', () async {
     seed('Real/Albums', 12);
 

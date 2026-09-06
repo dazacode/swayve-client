@@ -16,12 +16,13 @@ import 'music_place.dart';
 /// folder with two hundred loose songs in it. Asking them to type paths is
 /// asking them to already have solved their own problem.
 ///
-/// So the sweep looks in two passes, and the order matters. The folders
-/// Windows itself nominates go first — Music, Downloads, Desktop, Documents,
-/// Videos, OneDrive — because they are where most music is, they are small
-/// enough to finish in seconds, and finishing them early is what puts real
-/// rows on the screen before anybody decides the app has hung. Only then does
-/// it walk the drives, which is the part that takes minutes.
+/// So the sweep looks in two passes, and the order matters. The folders the
+/// system itself nominates go first — Music, Downloads, Desktop, Documents,
+/// Videos, plus OneDrive on Windows and the Music.app library on a Mac —
+/// because they are where most music is, they are small enough to finish in
+/// seconds, and finishing them early is what puts real rows on the screen
+/// before anybody decides the app has hung. Only then does it walk the whole
+/// volumes, which is the part that takes minutes.
 ///
 /// What it emits is [MusicPlace]es, not folders. The distinction is the entire
 /// design: a real collection lives in hundreds of folders and about four
@@ -163,7 +164,11 @@ class MusicFinder {
           _sweepEntryPoint,
           _SweepRequest(
             roots: roots,
-            skipPaths: _lowercased({...skipPaths, ..._appStorageRoot()}),
+            skipPaths: _lowercased({
+              ...skipPaths,
+              ..._appStorageRoot(),
+              ..._systemSkipPaths(),
+            }),
             rootPaths: _lowercased(roots.map((root) => root.path)),
             sandboxPath: sandboxPath == null ? null : p.normalize(sandboxPath),
             maxDepth: maxDepth,
@@ -203,9 +208,15 @@ class MusicFinder {
   /// Every place the sweep will start from, in the order it will start.
   ///
   /// A root is dropped when an earlier root already contains it, which is what
-  /// keeps a drive sweep from counting the Music folder a second time — the
-  /// walk itself also prunes the known roots out of the drive it finds them
+  /// keeps a volume sweep from counting the Music folder a second time — the
+  /// walk itself also prunes the known roots out of the volume it finds them
   /// on, and between the two no file is ever counted twice.
+  ///
+  /// Either override replaces the environment outright, mounted volumes
+  /// included. That is the whole point of them: a test that names its own
+  /// roots is a test whose answer has to come from the tree it built, and a
+  /// machine that quietly joined in with whatever it happens to have plugged
+  /// in would make the same test pass on one desk and fail on the next.
   List<_Root> _buildRoots({
     required bool includeDrives,
     required List<String>? knownOverrides,
@@ -228,58 +239,210 @@ class MusicFinder {
       for (final root in volumeOverrides ?? const <String>[]) {
         add(root, MusicPlaceKind.swept, isVolume: true);
       }
-    } else {
-      final home = Platform.environment['USERPROFILE'];
-      if (home != null) {
-        for (final name in _knownFolderNames) {
-          add(p.join(home, name), MusicPlaceKind.known);
-        }
-        // Where iTunes puts a library it was never told to move. Almost always
-        // redundant — it sits under Music, which is already a root, and the
-        // `add` above will drop it for that reason. It stays in the list for
-        // the machines where Music has been redirected somewhere iTunes did
-        // not follow, which is the only case where it is the sole way in.
-        add(
-          p.join(home, 'Music', 'iTunes', 'iTunes Media'),
-          MusicPlaceKind.known,
-        );
-      }
-
-      // Both spellings: `OneDrive` is what a signed-in machine sets, and
-      // `OneDriveConsumer` is what a machine with both a personal and a work
-      // account sets for the personal one — which is the one with the music.
-      final oneDrive =
-          Platform.environment['OneDrive'] ??
-          Platform.environment['OneDriveConsumer'];
-      if (oneDrive != null) {
-        add(p.join(oneDrive, 'Music'), MusicPlaceKind.known);
-        add(
-          p.join(oneDrive, 'Music', 'iTunes', 'iTunes Media'),
-          MusicPlaceKind.known,
-        );
-      }
+      return roots;
     }
 
+    for (final path in _knownFolders()) {
+      add(path, MusicPlaceKind.known);
+    }
     if (includeDrives) {
-      // Dart cannot enumerate volumes, so the letters get probed. C through Z
-      // deliberately: A and B are the floppy letters, and asking a machine
-      // that still has a card reader or an optical drive mapped there whether
-      // they exist can spin the hardware up and stall for seconds on a
-      // question whose answer is no.
-      for (
-        var letter = 'C'.codeUnitAt(0);
-        letter <= 'Z'.codeUnitAt(0);
-        letter++
-      ) {
-        add(
-          '${String.fromCharCode(letter)}:${p.separator}',
-          MusicPlaceKind.swept,
-          isVolume: true,
-        );
+      for (final path in _mountedVolumes()) {
+        add(path, MusicPlaceKind.swept, isVolume: true);
       }
     }
 
     return roots;
+  }
+
+  /// The folders the operating system itself nominates, best first.
+  ///
+  /// Every desktop has this list and none of them agree on how to hand it
+  /// over. Windows puts it behind environment variables and then adds
+  /// OneDrive, which is a second home directory living beside the first one.
+  /// The two Unixes both key off `HOME` and, as it happens, use the same words
+  /// for the folders — the XDG defaults a Linux desktop creates are spelled
+  /// the way macOS spells them — so they differ only in where a music library
+  /// manager put itself, which is why macOS gets two extra lines and Linux
+  /// gets none.
+  List<String> _knownFolders() =>
+      Platform.isWindows ? _windowsKnownFolders() : _posixKnownFolders();
+
+  List<String> _windowsKnownFolders() {
+    final paths = <String>[];
+
+    final home = Platform.environment['USERPROFILE'];
+    if (home != null) {
+      for (final name in _knownFolderNames) {
+        paths.add(p.join(home, name));
+      }
+      // Where iTunes puts a library it was never told to move. Almost always
+      // redundant — it sits under Music, which is already a root, and
+      // `_buildRoots` will drop it for that reason. It stays in the list for
+      // the machines where Music has been redirected somewhere iTunes did not
+      // follow, which is the only case where it is the sole way in.
+      paths.add(p.join(home, 'Music', 'iTunes', 'iTunes Media'));
+    }
+
+    // Both spellings: `OneDrive` is what a signed-in machine sets, and
+    // `OneDriveConsumer` is what a machine with both a personal and a work
+    // account sets for the personal one — which is the one with the music.
+    final oneDrive =
+        Platform.environment['OneDrive'] ??
+        Platform.environment['OneDriveConsumer'];
+    if (oneDrive != null) {
+      paths.add(p.join(oneDrive, 'Music'));
+      paths.add(p.join(oneDrive, 'Music', 'iTunes', 'iTunes Media'));
+    }
+
+    return paths;
+  }
+
+  /// macOS and Linux, which are the same answer apart from two paths.
+  ///
+  /// There is no OneDrive line here and that is deliberate rather than
+  /// unfinished: the Mac client mounts a folder inside the home directory
+  /// under a name that depends on the tenant, so there is nothing to name
+  /// without guessing, and a person who keeps their music there can still say
+  /// so by hand. The known folders are what the sweep is for.
+  List<String> _posixKnownFolders() {
+    final home = Platform.environment['HOME'];
+    if (home == null || home.trim().isEmpty) return const [];
+
+    final paths = <String>[
+      for (final name in _knownFolderNames) p.join(home, name),
+    ];
+
+    if (Platform.isMacOS) {
+      // The two shapes a Mac's own library takes, and the analogue of the
+      // Windows iTunes line above. Music.app keeps its library in
+      // `~/Music/Music/Media.localized` — the doubled name is not a typo, the
+      // app's folder sits inside the known folder that shares its name — and a
+      // Mac carried forward from before Catalina still has the old
+      // `~/Music/iTunes/iTunes Media` beside it, or instead of it.
+      //
+      // Both are more reliably redundant here than the Windows line is, since
+      // a Mac cannot redirect its Music folder the way Windows can: `~/Music`
+      // is already a root and will cover them. They are named anyway because
+      // the alternative is a sweep that finds a Mac's music library only by
+      // accident of the folder above it being on the list, and because this
+      // function should read as the answer to "where does a Mac keep music"
+      // rather than leaving the reader to know that it does.
+      paths.add(p.join(home, 'Music', 'Music', 'Media.localized'));
+      paths.add(p.join(home, 'Music', 'iTunes', 'iTunes Media'));
+    }
+
+    return paths;
+  }
+
+  /// Every volume mounted on this machine, as directories to sweep.
+  ///
+  /// Windows has nothing to enumerate, so the letters get probed. C through Z
+  /// deliberately: A and B are the floppy letters, and asking a machine that
+  /// still has a card reader or an optical drive mapped there whether they
+  /// exist can spin the hardware up and stall for seconds on a question whose
+  /// answer is no.
+  ///
+  /// Both Unixes are strictly better off, because there a mount point is a
+  /// directory and directories can be listed. macOS puts every mounted volume
+  /// in `/Volumes`; Linux has three or four conventions and no agreement
+  /// between distributions, so all of them are read and whichever exist
+  /// answer. Nothing is probed, nothing is guessed, and no hardware is asked
+  /// to wake up to say that it is not there.
+  List<String> _mountedVolumes() {
+    if (Platform.isWindows) {
+      return [
+        for (
+          var letter = 'C'.codeUnitAt(0);
+          letter <= 'Z'.codeUnitAt(0);
+          letter++
+        )
+          '${String.fromCharCode(letter)}:${p.separator}',
+      ];
+    }
+
+    final parents = _mountParents();
+    final volumes = <String>[];
+
+    for (final parent in parents) {
+      final List<FileSystemEntity> entries;
+      try {
+        entries = Directory(parent).listSync(followLinks: false);
+      } on FileSystemException {
+        // Absent or unreadable. On a machine with nothing plugged into it that
+        // is the ordinary case and not a fault worth reporting.
+        continue;
+      }
+
+      for (final entity in entries) {
+        // `followLinks: false` is doing the work here. The boot volume appears
+        // in `/Volumes` under its own name — `Macintosh HD`, on a Mac nobody
+        // has renamed — as a symlink to `/`, so it arrives as a Link rather
+        // than a Directory and is passed over. Which is right: `$HOME` already
+        // covers everything on it worth looking at, and sweeping `/` to find
+        // that out a second time would cost minutes and walk `/System` on the
+        // way.
+        if (entity is! Directory) continue;
+        // Linux mounts under `/media/<user>` as well as `/media`, and reading
+        // both would otherwise offer `/media/<user>` as a volume in its own
+        // right — a root whose only child is a root already on the list.
+        if (parents.contains(p.normalize(entity.path))) continue;
+        volumes.add(entity.path);
+      }
+    }
+
+    return volumes;
+  }
+
+  /// The directories that volumes get mounted underneath, most specific first.
+  List<String> _mountParents() {
+    if (Platform.isMacOS) return const ['/Volumes'];
+
+    // Linux, where this is a question about which decade the distribution is
+    // from: udisks2 mounts removable media under `/run/media/<user>` and the
+    // desktops that predate it under `/media/<user>`, `/media` itself is where
+    // an older distribution or a hand-written fstab line puts things, and
+    // `/mnt` is where somebody who mounted a disk themselves almost certainly
+    // put it. All four are cheap to list and any of them can be empty.
+    final user =
+        Platform.environment['USER'] ?? Platform.environment['LOGNAME'];
+    return [
+      if (user != null && user.trim().isNotEmpty) ...[
+        '/run/media/$user',
+        '/media/$user',
+      ],
+      '/media',
+      '/mnt',
+    ];
+  }
+
+  /// System trees on this platform that hold no music and cost minutes.
+  ///
+  /// The counterpart of [_skippedDirNames], which cannot do this job on a Mac.
+  /// Those are names, matched wherever they turn up, and that works on Windows
+  /// because `Program Files` and `AppData` are not words anybody names a
+  /// folder of their own. The macOS equivalents are: `Library` is the largest
+  /// tree in a home directory and also a perfectly ordinary thing to call a
+  /// shelf of records, and `Applications` and `private` are no better. So they
+  /// are anchored to the one path where they mean what they say, and go in
+  /// through the same door a caller's own skip list uses.
+  ///
+  /// They come up less often than the Windows list does, because the boot
+  /// volume is never swept as a volume — see [_mountedVolumes] — so what
+  /// reaches them is somebody pointing intake at a folder high up. A second
+  /// Mac's disk plugged in and swept has its own `/System` under
+  /// `/Volumes/<name>`, which anchoring by definition does not catch; that one
+  /// is left to the walk, and it is a real gap and a small one, since the
+  /// worst a system tree can do is spend a minute and offer a row of interface
+  /// sounds that nobody ticks.
+  Set<String> _systemSkipPaths() {
+    if (!Platform.isMacOS) return const {};
+    final home = Platform.environment['HOME'];
+    return {
+      '/System',
+      '/private',
+      '/Applications',
+      if (home != null && home.trim().isNotEmpty) p.join(home, 'Library'),
+    };
   }
 
   /// Where this app keeps its own files, so the sweep does not offer somebody
@@ -584,6 +747,13 @@ class _Sweeper {
     if (_skippedDirNames.contains(lowerName)) return true;
     // Dot-directories are somebody's tooling, never their record collection.
     if (name.startsWith('.')) return true;
+    // A `.app` is a macOS application wearing a directory as a disguise, and
+    // everything inside one belongs to whoever shipped it — a large app
+    // carries megabytes of interface sounds, which is the `AppData` problem
+    // again and worse than finding nothing, because those sounds would be
+    // offered to somebody as their music. Matched by suffix rather than as a
+    // name, since the name is the application's and there is no list of them.
+    if (Platform.isMacOS && lowerName.endsWith('.app')) return true;
 
     final lowerPath = path.toLowerCase();
     if (request.skipPaths.contains(lowerPath)) return true;
@@ -629,8 +799,8 @@ class _Sweeper {
   /// sweep is allowed to decline to name something and is not allowed to lose
   /// it.
   ///
-  /// A container is the drive root, and anything holding one of the folders
-  /// Windows itself nominates: see [_containers]. Stopping at the drive root
+  /// A container is the volume root, and anything holding one of the folders
+  /// the system itself nominates: see [_containers]. Stopping at the drive root
   /// alone turned out not to be enough. Sweeping a real `C:` descends straight
   /// past it — one music-bearing child, then another — and comes to rest on
   /// the user profile, which is `C:\` with a different name on it: a single
@@ -841,10 +1011,10 @@ bool _covers(String ancestor, String candidate) =>
 
 /// Paths lowercased for set membership.
 ///
-/// Right on Windows, where the filesystem does not care about case and this
-/// feature only exists; a case-sensitive filesystem would occasionally fail to
-/// prune something it should have, which costs a duplicate row and never a
-/// wrong count.
+/// Right on Windows and on a stock Mac, neither of whose filesystems cares
+/// about case; a case-sensitive one — an APFS volume formatted that way, or
+/// any Linux filesystem — would occasionally fail to prune something it should
+/// have, which costs a duplicate row and never a wrong count.
 Set<String> _lowercased(Iterable<String> paths) => {
   for (final path in paths) p.normalize(path).toLowerCase(),
 };
