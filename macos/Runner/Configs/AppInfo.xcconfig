@@ -1,0 +1,19 @@
+// Application-level settings for the Runner target.
+//
+// This may be replaced with something auto-generated from metadata (e.g., pubspec.yaml) in the
+// future. If not, the values below would default to using the project name when this becomes a
+// 'flutter create' template.
+
+// The application's name. By default this is also the title of the Flutter window.
+// Swayve everywhere a person can see it; `music_sync` stays the internal
+// name, exactly as it does on Windows (`music_sync.exe`, ProductName
+// "Swayve") and Linux (BINARY_NAME music_sync, .desktop Name=Swayve). Unlike
+// those two the bundle is user-visible — it sits in /Applications and is what
+// gets double-clicked — so it takes the display name: Swayve.app.
+PRODUCT_NAME = Swayve
+
+// The application's bundle identifier
+PRODUCT_BUNDLE_IDENTIFIER = dev.seanmusic.musicSync
+
+// The copyright displayed in application information
+PRODUCT_COPYRIGHT = Copyright © 2026 Swayve. All rights reserved.

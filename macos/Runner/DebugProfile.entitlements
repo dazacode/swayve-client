@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- No com.apple.security.app-sandbox, deliberately, and in Debug as well
+	     as Release. Swayve's desktop half owns a music folder the user points
+	     it at, sweeps /Volumes to find one, and binds a LAN port; a sandboxed
+	     build can do none of those without security-scoped bookmarks, and a
+	     sandboxed *Debug* build would behave unlike the shipped app on every
+	     development run. See docs/macos-port-plan.md 0.3. -->
+	<key>com.apple.security.cs.allow-jit</key>
+	<true/>
+</dict>
+</plist>

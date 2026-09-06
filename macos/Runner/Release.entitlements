@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Intentionally empty: unsandboxed, and no hardened-runtime entitlements
+	     because the hardened runtime is off (it exists to enable notarization,
+	     which needs a paid account this project does not have). See
+	     docs/macos-port-plan.md 0.3 and 0.4.
+
+	     Note what the generated template did here: it granted the sandbox and
+	     *not* com.apple.security.network.server, which Debug had. A Release
+	     build would have served the library fine in testing and silently
+	     failed to bind a socket in the wild. -->
+</dict>
+</plist>
