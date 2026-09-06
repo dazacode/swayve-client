@@ -67,6 +67,89 @@ runtime failure a long way from the code that caused it. Unused imports, unused
 locals and dead code are **errors**, not warnings. A branch that does not
 analyse clean is not finished.
 
+## The machine is fanless
+
+A MacBook Air has no fan. It does not slow down under sustained load and then
+recover — it slows down and stays there, because throttling is the only way it
+has to shed heat. What matters here is therefore not how long any one command
+takes but how much of the day is spent at full tilt, and the two are not the
+same thing: the cheapest change you can make is to stop asking for work whose
+answer you already have.
+
+Measured on this machine — an M5 Air, four performance cores and six
+efficiency cores — against a warm pub cache:
+
+| Command | What it costs |
+|---|---|
+| `flutter analyze` | ~9 s cold, 2–7 s warm, about one core — 131k lines in `lib/`, 44k in `test/` |
+| `flutter test` | 148 files, 1726 tests, ~46 s at roughly two cores; `cores / 2` VMs by default, so five here |
+| `flutter run -d <device>` | one JIT VM — cheap to keep alive, expensive to restart |
+| `flutter build ipa` | minutes of every core; nothing is reused between runs |
+| `flutter clean` | ~4 s in itself, and then a full Dart and Xcode rebuild behind it |
+
+Those first two numbers are the reason to measure rather than guess: the Dart
+half of this repository is cheap. Analysis and the whole suite together cost
+about a minute, and neither is worth avoiding or working around — an earlier
+version of this section put analysis at two and a half minutes, which was a
+Windows figure and wrong here by more than an order of magnitude. What is
+expensive is everything that goes through Xcode, and that is where the care
+belongs. Three things follow.
+
+**Do not build an IPA to find out whether something works.** `flutter build
+ipa` AOT-compiles the whole app to arm64 and then archives Runner, SyncActivity
+and the plugin pods in Release — whole-module, `-O`, dSYMs — with no
+incremental reuse between runs. It is the hottest command in this repository
+and it answers a question `flutter run` answers in seconds. When you do need
+the artifact, the macOS runner is free:
+
+```bash
+gh workflow run "Build iOS IPA" --repo dazacode/swayve-ci -f ref=<branch>
+```
+
+**A paired iPhone beats the Simulator, when there is one to pair.** The
+Simulator runs an iOS userspace and renders it on this machine's CPU and GPU,
+on top of the app itself; a paired phone does its own work and the Mac only
+compiles and pushes. The catch is signing, and it is not a small one: there is
+no `DEVELOPMENT_TEAM` in `ios/Runner.xcodeproj`, no signing identity in the
+keychain and no provisioning profile installed, so as things stand a device
+build stops at codesign and the Simulator is the only target that runs. Sort
+the signing out before relying on this; do not assume it is already there.
+
+**Do not reach for `flutter clean`.** It is the reflex when something looks
+stale, and it throws away `build/`, `.dart_tool/` and `ios/Flutter/ephemeral/`
+together — the Dart kernel cache, Xcode's incremental state, the generated
+xcconfig and the resolved Swift packages — so the next build recompiles the app
+and re-runs `pod install` from nothing. It does *not* delete `ios/Pods/`,
+`ios/Podfile` or `ios/Podfile.lock`; those survive it. Delete the specific
+thing that is stale instead; `flutter clean` is for when you already know the
+build directory is the problem.
+
+`--no-pub` appears in `tool/setup_macos.sh` and in the crib it prints, on
+`run`, `test` and `analyze`. It is worth about half a second: with the lockfile
+current and both plugin dependencies pinned to a commit, the implicit `flutter
+pub get` revalidates locally and does not reach GitHub. Keep it, but it is
+tidiness rather than heat. `build ipa` accepts it too.
+
+```bash
+flutter analyze --no-pub
+flutter test --no-pub test/some_test.dart -r expanded
+```
+
+Drop the flag after anything that changes `pubspec.yaml` or a pin.
+
+The Xcode side has been checked and most of it is already as low as it should
+go: Debug builds use `dwarf` rather than dSYMs, `ONLY_ACTIVE_ARCH = YES`,
+`-Onone`, and no whole-module compilation, and `PreviewsEnabled` is off in the
+workspace settings. The expensive configuration is Release, which is correct
+for Release and is CI's job. The Pods' own build settings are deliberately left
+alone: `ios/SyncActivity` is sensitive to what the Pods project injects, and a
+blanket `post_install` hook is how the Live Activity ends up rendering blank.
+
+Two of the sixteen iOS plugins build as pods — `flutter_inappwebview_ios` and
+the vendored `sound_engine`, neither of which ships a `Package.swift`. The rest
+resolve through Swift Package Manager. `ios/Pods` is about half a megabyte, and
+it is not where the build time goes.
+
 ## Things that are not in this repository, on purpose
 
 **`swayve-plugins/`** — the plugin catalogue is a separate git repository
@@ -95,6 +178,7 @@ release IPAs, which are added with `git add -f` when a release is cut.
 ## Where things live
 
 ```
+lib/app/         the shell: composition root, router, splash, theme
 lib/core/        scanner, database, networking, plugins, services, models
 lib/features/    the app's screens, by feature
 lib/design/      tokens and the design system (see docs/DESIGN_SYSTEM.md)
@@ -130,6 +214,11 @@ that macOS runner minutes are free:
 gh workflow run "Build iOS IPA" --repo dazacode/swayve-ci -f ref=<branch>
 ```
 
-Now that there is a Mac, a local `flutter build ipa` is the faster loop; CI
-remains how a release artifact is produced and where releases are published, as
-the in-app updater reads that repository.
+A Mac can in principle run `flutter build ipa` itself, and there are reasons to
+— an artifact you need to unzip and look inside, a signing or entitlement
+question that only shows up in an archive. Both need a signing identity this
+machine does not currently have, so in practice CI still builds every IPA.
+Reaching for a local build to find out whether a change works is a different
+matter regardless: *The machine is fanless* above has why that is the most
+expensive thing this machine can be asked to do. CI also remains where releases
+are published, as the in-app updater reads that repository.
