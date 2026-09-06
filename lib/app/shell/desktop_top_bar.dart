@@ -40,9 +40,11 @@ class DesktopTopBar extends StatelessWidget {
     // are drawn over this row's leading edge. Reserving their width is what
     // keeps anything from landing underneath them.
     //
-    // Zero everywhere else, including in full screen on a Mac, where the
-    // buttons leave the window: the reservation then disappears and the bar
-    // uses the full width. See `MacWindowChrome`.
+    // Zero everywhere else, and zero in full screen on a Mac — not because the
+    // buttons go away there, which they do not, but because nothing is drawn
+    // over the app's top-left corner once the titlebar has gone. The
+    // reservation disappears with it and the bar uses the full width. See
+    // `MacWindowChrome`.
     return ValueListenableBuilder<double>(
       valueListenable: MacWindowChrome.trafficLightInset,
       builder: (context, trafficLights, _) =>

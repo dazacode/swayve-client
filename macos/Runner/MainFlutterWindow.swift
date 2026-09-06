@@ -155,10 +155,24 @@ final class WindowChromeBridge: NSObject {
     let titlebar = max(0, contentView.bounds.height - window.contentLayoutRect.height)
 
     // `.zoomButton` because it is the rightmost of the three, so its right
-    // edge is the whole cluster's. Hidden — which is what full screen does to
-    // it — means there is nothing to clear.
+    // edge is the whole cluster's.
+    //
+    // Gated on there being a titlebar at all, and that gate is here because
+    // running it proved the obvious test wrong. In full screen the buttons are
+    // **not** hidden and their frames do not move: AppKit relocates the cluster
+    // into the titlebar accessory that slides down with the menu bar rather
+    // than taking it out of the window, so `isHidden` stays false and
+    // `frame.maxX` still reads 69. Trusting that alone reserved room in a
+    // window where nothing was overlaying anything.
+    //
+    // The honest question is not "do the buttons exist" but "is something
+    // drawn over the app's own top-left corner", and `titlebar` is already the
+    // answer to it. `isHidden` is kept as well, for the states nobody has
+    // enumerated.
     let zoom = window.standardWindowButton(.zoomButton)
-    let trafficLights = (zoom == nil || zoom!.isHidden) ? 0 : Double(zoom!.frame.maxX)
+    let trafficLights = (titlebar == 0 || zoom == nil || zoom!.isHidden)
+      ? 0
+      : Double(zoom!.frame.maxX)
 
     return ["titlebar": Double(titlebar), "trafficLights": trafficLights]
   }

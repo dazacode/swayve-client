@@ -73,11 +73,15 @@ void main() {
   test('full screen reports no chrome at all, and both insets follow', () async {
     await send(titlebar: 28.0, trafficLights: 70.0);
 
-    // macOS hides the titlebar and takes the buttons out of the window when it
-    // goes full screen, so AppKit's own geometry answers zero to both. This is
-    // the case a hardcoded 28 gets wrong, and it gets it wrong in the most
-    // visible way there is: a dead band across the top of a full-screen
-    // window.
+    // Both zero, and the *reason* the second one is zero is not the obvious
+    // one. Running it showed that macOS does not take the buttons out of the
+    // window in full screen: it moves the cluster into the titlebar accessory
+    // that slides down with the menu bar, so `isHidden` stays false and the
+    // zoom button's frame still reads the same 69pt. Native reports zero
+    // because the *titlebar* has gone, which is the thing that decides whether
+    // anything is drawn over the app's top-left corner — see
+    // `WindowChromeBridge`. Asserted here as the pair native actually sends,
+    // so a regression to "report the button frame regardless" fails.
     await send(titlebar: 0.0, trafficLights: 0.0);
 
     expect(MacWindowChrome.titlebarInset.value, 0);

@@ -32,12 +32,20 @@ import '../diagnostics/log_event.dart';
 /// which is the same way this app treats every native surface that may not be
 /// there (see `NativeNowPlayingRelay`'s doc comment on the idiom).
 ///
-/// **Both are zero in full screen too, and that is measured rather than
-/// arranged.** macOS hides the titlebar and moves the traffic lights out of
-/// the window when it goes full screen, so AppKit's own geometry reports no
-/// titlebar and no buttons. A hardcoded 28 would have left a dead band across
-/// the top of a full-screen window, which is the specific bug that makes the
-/// fixed constant not worth its simplicity.
+/// **Both are zero in full screen, and getting there took correcting a wrong
+/// guess.** The titlebar genuinely collapses — macOS hides it, AppKit's own
+/// `contentLayoutRect` says so, and a hardcoded 28 would have left a dead band
+/// across the top of a full-screen window. That is the specific bug that makes
+/// the fixed constant not worth its simplicity.
+///
+/// The buttons do *not* leave, which is the part that had to be observed
+/// rather than assumed: in full screen AppKit moves the cluster into the
+/// titlebar accessory that slides down with the menu bar, so it stays
+/// unhidden and its frame still reads the same 69pt it does in a window. The
+/// native side therefore reports zero when there is no titlebar rather than
+/// when the buttons are hidden — see `WindowChromeBridge`. What is being asked
+/// is whether anything is drawn over the app's top-left corner, and only the
+/// titlebar answers that.
 abstract final class MacWindowChrome {
   static const MethodChannel _channel = MethodChannel(
     'dev.seanmusic.music_sync/window_chrome',
