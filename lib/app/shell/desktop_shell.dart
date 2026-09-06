@@ -14,6 +14,7 @@ import '../../features/settings/settings_screen.dart';
 import '../../features/settings/sound_settings_screen.dart';
 import '../../features/sync/desktop_sync_screen.dart';
 import '../router.dart';
+import '../theme/platform.dart';
 import 'desktop_sidebar.dart';
 import 'desktop_top_bar.dart';
 import 'nav_destination.dart';
@@ -67,7 +68,7 @@ class _DesktopShellState extends State<DesktopShell> {
     // A placeholder, and the only entry here that is never built: [_Content]
     // substitutes `SearchScreen(key: _searchKey)` at this index, for the reason
     // written there. It stays in the list because the list's *shape* is the
-    // contract — its length gives out the navigator keys and the Ctrl+digit
+    // contract — its length gives out the navigator keys and the digit
     // shortcuts, and it has to line up with [desktopGroups] entry for entry.
     SearchScreen(),
     SongsScreen(),
@@ -86,8 +87,9 @@ class _DesktopShellState extends State<DesktopShell> {
   static final _soundIndex = ShellDestination.sound.index;
   static final _settingsIndex = ShellDestination.settings.index;
 
-  /// Ctrl+1 … Ctrl+9, in destination order. Listed rather than computed because
-  /// [LogicalKeyboardKey] has no "the nth digit" accessor.
+  /// The digits, in destination order. Listed rather than computed because
+  /// [LogicalKeyboardKey] has no "the nth digit" accessor. What they are
+  /// pressed with is [shellChord]'s business, not this list's.
   static const _digitKeys = <LogicalKeyboardKey>[
     LogicalKeyboardKey.digit1,
     LogicalKeyboardKey.digit2,
@@ -105,7 +107,8 @@ class _DesktopShellState extends State<DesktopShell> {
   ];
 
   /// Reaches into the search screen to put the caret in its field, so the top
-  /// bar's search control and Ctrl+K both land somebody able to type.
+  /// bar's search control and the search chord both land somebody able to
+  /// type.
   final _searchKey = GlobalKey<SearchScreenState>();
 
   /// Every shortcut carries a modifier, deliberately.
@@ -113,17 +116,20 @@ class _DesktopShellState extends State<DesktopShell> {
   /// A bare key here would be swallowed before the search field, the metadata
   /// editors or the folder picker ever saw it — Space would stop typing a space
   /// and start pausing the music. Anything reachable from the sidebar is worth
-  /// a Ctrl combination and nothing more.
+  /// a modified combination and nothing more.
+  ///
+  /// *Which* modifier is a second question, and it is [shellChord]'s: Ctrl on
+  /// Windows and Linux, Command on an Apple platform, because on a Mac Ctrl+K
+  /// is not the shortcut anybody reaches for and Ctrl+comma is not where
+  /// preferences live.
   late final Map<ShortcutActivator, Intent> _shortcuts = {
-    const SingleActivator(LogicalKeyboardKey.keyK, control: true):
-        const _OpenSearchIntent(),
+    shellChord(LogicalKeyboardKey.keyK): const _OpenSearchIntent(),
     // Where a preferences window lives on every desktop in the world.
-    const SingleActivator(LogicalKeyboardKey.comma, control: true):
-        _SelectDestinationIntent(_settingsIndex),
+    shellChord(LogicalKeyboardKey.comma): _SelectDestinationIntent(
+      _settingsIndex,
+    ),
     for (var i = 0; i < _pages.length && i < _digitKeys.length; i++)
-      SingleActivator(_digitKeys[i], control: true): _SelectDestinationIntent(
-        i,
-      ),
+      shellChord(_digitKeys[i]): _SelectDestinationIntent(i),
   };
 
   int _index = 0;
@@ -377,8 +383,9 @@ class _Content extends StatelessWidget {
                       transitionDuration: Duration.zero,
                       reverseTransitionDuration: Duration.zero,
                       // Not `pages[i]` at the search index, and the difference
-                      // is load-bearing. Ctrl+K and the top bar's search
-                      // control both put the caret in the search field, which
+                      // is load-bearing. The search chord and the top bar's
+                      // search control both put the caret in the search field,
+                      // which
                       // the shell can only reach through a [GlobalKey] on the
                       // live element — and that key belongs to one shell
                       // instance while `pages` is `static const`, so it cannot
@@ -401,12 +408,40 @@ class _Content extends StatelessWidget {
   }
 }
 
-/// Raised by Ctrl+K, so the shortcut printed on the top bar is real.
+/// One of the shell's navigation chords, spelled the way this platform spells
+/// its chords.
+///
+/// Windows and Linux hold Ctrl for an application's own commands; Apple holds
+/// Command, and has since before either of the other two existed. Ctrl on a Mac
+/// is not a spare modifier either — the system reads Ctrl+key combinations as
+/// emacs-style text editing inside any field — so binding these to it there is
+/// not merely unfamiliar, it is standing on something.
+///
+/// This was a real defect rather than a nicety. `_Shortcut` in
+/// `desktop_top_bar.dart` has always printed `⌘K` when the interface follows
+/// Apple's conventions, so the hint on the search control promised a chord that
+/// was never bound and the chord that worked was never printed. Both halves ask
+/// [AppPlatform.isCupertino] and no other question, which is what keeps them
+/// from drifting apart again — including under `MUSICSYNC_UI=cupertino`, where
+/// a Windows machine previewing the Apple layout is shown ⌘K and given ⌘K.
+///
+/// Not `isAppleDevice`: the label is a styling decision, so the binding under
+/// it has to be one as well or the preview goes back to lying.
+@visibleForTesting
+SingleActivator shellChord(LogicalKeyboardKey key) => SingleActivator(
+  key,
+  control: !AppPlatform.isCupertino,
+  meta: AppPlatform.isCupertino,
+);
+
+/// Raised by ⌘K — Ctrl+K away from Apple — so the shortcut printed on the top
+/// bar is real.
 class _OpenSearchIntent extends Intent {
   const _OpenSearchIntent();
 }
 
-/// Raised by Ctrl+1 … Ctrl+8 and Ctrl+comma.
+/// Raised by the nine digit chords and the comma one. See [shellChord] for
+/// which modifier holds them down.
 class _SelectDestinationIntent extends Intent {
   const _SelectDestinationIntent(this.index);
 

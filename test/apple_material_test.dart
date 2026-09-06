@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:music_sync/app/theme/platform.dart';
 
@@ -162,6 +163,18 @@ void main() {
       }
     });
 
+    test('a Mac still asks to look like an Apple platform', () {
+      // The whole reason `isMacDevice` is one narrow getter rather than a
+      // fourth `UiConventions` value. Every site that asks `isCupertino` is
+      // written as "Apple, or else Material", so a Mac that stopped answering
+      // yes would fall down the Material branch and end up looking *less* like
+      // a Mac. It has to keep saying yes.
+      if (Platform.isMacOS) {
+        expect(AppPlatform.isCupertino, isTrue);
+        expect(AppPlatform.conventions, UiConventions.cupertino);
+      }
+    });
+
     test('nothing is read on a platform the number means nothing on', () {
       // This is the bug that turned a release red. `operatingSystemVersion` is
       // free-form, and a Windows CI runner answers
@@ -174,6 +187,40 @@ void main() {
           AppPlatform.majorVersion,
           isNull,
           reason: 'only Apple platforms report a version this app can read',
+        );
+      }
+    });
+  });
+
+  group('is this really a Mac', () {
+    test('it agrees with the operating system', () {
+      // The narrow question, and the only one this getter answers. It is not
+      // "should this look like Apple" — `isCupertino` is that, and it is true
+      // on an iPhone and true under `MUSICSYNC_UI=cupertino` on a Windows
+      // desk. This one is hardware.
+      expect(AppPlatform.isMacDevice, !kIsWeb && Platform.isMacOS);
+    });
+
+    test('a Mac is an Apple device, and an iPhone is not a Mac', () {
+      // The two live side by side and one contains the other. Getting them the
+      // wrong way round would put the Mac-only behaviours — a window-attached
+      // sheet, a pointer-sized target — onto an iPhone, where they are the
+      // thing being avoided.
+      if (AppPlatform.isMacDevice) expect(AppPlatform.isAppleDevice, isTrue);
+      if (!kIsWeb && Platform.isIOS) expect(AppPlatform.isMacDevice, isFalse);
+    });
+
+    test('it never agrees with the Windows escape hatch', () {
+      // The two hardware questions, and no machine answers yes to both.
+      expect(AppPlatform.isMacDevice && AppPlatform.isWindowsDevice, isFalse);
+    });
+
+    test('every other desktop says no', () {
+      if (!kIsWeb && (Platform.isWindows || Platform.isLinux)) {
+        expect(
+          AppPlatform.isMacDevice,
+          isFalse,
+          reason: 'the Windows and Linux builds must not change at all',
         );
       }
     });

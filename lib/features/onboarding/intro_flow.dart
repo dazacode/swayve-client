@@ -70,11 +70,13 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/shell/chrome_policy.dart';
 import '../../core/database/app_database.dart';
 import '../../core/native/chrome_bridge.dart';
+import '../../core/utils/touch.dart';
 import '../../core/widgets/app_button.dart';
 import '../../design/design.dart';
 import 'intro_pages.dart';
@@ -310,10 +312,18 @@ class _IntroFlowState extends State<IntroFlow> {
     if (destination != null) unawaited(destination());
   }
 
-  void _next() {
+  /// Goes to a page by number, from wherever the flow currently is.
+  ///
+  /// Every movement through this flow that is not a swipe ends up here — the
+  /// Next button, the arrow keys, Return, and the bars in the footer — so
+  /// there is one place that knows what a page change is and one place that
+  /// knows a request for a page that does not exist is simply nothing to do.
+  /// That last part is what lets the callers stay arithmetic: `_index + 1` on
+  /// the final page and `_index - 1` on the first are ordinary answers here
+  /// rather than errors to be guarded against at each call site.
+  void _goTo(int target) {
+    if (target < 0 || target >= _pageCount || target == _index) return;
     final duration = AppMotion.of(context, AppMotion.standard);
-    final target = _index + 1;
-    if (target >= _pageCount) return;
     // `animateToPage` on a zero duration is not a jump, it is an assertion
     // failure — so reduce-motion takes the other branch rather than a shorter
     // version of this one.
@@ -322,6 +332,33 @@ class _IntroFlowState extends State<IntroFlow> {
       return;
     }
     _pages.animateToPage(target, duration: duration, curve: AppMotion.curve);
+  }
+
+  void _next() => _goTo(_index + 1);
+
+  void _previous() => _goTo(_index - 1);
+
+  /// What Return does, which is whatever the biggest button on this page does.
+  ///
+  /// Apple treats the default button answering Return as a floor rather than a
+  /// refinement, and a first-run flow that ignores it reads as broken rather
+  /// than as minimal — but "the primary action" is not the same action on all
+  /// three pages, so this has to be derived rather than fixed. It is derived
+  /// from exactly what the footer and the last page already draw: while
+  /// [_Footer] is showing Next, Return is Next; on the desktop ending, whose
+  /// last page is a single "Let's go", Return is that button.
+  ///
+  /// On the phone ending's last page it is deliberately nothing. That page is
+  /// [SourceChoice], four rows of which none is the default — picking one for
+  /// somebody because they pressed Return would be choosing where their music
+  /// lives on their behalf, and it is the one question in this flow the app
+  /// cannot answer for itself.
+  void _primary() {
+    if (_index < _pageCount - 1) {
+      _next();
+      return;
+    }
+    if (widget.onFindMusic case final onFindMusic?) _leaveAndRun(onFindMusic);
   }
 
   @override
@@ -341,49 +378,94 @@ class _IntroFlowState extends State<IntroFlow> {
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) _markSeen();
       },
-      child: Scaffold(
-        backgroundColor: music.canvas,
-        body: SafeArea(
-          child: Center(
-            child: SizedBox(
-              width: width,
-              height: double.infinity,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _Masthead(gutter: gutter, onSkip: _leave),
-                  Expanded(
-                    child: PageView(
-                      controller: _pages,
-                      onPageChanged: (index) => setState(() => _index = index),
-                      children: [
-                        IntroThesisPage(gutter: gutter, columnWidth: width),
-                        IntroNoAccountPage(gutter: gutter, columnWidth: width),
-                        if (widget.onFindMusic case final onFindMusic?)
-                          _FindMusicPage(
-                            gutter: gutter,
-                            columnWidth: width,
-                            onContinue: () => _leaveAndRun(onFindMusic),
-                          )
-                        else
-                          SourceChoice(
-                            gutter: gutter,
-                            columnWidth: width,
-                            onChosen: _leaveFor,
-                          ),
-                      ],
-                    ),
+      child: CallbackShortcuts(
+        // The keyboard half of this flow, and it is here rather than on any one
+        // control because there is no one control: the actions this screen
+        // offers are spread across a masthead, a page and a footer, and a
+        // keyboard expects to reach all of them without first pointing at
+        // anything.
+        //
+        // Return and Escape are the pair that has to be here. This is the first
+        // screen a stranger sees, and on a Mac the default button answering
+        // Return and Escape backing out are not conveniences — an introduction
+        // that ignores both is read as an introduction that is broken. Escape
+        // is Skip rather than "go back a page" because Skip is what the corner
+        // of this screen has always offered and what the system gesture already
+        // does; a cancel key that only undid a page turn would be the one
+        // control here that does not leave.
+        //
+        // The arrows are the same movement the swipe is, for the machine that
+        // has no swipe. They are bound to the flow rather than to the
+        // [PageView] because a `PageView` answers arrow keys only while
+        // something inside it holds focus, which on the first frame of a first
+        // launch is nothing at all.
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.enter): _primary,
+          // The other Return. A full-size keyboard has two and they are not the
+          // same key code; only one of them is on a laptop, which is why this
+          // is easy to leave out and easy to miss.
+          const SingleActivator(LogicalKeyboardKey.numpadEnter): _primary,
+          const SingleActivator(LogicalKeyboardKey.escape): _leave,
+          const SingleActivator(LogicalKeyboardKey.arrowLeft): _previous,
+          const SingleActivator(LogicalKeyboardKey.arrowRight): _next,
+        },
+        // Somewhere for the key events to arrive, held from the first frame.
+        // Without the autofocus the bindings above are live only once somebody
+        // has clicked or tabbed into the flow, which on a screen whose whole
+        // point is that nothing has happened yet means they are dead exactly
+        // when they are needed.
+        child: Focus(
+          autofocus: true,
+          child: Scaffold(
+            backgroundColor: music.canvas,
+            body: SafeArea(
+              child: Center(
+                child: SizedBox(
+                  width: width,
+                  height: double.infinity,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _Masthead(gutter: gutter, onSkip: _leave),
+                      Expanded(
+                        child: PageView(
+                          controller: _pages,
+                          onPageChanged: (index) =>
+                              setState(() => _index = index),
+                          children: [
+                            IntroThesisPage(gutter: gutter, columnWidth: width),
+                            IntroNoAccountPage(
+                              gutter: gutter,
+                              columnWidth: width,
+                            ),
+                            if (widget.onFindMusic case final onFindMusic?)
+                              _FindMusicPage(
+                                gutter: gutter,
+                                columnWidth: width,
+                                onContinue: () => _leaveAndRun(onFindMusic),
+                              )
+                            else
+                              SourceChoice(
+                                gutter: gutter,
+                                columnWidth: width,
+                                onChosen: _leaveFor,
+                              ),
+                          ],
+                        ),
+                      ),
+                      _Footer(
+                        gutter: gutter,
+                        index: _index,
+                        count: _pageCount,
+                        // No forward button on the chooser: the rows are the
+                        // actions there, and a "Next" beside them would be a
+                        // fourth thing to press with nothing behind it.
+                        onNext: _index < _pageCount - 1 ? _next : null,
+                        onSelectPage: _goTo,
+                      ),
+                    ],
                   ),
-                  _Footer(
-                    gutter: gutter,
-                    index: _index,
-                    count: _pageCount,
-                    // No forward button on the chooser: the rows are the
-                    // actions there, and a "Next" beside them would be a
-                    // fourth thing to press with nothing behind it.
-                    onNext: _index < _pageCount - 1 ? _next : null,
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -493,6 +575,7 @@ class _Footer extends StatelessWidget {
     required this.index,
     required this.count,
     required this.onNext,
+    required this.onSelectPage,
   });
 
   final double gutter;
@@ -501,6 +584,10 @@ class _Footer extends StatelessWidget {
 
   /// Null on the last page.
   final VoidCallback? onNext;
+
+  /// Goes to a page by number — what the bars do where there is a pointer to
+  /// aim one with. See [_PageBars].
+  final ValueChanged<int> onSelectPage;
 
   @override
   Widget build(BuildContext context) {
@@ -512,7 +599,7 @@ class _Footer extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
         child: Row(
           children: [
-            _PageBars(index: index, count: count),
+            _PageBars(index: index, count: count, onSelect: onSelectPage),
             const Spacer(),
             if (onNext != null)
               AppButton(
@@ -527,7 +614,8 @@ class _Footer extends StatelessWidget {
   }
 }
 
-/// Where you are in the introduction.
+/// Where you are in the introduction — and, where there is something to aim
+/// with, how to get there.
 ///
 /// A row of short bars rather than dots, and the shape is not arbitrary: the
 /// Swayve mark is a four-bar level meter, so the product already has an idiom
@@ -535,47 +623,225 @@ class _Footer extends StatelessWidget {
 /// indicator everybody expects — same place, same size, same behaviour — while
 /// being the one the mark would have drawn.
 ///
-/// Not tappable. Three bars are too small a target to aim at, and the two
-/// things they would offer are already on screen: the swipe and the button.
-/// They are announced instead, so anything driving this by voice or by switch
-/// still knows how long the flow is.
+/// **On a phone they stay what they were: status, and nothing to press.** The
+/// original reason has not stopped being true. Three bars three points tall are
+/// too small a thing to aim a thumb at, the two ways forward are already on the
+/// screen — the swipe and the button — and a target that small next to the
+/// bottom edge of a phone is one somebody hits by accident far more often than
+/// on purpose. They are announced instead, as one node saying how far through
+/// the flow this is, so anything driving the app by voice or by switch still
+/// knows how long it is.
+///
+/// **Everywhere else they are controls.** A pointer lands where it is pointed
+/// and a keyboard does not need a target at all, so the reason above simply
+/// does not apply to a window on a desk — and there the indicator is the only
+/// thing on screen that says how many pages there are and which one this is.
+/// Anything that tells you where you are should also take you there; leaving it
+/// as decoration on a machine with Tab on the keyboard is the sort of thing
+/// that makes an app feel like a phone app someone stretched. Each bar is its
+/// own button, reachable by Tab, activated by Return or Space, and it says
+/// which page it goes to rather than being three anonymous ticks.
 class _PageBars extends StatelessWidget {
-  const _PageBars({required this.index, required this.count});
+  const _PageBars({
+    required this.index,
+    required this.count,
+    required this.onSelect,
+  });
 
   final int index;
   final int count;
 
+  /// Goes to a page by number. Not called on a phone, where the bars are not
+  /// controls at all — see the note above.
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final row = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var page = 0; page < count; page++) ...[
+          if (page > 0) const SizedBox(width: AppSpace.xxs),
+          if (AppTouch.isPhone)
+            _Bar(live: page == index)
+          else
+            _PageBarButton(
+              page: page,
+              count: count,
+              live: page == index,
+              onPressed: () => onSelect(page),
+            ),
+        ],
+      ],
+    );
+
+    if (!AppTouch.isPhone) return row;
+
+    // The phone's reading of the row: one thing, said once. Each bar carries no
+    // node of its own here, so without this the indicator would be silent.
+    return Semantics(
+      label: 'Page ${index + 1} of $count',
+      excludeSemantics: true,
+      child: row,
+    );
+  }
+}
+
+/// One bar, drawn.
+///
+/// Split out from [_PageBars] because the phone and the desktop now build
+/// different things around the same mark, and the mark itself should not be
+/// written down twice — a page indicator that drifted into two sizes depending
+/// on which branch drew it would be a strange bug to chase.
+class _Bar extends StatelessWidget {
+  const _Bar({required this.live, this.highlighted = false});
+
+  /// The page this bar stands for is the one showing.
+  final bool live;
+
+  /// The pointer is over it. Only ever true where there is a pointer.
+  final bool highlighted;
+
   /// The live bar is wider as well as brighter, because "brighter" alone is
   /// colour carrying state on its own — which the accessibility rules in
   /// `PRODUCT.md` rule out.
-  static const double _restingWidth = 14;
-  static const double _liveWidth = 28;
-  static const double _height = 3;
+  static const double restingWidth = 14;
+  static const double liveWidth = 28;
+  static const double height = 3;
+
+  @override
+  Widget build(BuildContext context) {
+    final music = context.music;
+
+    return AnimatedContainer(
+      duration: AppMotion.of(context, AppMotion.fast),
+      curve: AppMotion.curve,
+      width: live ? liveWidth : restingWidth,
+      height: height,
+      decoration: BoxDecoration(
+        color: live
+            ? music.accent
+            : (highlighted ? music.textSecondary : music.dividerStrong),
+        borderRadius: AppRadii.allPill,
+      ),
+    );
+  }
+}
+
+/// One bar, as a control.
+///
+/// Three things a bar on its own is not, and all three are the point of it
+/// being a separate widget:
+///
+/// * **A target.** The mark is three points tall, which is nothing to click.
+///   The box around it is the full height the footer row already reserves, so
+///   the thing you can hit is [AppSizes.minTouchTarget] tall while the thing
+///   you can see is unchanged — and because the footer was already holding that
+///   height open for the Next button, nothing moves.
+/// * **Visibly focusable.** Focus that cannot be seen is the same as no focus
+///   for the person using it, and a ring is what macOS's Full Keyboard Access
+///   and every screen reader's caret expect to find. It is drawn around the
+///   bar rather than by inflating it, so a bar the keyboard has reached is in
+///   the same place as one it has not.
+/// * **Answering its own keys.** The Return and Space bindings here are nearer
+///   to the focused node than the flow's own Return binding is, which is what
+///   stops Return on a focused bar going to the page *after* the one the person
+///   was pointing at. Shortcuts resolve from the focus upwards, so "nearer"
+///   is the whole mechanism.
+class _PageBarButton extends StatefulWidget {
+  const _PageBarButton({
+    required this.page,
+    required this.count,
+    required this.live,
+    required this.onPressed,
+  });
+
+  final int page;
+  final int count;
+  final bool live;
+  final VoidCallback onPressed;
+
+  @override
+  State<_PageBarButton> createState() => _PageBarButtonState();
+}
+
+class _PageBarButtonState extends State<_PageBarButton> {
+  bool _hovered = false;
+  bool _focused = false;
+
+  /// How far the focus ring stands off the mark it is drawn around.
+  static const double _ringPadding = AppSpace.xxs;
+  static const double _ringHeight = 14;
 
   @override
   Widget build(BuildContext context) {
     final music = context.music;
 
     return Semantics(
-      label: 'Page ${index + 1} of $count',
+      button: true,
+      selected: widget.live,
+      label: 'Page ${widget.page + 1} of ${widget.count}',
+      // Everything the node underneath would have said, said here instead.
+      // Excluding the children is what stops a screen reader reading three
+      // anonymous boxes out alongside the three buttons, but it also drops the
+      // gesture detector's tap action and the focus node's own flags, and the
+      // node left behind would be a button that announces itself and cannot be
+      // pressed — the exact trap `_SearchButton` in `desktop_top_bar.dart`
+      // records falling into. So the tap and the focus come back explicitly.
+      onTap: widget.onPressed,
+      focusable: true,
+      focused: _focused,
       excludeSemantics: true,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var page = 0; page < count; page++) ...[
-            if (page > 0) const SizedBox(width: AppSpace.xxs),
-            AnimatedContainer(
-              duration: AppMotion.of(context, AppMotion.fast),
-              curve: AppMotion.curve,
-              width: page == index ? _liveWidth : _restingWidth,
-              height: _height,
-              decoration: BoxDecoration(
-                color: page == index ? music.accent : music.dividerStrong,
-                borderRadius: AppRadii.allPill,
+      child: FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        onShowHoverHighlight: (hovered) => setState(() => _hovered = hovered),
+        onShowFocusHighlight: (focused) => setState(() => _focused = focused),
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        },
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onPressed();
+              return null;
+            },
+          ),
+        },
+        child: GestureDetector(
+          // Opaque, or the only thing that can be clicked is the three points
+          // of the mark itself and the box around it is decoration.
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onPressed,
+          child: SizedBox(
+            height: AppSizes.minTouchTarget,
+            width: widget.live ? _Bar.liveWidth : _Bar.restingWidth,
+            child: Center(
+              child: Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.center,
+                children: [
+                  // Outside the layout, so reaching a bar with the keyboard
+                  // does not shove its neighbours along the row.
+                  if (_focused)
+                    Positioned(
+                      left: -_ringPadding,
+                      right: -_ringPadding,
+                      child: Container(
+                        height: _ringHeight,
+                        decoration: BoxDecoration(
+                          border: Border.all(color: music.accent),
+                          borderRadius: AppRadii.allPill,
+                        ),
+                      ),
+                    ),
+                  _Bar(live: widget.live, highlighted: _hovered),
+                ],
               ),
             ),
-          ],
-        ],
+          ),
+        ),
       ),
     );
   }

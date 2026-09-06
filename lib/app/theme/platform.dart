@@ -156,6 +156,29 @@ abstract final class AppPlatform {
   static bool get isAppleDevice =>
       !kIsWeb && (Platform.isIOS || Platform.isMacOS);
 
+  /// True when this is really a Mac, regardless of any override.
+  ///
+  /// The Apple counterpart of [isWindowsDevice], and it exists for the same
+  /// kind of reason. [isCupertino] answers "should this look like Apple", and
+  /// a Mac answers yes to that and must go on answering yes: the Cupertino
+  /// icons, the Cupertino controls and Liquid Glass are all correct on a Mac,
+  /// and every one of the sites that asks is written as "Apple, or else
+  /// Material" — so a Mac that stopped saying yes would fall down the Material
+  /// branch and end up looking less like a Mac, not more.
+  ///
+  /// What is *not* always correct on a Mac is iPhone behaviour, and that is
+  /// the only question this getter answers: a sheet that rises from the bottom
+  /// edge of the screen, a control sized for a thumb, an interaction that
+  /// assumes a touchscreen. Those want a window-attached sheet, a pointer-sized
+  /// target and a keyboard instead. There are only a few of them, which is why
+  /// this is one narrow getter rather than a fourth [UiConventions] value.
+  ///
+  /// Faking `cupertino` from another OS deliberately does not fake this.
+  /// `MUSICSYNC_UI` is for looking at Apple *styling* from a Windows desk, and
+  /// a Windows build that started raising Mac window sheets because somebody
+  /// left the flag set would be a preview switch changing the shipping app.
+  static bool get isMacDevice => !kIsWeb && Platform.isMacOS;
+
   /// True when this is really Windows, regardless of any override.
   ///
   /// Used to route around engine bugs rather than styling choices — currently

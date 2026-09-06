@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:music_sync/core/database/app_database.dart';
@@ -376,6 +377,28 @@ void main() {
       expect(find.text('Open the introduction'), findsOneWidget);
     });
 
+    testWidgets('Return presses the one button on the last page', (
+      tester,
+    ) async {
+      // What "the primary action" means changes from page to page, and on the
+      // desktop ending's last page it is not Next — there is no Next there —
+      // it is the single "Let's go". Return has to follow the button rather
+      // than the page number.
+      await openDesktopIntro(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text("LET'S FIND\nYOUR MUSIC."), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(foundMusic, 'found');
+      expect(introNeeded(db), isFalse);
+      expect(find.text('Open the introduction'), findsOneWidget);
+    });
+
     testWidgets('skip still works on the desktop ending', (tester) async {
       await openDesktopIntro(tester);
       await tester.tap(find.text('Skip'));
@@ -383,6 +406,132 @@ void main() {
 
       expect(foundMusic, isNull);
       expect(introNeeded(db), isFalse);
+    });
+  });
+
+  group('the keyboard, which is the only thing a desk has', () {
+    /// The introduction is the first screen a stranger meets, and until this
+    /// group existed not one of its controls answered a key. On a Mac that is
+    /// not a missing refinement: Apple treats Return activating the default
+    /// action and Escape backing out as a floor, so a first launch that ignores
+    /// both reads as broken rather than as minimal. Nothing here is macOS-only
+    /// — the Windows and Linux builds gain exactly as much.
+    testWidgets('Return goes on to the next page', (tester) async {
+      await openIntro(tester);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(find.text('NOTHING TO\nSIGN UP FOR.'), findsOneWidget);
+    });
+
+    testWidgets('the arrow keys walk both ways', (tester) async {
+      await openIntro(tester);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(find.text('NOTHING TO\nSIGN UP FOR.'), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('YOUR MUSIC.\nYOUR SOURCES.\nONE PLAYER.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('an arrow off either end of the flow is simply nothing', (
+      tester,
+    ) async {
+      // `_goTo` is the one place that knows a page number can be out of range,
+      // which is what lets every caller stay arithmetic. Left on the first page
+      // must not throw and must not leave.
+      await openIntro(tester);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('YOUR MUSIC.\nYOUR SOURCES.\nONE PLAYER.'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      expect(introNeeded(db), isTrue, reason: 'it has not been left');
+    });
+
+    testWidgets('Escape is Skip, and is written down like every other exit', (
+      tester,
+    ) async {
+      await openIntro(tester);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      expect(introNeeded(db), isFalse);
+      expect(find.text('Open the introduction'), findsOneWidget);
+    });
+
+    testWidgets('Return on the chooser chooses nothing', (tester) async {
+      // The one page with no default action. Four rows and none of them is the
+      // primary one — picking a source because somebody pressed Return would be
+      // answering the only question this flow exists to ask on their behalf.
+      await openIntro(tester);
+      await reachTheChooser(tester);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(find.text("WHERE'S YOUR\nMUSIC?"), findsOneWidget);
+      expect(opened, isNull);
+      expect(introNeeded(db), isTrue, reason: 'nothing has been answered');
+    });
+
+    testWidgets('the page bars are controls, and each one goes to its page', (
+      tester,
+    ) async {
+      // The house rule this screen is the pilot for: anything that shows you
+      // where you are should also take you there. The bars are
+      // `FocusableActionDetector`s on a machine with a pointer — and the suite
+      // runs on one — so there is one per page and no other in the flow.
+      await openIntro(tester);
+
+      final bars = find.byType(FocusableActionDetector);
+      expect(bars, findsNWidgets(3));
+
+      await tester.tap(bars.at(2));
+      await tester.pumpAndSettle();
+      expect(find.text("WHERE'S YOUR\nMUSIC?"), findsOneWidget);
+
+      await tester.tap(bars.at(0));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('YOUR MUSIC.\nYOUR SOURCES.\nONE PLAYER.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a focused bar answers Return itself', (tester) async {
+      // Shortcuts resolve from the focused node upwards, so the bar's own
+      // Return binding has to be the nearer one — otherwise Return on a bar
+      // somebody has tabbed to would run the flow's primary action and go to
+      // the page *after* the one they were pointing at.
+      await openIntro(tester);
+
+      final bars = find.byType(FocusableActionDetector);
+      Focus.of(
+        tester.element(
+          find.descendant(
+            of: bars.at(2),
+            matching: find.byType(GestureDetector),
+          ),
+        ),
+      ).requestFocus();
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(find.text("WHERE'S YOUR\nMUSIC?"), findsOneWidget);
     });
   });
 }

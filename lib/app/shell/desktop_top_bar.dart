@@ -14,7 +14,7 @@ import '../theme/platform.dart';
 /// is already a search screen with a real field on it, and a second live field
 /// in the chrome would mean two controls with two ideas of the current query.
 /// Pressing this one goes to that screen and puts the caret in its field, which
-/// is what the `Ctrl K` printed on it has always promised. Every desktop
+/// is what the chord printed on it has always promised. Every desktop
 /// application with a prominent search box does the same thing for the same
 /// reason.
 class DesktopTopBar extends StatelessWidget {
@@ -172,7 +172,10 @@ class _Shortcut extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // The same chord on every desktop this app runs on, spelled the way that
-    // platform spells it.
+    // platform spells it. `shellChord` in `desktop_shell.dart` binds it, and
+    // asks this same question to decide the modifier — the two have to agree,
+    // and for a while they did not: this line printed ⌘K on a Mac while the
+    // binding was Ctrl+K.
     final label = AppPlatform.isCupertino ? '⌘K' : 'Ctrl K';
     final music = context.music;
 
