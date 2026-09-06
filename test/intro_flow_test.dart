@@ -490,19 +490,26 @@ void main() {
       tester,
     ) async {
       // The house rule this screen is the pilot for: anything that shows you
-      // where you are should also take you there. The bars are
-      // `FocusableActionDetector`s on a machine with a pointer — and the suite
-      // runs on one — so there is one per page and no other in the flow.
+      // where you are should also take you there. Each bar is a real control
+      // on a machine with a pointer, and the suite runs on one.
+      //
+      // Found by key rather than by type. Counting
+      // `FocusableActionDetector`s was the first way this was written, on the
+      // reasoning that the bars were the only focusable things in the flow —
+      // which was true for about an hour, until `AppButton` became focusable
+      // and Skip and Next joined them. A finder that any unrelated widget can
+      // invalidate is not a finder.
       await openIntro(tester);
 
-      final bars = find.byType(FocusableActionDetector);
-      expect(bars, findsNWidgets(3));
+      for (var page = 0; page < 3; page++) {
+        expect(find.byKey(introPageBarKey(page)), findsOneWidget);
+      }
 
-      await tester.tap(bars.at(2));
+      await tester.tap(find.byKey(introPageBarKey(2)));
       await tester.pumpAndSettle();
       expect(find.text("WHERE'S YOUR\nMUSIC?"), findsOneWidget);
 
-      await tester.tap(bars.at(0));
+      await tester.tap(find.byKey(introPageBarKey(0)));
       await tester.pumpAndSettle();
       expect(
         find.text('YOUR MUSIC.\nYOUR SOURCES.\nONE PLAYER.'),
@@ -517,11 +524,10 @@ void main() {
       // the page *after* the one they were pointing at.
       await openIntro(tester);
 
-      final bars = find.byType(FocusableActionDetector);
       Focus.of(
         tester.element(
           find.descendant(
-            of: bars.at(2),
+            of: find.byKey(introPageBarKey(2)),
             matching: find.byType(GestureDetector),
           ),
         ),

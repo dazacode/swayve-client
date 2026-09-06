@@ -7,6 +7,8 @@ import 'dart:math' as math;
 // alongside the ones material_ui already publishes.
 import 'package:flutter/rendering.dart'
     show BoxHitTestResult, BoxParentData, RenderShiftedBox;
+// Named for the same reason, and only for the three chords [_Focusable] binds.
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/platform.dart';
@@ -172,7 +174,19 @@ class _AppButtonState extends State<AppButton> {
       button: true,
       enabled: _enabled,
       label: widget.label,
-      child: AppTouch.isPhone ? _touchable(context, child) : _pointable(child),
+      // Not excluding the children, so the gesture detector's own action
+      // survives on the merged node -- the trap `_SearchButton` in
+      // `app/shell/desktop_top_bar.dart` records. [_Focusable] contributes
+      // `focusable` and `focused` into the same node, which is what lets a
+      // screen reader say where the keyboard is.
+      child: _Focusable(
+        enabled: _enabled,
+        onPressed: widget.onPressed,
+        radius: AppRadii.small,
+        child: AppTouch.isPhone
+            ? _touchable(context, child)
+            : _pointable(child),
+      ),
     );
   }
 
@@ -367,6 +381,14 @@ class _AppIconButtonState extends State<AppIconButton> {
       button = Tooltip(message: widget.tooltip!, child: button);
     }
 
+    button = _Focusable(
+      enabled: enabled,
+      onPressed: widget.onPressed,
+      // A disc, so the ring that follows it is one too.
+      radius: AppRadii.pill,
+      child: button,
+    );
+
     // One merged node rather than the tooltip's and the button's separately,
     // so a screen reader announces "Shuffle on, button" in a single breath.
     return MergeSemantics(
@@ -467,6 +489,127 @@ class _AppIconButtonState extends State<AppIconButton> {
 /// `MaterialTapTargetSize.padded` does for the stock buttons, for the same
 /// reason; those buttons are not usable here because these two are full
 /// reimplementations that state their own fill, radius and type.
+/// Makes a control reachable by keyboard, and shows when it has been reached.
+///
+/// Every button in this product could be clicked and none of them could be
+/// tabbed to, which is a gap worth naming precisely: it is not a missing
+/// nicety, it is the control being invisible to a whole class of input. It
+/// went unnoticed because the two platforms this app grew up on hide it.
+/// A phone has no focus at all, and on Windows a mouse is assumed hard enough
+/// that nobody reached for Tab.
+///
+/// macOS is where it stops being possible to miss. **Full Keyboard Access** is
+/// a system setting there — System Settings > Keyboard > Keyboard navigation —
+/// and with it on the OS tabs between every control and draws a ring around
+/// the one it lands on. An app whose controls cannot take focus does not merely
+/// lack a feature under that switch; it visibly fails to participate in
+/// something the rest of the machine is doing. VoiceOver navigates by focus
+/// too, and `PRODUCT.md` already commits to respecting it.
+///
+/// None of which makes this a Mac feature. Windows and Linux gain exactly as
+/// much, an iPad with a Magic Keyboard gains it, and that is why there is no
+/// platform test anywhere below: a device with no keyboard simply never focuses
+/// anything, and the ring never draws. Cheaper than asking which OS this is,
+/// and correct on the one that changes its mind when a keyboard is attached.
+///
+/// The ring is drawn *outside* the control's own box, in a [Stack] that does
+/// not clip, so gaining focus moves nothing on the screen. It follows the
+/// precedent the onboarding page bars set: a hairline in the accent, at the
+/// control's own corner radius plus the gap. The accent is right here despite
+/// rule 8 rationing it — a focus ring is transient, it is only ever on the one
+/// control the keyboard is on, and it is the colour the platform itself uses
+/// for exactly this.
+class _Focusable extends StatefulWidget {
+  const _Focusable({
+    required this.enabled,
+    required this.onPressed,
+    required this.radius,
+    required this.child,
+  });
+
+  final bool enabled;
+  final VoidCallback? onPressed;
+
+  /// The corner radius of the control underneath. The ring takes this plus
+  /// [_ringGap], so the two curves stay concentric instead of the ring cutting
+  /// across a corner it is supposed to be following.
+  final double radius;
+
+  final Widget child;
+
+  /// Between the control and the ring. Enough to read as a ring around
+  /// something rather than as a border on it.
+  static const double _ringGap = 2;
+
+  static const double _ringWidth = 2;
+
+  @override
+  State<_Focusable> createState() => _FocusableState();
+}
+
+class _FocusableState extends State<_Focusable> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final music = context.music;
+
+    return FocusableActionDetector(
+      // A disabled button is not somewhere the keyboard should be able to
+      // stop. This is the same question the tap path asks, so the two cannot
+      // disagree about whether the control is live.
+      enabled: widget.enabled,
+      onShowFocusHighlight: (focused) {
+        if (focused != _focused) setState(() => _focused = focused);
+      },
+      // Spelled out rather than left to the defaults `WidgetsApp` installs.
+      // Space is the one that matters: it is what a Mac and Windows both
+      // expect on a focused button, and it is *not* in every default map.
+      shortcuts: const <ShortcutActivator, Intent>{
+        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+      },
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            widget.onPressed?.call();
+            return null;
+          },
+        ),
+      },
+      child: Stack(
+        // The ring hangs outside the child's box. Clipping it would put it
+        // back on the border and change the control's size when it focused.
+        clipBehavior: Clip.none,
+        children: [
+          widget.child,
+          if (_focused)
+            Positioned(
+              left: -_Focusable._ringGap,
+              top: -_Focusable._ringGap,
+              right: -_Focusable._ringGap,
+              bottom: -_Focusable._ringGap,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      color: music.accent,
+                      width: _Focusable._ringWidth,
+                    ),
+                    borderRadius: BorderRadius.circular(
+                      widget.radius + _Focusable._ringGap,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _TouchTarget extends SingleChildRenderObjectWidget {
   const _TouchTarget({required this.minSize, super.child});
 

@@ -666,6 +666,13 @@ class _PageBars extends StatelessWidget {
             _Bar(live: page == index)
           else
             _PageBarButton(
+              // Keyed so a test can name the bar it means. Finding these by
+              // `find.byType(FocusableActionDetector)` and an index was how it
+              // was done first, and it broke the day `AppButton` became
+              // focusable and put two more of them on the same screen -- an
+              // index into every focusable in the tree is a finder that any
+              // unrelated widget can invalidate.
+              key: introPageBarKey(page),
               page: page,
               count: count,
               live: page == index,
@@ -748,12 +755,17 @@ class _Bar extends StatelessWidget {
 ///   stops Return on a focused bar going to the page *after* the one the person
 ///   was pointing at. Shortcuts resolve from the focus upwards, so "nearer"
 ///   is the whole mechanism.
+/// Names one of the page bars, for tests. Zero-based, matching [_PageBarButton.page].
+@visibleForTesting
+Key introPageBarKey(int page) => ValueKey('intro-page-bar-$page');
+
 class _PageBarButton extends StatefulWidget {
   const _PageBarButton({
     required this.page,
     required this.count,
     required this.live,
     required this.onPressed,
+    super.key,
   });
 
   final int page;
