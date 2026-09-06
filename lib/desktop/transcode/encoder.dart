@@ -127,18 +127,31 @@ Iterable<String> _candidates(String? overridePath) sync* {
 
   // 2. The vendored copy inside a checkout — reached when the host process is
   //    `dart` rather than the app, which is how tests and tooling run.
+  //
+  //    Named per runner rather than "Windows or else Linux": on a Mac that
+  //    else-branch pointed at `linux/vendor/ffmpeg`, a directory that will
+  //    never hold a Mac binary. It found nothing and fell through to PATH, so
+  //    it was never visible as a bug — but it was the same mistake
+  //    `_candidates()` in ../relay/cloudflared_binary.dart had, and it is
+  //    worth not leaving one of the pair wrong.
   yield p.join(
     Directory.current.path,
-    Platform.isWindows ? 'windows' : 'linux',
+    Platform.isWindows
+        ? 'windows'
+        : Platform.isMacOS
+        ? 'macos'
+        : 'linux',
     'vendor',
     'ffmpeg',
     exeName,
   );
 
-  // 3. Whatever the system already has. On Linux this is doing the real work
-  //    today: there is no bundled build yet (tool/fetch_ffmpeg.sh exists for
-  //    whoever wants one), but ffmpeg is common enough on distros that PATH
-  //    alone covers most machines.
+  // 3. Whatever the system already has. On Linux and macOS this is doing the
+  //    real work today: there is no bundled build yet on either (Linux has
+  //    tool/fetch_ffmpeg.sh for whoever wants one; macOS has nothing to point
+  //    it at, since the BtbN autobuilds the lock pins publish win64 and
+  //    linux64 only). ffmpeg is common enough on distros, and one `brew
+  //    install ffmpeg` away on a Mac, that PATH alone covers most machines.
   yield 'ffmpeg';
 }
 

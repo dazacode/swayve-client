@@ -2,7 +2,8 @@
 ///
 /// The app ships a cloudflared binary next to itself, but nothing here
 /// assumes it arrived: a build made before `tool/fetch_cloudflared.ps1`
-/// (Windows) or `tool/fetch_cloudflared.sh` (Linux) was run will not have it.
+/// (Windows) or `tool/fetch_cloudflared.sh` (Linux and macOS) was run will not
+/// have it.
 /// That is a supported state, not an error — off-Wi-Fi sharing simply reports
 /// that it is unavailable, and library sharing on the same network is
 /// unaffected either way.
@@ -52,6 +53,9 @@ class CloudflaredLookup {
 
   bool get isAvailable => binary != null;
 
+  /// Two scripts, three platforms: the shell one serves Linux and macOS both,
+  /// deciding from `uname` which lock entry to read and which vendor
+  /// directory to fill, so a Mac is told to run the same thing Linux is.
   static String get _fetchScript => Platform.isWindows
       ? 'tool/fetch_cloudflared.ps1'
       : 'tool/fetch_cloudflared.sh';
@@ -129,7 +133,16 @@ Iterable<String> _candidates(String? overridePath) sync* {
   }
 
   final exeName = Platform.isWindows ? 'cloudflared.exe' : 'cloudflared';
-  final vendorPlatform = Platform.isWindows ? 'windows' : 'linux';
+
+  // The vendor directory is named after the runner it belongs to, which is
+  // also what each fetch script writes into. Falling through to 'linux' on a
+  // Mac would look right and find nothing, so macOS gets its own answer
+  // rather than sharing the else branch.
+  final vendorPlatform = Platform.isWindows
+      ? 'windows'
+      : Platform.isMacOS
+      ? 'macos'
+      : 'linux';
 
   // 1. Beside the app. This is where the install step puts it, for both a
   //    release folder and a `flutter run` build directory.

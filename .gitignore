@@ -65,6 +65,7 @@ packages/sound_engine/windows/test/*.obj
 # tool/cloudflared.lock.json, which is committed; the binaries are not.
 /windows/vendor/cloudflared/
 /linux/vendor/cloudflared/
+/macos/vendor/cloudflared/
 
 # appimagetool, fetched on demand by tool/package_linux_appimage.sh. Unlike
 # ffmpeg/cloudflared this has no dated release worth pinning a checksum
