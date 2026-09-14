@@ -21,6 +21,7 @@ import '../core/networking/protocol.dart';
 import '../core/services/app_paths.dart';
 import '../core/services/device_identity.dart';
 import '../core/services/library_store.dart';
+import '../core/sync/remote_library_connections.dart';
 import 'cleanup/cleanup_service.dart';
 import 'intake/intake_service.dart';
 import 'intake/music_place.dart';
@@ -44,6 +45,21 @@ class DesktopController extends ChangeNotifier {
   }) : _db = database,
        _library = library,
        _identity = identity {
+    // This computer's own client half: browsing, pairing with and pulling
+    // music from somebody else's library while still hosting its own — see
+    // `RemoteLibraryConnections` for why the two directions of a pairing now
+    // need separate tables, and `useRemoteComputersTable` for which one this
+    // is. No `storage:` — a desktop has no download-budget UI yet, so its
+    // downloads are unlimited, exactly like the `storage == null` branch
+    // `RemoteLibraryConnections` already has for that case.
+    remoteComputers = RemoteLibraryConnections(
+      database: _db,
+      library: _library,
+      paths: paths,
+      identity: _identity,
+      useRemoteComputersTable: true,
+    );
+    remoteComputers.addListener(notifyListeners);
     _pairing = PairingManager(_db);
     _invites = InviteManager(_db);
     _relay = RelayManager(database: _db, portProvider: () => _serverPort);
@@ -93,6 +109,13 @@ class DesktopController extends ChangeNotifier {
   final AppDatabase _db;
   final LibraryStore _library;
   DeviceIdentity _identity;
+
+  /// This computer's own connections out to other libraries — browsing,
+  /// pairing and downloading, the same as a phone does. Public for the same
+  /// reason `transcoder` and `intake` are: the connect and libraries screens
+  /// read and act on it directly, and routing that through a dozen getters
+  /// here would only hide where the state lives.
+  late final RemoteLibraryConnections remoteComputers;
 
   late final PairingManager _pairing;
   late final InviteManager _invites;
@@ -231,6 +254,11 @@ class DesktopController extends ChangeNotifier {
   Future<void> init() async {
     _musicFolder = _db.getSetting(SettingKeys.musicFolder);
     _library.reload();
+    // Otherwise a computer this desktop connected out to is forgotten on
+    // every restart until something else happens to call it — see
+    // `MobileController.init`, which loads its own equivalent registry the
+    // same way.
+    await remoteComputers.loadDevices();
     notifyListeners();
 
     // Finding the encoder means running it, which is fast but not instant.
@@ -791,6 +819,7 @@ class DesktopController extends ChangeNotifier {
   Future<void> rename(String name) async {
     await DeviceIdentity.rename(_db, name);
     _identity = DeviceIdentity(id: _identity.id, name: name.trim());
+    remoteComputers.identity = _identity;
     notifyListeners();
   }
 
@@ -850,6 +879,8 @@ class DesktopController extends ChangeNotifier {
     unawaited(_watcher.stop());
     unawaited(_server.stop());
     unawaited(_discovery.stop());
+    remoteComputers.removeListener(notifyListeners);
+    remoteComputers.dispose();
     // Disposed rather than asked to `stop()`: dispose already force-kills the
     // cloudflared process directly, and calling the graceful path first would
     // leave its async continuation trying to `notifyListeners()` on a

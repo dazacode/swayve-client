@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:music_sync/core/database/app_database.dart';
+import 'package:music_sync/core/models/device.dart';
 import 'package:music_sync/core/plugins/plugin_catalog.dart';
 import 'package:music_sync/core/plugins/plugin_manager.dart';
 import 'package:music_sync/core/services/app_paths.dart';
@@ -124,5 +125,70 @@ void main() {
 
     expect(find.text('Wavelength'), findsNothing);
     expect(find.text('1 library connected'), findsOneWidget);
+  });
+
+  testWidgets(
+    'a connected computer joins this computer and the plugin in the list',
+    (tester) async {
+      db.upsertRemoteComputer(
+        PairedDevice(
+          id: 'other-pc',
+          name: "Windows PC",
+          token: 'tok',
+          host: '192.168.1.30',
+          port: 45777,
+          pairedAt: DateTime.now(),
+          lastSeen: DateTime.now(),
+          trackCount: 40,
+          platform: 'windows',
+        ),
+      );
+      await desktop.remoteComputers.loadDevices();
+
+      await tester.pumpWidget(host());
+      await tester.pump();
+
+      expect(find.text('Test PC'), findsOneWidget);
+      expect(find.text('Wavelength'), findsOneWidget);
+      expect(find.text('Windows PC'), findsOneWidget);
+      // This computer, the connected PC (unreachable — nothing probed it in
+      // this test) and one plugin; only the plugin and this computer count
+      // toward "connected" until something actually answers.
+      expect(find.text('2 libraries connected'), findsOneWidget);
+    },
+  );
+
+  testWidgets('hiding a connected computer takes it out of the browsing list', (
+    tester,
+  ) async {
+    db.upsertRemoteComputer(
+      PairedDevice(
+        id: 'other-pc',
+        name: "Windows PC",
+        token: 'tok',
+        pairedAt: DateTime.now(),
+      ),
+    );
+    await desktop.remoteComputers.loadDevices();
+
+    await tester.pumpWidget(host());
+    await tester.pump();
+    expect(find.text('Windows PC'), findsOneWidget);
+
+    await desktop.remoteComputers.setLibraryHidden('other-pc', true);
+    expect(
+      desktop.remoteComputers.registeredDevice('other-pc')!.hidden,
+      isTrue,
+      reason: 'the flag itself should already be set before any rebuild',
+    );
+    await tester.pump();
+
+    // Hidden, not gone: it moves out of the browsing list and into its own
+    // section, still by name — see `RemoteLibraryConnections.setLibraryHidden`.
+    // "Hidden" shows twice once this fires — the section header (as a
+    // `UtilityLabel`, uppercase, with the count folded into the same text
+    // run) and the row's own status badge — so this only checks it appears,
+    // not how many times.
+    expect(find.textContaining('HIDDEN'), findsWidgets);
   });
 }

@@ -40,6 +40,7 @@ import '../features/settings/settings_screen.dart';
 import '../features/settings/sound_settings_screen.dart';
 import '../features/settings/this_phone_settings_screen.dart';
 import '../features/sound/sound_tuner_screen.dart';
+import '../features/sync/desktop_connect_screen.dart';
 import '../features/sync/desktop_pairing_screen.dart';
 import '../features/sync/library_card_screen.dart';
 import '../features/sync/mobile_sync_screen.dart';
@@ -367,6 +368,16 @@ abstract final class AppNavigator {
       context,
       rootNavigator: true,
     ).push<void>(_sheetRoute<void>((_) => const DesktopPairingScreen()));
+  }
+
+  /// This computer, as the one doing the connecting: pairing out to another
+  /// desktop's library by code, with no camera involved on either end. What
+  /// the Libraries screen's "Connect to Another Computer" row opens.
+  static Future<void> openDesktopConnect(BuildContext context) {
+    return Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push<void>(_sheetRoute<void>((_) => const DesktopConnectScreen()));
   }
 
   /// True while the full player is on screen.

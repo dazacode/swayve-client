@@ -94,4 +94,22 @@ class DeviceIdentity {
     }
     return Platform.isIOS || Platform.isAndroid ? 'My Phone' : 'My Computer';
   }
+
+  /// What kind of machine this is, for a pairing partner to draw the right
+  /// icon with — sent alongside the device id and name whenever this device
+  /// pairs with or connects to another, over on `PairingPayload`'s wire shape
+  /// in `library_client.dart`.
+  ///
+  /// Kept as a plain string on the wire rather than reusing the plugin SDK's
+  /// own platform enum: that would tie the pairing protocol — which every
+  /// build of every platform has to keep reading forever — to a package this
+  /// core layer otherwise has no reason to depend on.
+  static String currentPlatform() {
+    if (Platform.isMacOS) return 'macos';
+    if (Platform.isWindows) return 'windows';
+    if (Platform.isLinux) return 'linux';
+    if (Platform.isIOS) return 'ios';
+    if (Platform.isAndroid) return 'android';
+    return 'unknown';
+  }
 }

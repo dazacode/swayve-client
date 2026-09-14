@@ -555,12 +555,21 @@ class SwayveApp extends StatelessWidget {
       if (track.isPluginTrack) {
         return catalog.pluginFor(track)?.isStreamable ?? false;
       }
-      return controller?.standingFor(track).isPlayable ?? false;
+      // A phone asks its own registry first, exactly as it always has. A
+      // desktop has no `MobileController` to ask at all — but it may still be
+      // connected out to another computer's library of its own (see
+      // `DesktopController.remoteComputers`), and a song from that library
+      // has to be just as playable here as on a phone paired with it.
+      return controller?.standingFor(track).isPlayable ??
+          desktop?.remoteComputers.standingFor(track).isPlayable ??
+          false;
     };
 
     player.remoteResolver = (track) async {
       if (!track.isPluginTrack) {
-        final uri = controller?.streamUriFor(track);
+        final uri =
+            controller?.streamUriFor(track) ??
+            desktop?.remoteComputers.streamUriFor(track);
         return uri == null ? null : ResolvedSource(uri: uri);
       }
 

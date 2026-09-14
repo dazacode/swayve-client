@@ -79,6 +79,7 @@ class PairingManager {
     required String deviceId,
     required String deviceName,
     LibraryGrant grant = LibraryGrant.full,
+    String? platform,
   }) {
     final current = session;
     if (current == null) return null;
@@ -93,6 +94,7 @@ class PairingManager {
       pairedAt: DateTime.now(),
       lastSeen: DateTime.now(),
       grant: grant,
+      platform: platform,
     );
     _db.upsertDevice(device);
 

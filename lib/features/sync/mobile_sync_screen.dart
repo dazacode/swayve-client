@@ -1069,8 +1069,8 @@ class _DeviceRow extends StatelessWidget {
               ? Icons.visibility_rounded
               : Icons.visibility_off_rounded,
           onPressed: () => library.hidden
-              ? showLibrary(context, mobile, library)
-              : hideLibrary(context, mobile, library),
+              ? showLibrary(context, mobile.remote, library)
+              : hideLibrary(context, mobile.remote, library),
         ),
         AdaptiveAction(
           label: 'Disconnect',
