@@ -138,7 +138,7 @@ class LibraryServer {
   // ---------------------------------------------------------------- routing
 
   Router _router() {
-    final router = Router()
+    final router = Router(notFoundHandler: _handleNotFound)
       ..get(ApiRoutes.status, _handleStatus)
       ..post(ApiRoutes.pair, _handlePair)
       ..get('/api/invite/<id>', _handleInvitePreview)
@@ -809,6 +809,17 @@ class LibraryServer {
     status,
     body: jsonEncode(body),
     headers: {'content-type': 'application/json; charset=utf-8'},
+  );
+
+  /// Shelf_router's own answer to an unmatched path is the plain string
+  /// "Route not found", including at `/` itself — so the off-Wi-Fi address
+  /// this server hands out, opened by a person rather than the app it was
+  /// written for, greets them with a bare technical phrase instead of
+  /// something that tells them what they are looking at.
+  Response _handleNotFound(Request request) => Response.notFound(
+    'This is a Swayve library address, not a web page. Open it from the '
+    'Swayve app to connect — there is nothing to see here in a browser.',
+    headers: {'content-type': 'text/plain; charset=utf-8'},
   );
 
   /// The last thing between an unhandled failure here and a phone somewhere
