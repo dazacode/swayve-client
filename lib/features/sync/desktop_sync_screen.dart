@@ -2,13 +2,17 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
+import '../../core/models/device.dart';
 import '../../core/services/library_store.dart';
+import '../../core/sync/remote_library_connections.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_page.dart';
+import '../../core/widgets/common.dart' hide SectionHeader;
 import '../../design/design.dart';
 import '../../desktop/desktop_controller.dart';
 import '../../desktop/relay/relay_manager.dart';
+import '../explore/libraries_screen.dart';
 
 /// The computer's sync surface: how to pair a phone, and which phones are
 /// already paired.
@@ -18,6 +22,15 @@ import '../../desktop/relay/relay_manager.dart';
 /// phones have it; the address it is reachable *at*, the port, the library
 /// version and the folder path are all real and all still here, one tap down
 /// in Advanced.
+///
+/// Two directions live on this one screen, in this order: sharing *your*
+/// library out (This computer, Connected devices, Off‑LAN sharing) comes
+/// first, since that is what a person opens this screen to check on most
+/// often; connecting out to *somebody else's* (Libraries you're connected to)
+/// comes second, as its own section rather than folded into Explore's
+/// Libraries screen — that screen is where a library is *found*, this is
+/// where a connection is *managed*, the same split [MobileSyncScreen] already
+/// draws between Explore and "Your libraries".
 class DesktopSyncScreen extends StatelessWidget {
   const DesktopSyncScreen({super.key});
 
@@ -40,6 +53,8 @@ class DesktopSyncScreen extends StatelessWidget {
               const SizedBox(height: AppSpace.xl),
               _OffLanSharingSection(desktop: desktop),
               const SizedBox(height: AppSpace.xl),
+              _ConnectedLibraries(desktop: desktop),
+              const SizedBox(height: AppSpace.xl),
               _LibrarySection(desktop: desktop, library: library),
               const SizedBox(height: AppSpace.xl),
               _AdvancedSection(desktop: desktop),
@@ -57,6 +72,35 @@ class _ThisComputer extends StatelessWidget {
 
   final DesktopController desktop;
   final int trackCount;
+
+  /// Turning sharing off is one question, not a silent flip: every phone and
+  /// computer reading this library — on this Wi‑Fi or, if that is also on,
+  /// off it — loses access the moment this returns. Turning it on asks
+  /// nothing, the same asymmetry [_PairedPhones]'s Forget and every
+  /// destructive [AdaptiveAction] in this app already draw.
+  Future<void> _handleShareToggle(BuildContext context, bool next) async {
+    if (next) {
+      await desktop.startServer();
+      return;
+    }
+
+    final offLan = desktop.relayStatus.state != RelayState.off;
+    final confirmed = await showAdaptiveConfirm(
+      context,
+      title: 'Stop sharing this library?',
+      message: offLan
+          ? 'Every paired phone and computer loses access, on this Wi‑Fi '
+                'and off it — off‑Wi‑Fi sharing stops too.'
+          : 'Every paired phone and computer loses access until you turn '
+                'this back on.',
+      confirmLabel: 'Stop sharing',
+      isDestructive: true,
+    );
+    if (!confirmed) return;
+
+    await desktop.stopServer();
+    if (offLan) await desktop.disableOffLanSharing();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -79,17 +123,13 @@ class _ThisComputer extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            const SizedBox(width: AppSpace.md),
-            if (running)
+            if (running) ...[
+              const SizedBox(width: AppSpace.md),
               FilledButton(
                 onPressed: () => AppNavigator.openDesktopPairing(context),
                 child: const Text('Pair phone'),
-              )
-            else
-              FilledButton(
-                onPressed: desktop.startServer,
-                child: const Text('Try again'),
               ),
+            ],
           ],
         ),
         const SizedBox(height: AppSpace.sm),
@@ -113,6 +153,24 @@ class _ThisComputer extends StatelessWidget {
             ],
           ],
         ),
+        const SizedBox(height: AppSpace.sm),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Share this library on your network',
+                style: AppType.metadata.copyWith(
+                  color: context.music.textSecondary,
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSpace.md),
+            AdaptiveSwitch(
+              value: running,
+              onChanged: (next) => _handleShareToggle(context, next),
+            ),
+          ],
+        ),
         if (!running) ...[
           const SizedBox(height: AppSpace.xs),
           Text(
@@ -124,6 +182,13 @@ class _ThisComputer extends StatelessWidget {
               color: context.music.textSecondary,
             ),
           ),
+          if (desktop.serverError != null) ...[
+            const SizedBox(height: AppSpace.sm),
+            TextButton(
+              onPressed: desktop.startServer,
+              child: const Text('Try again'),
+            ),
+          ],
         ],
         // `DesktopController.warning` is deliberately not shown here: nothing
         // in the app surfaces it today, and a warning with no way to dismiss
@@ -152,6 +217,19 @@ class _PairedPhones extends StatelessWidget {
     'ios' => Icons.phone_iphone_rounded,
     _ => Icons.smartphone_rounded,
   };
+
+  Future<void> _confirmForget(BuildContext context, PairedDevice device) async {
+    final confirmed = await showAdaptiveConfirm(
+      context,
+      title: 'Forget ${device.name}?',
+      message:
+          'It loses access to this library right away, and will need a '
+          'fresh code to pair again.',
+      confirmLabel: 'Forget',
+      isDestructive: true,
+    );
+    if (confirmed) desktop.forgetDevice(device.id);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -209,7 +287,7 @@ class _PairedPhones extends StatelessWidget {
                     style: TextButton.styleFrom(
                       foregroundColor: context.music.negative,
                     ),
-                    onPressed: () => desktop.forgetDevice(device.id),
+                    onPressed: () => _confirmForget(context, device),
                     child: const Text('Forget'),
                   ),
                 ],
@@ -319,6 +397,215 @@ class _OffLanSharingSection extends StatelessWidget {
       'A friend can redeem an invite from anywhere while this stays on.',
     RelayState.failed => 'Off-Wi‑Fi sharing is not running.',
   };
+}
+
+/// Other computers' libraries this one has connected out to — the opposite
+/// direction from [_PairedPhones] above, which is who can reach *this*
+/// computer's music. The same three actions [MobileSyncScreen]'s own device
+/// list offers apply here for the same reason: both lists are drawn from the
+/// same [RemoteLibraryConnections], just a different instance of it
+/// (`desktop.remoteComputers` rather than a phone's default one) — see its
+/// own doc comment on why a desktop needs both directions at once.
+///
+/// Reachable *only* here and from "Connect to Another Computer" in Explore's
+/// Libraries screen — deliberately not folded into that screen's own rows,
+/// which are for finding and browsing a library, not for ending a connection
+/// to one. See [DesktopSyncScreen]'s doc comment for the split this mirrors.
+class _ConnectedLibraries extends StatelessWidget {
+  const _ConnectedLibraries({required this.desktop});
+
+  final DesktopController desktop;
+
+  @override
+  Widget build(BuildContext context) {
+    final remote = desktop.remoteComputers;
+    final devices = remote.devices;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SectionHeader(
+          title: "Libraries you're connected to",
+          count: devices.isEmpty ? null : devices.length,
+          expressive: false,
+        ),
+        const SizedBox(height: AppSpace.sm),
+        if (devices.isEmpty)
+          Text(
+            "Not connected to another computer's library yet. Connect to "
+            'one to browse and stream its music from here.',
+            style: AppType.metadata.copyWith(
+              color: context.music.textSecondary,
+            ),
+          )
+        else
+          for (final device in devices)
+            _ConnectedLibraryRow(remote: remote, device: device),
+        const SizedBox(height: AppSpace.md),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton(
+            onPressed: () => AppNavigator.openDesktopConnect(context),
+            child: const Text('Connect to Another Computer'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// One library this computer connects out to: what it is called, whether it
+/// is answering, and — tapped — what can be done about it. See
+/// [MobileSyncScreen]'s own `_DeviceRow`, which this is a trimmed mirror of:
+/// no "Sync with this one" here, since a desktop has no equivalent notion of
+/// which remote library its own sync controls act on.
+class _ConnectedLibraryRow extends StatelessWidget {
+  const _ConnectedLibraryRow({required this.remote, required this.device});
+
+  final RemoteLibraryConnections remote;
+  final PairedDevice device;
+
+  @override
+  Widget build(BuildContext context) {
+    final music = context.music;
+    final library = remote.libraryForDevice(device);
+    final label = library.statusLabel;
+    final tone = LibraryRow.toneFor(library);
+
+    final seen = library.lastConnectedAt;
+    final lastConnected = library.isReachable || seen == null
+        ? null
+        : 'Last connected ${formatRelativeTime(seen).toLowerCase()}';
+
+    return Semantics(
+      button: true,
+      label:
+          '${device.name}, $label'
+          '${library.hidden ? ', hidden from browsing' : ''}'
+          '${lastConnected == null ? '' : ', $lastConnected'}',
+      excludeSemantics: true,
+      child: Pressable(
+        onTap: () => _open(context),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.xxs,
+          vertical: AppSpace.sm,
+        ),
+        child: Row(
+          children: [
+            Icon(
+              LibraryRow.iconFor(library),
+              size: 20,
+              color: library.isReachable
+                  ? music.textPrimary
+                  : music.textDisabled,
+            ),
+            const SizedBox(width: AppSpace.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          device.name,
+                          style: AppType.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (library.hidden) ...[
+                        const SizedBox(width: AppSpace.xs),
+                        Text(
+                          'Hidden',
+                          style: AppType.caption.copyWith(
+                            color: music.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: AppSpace.xxs),
+                  StatusLabel(label, tone: tone),
+                  if (lastConnected != null) ...[
+                    const SizedBox(height: AppSpace.xxs),
+                    Text(
+                      lastConnected,
+                      style: AppType.caption.copyWith(
+                        color: music.textDisabled,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            Icon(AppIcons.forward, size: 20, color: music.textDisabled),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _open(BuildContext context) async {
+    final library = remote.libraryForDevice(device);
+    final connected = library.isReachable;
+
+    await showAdaptiveMenu(
+      context,
+      title: device.name,
+      message: [if (library.hidden) 'Hidden', library.statusLabel].join(' · '),
+      actions: [
+        if (!connected)
+          AdaptiveAction(
+            label: 'Reconnect to ${device.name}',
+            subtitle: 'Both need to be awake and on the same Wi‑Fi.',
+            icon: Icons.refresh_rounded,
+            onPressed: () async {
+              await remote.connectTo(device);
+              if (!context.mounted) return;
+              showAppMessage(
+                context,
+                remote.isReachable(device.id)
+                    ? '${device.name} is connected.'
+                    : '${device.name} is still away.',
+              );
+            },
+          ),
+        AdaptiveAction(
+          label: library.hidden ? 'Show ${device.name}' : 'Hide ${device.name}',
+          subtitle: library.hidden
+              ? 'Puts its songs back into the lists you browse.'
+              : 'Takes its songs out of the lists you browse. It stays '
+                    'connected and keeps syncing.',
+          icon: library.hidden
+              ? Icons.visibility_rounded
+              : Icons.visibility_off_rounded,
+          onPressed: () => library.hidden
+              ? showLibrary(context, remote, library)
+              : hideLibrary(context, remote, library),
+        ),
+        AdaptiveAction(
+          label: 'Disconnect',
+          subtitle: 'You can connect to it again any time with a fresh code.',
+          icon: Icons.link_off_rounded,
+          isDestructive: true,
+          onPressed: () => _confirmDisconnect(context),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _confirmDisconnect(BuildContext context) async {
+    final confirmed = await showAdaptiveConfirm(
+      context,
+      title: 'Disconnect ${device.name}?',
+      message: 'Its songs stop showing up here until you connect to it again.',
+      confirmLabel: 'Disconnect',
+      isDestructive: true,
+    );
+    if (confirmed) await remote.unpairDevice(device.id);
+  }
 }
 
 class _LibrarySection extends StatelessWidget {
