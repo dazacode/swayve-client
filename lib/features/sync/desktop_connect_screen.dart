@@ -148,6 +148,17 @@ class _DesktopConnectScreenState extends State<DesktopConnectScreen> {
       return;
     }
 
+    // Pairing alone leaves nothing mirrored: it only exchanges a token, and
+    // nobody else is going to ask `refresh` to pull the track listing down
+    // on this computer's behalf. `pairAndSync` names the exact same gap on
+    // the phone's side, three call sites deep before anyone noticed — a
+    // library sitting at Connected and NOTHING MIRRORED YET forever, because
+    // pairing succeeding looks identical to pairing having synced. Awaited
+    // here rather than fired-and-forgotten so the library this screen hands
+    // back already has its song list by the time anyone can look at it.
+    await remote.refresh();
+    if (!mounted) return;
+
     // `pairManually` makes the computer it just accepted the primary one
     // before returning true, so this is the library that was connected.
     final device = remote.primaryDevice;

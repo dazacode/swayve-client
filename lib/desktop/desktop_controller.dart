@@ -261,6 +261,19 @@ class DesktopController extends ChangeNotifier {
     await remoteComputers.loadDevices();
     notifyListeners();
 
+    // `MobileController.init` follows its own `loadDevices` with a `refresh`
+    // for exactly this reason: pairing only exchanges a token, so a computer
+    // that connected out to another one and never had `refresh` called again
+    // — an interrupted first run, a restart before background sync got to
+    // it — would otherwise sit at Connected and NOTHING MIRRORED YET
+    // forever, since nothing else is going to ask for its track listing on
+    // this desktop's behalf. `autoDownload` stays off: unlike a phone this
+    // is a second full library, not offline storage to keep topped up, and a
+    // desktop that wants everything already has "Sync" for that.
+    if (remoteComputers.devices.isNotEmpty) {
+      unawaited(remoteComputers.refresh());
+    }
+
     // Finding the encoder means running it, which is fast but not instant.
     // Nothing above waits on it: a phone that connects in the first second
     // gets original files, which is exactly what it would get if no encoder
