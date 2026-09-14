@@ -100,6 +100,7 @@ Future<CloudflaredLookup> locateCloudflared({String? overridePath}) async {
         '--version',
       ], stdoutEncoding: SystemEncoding());
       if (result.exitCode != 0) {
+        sawSomething = true;
         lastError = 'exit ${result.exitCode}';
         continue;
       }
@@ -113,14 +114,18 @@ Future<CloudflaredLookup> locateCloudflared({String? overridePath}) async {
         CloudflaredBinary(path: candidate, version: firstLine),
       );
     } on ProcessException catch (error) {
+      // For a bare name this is what "not on PATH" looks like, not evidence
+      // of a broken binary — counting it toward `sawSomething` would report
+      // a fresh checkout that never ran the fetch script as `unusable`
+      // ("present but would not run") instead of `notFound` ("has not been
+      // fetched"). Only a candidate found on disk failing to run counts.
+      if (!isBareName) sawSomething = true;
       lastError = error.message;
     }
   }
 
   return CloudflaredLookup.missing(
-    sawSomething || lastError != null
-        ? CloudflaredProblem.unusable
-        : CloudflaredProblem.notFound,
+    sawSomething ? CloudflaredProblem.unusable : CloudflaredProblem.notFound,
     lastError,
   );
 }

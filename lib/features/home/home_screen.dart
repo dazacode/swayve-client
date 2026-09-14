@@ -780,48 +780,69 @@ class _CoverTile extends StatelessWidget {
         onTap: play,
         overlay: false,
         pressedScale: Pressable.cardScale,
-        builder: (context, state) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Stack(
+        // [MediaTileLabel.heightFor] estimates its own height from font
+        // metrics rather than measuring the actual title/artist text, so a
+        // string that pulls in a fallback glyph can render a line a pixel or
+        // two taller than the estimate. A `clipBehavior` on the Flex below
+        // does not stop that from being reported: RenderFlex raises its
+        // overflow assertion whenever it is genuinely too big for the
+        // constraints it was given, independent of how it then paints — see
+        // `RenderFlex.paint` in the framework. So the fix has to happen one
+        // level up, before the overflow exists: loosen the height
+        // constraint with [OverflowBox] so the Flex always fits itself, then
+        // clip the sliver that spills past the tile's actual height.
+        builder: (context, state) => ClipRect(
+          child: OverflowBox(
+            alignment: Alignment.topLeft,
+            minHeight: 0,
+            maxHeight: double.infinity,
+            child: Flex(
+              direction: Axis.vertical,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                MusicArtwork(
-                  size: size,
-                  shape: ArtworkShape.album,
-                  path: track.artworkPath,
-                  label: track.album,
-                ),
-                Positioned(
-                  right: AppSpace.xs,
-                  bottom: AppSpace.xs,
-                  child: AnimatedSlide(
-                    offset: state.hovered ? Offset.zero : const Offset(0, 0.25),
-                    duration: AppMotion.of(context, AppMotion.fast),
-                    curve: AppMotion.curve,
-                    child: AnimatedOpacity(
-                      opacity: state.hovered ? 1 : 0,
-                      duration: AppMotion.of(context, AppMotion.fast),
-                      child: Container(
-                        width: _hoverPlaySize,
-                        height: _hoverPlaySize,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: music.accentField,
-                        ),
-                        child: Icon(
-                          Icons.play_arrow_rounded,
-                          size: 22,
-                          color: music.onAccentField,
+                Stack(
+                  children: [
+                    MusicArtwork(
+                      size: size,
+                      shape: ArtworkShape.album,
+                      path: track.artworkPath,
+                      label: track.album,
+                    ),
+                    Positioned(
+                      right: AppSpace.xs,
+                      bottom: AppSpace.xs,
+                      child: AnimatedSlide(
+                        offset: state.hovered
+                            ? Offset.zero
+                            : const Offset(0, 0.25),
+                        duration: AppMotion.of(context, AppMotion.fast),
+                        curve: AppMotion.curve,
+                        child: AnimatedOpacity(
+                          opacity: state.hovered ? 1 : 0,
+                          duration: AppMotion.of(context, AppMotion.fast),
+                          child: Container(
+                            width: _hoverPlaySize,
+                            height: _hoverPlaySize,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: music.accentField,
+                            ),
+                            child: Icon(
+                              Icons.play_arrow_rounded,
+                              size: 22,
+                              color: music.onAccentField,
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
+                MediaTileLabel(title: track.title, subtitle: track.artist),
               ],
             ),
-            MediaTileLabel(title: track.title, subtitle: track.artist),
-          ],
+          ),
         ),
       ),
     );
