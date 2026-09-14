@@ -297,7 +297,7 @@ class OnDeviceScreen extends StatelessWidget {
           isDestructive: true,
           onPressed: () => confirmRemoveDownloads(
             context,
-            mobile: mobile,
+            remote: mobile.remote,
             tracks: tracks,
             title: 'Remove all downloads?',
             confirmLabel: 'Remove all',
@@ -364,7 +364,7 @@ class OnDeviceScreen extends StatelessWidget {
       isDestructive: true,
       onPressed: () => confirmRemoveDownloads(
         context,
-        mobile: mobile,
+        remote: mobile.remote,
         tracks: tracks,
         title: 'Remove downloads from ${source.name}?',
         confirmLabel: 'Remove downloads',

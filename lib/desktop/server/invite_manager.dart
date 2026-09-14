@@ -62,10 +62,16 @@ class InviteManager {
     String id, {
     required String deviceId,
     required String deviceName,
+    String? platform,
   }) {
     final invite = _db.inviteById(id);
     if (invite == null || !invite.isRedeemable) return null;
-    return _finish(invite, deviceId: deviceId, deviceName: deviceName);
+    return _finish(
+      invite,
+      deviceId: deviceId,
+      deviceName: deviceName,
+      platform: platform,
+    );
   }
 
   /// The "Enter Code" path: the same exchange, keyed by the short code a
@@ -82,10 +88,16 @@ class InviteManager {
     String shortCode, {
     required String deviceId,
     required String deviceName,
+    String? platform,
   }) {
     final invite = _db.inviteByShortCode(shortCode.trim().toUpperCase());
     if (invite == null || !invite.isRedeemable) return null;
-    return _finish(invite, deviceId: deviceId, deviceName: deviceName);
+    return _finish(
+      invite,
+      deviceId: deviceId,
+      deviceName: deviceName,
+      platform: platform,
+    );
   }
 
   void revoke(String id) => _db.revokeInvite(id);
@@ -94,6 +106,7 @@ class InviteManager {
     Invite invite, {
     required String deviceId,
     required String deviceName,
+    String? platform,
   }) {
     // `kind` is left at its default here, exactly as `PairingManager.redeem`
     // leaves it: this row is the desktop's own record of a phone that
@@ -108,6 +121,7 @@ class InviteManager {
       pairedAt: DateTime.now(),
       lastSeen: DateTime.now(),
       grant: invite.grant,
+      platform: platform,
     );
     _db.upsertDevice(device);
     _db.markInviteRedeemed(invite.id);

@@ -238,9 +238,18 @@ class _ActiveInvites extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          invite.label ?? invite.shortCode,
-                          style: AppType.title,
+                        Text(invite.label ?? 'Invite', style: AppType.title),
+                        const SizedBox(height: AppSpace.xxs),
+                        // Shown plainly and made to be read, not only carried
+                        // inside "Copy Invite"'s clipboard text: a desktop
+                        // connecting to another desktop has nothing to scan
+                        // this with, and types the code by hand instead.
+                        SelectableText(
+                          invite.shortCode,
+                          style: AppType.body.copyWith(
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 2,
+                          ),
                         ),
                         const SizedBox(height: AppSpace.xxs),
                         Text(

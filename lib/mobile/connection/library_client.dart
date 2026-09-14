@@ -417,6 +417,7 @@ class LibraryClient {
     required String code,
     required String deviceId,
     required String deviceName,
+    String? platform,
   }) async {
     final client = _defaultClient();
     try {
@@ -430,6 +431,7 @@ class LibraryClient {
           'code': code,
           'deviceId': deviceId,
           'deviceName': deviceName,
+          'platform': ?platform,
         }),
       );
 
@@ -532,6 +534,7 @@ class LibraryClient {
     required String inviteId,
     required String deviceId,
     required String deviceName,
+    String? platform,
   }) async {
     final client = _defaultClient();
     try {
@@ -541,7 +544,11 @@ class LibraryClient {
       request.headers.contentType = ContentType.json;
       _stampVersion(request);
       request.write(
-        jsonEncode({'deviceId': deviceId, 'deviceName': deviceName}),
+        jsonEncode({
+          'deviceId': deviceId,
+          'deviceName': deviceName,
+          'platform': ?platform,
+        }),
       );
 
       final response = await request.close();

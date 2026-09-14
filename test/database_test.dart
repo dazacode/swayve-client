@@ -253,6 +253,83 @@ void main() {
     expect(db.devices(), isEmpty);
   });
 
+  test('a device\'s platform round-trips, and survives a re-pairing', () {
+    db.upsertDevice(
+      PairedDevice(
+        id: 'phone-1',
+        name: 'iPhone',
+        token: 'secret-token',
+        pairedAt: DateTime.fromMillisecondsSinceEpoch(5000),
+        platform: 'ios',
+      ),
+    );
+    expect(db.deviceById('phone-1')!.platform, 'ios');
+
+    // A re-pairing hands over a fresh token, and — unlike `hidden` — should
+    // take whatever the peer says about itself this time rather than keep
+    // what an older build (which may have said nothing at all) reported.
+    db.upsertDevice(
+      PairedDevice(
+        id: 'phone-1',
+        name: 'iPhone',
+        token: 'new-token',
+        pairedAt: DateTime.fromMillisecondsSinceEpoch(6000),
+        platform: 'android',
+      ),
+    );
+    expect(db.deviceById('phone-1')!.platform, 'android');
+  });
+
+  test(
+    'remote computers are stored separately from devices, by direction',
+    () {
+      // The same peer id can legitimately need a row in both tables at
+      // once — an inbound pairing (it paired with me) and an outbound one
+      // (I connected out to it) — so the two must never collide.
+      db.upsertDevice(
+        PairedDevice(
+          id: 'peer-1',
+          name: "Sean's PC",
+          token: 'inbound-token',
+          pairedAt: DateTime.fromMillisecondsSinceEpoch(1000),
+          platform: 'windows',
+        ),
+      );
+      db.upsertRemoteComputer(
+        PairedDevice(
+          id: 'peer-1',
+          name: "Sean's PC",
+          token: 'outbound-token',
+          host: '192.168.1.20',
+          port: 45777,
+          pairedAt: DateTime.fromMillisecondsSinceEpoch(2000),
+          platform: 'windows',
+        ),
+      );
+
+      expect(db.deviceById('peer-1')!.token, 'inbound-token');
+      expect(db.remoteComputerById('peer-1')!.token, 'outbound-token');
+      expect(db.devices(), hasLength(1));
+      expect(db.remoteComputers(), hasLength(1));
+
+      db.setRemoteComputerHidden('peer-1', true);
+      expect(db.remoteComputerById('peer-1')!.hidden, isTrue);
+      expect(
+        db.deviceById('peer-1')!.hidden,
+        isFalse,
+        reason: 'hiding the outbound row must not touch the inbound one',
+      );
+
+      db.deleteRemoteComputer('peer-1');
+      expect(db.remoteComputers(), isEmpty);
+      expect(
+        db.devices(),
+        hasLength(1),
+        reason: 'deleting the outbound row must not touch the inbound one',
+      );
+    },
+  );
+
   test('play counts increment', () {
     db.upsertTrack(_track());
     db.markPlayed('t1', DateTime.fromMillisecondsSinceEpoch(9000));
@@ -410,7 +487,7 @@ void main() {
       final damaged = sqlite3.open(path);
       damaged
         ..execute('ALTER TABLE tracks DROP COLUMN can_seed_radio')
-        ..execute('PRAGMA user_version = 23')
+        ..execute('PRAGMA user_version = 24')
         ..close();
 
       final repaired = AppDatabase.open(path);

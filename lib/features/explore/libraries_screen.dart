@@ -11,6 +11,7 @@ import '../../core/models/music_library.dart';
 import '../../core/plugins/plugin_catalog.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
+import '../../core/sync/remote_library_connections.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/utils/haptics.dart';
 import '../../core/widgets/adaptive.dart';
@@ -60,7 +61,8 @@ class LibrariesScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (data, mobile) = LibrariesData.resolve(context);
+    final (data, remote) = LibrariesData.resolve(context);
+    final isMobileRole = context.watch<AppRole>().isMobile;
     final libraries = data.libraries;
     final visible = <MusicLibrary>[];
     final hidden = <MusicLibrary>[];
@@ -110,18 +112,16 @@ class LibrariesScreen extends StatelessWidget {
                 key: ValueKey(library.id),
                 library: library,
                 onTap: () => AppNavigator.openLibraryDetail(context, library),
-                // Never for this phone, for the same reason it never is
-                // on mobile — it is the one source that cannot go away.
-                // Never on desktop either, for a different reason: there
-                // is no `MobileController` there to write the flag, and
-                // no desktop equivalent of "libraries this machine reads
-                // from" to hide — the desktop *is* the source, and its
-                // plugins have no hide flow of their own yet either.
-                onHide: mobile == null || library.isOnThisDevice
+                // Never for this device's own library, for the same reason
+                // it never is on mobile — it is the one source that cannot
+                // go away. Null on desktop too when nothing has ever been
+                // connected out to: a fresh install's plugins have no hide
+                // flow of their own yet, and there is nothing else to hide.
+                onHide: remote == null || library.isOnThisDevice
                     ? null
                     : () => library.hidden
-                          ? showLibrary(context, mobile, library)
-                          : hideLibrary(context, mobile, library),
+                          ? showLibrary(context, remote, library)
+                          : hideLibrary(context, remote, library),
               );
             },
           ),
@@ -131,11 +131,21 @@ class LibrariesScreen extends StatelessWidget {
           sliver: SliverToBoxAdapter(
             child: Column(
               children: [
-                SourceActionRow(
-                  icon: Icons.add_rounded,
-                  label: LibraryWords.connect,
-                  onTap: () => pairAndSync(context),
-                ),
+                if (isMobileRole)
+                  SourceActionRow(
+                    icon: Icons.add_rounded,
+                    label: LibraryWords.connect,
+                    onTap: () => pairAndSync(context),
+                  )
+                else
+                  // The desktop's own front door onto this feature: code-entry
+                  // only, since there is no camera to hand this computer's
+                  // pairing partner a QR to scan — see `DesktopConnectScreen`.
+                  SourceActionRow(
+                    icon: Icons.add_rounded,
+                    label: 'Connect to Another Computer',
+                    onTap: () => AppNavigator.openDesktopConnect(context),
+                  ),
                 SourceActionRow(
                   icon: Icons.extension_rounded,
                   label: 'Add a plugin…',
@@ -177,10 +187,11 @@ class LibrariesScreen extends StatelessWidget {
                   // this screen that could not be opened.
                   onOpen: () =>
                       AppNavigator.openLibraryDetail(context, library),
-                  // `mobile` is never null here: nothing on desktop ever
-                  // sets `hidden` (see [LibrariesData.ofDesktop]), so
-                  // `hidden` above is only ever non-empty on the phone.
-                  onShow: () => showLibrary(context, mobile!, library),
+                  // `remote` is never null here: a hidden library can only
+                  // exist because something set the flag, and both roles now
+                  // go through the same `RemoteLibraryConnections.
+                  // setLibraryHidden` to do it.
+                  onShow: () => showLibrary(context, remote!, library),
                 );
               },
             ),
@@ -277,15 +288,30 @@ class LibrariesData {
       name: desktop.identity.name,
       trackCount: library.downloadedCount,
     );
-    final libraries = [thisDevice, ...plugins.libraries];
+    final remote = desktop.remoteComputers;
+    final libraries = [
+      thisDevice,
+      for (final device in remote.devices) remote.libraryForDevice(device),
+      ...plugins.libraries,
+    ];
     return LibrariesData(
       libraries: libraries,
       thisDeviceLibrary: thisDevice,
-      // No hidden concept on desktop yet (see the `onHide` guard above), so
-      // nothing here is ever excluded — every track in the store is
-      // available and every library in the list is reachable.
-      availableTrackCount: library.trackCount,
-      reachableLibraryCount: libraries.length,
+      // A remote computer this desktop has connected to can be reachable or
+      // not, exactly as it can on the phone — so this is no longer always
+      // "everything", the way it was before a desktop could be a client of
+      // anyone else's library.
+      availableTrackCount: library.allTracks
+          .where(
+            (t) =>
+                !remote.isHiddenLibraryTrack(t) &&
+                (t.isPlayableOffline || remote.standingFor(t).isPlayable),
+          )
+          .length,
+      reachableLibraryCount:
+          1 +
+          remote.devices.where((d) => !d.hidden && remote.isReachable(d.id)).length +
+          plugins.libraries.length,
     );
   }
 
@@ -295,27 +321,39 @@ class LibrariesData {
   final int reachableLibraryCount;
 
   /// The one call both screens make: watches whichever sources this build's
-  /// role actually has, and answers with the composed list alongside the raw
-  /// `MobileController` — null on desktop — for the handful of mobile-only
-  /// actions ([LibraryDetailScreen]'s downloads-from-library and hide/show)
-  /// that are not questions [LibrariesData] itself answers.
+  /// role actually has, and answers with the composed list alongside the
+  /// shared connections engine behind hide/show ([LibraryDetailScreen]'s
+  /// downloads-from-library reads `MobileController` directly, since that
+  /// question — and plugin composition — stays mobile-only).
   ///
   /// Written once so neither screen re-derives "which role is this, and which
   /// providers does it watch" on its own; the day a third screen needs this
   /// list, it reaches for this rather than copying [build]'s old ternary a
   /// second time.
-  static (LibrariesData, MobileController?) resolve(BuildContext context) {
+  static (LibrariesData, RemoteLibraryConnections?) resolve(
+    BuildContext context,
+  ) {
     final mobile = context.watch<AppRole>().isMobile
         ? context.watch<MobileController>()
         : null;
-    final data = mobile != null
-        ? LibrariesData.ofMobile(mobile)
-        : LibrariesData.ofDesktop(
-            context.watch<DesktopController>(),
-            context.watch<LibraryStore>(),
-            context.watch<PluginCatalog>(),
-          );
-    return (data, mobile);
+    if (mobile != null) {
+      return (LibrariesData.ofMobile(mobile), mobile.remote);
+    }
+
+    final desktop = context.watch<DesktopController>();
+    final data = LibrariesData.ofDesktop(
+      desktop,
+      context.watch<LibraryStore>(),
+      context.watch<PluginCatalog>(),
+    );
+    // Null rather than always the (empty) instance: a desktop that has never
+    // connected out to anyone has nothing to hide, and `LibraryRow.onHide`
+    // reads null the same way it does when there is no `MobileController` at
+    // all — no long-press offered for a row with nothing behind it.
+    final remote = desktop.remoteComputers.devices.isEmpty
+        ? null
+        : desktop.remoteComputers;
+    return (data, remote);
   }
 }
 
@@ -775,13 +813,14 @@ class _ShowButton extends StatelessWidget {
 /// one screen ends up promising that downloads stay while another quietly does
 /// not mention it.
 ///
-/// No confirmation. [MobileController.setLibraryHidden] writes one flag and
-/// re-derives the listings; nothing is deleted, nothing is disconnected, and
-/// the undo below is live before the sheet has finished closing. A dialog in
-/// front of that would be asking somebody to agree to something reversible.
+/// No confirmation. [RemoteLibraryConnections.setLibraryHidden] writes one
+/// flag and re-derives the listings; nothing is deleted, nothing is
+/// disconnected, and the undo below is live before the sheet has finished
+/// closing. A dialog in front of that would be asking somebody to agree to
+/// something reversible.
 Future<void> hideLibrary(
   BuildContext context,
-  MobileController mobile,
+  RemoteLibraryConnections remote,
   MusicLibrary library,
 ) async {
   // The phone is not a thing that can be hidden. Guarded here as well as at
@@ -790,14 +829,14 @@ Future<void> hideLibrary(
   if (library.isOnThisDevice) return;
 
   Haptics.toggle();
-  await mobile.setLibraryHidden(library.id, true);
+  await remote.setLibraryHidden(library.id, true);
   if (!context.mounted) return;
 
   _showUndoMessage(
     context,
-    '${library.name} is hidden. Its downloads and likes stay on this phone.',
+    '${library.name} is hidden. Its downloads and likes stay on this device.',
     label: 'Undo',
-    onPressed: () => mobile.setLibraryHidden(library.id, false),
+    onPressed: () => remote.setLibraryHidden(library.id, false),
   );
 }
 
@@ -808,11 +847,11 @@ Future<void> hideLibrary(
 /// long press that is now available on the row it reappeared in.
 Future<void> showLibrary(
   BuildContext context,
-  MobileController mobile,
+  RemoteLibraryConnections remote,
   MusicLibrary library,
 ) async {
   Haptics.toggle();
-  await mobile.setLibraryHidden(library.id, false);
+  await remote.setLibraryHidden(library.id, false);
   if (!context.mounted) return;
   showAppMessage(context, '${library.name} is back in your lists.');
 }

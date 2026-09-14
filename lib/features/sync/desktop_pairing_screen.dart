@@ -129,10 +129,10 @@ class _Code extends StatelessWidget {
         Expanded(
           child: ListView(
             children: [
-              const UtilityLabel('Pair your phone'),
+              const UtilityLabel('Pair another device'),
               const SizedBox(height: AppSpace.xs),
               Text(
-                'OPEN SWAYVE\nON YOUR PHONE.',
+                'OPEN SWAYVE\nON THE OTHER DEVICE.',
                 style: AppType.heroFor(width),
               ),
               const SizedBox(height: AppSpace.md),
@@ -260,7 +260,10 @@ class _Connected extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: AppSpace.sm),
-                const StatusLabel('Phone connected', tone: StatusTone.positive),
+                const StatusLabel(
+                  'Device connected',
+                  tone: StatusTone.positive,
+                ),
               ],
             ),
           ),

@@ -156,7 +156,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
 
     expect(find.text("Sean's iPhone"), findsOneWidget);
-    expect(find.text('PHONE CONNECTED'), findsOneWidget);
+    expect(find.text('DEVICE CONNECTED'), findsOneWidget);
     expect(find.text('OR TYPE THIS CODE'), findsNothing);
   });
 
@@ -196,6 +196,6 @@ void main() {
     await openPairing(tester);
 
     expect(find.text('OR TYPE THIS CODE'), findsOneWidget);
-    expect(find.text('PHONE CONNECTED'), findsNothing);
+    expect(find.text('DEVICE CONNECTED'), findsNothing);
   });
 }

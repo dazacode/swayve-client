@@ -11,6 +11,7 @@ import '../../core/plugins/plugin_catalog.dart';
 import '../../core/services/app_role.dart';
 import '../../core/services/library_store.dart';
 import '../../core/services/player_controller.dart';
+import '../../core/sync/remote_library_connections.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/utils/haptics.dart';
 import '../../core/utils/touch.dart';
@@ -808,8 +809,12 @@ Future<void> showUnavailableTrack(
 /// not connected" tells them to go looking. A song whose pairing this phone has
 /// forgotten has no name to give, so it falls into the general phrasing rather
 /// than inventing one.
-String _strandingNote(MobileController mobile, List<Track> held, int stranded) {
-  final library = _loneStrandedLibrary(mobile, held);
+String _strandingNote(
+  RemoteLibraryConnections remote,
+  List<Track> held,
+  int stranded,
+) {
+  final library = _loneStrandedLibrary(remote, held);
 
   // "All 12 are", "12 of them are", "It is" — which of the three depends on
   // whether the stranded songs are the whole of what is being removed. A
@@ -853,15 +858,18 @@ String _strandingNote(MobileController mobile, List<Track> held, int stranded) {
 /// A song whose pairing has been forgotten answers null and takes the whole
 /// note with it, because "Alex's Library and one other place" is not a sentence
 /// worth writing to save a reader two words.
-String? _loneStrandedLibrary(MobileController mobile, List<Track> held) {
+String? _loneStrandedLibrary(
+  RemoteLibraryConnections remote,
+  List<Track> held,
+) {
   String? only;
   for (final track in held) {
     // One track, one question. This used to ask `strandedBy([track])`, which
     // built a single-element list and a `where` chain for every downloaded song
     // on the phone — thousands of allocations to answer a question that is
     // three comparisons.
-    if (!mobile.isStranded(track)) continue;
-    final name = mobile.deviceForTrack(track)?.name;
+    if (!remote.isStranded(track)) continue;
+    final name = remote.deviceForTrack(track)?.name;
     if (name == null) return null;
     if (only == null) {
       only = name;
@@ -880,11 +888,11 @@ String? _loneStrandedLibrary(MobileController mobile, List<Track> held) {
 /// Using the heavy wording for both would train people to press through it,
 /// which is exactly how the sentence that matters stops being read.
 String _removalMessage(
-  MobileController mobile,
+  RemoteLibraryConnections remote,
   List<Track> held,
   int stranded,
 ) {
-  final freed = 'Frees ${formatBytes(mobile.heldBytes(held))}.';
+  final freed = 'Frees ${formatBytes(remote.heldBytes(held))}.';
   final stays = held.length == 1 ? 'The song stays' : 'Every song stays';
 
   if (stranded == 0) {
@@ -896,7 +904,7 @@ String _removalMessage(
   }
 
   return '$freed $stays in your library.\n\n'
-      '${_strandingNote(mobile, held, stranded)}';
+      '${_strandingNote(remote, held, stranded)}';
 }
 
 /// Asks before deleting downloaded audio, deletes it, and says what came back.
@@ -919,7 +927,7 @@ String _removalMessage(
 /// does is press it again.
 Future<void> confirmRemoveDownloads(
   BuildContext context, {
-  required MobileController mobile,
+  required RemoteLibraryConnections remote,
   required List<Track> tracks,
   required String title,
   required String confirmLabel,
@@ -934,18 +942,18 @@ Future<void> confirmRemoveDownloads(
       .toList();
   if (held.isEmpty) return;
 
-  final stranded = mobile.strandedBy(held);
+  final stranded = remote.strandedBy(held);
 
   final confirmed = await showAdaptiveConfirm(
     context,
     title: title,
-    message: _removalMessage(mobile, held, stranded),
+    message: _removalMessage(remote, held, stranded),
     confirmLabel: confirmLabel,
     isDestructive: true,
   );
   if (!confirmed || !context.mounted) return;
 
-  final freed = await (remove?.call() ?? mobile.removeDownloads(held));
+  final freed = await (remove?.call() ?? remote.removeDownloads(held));
   if (!context.mounted) return;
   showAppMessage(context, 'Freed ${formatBytes(freed)}.');
 }
@@ -1136,7 +1144,7 @@ AdaptiveAction _removeDownloadAction(
         // — one song's worth of it is still the same fact.
         await confirmRemoveDownloads(
           context,
-          mobile: mobile,
+          remote: mobile.remote,
           tracks: [track],
           title: 'Remove download of "${track.title}"?',
           confirmLabel: 'Remove download',

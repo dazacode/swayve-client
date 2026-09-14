@@ -37,7 +37,7 @@ class AppDatabase {
   /// whatever the first has committed.
   final String? path;
 
-  static const _schemaVersion = 23;
+  static const _schemaVersion = 24;
 
   static AppDatabase open(String path) {
     final db = sqlite3.open(path);
@@ -138,23 +138,8 @@ class AppDatabase {
           value TEXT NOT NULL
         )
       ''')
-      ..execute('''
-        CREATE TABLE IF NOT EXISTS devices (
-          id                TEXT PRIMARY KEY,
-          name              TEXT NOT NULL,
-          token             TEXT NOT NULL,
-          host              TEXT,
-          port              INTEGER,
-          paired_at         INTEGER NOT NULL,
-          last_seen         INTEGER,
-          kind              TEXT NOT NULL DEFAULT 'myComputer',
-          allow_streaming   INTEGER NOT NULL DEFAULT 1,
-          allow_download    INTEGER NOT NULL DEFAULT 1,
-          access_expires_at INTEGER,
-          track_count       INTEGER NOT NULL DEFAULT 0,
-          hidden            INTEGER NOT NULL DEFAULT 0
-        )
-      ''')
+      ..execute(_createDevicesTable)
+      ..execute(_createRemoteComputersTable)
       ..execute(_createEditsTable)
       ..execute(_createArtistProfilesTable)
       ..execute(_createLikesTable)
@@ -199,7 +184,9 @@ class AppDatabase {
     // one.
     _db
       ..execute(_createLyricsCacheTable)
-      ..execute(_createArtistLogosTable);
+      ..execute(_createArtistLogosTable)
+      ..execute(_createDevicesTable)
+      ..execute(_createRemoteComputersTable);
 
     // Version 22.
     _addColumns('tracks', const ['can_seed_radio INTEGER NOT NULL DEFAULT 0']);
@@ -209,6 +196,8 @@ class AppDatabase {
       'logo_bg_color TEXT',
       'logo_source TEXT',
     ]);
+    // Version 24.
+    _addColumns('devices', const ['platform TEXT']);
   }
 
   /// Adds each of [columns] to [table], skipping any that is already there.
@@ -637,6 +626,33 @@ class AppDatabase {
         "DELETE FROM artist_logos WHERE logo_url IS NULL OR trim(logo_url) = ''",
       );
     }
+
+    if (from < 24) {
+      // A computer can now be a client of somebody else's library as well as
+      // a host of its own, and the two directions of one pairing can no
+      // longer share a single `PRIMARY KEY(id)` row — see
+      // `_createRemoteComputersTable` for the full reasoning. Nothing is
+      // moved out of `devices`: every existing row there is, and remains,
+      // whichever direction it always was — a phone's own record of a
+      // computer it pairs with, or a computer's own record of a phone that
+      // paired with it — and this simply gives the new, opposite direction
+      // somewhere of its own to live.
+      _db.execute(_createRemoteComputersTable);
+
+      // Guards against a database old enough, or synthetic enough, to
+      // predate `devices` entirely — every real one since version 1 already
+      // has it, but `ADD COLUMN` on a table that does not exist throws
+      // rather than telling `_hasColumn` no, so this has to run before the
+      // column check below can be trusted.
+      _db.execute(_createDevicesTable);
+
+      // Lets the host side of a pairing label its peers by OS (Mac, Windows,
+      // Linux, iPhone, Android) instead of guessing from nothing but a name.
+      // Null on every row here already — nobody before this asked a pairing
+      // partner what it was running — which reads as "unknown", exactly as
+      // true of all of them.
+      _addColumns('devices', const ['platform TEXT']);
+    }
   }
 
   /// Corrections made by hand, or accepted from a metadata lookup.
@@ -915,6 +931,64 @@ class AppDatabase {
       manifest_json TEXT NOT NULL,
       enabled       INTEGER NOT NULL,
       installed_at  INTEGER NOT NULL
+    )
+  ''';
+
+  /// A computer or phone that has paired in to this device's own library.
+  ///
+  /// Pulled out into its own constant, rather than left inline in the
+  /// fresh-database path, so an upgrading database can recreate it too:
+  /// a database old enough to predate this table entirely (see
+  /// [_upgrade]'s `from < 24` step) needs the exact same definition, not a
+  /// second, drifting copy of it.
+  static const _createDevicesTable = '''
+    CREATE TABLE IF NOT EXISTS devices (
+      id                TEXT PRIMARY KEY,
+      name              TEXT NOT NULL,
+      token             TEXT NOT NULL,
+      host              TEXT,
+      port              INTEGER,
+      paired_at         INTEGER NOT NULL,
+      last_seen         INTEGER,
+      kind              TEXT NOT NULL DEFAULT 'myComputer',
+      allow_streaming   INTEGER NOT NULL DEFAULT 1,
+      allow_download    INTEGER NOT NULL DEFAULT 1,
+      access_expires_at INTEGER,
+      track_count       INTEGER NOT NULL DEFAULT 0,
+      hidden            INTEGER NOT NULL DEFAULT 0,
+      platform          TEXT
+    )
+  ''';
+
+  /// A computer this device has connected out to, as a client.
+  ///
+  /// The outbound twin of `devices`. `devices` means "who paired in to me" on
+  /// a computer that hosts a library and "who I paired with" on a phone —
+  /// which never collided, because a process was always exactly one of
+  /// those. Now that a desktop can host its own library **and** connect out
+  /// to somebody else's at the same time, the same peer id can need both an
+  /// inbound row (their token to me, in `devices`) and an outbound row (my
+  /// token to them, here) simultaneously — more than one `PRIMARY KEY(id)`
+  /// table can hold.
+  ///
+  /// Same column shape as `devices`, plus `platform`: what kind of machine
+  /// this is, for the icon a connected-computers list draws.
+  static const _createRemoteComputersTable = '''
+    CREATE TABLE IF NOT EXISTS remote_computers (
+      id                TEXT PRIMARY KEY,
+      name              TEXT NOT NULL,
+      token             TEXT NOT NULL,
+      host              TEXT,
+      port              INTEGER,
+      paired_at         INTEGER NOT NULL,
+      last_seen         INTEGER,
+      kind              TEXT NOT NULL DEFAULT 'myComputer',
+      allow_streaming   INTEGER NOT NULL DEFAULT 1,
+      allow_download    INTEGER NOT NULL DEFAULT 1,
+      access_expires_at INTEGER,
+      track_count       INTEGER NOT NULL DEFAULT 0,
+      hidden            INTEGER NOT NULL DEFAULT 0,
+      platform          TEXT
     )
   ''';
 
@@ -2305,13 +2379,18 @@ class AppDatabase {
   void upsertDevice(PairedDevice device) => _db.execute(
     'INSERT INTO devices (id, name, token, host, port, paired_at, last_seen, '
     'kind, allow_streaming, allow_download, access_expires_at, track_count, '
-    'hidden) '
-    'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) '
+    'hidden, platform) '
+    'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) '
     'ON CONFLICT(id) DO UPDATE SET name = excluded.name, token = excluded.token, '
     'host = excluded.host, port = excluded.port, last_seen = excluded.last_seen, '
     'kind = excluded.kind, allow_streaming = excluded.allow_streaming, '
     'allow_download = excluded.allow_download, '
     'access_expires_at = excluded.access_expires_at, '
+    // Re-pairing is exactly when a peer's platform becomes knowable, for
+    // every row paired before this column existed — so, unlike `hidden`
+    // below, this one *does* take the fresh value rather than keeping
+    // whatever was stored (null) before.
+    'platform = excluded.platform, '
     // The count a library reports is the one thing here a re-pairing must
     // not be allowed to zero. Re-pairing writes a fresh token before any
     // sync has run, and `excluded.track_count` at that moment is whatever
@@ -2337,6 +2416,7 @@ class AppDatabase {
       device.grant.expiresAt?.millisecondsSinceEpoch,
       device.trackCount,
       device.hidden ? 1 : 0,
+      device.platform,
     ],
   );
 
@@ -2659,6 +2739,105 @@ class AppDatabase {
     ),
     trackCount: (_override(row, 'track_count') as int?) ?? 0,
     hidden: (_override(row, 'hidden') as int?) == 1,
+    // Absent on every row paired before schema 24 asked, which reads as
+    // "unknown" — exactly true of all of them.
+    platform: _override(row, 'platform') as String?,
+  );
+
+  // ------------------------------------------------------- remote computers
+
+  List<PairedDevice> remoteComputers() => _db
+      .select('SELECT * FROM remote_computers ORDER BY paired_at DESC')
+      .map(_rowToRemoteComputer)
+      .toList();
+
+  PairedDevice? remoteComputerById(String id) {
+    final rows = _db.select(
+      'SELECT * FROM remote_computers WHERE id = ?',
+      [id],
+    );
+    return rows.isEmpty ? null : _rowToRemoteComputer(rows.first);
+  }
+
+  /// See [upsertDevice] — same shape, same reasoning, the outbound table.
+  void upsertRemoteComputer(PairedDevice device) => _db.execute(
+    'INSERT INTO remote_computers (id, name, token, host, port, paired_at, '
+    'last_seen, kind, allow_streaming, allow_download, access_expires_at, '
+    'track_count, hidden, platform) '
+    'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) '
+    'ON CONFLICT(id) DO UPDATE SET name = excluded.name, token = excluded.token, '
+    'host = excluded.host, port = excluded.port, last_seen = excluded.last_seen, '
+    'kind = excluded.kind, allow_streaming = excluded.allow_streaming, '
+    'allow_download = excluded.allow_download, '
+    'access_expires_at = excluded.access_expires_at, '
+    'platform = excluded.platform, '
+    'track_count = CASE WHEN excluded.track_count > 0 '
+    'THEN excluded.track_count ELSE remote_computers.track_count END, '
+    'hidden = remote_computers.hidden',
+    [
+      device.id,
+      device.name,
+      device.token,
+      device.host,
+      device.port,
+      device.pairedAt.millisecondsSinceEpoch,
+      device.lastSeen?.millisecondsSinceEpoch,
+      device.kind.name,
+      device.grant.allowStreaming ? 1 : 0,
+      device.grant.allowDownload ? 1 : 0,
+      device.grant.expiresAt?.millisecondsSinceEpoch,
+      device.trackCount,
+      device.hidden ? 1 : 0,
+      device.platform,
+    ],
+  );
+
+  void deleteRemoteComputer(String id) =>
+      _db.execute('DELETE FROM remote_computers WHERE id = ?', [id]);
+
+  void setRemoteComputerTrackCount(String id, int count) => _db.execute(
+    'UPDATE remote_computers SET track_count = ? WHERE id = ?',
+    [count, id],
+  );
+
+  void setRemoteComputerHidden(String id, bool hidden) => _db.execute(
+    'UPDATE remote_computers SET hidden = ? WHERE id = ?',
+    [hidden ? 1 : 0, id],
+  );
+
+  void setRemoteComputerGrant(String id, LibraryGrant grant) => _db.execute(
+    'UPDATE remote_computers SET allow_streaming = ?, allow_download = ?, '
+    'access_expires_at = ? WHERE id = ?',
+    [
+      grant.allowStreaming ? 1 : 0,
+      grant.allowDownload ? 1 : 0,
+      grant.expiresAt?.millisecondsSinceEpoch,
+      id,
+    ],
+  );
+
+  PairedDevice _rowToRemoteComputer(Row row) => PairedDevice(
+    id: row['id'] as String,
+    name: row['name'] as String,
+    token: row['token'] as String,
+    host: row['host'] as String?,
+    port: row['port'] as int?,
+    pairedAt: DateTime.fromMillisecondsSinceEpoch(row['paired_at'] as int),
+    lastSeen: row['last_seen'] == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(row['last_seen'] as int),
+    kind: LibraryKind.fromName(row['kind'] as String?),
+    grant: LibraryGrant(
+      allowStreaming: (row['allow_streaming'] as int?) != 0,
+      allowDownload: (row['allow_download'] as int?) != 0,
+      expiresAt: switch (row['access_expires_at']) {
+        final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
+        _ => null,
+      },
+    ),
+    trackCount: (row['track_count'] as int?) ?? 0,
+    hidden: (row['hidden'] as int?) == 1,
+    platform: row['platform'] as String?,
   );
 }
 

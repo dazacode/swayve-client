@@ -11,13 +11,13 @@ import '../../core/models/track.dart';
 import '../../core/plugins/plugin_catalog.dart';
 import '../../core/plugins/plugin_manager.dart';
 import '../../core/services/library_store.dart';
+import '../../core/sync/remote_library_connections.dart';
 import '../../core/utils/formatting.dart';
 import '../../core/widgets/adaptive.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_page.dart';
 import '../../core/widgets/common.dart' hide SectionHeader;
 import '../../design/design.dart';
-import '../../mobile/mobile_controller.dart';
 import '../library/like_actions.dart';
 import '../library/track_list_view.dart';
 import '../player/play_actions.dart';
@@ -443,7 +443,7 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
   /// to take.
   Future<void> _menu(
     BuildContext context,
-    MobileController? mobile,
+    RemoteLibraryConnections? mobile,
     MusicLibrary live,
   ) async {
     if (mobile == null) return;
@@ -508,7 +508,7 @@ class _LibraryDetailScreenState extends State<LibraryDetailScreen> {
             // the app that knew a name and did not use it.
             onPressed: () => confirmRemoveDownloads(
               context,
-              mobile: mobile,
+              remote: mobile,
               tracks: downloads,
               title: 'Remove downloads from ${live.name}?',
               confirmLabel: 'Remove downloads',
@@ -805,11 +805,12 @@ class _Standing extends StatelessWidget {
 
   final MusicLibrary library;
 
-  /// Null on desktop. Both the hide/show button below and the reconnect
-  /// button read a paired-device relationship this platform does not have —
-  /// see where each is gated for why that never costs desktop a real
-  /// affordance today.
-  final MobileController? mobile;
+  /// Null when there is nothing paired at all. Both the hide/show button
+  /// below and the reconnect button read a paired-device relationship — on
+  /// mobile this is the phone's own `MobileController.remote`, and on
+  /// desktop it is `DesktopController.remoteComputers` once at least one
+  /// other computer has been connected to.
+  final RemoteLibraryConnections? mobile;
 
   @override
   Widget build(BuildContext context) {

@@ -334,6 +334,7 @@ class LibraryServer {
     final code = (json['code'] as String?)?.trim();
     final deviceId = (json['deviceId'] as String?)?.trim();
     final deviceName = (json['deviceName'] as String?)?.trim();
+    final platform = (json['platform'] as String?)?.trim();
 
     if (code == null || deviceId == null || deviceId.isEmpty) {
       return _json({'error': 'bad_request'}, status: 400);
@@ -351,11 +352,13 @@ class LibraryServer {
           code: code,
           deviceId: deviceId,
           deviceName: resolvedName,
+          platform: platform,
         ) ??
         _invites.redeemByShortCode(
           code,
           deviceId: deviceId,
           deviceName: resolvedName,
+          platform: platform,
         );
     if (device == null) {
       return _json({'error': 'invalid_or_expired_code'}, status: 401);
@@ -426,6 +429,7 @@ class LibraryServer {
 
     final deviceId = (json['deviceId'] as String?)?.trim();
     final deviceName = (json['deviceName'] as String?)?.trim();
+    final platform = (json['platform'] as String?)?.trim();
     if (deviceId == null || deviceId.isEmpty) {
       return _json({'error': 'bad_request'}, status: 400);
     }
@@ -434,6 +438,7 @@ class LibraryServer {
       id,
       deviceId: deviceId,
       deviceName: deviceName?.isNotEmpty == true ? deviceName! : 'Phone',
+      platform: platform,
     );
     if (device == null) {
       return _json({'error': 'invalid_invite'}, status: 401);

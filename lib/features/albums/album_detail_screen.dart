@@ -521,7 +521,7 @@ class _AlbumActions extends StatelessWidget {
                 ? null
                 : () => confirmRemoveDownloads(
                     context,
-                    mobile: mobile,
+                    remote: mobile.remote,
                     tracks: album.tracks,
                     title: 'Remove downloads from "${album.displayName}"?',
                     confirmLabel: 'Remove downloads',

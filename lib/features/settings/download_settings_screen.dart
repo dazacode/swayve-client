@@ -305,7 +305,7 @@ class _FreeUpBlock extends StatelessWidget {
   ) async {
     await confirmRemoveDownloads(
       context,
-      mobile: mobile,
+      remote: mobile.remote,
       tracks: going,
       title: 'Remove ${pluralize(going.length, 'song')}?',
       confirmLabel: 'Remove',
@@ -426,7 +426,7 @@ class _RemoveDownloadsSection extends StatelessWidget {
 
     await confirmRemoveDownloads(
       context,
-      mobile: mobile,
+      remote: mobile.remote,
       tracks: library.downloadedTracks,
       title: 'Remove all downloads?',
       confirmLabel: 'Remove all',

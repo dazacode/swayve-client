@@ -21,6 +21,7 @@ class PairedDevice {
     this.grant = LibraryGrant.full,
     this.trackCount = 0,
     this.hidden = false,
+    this.platform,
   });
 
   /// Stable identifier generated once per install.
@@ -67,6 +68,14 @@ class PairedDevice {
   /// stop being true when the app is closed.
   final bool hidden;
 
+  /// What kind of machine this is — `"macos"`, `"windows"`, `"linux"`,
+  /// `"ios"` or `"android"` — for the icon a connected-computers list draws.
+  ///
+  /// Null for any pairing made before this existed, and for a peer running a
+  /// build too old to send it, both of which read the same way: unknown
+  /// rather than guessed at. See `DeviceIdentity.currentPlatform`.
+  final String? platform;
+
   Uri baseUri({String? overrideHost, int? overridePort}) {
     return Uri(
       scheme: 'http',
@@ -85,6 +94,7 @@ class PairedDevice {
     LibraryGrant? grant,
     int? trackCount,
     bool? hidden,
+    String? platform,
   }) {
     return PairedDevice(
       id: id,
@@ -98,6 +108,12 @@ class PairedDevice {
       grant: grant ?? this.grant,
       trackCount: trackCount ?? this.trackCount,
       hidden: hidden ?? this.hidden,
+      // Nullable like every other field here that a caller may not know yet,
+      // and following the same convention: `??` keeps whatever was already
+      // known when a caller has nothing new to say, rather than a sentinel
+      // that could tell "not asked" apart from "asked, and it's unknown" —
+      // a distinction this field has no use for.
+      platform: platform ?? this.platform,
     );
   }
 }

@@ -138,6 +138,21 @@ class _PairedPhones extends StatelessWidget {
 
   final DesktopController desktop;
 
+  /// A precise glyph for what paired, rather than one guess-shaped icon for
+  /// everything that can pair — a phone here is no longer the only thing
+  /// that can be on the other end of a code, now that another computer can
+  /// type one in too. Null (a pairing made before this existed, or a peer too
+  /// old to say) falls back to the phone glyph this list has always drawn,
+  /// which is still the overwhelmingly common case.
+  static IconData _iconFor(String? platform) => switch (platform) {
+    'macos' => Icons.laptop_mac_rounded,
+    'windows' => Icons.desktop_windows_rounded,
+    'linux' => Icons.computer_rounded,
+    'android' => Icons.phone_android_rounded,
+    'ios' => Icons.phone_iphone_rounded,
+    _ => Icons.smartphone_rounded,
+  };
+
   @override
   Widget build(BuildContext context) {
     final devices = desktop.pairedDevices;
@@ -146,14 +161,15 @@ class _PairedPhones extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SectionHeader(
-          title: 'Phones',
+          title: 'Connected devices',
           count: devices.isEmpty ? null : devices.length,
           expressive: false,
         ),
         const SizedBox(height: AppSpace.sm),
         if (devices.isEmpty)
           Text(
-            'No phones yet. Choose "Pair phone" above and scan the code.',
+            'Nothing paired yet. Choose "Pair phone" above and scan the code, '
+            'or share a pairing code with another computer.',
             style: AppType.metadata.copyWith(
               color: context.music.textSecondary,
             ),
@@ -165,7 +181,7 @@ class _PairedPhones extends StatelessWidget {
               child: Row(
                 children: [
                   Icon(
-                    Icons.smartphone_rounded,
+                    _iconFor(device.platform),
                     size: 20,
                     color: context.music.textSecondary,
                   ),
