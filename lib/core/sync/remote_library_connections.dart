@@ -128,9 +128,8 @@ class RemoteLibraryConnections extends ChangeNotifier {
   PairedDevice? get primaryDevice => _primary;
 
   /// How this device stands with its [primaryDevice].
-  LinkState get link => _primary == null
-      ? LinkState.unpaired
-      : linkFor(_primary!.id);
+  LinkState get link =>
+      _primary == null ? LinkState.unpaired : linkFor(_primary!.id);
 
   SyncStatus get syncStatus => _sync;
   SyncPlan? get plan => _plan;
@@ -572,15 +571,22 @@ class RemoteLibraryConnections extends ChangeNotifier {
     name: payload.deviceName,
   );
 
+  /// [host] may be a bare LAN address (`192.168.1.20`) or a full off-Wi‑Fi
+  /// link pasted whole (`https://xyz.trycloudflare.com`) — [scheme] and
+  /// [port] are read off the link by [DesktopConnectScreen] before this is
+  /// called, since a relay address is TLS-only and carries no port of its
+  /// own worth typing.
   Future<bool> pairManually({
     required String host,
-    required int port,
+    int? port,
+    String scheme = 'http',
     required String code,
-  }) => _pair(host: host, port: port, code: code);
+  }) => _pair(host: host, port: port, scheme: scheme, code: code);
 
   Future<bool> _pair({
     required String host,
-    required int port,
+    required int? port,
+    String scheme = 'http',
     required String code,
     String? expectedId,
     String? name,
@@ -590,7 +596,7 @@ class RemoteLibraryConnections extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final base = Uri(scheme: 'http', host: host, port: port);
+      final base = Uri(scheme: scheme, host: host, port: port);
       final result = await LibraryClient.pair(
         baseUri: base,
         code: code,
@@ -602,7 +608,8 @@ class RemoteLibraryConnections extends ChangeNotifier {
       await _finishConnecting(
         result: result,
         host: host,
-        port: port,
+        port: base.port,
+        scheme: scheme,
         expectedId: expectedId,
         name: name,
         kind: LibraryKind.myComputer,
@@ -740,6 +747,7 @@ class RemoteLibraryConnections extends ChangeNotifier {
     required ({String token, ServerStatus server, LibraryGrant grant}) result,
     required String host,
     required int port,
+    String scheme = 'http',
     required String? expectedId,
     required String? name,
     required LibraryKind kind,
@@ -755,6 +763,7 @@ class RemoteLibraryConnections extends ChangeNotifier {
       kind: kind,
       grant: result.grant,
       trackCount: result.server.trackCount,
+      scheme: scheme,
     );
 
     await _remember(device);

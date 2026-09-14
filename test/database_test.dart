@@ -330,6 +330,41 @@ void main() {
     },
   );
 
+  test(
+    'a remote computer reached over an off-Wi‑Fi link remembers its scheme',
+    () {
+      db.upsertRemoteComputer(
+        PairedDevice(
+          id: 'peer-2',
+          name: "Sean's PC",
+          token: 'relay-token',
+          host: 'colored-certificate-immediately-brass.trycloudflare.com',
+          port: 443,
+          pairedAt: DateTime.fromMillisecondsSinceEpoch(3000),
+          scheme: 'https',
+        ),
+      );
+
+      final read = db.remoteComputerById('peer-2')!;
+      expect(read.scheme, 'https');
+      expect(read.baseUri().toString(), contains('https://'));
+
+      // A LAN pairing made before this column existed reads back as 'http'
+      // — see [AppDatabase._rowToRemoteComputer] — exactly what it always was.
+      db.upsertRemoteComputer(
+        PairedDevice(
+          id: 'peer-3',
+          name: 'A LAN peer',
+          token: 'lan-token',
+          host: '192.168.1.20',
+          port: 45777,
+          pairedAt: DateTime.fromMillisecondsSinceEpoch(4000),
+        ),
+      );
+      expect(db.remoteComputerById('peer-3')!.scheme, 'http');
+    },
+  );
+
   test('play counts increment', () {
     db.upsertTrack(_track());
     db.markPlayed('t1', DateTime.fromMillisecondsSinceEpoch(9000));
@@ -487,7 +522,7 @@ void main() {
       final damaged = sqlite3.open(path);
       damaged
         ..execute('ALTER TABLE tracks DROP COLUMN can_seed_radio')
-        ..execute('PRAGMA user_version = 24')
+        ..execute('PRAGMA user_version = 25')
         ..close();
 
       final repaired = AppDatabase.open(path);

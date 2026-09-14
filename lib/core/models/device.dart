@@ -22,6 +22,7 @@ class PairedDevice {
     this.trackCount = 0,
     this.hidden = false,
     this.platform,
+    this.scheme = 'http',
   });
 
   /// Stable identifier generated once per install.
@@ -76,9 +77,18 @@ class PairedDevice {
   /// rather than guessed at. See `DeviceIdentity.currentPlatform`.
   final String? platform;
 
+  /// `'http'` for a LAN pairing, `'https'` for one made through an off-Wi‑Fi
+  /// relay link — a quick-tunnel address is TLS-only, so requests built with
+  /// the wrong scheme reach nothing rather than the wrong thing.
+  ///
+  /// Defaults to `'http'` for every row paired before this existed and for
+  /// every row in `devices`, the inbound table, which never dials back out
+  /// and so never needed to remember one.
+  final String scheme;
+
   Uri baseUri({String? overrideHost, int? overridePort}) {
     return Uri(
-      scheme: 'http',
+      scheme: scheme,
       host: overrideHost ?? host ?? '127.0.0.1',
       port: overridePort ?? port ?? 45777,
     );
@@ -95,6 +105,7 @@ class PairedDevice {
     int? trackCount,
     bool? hidden,
     String? platform,
+    String? scheme,
   }) {
     return PairedDevice(
       id: id,
@@ -114,6 +125,7 @@ class PairedDevice {
       // that could tell "not asked" apart from "asked, and it's unknown" —
       // a distinction this field has no use for.
       platform: platform ?? this.platform,
+      scheme: scheme ?? this.scheme,
     );
   }
 }

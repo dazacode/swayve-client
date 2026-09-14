@@ -26,6 +26,12 @@ import '../../desktop/desktop_controller.dart';
 /// same way `PairingScreen`'s does, and for the same reason: seeing a library
 /// is not the same as being allowed into it, so the code is still needed —
 /// choosing one only fills in where it is.
+///
+/// The Address field also accepts a whole off-Wi‑Fi link pasted in
+/// (`https://xyz.trycloudflare.com`), for the two computers that are not on
+/// the same network at all — see [_isLink] and [_connect]. Port is a LAN
+/// concept a relay link doesn't have one of; it disables itself the moment
+/// what's typed looks like a link rather than a bare address.
 class DesktopConnectScreen extends StatefulWidget {
   const DesktopConnectScreen({super.key});
 
@@ -47,10 +53,22 @@ class _DesktopConnectScreenState extends State<DesktopConnectScreen> {
   /// `PairingScreen._connected`, which this mirrors.
   MusicLibrary? _connected;
 
+  /// Whether the Address field currently holds a link rather than a bare
+  /// LAN address — read by [build] to grey the Port field out, and by
+  /// [_connect] to decide what to send [RemoteLibraryConnections.pairManually].
+  Uri? get _pastedLink {
+    final uri = Uri.tryParse(_host.text.trim());
+    if (uri == null || uri.host.isEmpty) return null;
+    return (uri.scheme == 'http' || uri.scheme == 'https') ? uri : null;
+  }
+
   @override
   void initState() {
     super.initState();
     _discover();
+    // Redraws the Port field's enabled state as what looks like a link
+    // starts, or stops, looking like one.
+    _host.addListener(() => setState(() {}));
   }
 
   @override
@@ -81,13 +99,14 @@ class _DesktopConnectScreenState extends State<DesktopConnectScreen> {
   }
 
   Future<void> _connect() async {
-    final host = _host.text.trim();
-    final port = int.tryParse(_port.text.trim()) ?? kDefaultServerPort;
+    final raw = _host.text.trim();
     final code = _code.text.trim().toUpperCase();
 
-    if (host.isEmpty) {
+    if (raw.isEmpty) {
       setState(() {
-        _error = 'Enter the address of the computer holding the library.';
+        _error =
+            'Enter the address of the computer holding the library, or '
+            'paste an off-Wi‑Fi link.';
       });
       return;
     }
@@ -96,13 +115,29 @@ class _DesktopConnectScreenState extends State<DesktopConnectScreen> {
       return;
     }
 
+    // A pasted link carries its own scheme and, usually, no separate port —
+    // a quick-tunnel address is TLS-only at 443, and typing that into a
+    // field built for a LAN port would be one more thing to get wrong for
+    // no reason. The bare-address path below is untouched.
+    final link = _pastedLink;
+    final host = link?.host ?? raw;
+    final scheme = link?.scheme ?? 'http';
+    final port = link != null
+        ? (link.hasPort ? link.port : null)
+        : int.tryParse(_port.text.trim()) ?? kDefaultServerPort;
+
     setState(() {
       _busy = true;
       _error = null;
     });
 
     final remote = context.read<DesktopController>().remoteComputers;
-    final ok = await remote.pairManually(host: host, port: port, code: code);
+    final ok = await remote.pairManually(
+      host: host,
+      port: port,
+      scheme: scheme,
+      code: code,
+    );
     if (!mounted) return;
 
     if (!ok) {
@@ -187,13 +222,15 @@ class _DesktopConnectScreenState extends State<DesktopConnectScreen> {
                         AppTextField(
                           controller: _host,
                           label: 'Address',
-                          hint: '192.168.1.20',
+                          hint: '192.168.1.20, or an off-Wi‑Fi link',
                           autofocus: true,
                         ),
                         const SizedBox(height: AppSpace.sm),
                         AppTextField(
                           controller: _port,
-                          label: 'Port',
+                          label: _pastedLink == null
+                              ? 'Port'
+                              : "Port (a link doesn't need one)",
                           keyboardType: TextInputType.number,
                           inputFormatters: [
                             FilteringTextInputFormatter.digitsOnly,

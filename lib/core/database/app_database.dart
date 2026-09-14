@@ -37,7 +37,7 @@ class AppDatabase {
   /// whatever the first has committed.
   final String? path;
 
-  static const _schemaVersion = 24;
+  static const _schemaVersion = 25;
 
   static AppDatabase open(String path) {
     final db = sqlite3.open(path);
@@ -198,6 +198,10 @@ class AppDatabase {
     ]);
     // Version 24.
     _addColumns('devices', const ['platform TEXT']);
+    // Version 25.
+    _addColumns('remote_computers', const [
+      "scheme TEXT NOT NULL DEFAULT 'http'",
+    ]);
   }
 
   /// Adds each of [columns] to [table], skipping any that is already there.
@@ -653,6 +657,19 @@ class AppDatabase {
       // true of all of them.
       _addColumns('devices', const ['platform TEXT']);
     }
+
+    if (from < 25) {
+      // A computer connecting out to another one can now be told the address
+      // it was given was reached over an off-Wi‑Fi relay rather than the LAN
+      // — see [PairedDevice.scheme]. `devices`, the inbound table, never
+      // dials back out and has no use for this; only `remote_computers`
+      // does. Every existing row here was paired over the LAN, which is
+      // exactly what the default says.
+      _db.execute(_createRemoteComputersTable);
+      _addColumns('remote_computers', const [
+        "scheme TEXT NOT NULL DEFAULT 'http'",
+      ]);
+    }
   }
 
   /// Corrections made by hand, or accepted from a metadata lookup.
@@ -988,7 +1005,8 @@ class AppDatabase {
       access_expires_at INTEGER,
       track_count       INTEGER NOT NULL DEFAULT 0,
       hidden            INTEGER NOT NULL DEFAULT 0,
-      platform          TEXT
+      platform          TEXT,
+      scheme            TEXT NOT NULL DEFAULT 'http'
     )
   ''';
 
@@ -2752,10 +2770,9 @@ class AppDatabase {
       .toList();
 
   PairedDevice? remoteComputerById(String id) {
-    final rows = _db.select(
-      'SELECT * FROM remote_computers WHERE id = ?',
-      [id],
-    );
+    final rows = _db.select('SELECT * FROM remote_computers WHERE id = ?', [
+      id,
+    ]);
     return rows.isEmpty ? null : _rowToRemoteComputer(rows.first);
   }
 
@@ -2763,14 +2780,15 @@ class AppDatabase {
   void upsertRemoteComputer(PairedDevice device) => _db.execute(
     'INSERT INTO remote_computers (id, name, token, host, port, paired_at, '
     'last_seen, kind, allow_streaming, allow_download, access_expires_at, '
-    'track_count, hidden, platform) '
-    'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) '
+    'track_count, hidden, platform, scheme) '
+    'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) '
     'ON CONFLICT(id) DO UPDATE SET name = excluded.name, token = excluded.token, '
     'host = excluded.host, port = excluded.port, last_seen = excluded.last_seen, '
     'kind = excluded.kind, allow_streaming = excluded.allow_streaming, '
     'allow_download = excluded.allow_download, '
     'access_expires_at = excluded.access_expires_at, '
     'platform = excluded.platform, '
+    'scheme = excluded.scheme, '
     'track_count = CASE WHEN excluded.track_count > 0 '
     'THEN excluded.track_count ELSE remote_computers.track_count END, '
     'hidden = remote_computers.hidden',
@@ -2789,6 +2807,7 @@ class AppDatabase {
       device.trackCount,
       device.hidden ? 1 : 0,
       device.platform,
+      device.scheme,
     ],
   );
 
@@ -2838,6 +2857,9 @@ class AppDatabase {
     trackCount: (row['track_count'] as int?) ?? 0,
     hidden: (row['hidden'] as int?) == 1,
     platform: row['platform'] as String?,
+    // Absent on every row paired before schema 25 asked, which was always
+    // over the LAN — exactly what the default says.
+    scheme: row['scheme'] as String? ?? 'http',
   );
 }
 
